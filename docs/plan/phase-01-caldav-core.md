@@ -105,6 +105,12 @@ tests/dav/**
 tests/fixtures/dav_requests/**
 ```
 
+## 已知缺口（不阻塞 1.1–1.5 合入）
+
+- `COPY` / `MOVE` / 独立 `MKCOL` 方法名已登记，日历 URL 上尚未挂处理器；建集合走 `MKCALENDAR`（请求体也可为 `D:mkcol` XML）。
+- `PUT` 取第一个 master UID，尚未拒绝同一 ICS 里多个 master。
+- 验收标准 8（真机抓包回归）依赖 1.6，`tests/fixtures/dav_requests/` 目前只有 `.gitkeep`。
+
 ## 验收标准
 
 1. macOS Calendar、iPhone、iPad、KOrganizer 四个客户端都能添加账户并看到默认日历。

@@ -6,7 +6,7 @@
 
 ## 当前进度
 
-**Phase 0（架构与数据模型）已完成。** 领域层可以不经 HTTP 跑完写入闭环；还没有对外的 CalDAV / CardDAV / REST / MCP / Web UI，不能给日历客户端添加账户。
+**Phase 1.1–1.5（WebDAV + CalDAV Core）已完成，** 1.6 真机联调待做。`/dav/` 可做账户发现、日历集合与日程/待办的增删改查；增量同步是 Phase 2。前端脚手架在 `frontend/`，业务页仍是占位，后端尚未挂载 `/app`。
 
 现在能用的：
 
@@ -14,12 +14,13 @@
 |---|---|
 | 数据库迁移 | Alembic `0001`–`0009`，`make migrate` |
 | HTTP | `GET /health`、`GET /ready`（检查数据库） |
+| CalDAV | `/.well-known/caldav` → `/dav/`：PROPFIND / PUT / DELETE / 基础 REPORT |
 | CLI | `serve` / `migrate` / `reindex` / `create-user` / `create-dav-password` |
 | 写入管线 | 创建用户与默认集合、PUT 资源、历史版本、删除/恢复、从 `raw_data` 重建投影 |
 | 演示数据 | `make seed` |
-| 测试 | 单元测试（无数据库）+ 集成测试（需要 PostgreSQL） |
+| 测试 | 单元 + 集成 + `tests/dav`（需要 PostgreSQL） |
 
-下一步是 [Phase 1：WebDAV + CalDAV Core](docs/plan/phase-01-caldav-core.md)。阶段总览见 [`docs/08-roadmap.md`](docs/08-roadmap.md)。
+下一步是 [Phase 1.6 真机联调](docs/plan/phase-01-caldav-core.md) 或 [Phase 2：CalDAV 完整同步](docs/plan/phase-02-caldav-sync.md)。阶段总览见 [`docs/08-roadmap.md`](docs/08-roadmap.md)。
 
 ## 前置
 
@@ -73,6 +74,7 @@ make migrate          # 或：uv run meridian migrate
 
 # 4. 第一个用户（会创建默认 calendar / contacts 集合）
 uv run meridian create-user --username loong --admin
+uv run meridian create-dav-password --username loong   # 日历客户端用的应用密码
 
 # 5. 启动 HTTP（默认 127.0.0.1:8000）
 uv run meridian serve --reload
@@ -98,7 +100,7 @@ make seed
 uv run meridian reindex
 ```
 
-当前阶段不要跑 `make install` / `make dev`：它们会装前端并起 Vite，Phase 0 用不到。
+跑 CalDAV 不需要前端。要看 Vue 脚手架时：`cd frontend && npm install`，再 `make dev-web`（Vite 5173）。`make install` / `make dev` 会同时装并启动前后端。
 
 ## 测试
 
@@ -117,9 +119,8 @@ make cov-check          # 覆盖率：formats/ ≥ 90%，domain/resources ≥ 85
 ```bash
 uv run pytest -m unit
 uv run pytest -m integration
+uv run pytest -m dav          # 或 make test-dav
 ```
-
-`make test-dav` 要等 Phase 1 才有用例。
 
 ## 常用命令
 

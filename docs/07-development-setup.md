@@ -1,6 +1,6 @@
 # 07 · 本地开发环境
 
-最短路径（配置、启动、测试）见仓库根目录 [`README.md`](../README.md)。本文补充端口、代理、DAV 客户端与常见问题。当前 **Phase 0 不需要 Node.js / 前端**。
+最短路径（配置、启动、测试）见仓库根目录 [`README.md`](../README.md)。本文补充端口、代理、DAV 客户端与常见问题。跑 CalDAV 协议不需要 Node；前端脚手架已在 `frontend/`，`make dev-web` 可选。
 
 ## 1. 前置要求
 
@@ -84,7 +84,7 @@ Vite 配置把以下前缀代理到后端，因此开发时前端可以直接用
 /mcp  →  localhost:8000
 ```
 
-生产构建后，前端产物由后端在 `/app` `/admin` `/widget` 直接提供，不需要额外服务。
+`make build-web` 会把产物写到 `src/meridian/web/dist`。后端目前还没有挂载这些静态文件，开发期用 Vite（5173）。
 
 ## 5. 用真实客户端测试 DAV
 
@@ -108,7 +108,7 @@ curl -i -u loong:APP_PASSWORD -X OPTIONS http://localhost:8000/dav/
 # PROPFIND：current-user-principal
 curl -i -u loong:APP_PASSWORD -X PROPFIND http://localhost:8000/dav/ \
   -H 'Depth: 0' -H 'Content-Type: application/xml' \
-  --data @tests/fixtures/dav_requests/propfind_current_user_principal.xml
+  --data '<?xml version="1.0"?><D:propfind xmlns:D="DAV:"><D:prop><D:current-user-principal/></D:prop></D:propfind>'
 ```
 
 ## 6. 抓取真机请求
