@@ -79,6 +79,10 @@ reindex: ## 从 raw_data 重建全部投影
 seed: ## 灌入演示数据
 	$(UV) run python scripts/seed.py
 
+.PHONY: backup
+backup: ## PostgreSQL dump (BACKUP_DIR, DATABASE_URL)
+	bash scripts/backup.sh
+
 # --- 测试与检查 -------------------------------------------------------------
 
 .PHONY: test

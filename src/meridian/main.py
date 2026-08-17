@@ -46,9 +46,20 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         mcp_enabled=settings.mcp_enabled,
         dav_debug_log=settings.dav_debug_log,
     )
+    app.state.scheduler = None
+    if settings.scheduler_enabled:
+        from meridian.jobs.scheduler import create_scheduler
+
+        sched = create_scheduler(settings, app.state.session_factory)
+        await sched.start()
+        app.state.scheduler = sched
     try:
         yield
     finally:
+        running = getattr(app.state, "scheduler", None)
+        if running is not None:
+            await running.stop()
+            app.state.scheduler = None
         await engine.dispose()
         log.info("meridian.shutdown")
 
