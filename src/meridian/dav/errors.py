@@ -29,6 +29,15 @@ from meridian.dav.webdav.xml import NS_CALDAV, NS_DAV, NSMAP, element, subelemen
 WWW_AUTHENTICATE = 'Basic realm="Meridian"'
 
 
+class RequestBodyTooLarge(Exception):
+    """HTTP request entity exceeds the DAV body cap (413)."""
+
+    def __init__(self, *, size: int | None = None, limit: int) -> None:
+        self.size = size
+        self.limit = limit
+        super().__init__("请求体超过大小上限")
+
+
 class XmlResponse(Response):
     media_type = "application/xml; charset=utf-8"
 
@@ -70,6 +79,8 @@ def exception_to_response(exc: BaseException) -> Response:
     """
     if isinstance(exc, InfiniteDepthNotAllowed):
         return dav_http_exception(403, error_local="propfind-finite-depth")
+    if isinstance(exc, RequestBodyTooLarge):
+        return dav_http_exception(413)
     if isinstance(exc, PreconditionFailedError):
         return dav_http_exception(412)
     if isinstance(exc, InvalidPayloadError):

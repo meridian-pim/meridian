@@ -20,7 +20,7 @@ from meridian.core.logging import (
     configure_logging,
     get_logger,
 )
-from meridian.dav.errors import exception_to_response
+from meridian.dav.errors import RequestBodyTooLarge, exception_to_response
 from meridian.dav.middleware import dav_logging_middleware
 from meridian.dav.router import router as dav_router
 from meridian.dav.webdav.depth import InfiniteDepthNotAllowed
@@ -145,6 +145,10 @@ def _register_exception_handlers(app: FastAPI) -> None:
 
     @app.exception_handler(InfiniteDepthNotAllowed)
     async def handle_infinite_depth(_: Request, exc: InfiniteDepthNotAllowed) -> Response:
+        return exception_to_response(exc)
+
+    @app.exception_handler(RequestBodyTooLarge)
+    async def handle_request_body_too_large(_: Request, exc: RequestBodyTooLarge) -> Response:
         return exception_to_response(exc)
 
 

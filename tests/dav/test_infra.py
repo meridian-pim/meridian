@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import pytest
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from meridian.dav.errors import WWW_AUTHENTICATE
@@ -85,3 +86,17 @@ def test_tenant_mismatch_is_forbidden(
         follow_redirects=False,
     )
     assert response.status_code == 403
+
+
+def test_propfind_oversized_xml_is_rejected(
+    dav_app: FastAPI, dav_client: TestClient, dav_auth_header: dict[str, str]
+) -> None:
+    dav_app.state.settings = dav_app.state.settings.model_copy(update={"dav_max_resource_size": 64})
+    response = dav_client.request(
+        "PROPFIND",
+        "/dav/",
+        headers={**dav_auth_header, "Depth": "0"},
+        content=b"<D:propfind xmlns:D='DAV:'>" + b"x" * 80 + b"</D:propfind>",
+        follow_redirects=False,
+    )
+    assert response.status_code == 413

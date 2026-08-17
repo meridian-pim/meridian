@@ -5,11 +5,12 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-from fastapi import APIRouter, FastAPI, Response
+from fastapi import APIRouter, FastAPI, Request, Response
 from fastapi.testclient import TestClient
 
 from meridian.core.errors import InvalidPayloadError
-from meridian.dav.methods import dav_route
+from meridian.dav.errors import RequestBodyTooLarge
+from meridian.dav.methods import dav_route, parse_xml_body, read_limited_body
 from meridian.dav.webdav.depth import InfiniteDepthNotAllowed, parse_depth
 from meridian.dav.webdav.multistatus import (
     HrefResponse,
@@ -190,3 +191,70 @@ def test_dav_route_registers_propfind() -> None:
     with TestClient(app) as client:
         response = client.request("PROPFIND", "/probe")
     assert response.status_code == 204
+
+
+def _request_with_body(body: bytes, *, content_length: str | None = None) -> Request:
+    sent = False
+
+    async def receive() -> dict[str, object]:
+        nonlocal sent
+        if sent:
+            return {"type": "http.request", "body": b"", "more_body": False}
+        sent = True
+        return {"type": "http.request", "body": body, "more_body": False}
+
+    headers: list[tuple[bytes, bytes]] = []
+    length = content_length if content_length is not None else str(len(body))
+    if length != "":
+        headers.append((b"content-length", length.encode("ascii")))
+    return Request(
+        {
+            "type": "http",
+            "method": "PROPFIND",
+            "path": "/",
+            "headers": headers,
+            "query_string": b"",
+        },
+        receive,
+    )
+
+
+async def test_read_limited_body_rejects_declared_oversize_without_reading() -> None:
+    async def receive() -> dict[str, object]:
+        raise AssertionError("不应在 Content-Length 超限后读取请求体")
+
+    request = Request(
+        {
+            "type": "http",
+            "method": "PROPFIND",
+            "path": "/",
+            "headers": [(b"content-length", b"1000")],
+            "query_string": b"",
+        },
+        receive,
+    )
+    with pytest.raises(RequestBodyTooLarge) as exc_info:
+        await read_limited_body(request, 64)
+    assert exc_info.value.limit == 64
+    assert exc_info.value.size == 1000
+
+
+async def test_read_limited_body_rejects_stream_oversize() -> None:
+    request = _request_with_body(b"x" * 80, content_length="")
+    with pytest.raises(RequestBodyTooLarge):
+        await read_limited_body(request, 64)
+
+
+async def test_parse_xml_body_empty_is_none_and_oversize_raises() -> None:
+    empty = _request_with_body(b"   \n")
+    assert await parse_xml_body(empty, max_bytes=64) is None
+
+    huge = _request_with_body(b"<x>" + b"a" * 80 + b"</x>")
+    with pytest.raises(RequestBodyTooLarge):
+        await parse_xml_body(huge, max_bytes=64)
+
+
+async def test_read_limited_body_rejects_invalid_content_length() -> None:
+    request = _request_with_body(b"<x/>", content_length="nope")
+    with pytest.raises(InvalidPayloadError):
+        await read_limited_body(request, 64)

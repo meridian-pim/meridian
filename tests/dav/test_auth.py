@@ -21,6 +21,7 @@ from meridian.dav.auth import (
 )
 from meridian.dav.errors import (
     WWW_AUTHENTICATE,
+    RequestBodyTooLarge,
     cannot_modify_protected_property,
     exception_to_response,
     supported_calendar_data,
@@ -209,6 +210,12 @@ def test_exception_to_response_infinite_depth() -> None:
     content_type = response.headers["content-type"]
     assert "application/xml" in content_type
     assert "charset=utf-8" in content_type.lower()
+
+
+def test_exception_to_response_request_body_too_large() -> None:
+    response = exception_to_response(RequestBodyTooLarge(size=100, limit=32))
+    assert response.status_code == 413
+    assert response.body == b""
 
 
 def test_cannot_modify_protected_property_and_supported_calendar_data() -> None:
