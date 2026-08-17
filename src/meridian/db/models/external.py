@@ -1,0 +1,73 @@
+"""external_sources / external_collections。"""
+
+from __future__ import annotations
+
+from datetime import datetime
+from typing import TYPE_CHECKING
+
+from sqlalchemy import (
+    BigInteger,
+    Boolean,
+    DateTime,
+    ForeignKey,
+    Index,
+    Integer,
+    LargeBinary,
+    Text,
+    text,
+)
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from meridian.db.base import Base, SoftDeleteMixin, TimestampMixin
+
+if TYPE_CHECKING:
+    from meridian.db.models.collection import DavCollection
+    from meridian.db.models.user import User
+
+
+class ExternalSource(TimestampMixin, SoftDeleteMixin, Base):
+    __tablename__ = "external_sources"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    user_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("users.id"), nullable=False)
+    name: Mapped[str] = mapped_column(Text, nullable=False)
+    kind: Mapped[str] = mapped_column(Text, nullable=False)
+    base_url: Mapped[str] = mapped_column(Text, nullable=False)
+    username: Mapped[str | None] = mapped_column(Text)
+    encrypted_credentials: Mapped[bytes | None] = mapped_column(LargeBinary)
+    sync_interval_seconds: Mapped[int] = mapped_column(
+        Integer, nullable=False, server_default=text("3600")
+    )
+    enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("true"))
+    last_sync_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_success_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_error: Mapped[str | None] = mapped_column(Text)
+    consecutive_failures: Mapped[int] = mapped_column(
+        Integer, nullable=False, server_default=text("0")
+    )
+
+    user: Mapped[User] = relationship()
+    collections: Mapped[list[ExternalCollection]] = relationship(back_populates="source")
+
+
+class ExternalCollection(Base):
+    __tablename__ = "external_collections"
+    __table_args__ = (Index("uq_external_collections", "source_id", "remote_href", unique=True),)
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    source_id: Mapped[int] = mapped_column(
+        BigInteger, ForeignKey("external_sources.id", ondelete="CASCADE"), nullable=False
+    )
+    remote_href: Mapped[str] = mapped_column(Text, nullable=False)
+    remote_display_name: Mapped[str | None] = mapped_column(Text)
+    remote_sync_token: Mapped[str | None] = mapped_column(Text)
+    remote_ctag: Mapped[str | None] = mapped_column(Text)
+    local_collection_id: Mapped[int | None] = mapped_column(
+        BigInteger, ForeignKey("dav_collections.id")
+    )
+    enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("true"))
+    last_sync_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_error: Mapped[str | None] = mapped_column(Text)
+
+    source: Mapped[ExternalSource] = relationship(back_populates="collections")
+    local_collection: Mapped[DavCollection | None] = relationship()

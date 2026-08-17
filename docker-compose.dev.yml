@@ -1,0 +1,25 @@
+# 本地开发用的一次性 PostgreSQL。
+# 生产不使用本文件 —— 生产连接服务器现有实例，见 docker-compose.yml。
+services:
+  postgres:
+    image: postgres:17-alpine
+    container_name: meridian-dev-db
+    environment:
+      POSTGRES_USER: meridian
+      POSTGRES_PASSWORD: meridian
+      POSTGRES_DB: meridian
+      # 开发库用 C collation 以获得可预期的排序行为
+      POSTGRES_INITDB_ARGS: "--locale=C --encoding=UTF8"
+    ports:
+      # 只绑本机，避免开发库在局域网以默认口令暴露
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - meridian_dev_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U meridian"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  meridian_dev_pgdata:

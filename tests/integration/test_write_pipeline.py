@@ -1,0 +1,398 @@
+"""统一写入管线不变量。"""
+
+from __future__ import annotations
+
+import asyncio
+import uuid
+from datetime import timedelta
+
+import pytest
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from meridian.core.clock import get_clock
+from meridian.core.config import Settings
+from meridian.core.errors import (
+    ConflictError,
+    PreconditionFailedError,
+    ReadOnlyCollectionError,
+    ResourceTooLargeError,
+)
+from meridian.core.ids import new_href
+from meridian.db.models.calendar_index import CalendarIndex, CalendarOccurrence
+from meridian.db.models.collection import DavCollection
+from meridian.db.models.contact_index import ContactIndex
+from meridian.db.models.resource import DavResource
+from meridian.db.models.sync import CollectionChange
+from meridian.db.session import create_engine, create_session_factory, session_scope
+from meridian.db.types import ComponentType, SourceType
+from meridian.domain.resources.schemas import WriteMeta
+from meridian.domain.resources.service import ResourceService
+from meridian.domain.tasks.service import TaskService
+from meridian.domain.users.service import UserService
+from meridian.formats.ical.serialize import set_master_text
+
+pytestmark = pytest.mark.integration
+
+SAMPLE = """BEGIN:VCALENDAR
+PRODID:-//Meridian//test//EN
+VERSION:2.0
+BEGIN:VEVENT
+UID:pipeline-event@meridian.test
+DTSTART;TZID=Asia/Shanghai:20260907T090000
+DTEND;TZID=Asia/Shanghai:20260907T100000
+SUMMARY:AMC 数论练习
+CATEGORIES:STUDY,AMC10
+RRULE:FREQ=WEEKLY;COUNT=6
+X-MERIDIAN-TOPIC:number-theory
+BEGIN:VALARM
+TRIGGER:-PT30M
+ACTION:DISPLAY
+DESCRIPTION:Reminder
+END:VALARM
+END:VEVENT
+END:VCALENDAR
+""".encode()
+
+SAMPLE_VCARD = b"""BEGIN:VCARD
+VERSION:3.0
+UID:pipeline-contact@meridian.test
+FN:Ada Lovelace
+N:Lovelace;Ada;;;
+EMAIL;TYPE=INTERNET:ada@example.test
+TEL;TYPE=CELL:+15550100
+CATEGORIES:Math
+END:VCARD
+"""
+
+SAMPLE_VTODO = """BEGIN:VCALENDAR
+PRODID:-//Meridian//test//EN
+VERSION:2.0
+BEGIN:VTODO
+UID:pipeline-task@meridian.test
+DTSTART;TZID=Asia/Shanghai:20260908T090000
+DUE;TZID=Asia/Shanghai:20260908T180000
+SUMMARY:写作业
+PERCENT-COMPLETE:0
+STATUS:NEEDS-ACTION
+END:VTODO
+END:VCALENDAR
+""".encode()
+
+
+async def _user_and_calendar(
+    session: AsyncSession, settings: Settings
+) -> tuple[int, DavCollection]:
+    name = f"u-{uuid.uuid4().hex[:12]}"
+    user = await UserService().create_user(
+        session, username=name, password="pw", tzid=settings.default_tzid
+    )
+    calendar = await session.scalar(
+        select(DavCollection).where(
+            DavCollection.user_id == user.id,
+            DavCollection.slug == "calendar",
+            DavCollection.deleted_at.is_(None),
+        )
+    )
+    assert calendar is not None
+    return user.id, calendar
+
+
+def _event(uid: str, summary: str = "s") -> bytes:
+    return (
+        "BEGIN:VCALENDAR\nVERSION:2.0\nBEGIN:VEVENT\n"
+        f"UID:{uid}\nDTSTART:20260901T010000Z\nDTEND:20260901T020000Z\n"
+        f"SUMMARY:{summary}\nEND:VEVENT\nEND:VCALENDAR\n"
+    ).encode()
+
+
+async def test_idempotent_put_does_not_bump_seq(
+    db_session: AsyncSession, integration_settings: Settings
+) -> None:
+    _user_id, calendar = await _user_and_calendar(db_session, integration_settings)
+    service = ResourceService(integration_settings)
+    href = new_href()
+    first = await service.put(db_session, collection_id=calendar.id, href=href, raw_data=SAMPLE)
+    await db_session.refresh(calendar)
+    seq_after_first = calendar.sync_seq
+    second = await service.put(db_session, collection_id=calendar.id, href=href, raw_data=SAMPLE)
+    assert second.idempotent is True
+    assert second.etag == first.etag
+    versions = await service.history.list_versions(db_session, first.resource_id)
+    assert len(versions) == 1
+    await db_session.refresh(calendar)
+    assert calendar.sync_seq == seq_after_first
+
+
+async def test_if_match_mismatch(db_session: AsyncSession, integration_settings: Settings) -> None:
+    _user_id, calendar = await _user_and_calendar(db_session, integration_settings)
+    service = ResourceService(integration_settings)
+    href = new_href()
+    await service.put(db_session, collection_id=calendar.id, href=href, raw_data=SAMPLE)
+    with pytest.raises(PreconditionFailedError):
+        await service.put(
+            db_session,
+            collection_id=calendar.id,
+            href=href,
+            raw_data=set_master_text(SAMPLE, "SUMMARY", "x"),
+            meta=WriteMeta(if_match='"deadbeefdeadbeefdeadbeefdeadbeef"'),
+        )
+
+
+async def test_soft_delete_restore_and_history(
+    db_session: AsyncSession, integration_settings: Settings
+) -> None:
+    _user_id, calendar = await _user_and_calendar(db_session, integration_settings)
+    service = ResourceService(integration_settings)
+    href = new_href()
+    created = await service.put(db_session, collection_id=calendar.id, href=href, raw_data=SAMPLE)
+    await service.put(
+        db_session,
+        collection_id=calendar.id,
+        href=href,
+        raw_data=set_master_text(SAMPLE, "SUMMARY", "改标题"),
+        meta=WriteMeta(if_match=created.etag),
+    )
+    versions_before = await service.history.list_versions(db_session, created.resource_id)
+    assert len(versions_before) == 2
+
+    await service.delete(db_session, resource_id=created.resource_id)
+    resource = await db_session.get(DavResource, created.resource_id)
+    assert resource is not None
+    assert resource.deleted_at is not None
+    assert resource.raw_data
+    idx = await db_session.get(CalendarIndex, created.resource_id)
+    assert idx is None
+
+    restored = await service.restore(db_session, resource_id=created.resource_id)
+    versions = await service.history.list_versions(db_session, created.resource_id)
+    assert versions[-1].change_type == "restore"
+    assert versions[-1].restored_from == 2
+    assert versions[0].raw_data == versions_before[0].raw_data
+    assert restored.created is True
+    idx = await db_session.get(CalendarIndex, created.resource_id)
+    assert idx is not None
+    occ = list(
+        (
+            await db_session.scalars(
+                select(CalendarOccurrence).where(
+                    CalendarOccurrence.resource_id == created.resource_id
+                )
+            )
+        ).all()
+    )
+    assert occ
+
+
+async def test_reindex_idempotent(db_session: AsyncSession, integration_settings: Settings) -> None:
+    _user_id, calendar = await _user_and_calendar(db_session, integration_settings)
+    service = ResourceService(integration_settings)
+    href = new_href()
+    created = await service.put(db_session, collection_id=calendar.id, href=href, raw_data=SAMPLE)
+    before = await _projection_snapshot(db_session, created.resource_id)
+    await db_session.refresh(calendar)
+    seq = calendar.sync_seq
+    count = await service.reindex(db_session, collection_id=calendar.id)
+    assert count >= 1
+    after = await _projection_snapshot(db_session, created.resource_id)
+    assert before == after
+    await db_session.refresh(calendar)
+    assert calendar.sync_seq == seq
+    versions = await service.history.list_versions(db_session, created.resource_id)
+    assert len(versions) == 1
+
+
+async def test_readonly_collection_rejected(
+    db_session: AsyncSession, integration_settings: Settings
+) -> None:
+    _user_id, calendar = await _user_and_calendar(db_session, integration_settings)
+    calendar.source_type = SourceType.EXTERNAL
+    await db_session.flush()
+    service = ResourceService(integration_settings)
+    with pytest.raises(ReadOnlyCollectionError):
+        await service.put(db_session, collection_id=calendar.id, href=new_href(), raw_data=SAMPLE)
+
+
+async def test_seq_strictly_increasing_under_concurrency(
+    integration_settings: Settings, migrated_database: None
+) -> None:
+    engine = create_engine(integration_settings)
+    factory = create_session_factory(engine)
+    service = ResourceService(integration_settings)
+
+    async with session_scope(factory) as session:
+        _user_id, calendar = await _user_and_calendar(session, integration_settings)
+        collection_id = calendar.id
+
+    async def _write(index: int) -> None:
+        async with session_scope(factory) as session:
+            await service.put(
+                session,
+                collection_id=collection_id,
+                href=new_href(),
+                raw_data=_event(f"concurrent-{index}@meridian.test", f"e{index}"),
+            )
+
+    await asyncio.gather(*[_write(i) for i in range(8)])
+
+    async with session_scope(factory) as session:
+        seqs = list(
+            (
+                await session.scalars(
+                    select(CollectionChange.seq)
+                    .where(CollectionChange.collection_id == collection_id)
+                    .order_by(CollectionChange.seq)
+                )
+            ).all()
+        )
+        assert seqs == list(range(1, len(seqs) + 1))
+        max_seq = await session.scalar(
+            select(func.max(CollectionChange.seq)).where(
+                CollectionChange.collection_id == collection_id
+            )
+        )
+        collection = await session.get(DavCollection, collection_id)
+        assert collection is not None
+        assert collection.sync_seq == max_seq
+
+    await engine.dispose()
+
+
+async def test_occurrences_query(db_session: AsyncSession, integration_settings: Settings) -> None:
+    _user_id, calendar = await _user_and_calendar(db_session, integration_settings)
+    service = ResourceService(integration_settings)
+    created = await service.put(
+        db_session, collection_id=calendar.id, href=new_href(), raw_data=SAMPLE
+    )
+    start = get_clock().now()
+    end = start + timedelta(days=45)
+    rows = await service.events.list_occurrences(
+        db_session, [calendar.id], start, end, default_tzid="Asia/Shanghai"
+    )
+    assert rows
+    assert all(row.resource_id == created.resource_id for row in rows)
+
+
+async def test_uid_conflict_and_tombstone_reuse(
+    db_session: AsyncSession, integration_settings: Settings
+) -> None:
+    _user_id, calendar = await _user_and_calendar(db_session, integration_settings)
+    service = ResourceService(integration_settings)
+    href = new_href()
+    created = await service.put(db_session, collection_id=calendar.id, href=href, raw_data=SAMPLE)
+    with pytest.raises(ConflictError):
+        await service.put(
+            db_session,
+            collection_id=calendar.id,
+            href=new_href(),
+            raw_data=SAMPLE,
+        )
+    await service.delete(db_session, resource_id=created.resource_id)
+    restored = await service.put(db_session, collection_id=calendar.id, href=href, raw_data=SAMPLE)
+    assert restored.created is True
+    assert restored.resource_id == created.resource_id
+
+
+async def test_resource_too_large(db_session: AsyncSession, integration_settings: Settings) -> None:
+    _user_id, calendar = await _user_and_calendar(db_session, integration_settings)
+    tight = integration_settings.model_copy(update={"dav_max_resource_size": 32})
+    service = ResourceService(tight)
+    with pytest.raises(ResourceTooLargeError):
+        await service.put(db_session, collection_id=calendar.id, href=new_href(), raw_data=SAMPLE)
+
+
+async def test_if_none_match_star(db_session: AsyncSession, integration_settings: Settings) -> None:
+    _user_id, calendar = await _user_and_calendar(db_session, integration_settings)
+    service = ResourceService(integration_settings)
+    href = new_href()
+    await service.put(db_session, collection_id=calendar.id, href=href, raw_data=SAMPLE)
+    with pytest.raises(PreconditionFailedError):
+        await service.put(
+            db_session,
+            collection_id=calendar.id,
+            href=href,
+            raw_data=set_master_text(SAMPLE, "SUMMARY", "nope"),
+            meta=WriteMeta(if_none_match="*"),
+        )
+
+
+async def test_contact_put_and_query(
+    db_session: AsyncSession, integration_settings: Settings
+) -> None:
+    user_id, _calendar = await _user_and_calendar(db_session, integration_settings)
+    contacts = await db_session.scalar(
+        select(DavCollection).where(
+            DavCollection.user_id == user_id,
+            DavCollection.slug == "contacts",
+            DavCollection.deleted_at.is_(None),
+        )
+    )
+    assert contacts is not None
+    service = ResourceService(integration_settings)
+    created = await service.put(
+        db_session,
+        collection_id=contacts.id,
+        href=new_href(addressbook=True),
+        raw_data=SAMPLE_VCARD,
+    )
+    idx = await db_session.get(ContactIndex, created.resource_id)
+    assert idx is not None
+    assert idx.display_name == "Ada Lovelace"
+    listed = await service.contacts.list_for_collection(db_session, contacts.id)
+    assert [row.resource_id for row in listed] == [created.resource_id]
+
+
+async def test_vtodo_via_task_service(
+    db_session: AsyncSession, integration_settings: Settings
+) -> None:
+    _user_id, calendar = await _user_and_calendar(db_session, integration_settings)
+    service = ResourceService(integration_settings)
+    created = await service.put(
+        db_session, collection_id=calendar.id, href=new_href(), raw_data=SAMPLE_VTODO
+    )
+    start = get_clock().now()
+    end = start + timedelta(days=45)
+    tasks = TaskService(service.events)
+    rows = await tasks.list_occurrences(
+        db_session, [calendar.id], start, end, default_tzid="Asia/Shanghai"
+    )
+    assert rows
+    assert all(row.resource_id == created.resource_id for row in rows)
+    events = await service.events.list_occurrences(
+        db_session,
+        [calendar.id],
+        start,
+        end,
+        component_type=ComponentType.VEVENT,
+        default_tzid="Asia/Shanghai",
+    )
+    assert all(row.resource_id != created.resource_id for row in events)
+
+
+async def _projection_snapshot(session: AsyncSession, resource_id: int) -> tuple[object, ...]:
+    idx = await session.get(CalendarIndex, resource_id)
+    assert idx is not None
+    occ = list(
+        (
+            await session.scalars(
+                select(CalendarOccurrence)
+                .where(CalendarOccurrence.resource_id == resource_id)
+                .order_by(CalendarOccurrence.instance_start)
+            )
+        ).all()
+    )
+    return (
+        idx.summary,
+        idx.description,
+        idx.time_type,
+        idx.tzid,
+        idx.dtstart_utc,
+        idx.dtend_utc,
+        idx.is_all_day,
+        idx.is_recurring,
+        idx.has_alarms,
+        tuple(
+            (row.instance_start, row.instance_end, row.is_exception, row.is_cancelled)
+            for row in occ
+        ),
+    )

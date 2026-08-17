@@ -1,0 +1,157 @@
+[project]
+name = "meridian"
+version = "0.1.0"
+description = "Meridian — 自托管 CalDAV / CardDAV 个人信息管理服务器"
+readme = "README.md"
+requires-python = ">=3.13"
+license = { text = "MIT" }
+authors = [{ name = "Loong" }]
+dependencies = [
+    "alembic>=1.19.1",
+    "apscheduler>=3.11.3",
+    "argon2-cffi>=25.1.0",
+    "asyncpg>=0.31.0",
+    "fastapi>=0.141.1",
+    "httpx>=0.28.1",
+    "icalendar>=7.2.2",
+    "itsdangerous>=2.2.0",
+    "lxml>=6.1.1",
+    "mcp>=2.0.0",
+    "orjson>=3.12.0",
+    "pydantic>=2.13.4",
+    "pydantic-settings>=2.15.0",
+    "python-dateutil>=2.9.0.post0",
+    "sqlalchemy[asyncio]>=2.0.52",
+    "structlog>=26.1.0",
+    "tzdata>=2026.3",
+    "uvicorn[standard]>=0.52.3",
+    "vobject>=0.9.9",
+]
+
+[project.scripts]
+meridian = "meridian.cli:main"
+
+[build-system]
+requires = ["uv_build>=0.12.5,<0.13.0"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-name = "meridian"
+module-root = "src"
+
+[dependency-groups]
+dev = [
+    "anyio>=4.14.2",
+    "lxml-stubs>=0.5.1",
+    "mypy>=2.3.1",
+    "pre-commit>=4.6.2",
+    "pytest>=9.1.1",
+    "pytest-asyncio>=1.4.0",
+    "pytest-cov>=7.1.0",
+    "respx>=0.23.1",
+    "ruff>=0.16.3",
+    "types-python-dateutil>=2.9.0.20260807",
+]
+
+# ---------------------------------------------------------------------------
+# Ruff
+# ---------------------------------------------------------------------------
+[tool.ruff]
+target-version = "py313"
+line-length = 100
+src = ["src", "tests"]
+extend-exclude = ["src/meridian/db/migrations/versions"]
+
+[tool.ruff.lint]
+select = [
+    "E",    # pycodestyle errors
+    "W",    # pycodestyle warnings
+    "F",    # pyflakes
+    "I",    # isort
+    "B",    # flake8-bugbear
+    "C4",   # flake8-comprehensions
+    "UP",   # pyupgrade
+    "ASYNC",# flake8-async
+    "S",    # flake8-bandit
+    "DTZ",  # flake8-datetimez
+    "T20",  # flake8-print
+    "RET",  # flake8-return
+    "SIM",  # flake8-simplify
+    "TID",  # flake8-tidy-imports
+    "PTH",  # flake8-use-pathlib
+    "RUF",
+]
+ignore = [
+    "E501",   # line length handled by formatter
+    "B008",   # FastAPI Depends() in defaults
+    "RUF001", # ambiguous unicode in Chinese docstrings
+    "RUF002",
+    "RUF003",
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101", "S105", "S106"]
+"scripts/**" = ["S101", "S105", "S106", "T20"]
+
+[tool.ruff.lint.flake8-tidy-imports]
+ban-relative-imports = "all"
+
+[tool.ruff.lint.isort]
+known-first-party = ["meridian"]
+
+# ---------------------------------------------------------------------------
+# Mypy
+# ---------------------------------------------------------------------------
+[tool.mypy]
+python_version = "3.13"
+files = ["src/meridian", "tests"]
+mypy_path = "src"
+explicit_package_bases = true
+strict = true
+plugins = ["pydantic.mypy"]
+warn_unreachable = true
+disallow_untyped_decorators = false
+exclude = "src/meridian/db/migrations/versions"
+
+[[tool.mypy.overrides]]
+module = ["vobject.*", "icalendar.*", "apscheduler.*", "asyncpg.*"]
+ignore_missing_imports = true
+
+# ---------------------------------------------------------------------------
+# Pytest
+# ---------------------------------------------------------------------------
+[tool.pytest.ini_options]
+minversion = "8.0"
+testpaths = ["tests"]
+addopts = "-ra --strict-markers --strict-config"
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+markers = [
+    "unit: 纯逻辑单元测试，不需要数据库",
+    "integration: 需要 PostgreSQL 的集成测试",
+    "dav: DAV 协议一致性测试",
+    "slow: 耗时较长的测试",
+]
+
+[tool.coverage.run]
+source = ["src/meridian"]
+branch = true
+omit = [
+    "src/meridian/db/migrations/*",
+    "src/meridian/dav/*",
+    "src/meridian/api/*",
+    "src/meridian/mcp/*",
+    "src/meridian/sync/*",
+    "src/meridian/jobs/*",
+    "src/meridian/web/*",
+]
+
+[tool.coverage.report]
+show_missing = true
+skip_covered = true
+exclude_lines = [
+    "pragma: no cover",
+    "if TYPE_CHECKING:",
+    "raise NotImplementedError",
+    "@overload",
+]

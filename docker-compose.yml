@@ -1,0 +1,46 @@
+# 生产部署：只打包应用本身，连接服务器现有 PostgreSQL。
+#
+# 前提：宿主机上已有 PostgreSQL，且已为本应用创建独立的最小权限用户与数据库。
+# 应用不打包数据库，也不管理数据库生命周期。
+services:
+  meridian:
+    image: meridian:latest
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: meridian
+    restart: unless-stopped
+
+    # 第一阶段：单 worker。应用内含后台任务，多 worker 会重复执行。
+    # 需要横向扩展时改用 advisory lock 而不是简单加 worker。
+    env_file:
+      - .env
+
+    ports:
+      # 建议只绑本机，由宿主上的反向代理（Caddy / Nginx）终止 TLS
+      - "127.0.0.1:8000:8000"
+
+    # 连接宿主机上的 PostgreSQL：
+    #   DATABASE_URL=postgresql+asyncpg://user:pass@host.docker.internal:5432/meridian
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+
+    healthcheck:
+      test: ["CMD", "python", "-c",
+             "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://localhost:8000/health').status==200 else 1)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+
+    logging:
+      driver: json-file
+      options:
+        max-size: "20m"
+        max-file: "5"
+
+    security_opt:
+      - no-new-privileges:true
+    read_only: true
+    tmpfs:
+      - /tmp

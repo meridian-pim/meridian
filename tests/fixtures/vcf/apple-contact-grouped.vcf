@@ -1,0 +1,14 @@
+BEGIN:VCARD
+VERSION:3.0
+PRODID:-//Apple Inc.//macOS 15.5//EN
+N:Zhang;Alice;;;
+FN:Alice Zhang
+UID:apple-contact-grouped@meridian.test
+item1.EMAIL;type=INTERNET;type=pref:alice@example.com
+item1.X-ABLabel:_$!<Home>!$_
+item2.TEL;type=CELL;type=VOICE;type=pref:+86 138 0000 0000
+item2.X-ABLabel:_$!<Mobile>!$_
+item3.X-ABDATE;type=pref:2010-06-01
+item3.X-ABLabel:_$!<Anniversary>!$_
+X-ABUID:ABC123:ABPerson
+END:VCARD

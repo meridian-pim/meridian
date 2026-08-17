@@ -1,0 +1,54 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
+.coverage
+.coverage.*
+htmlcov/
+coverage.xml
+coverage.json
+
+# 环境与密钥
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+secrets/
+
+# 前端
+node_modules/
+frontend/dist/
+frontend/.vite/
+frontend/stats.html
+*.tsbuildinfo
+
+# 前端构建产物（由 Dockerfile / make build-web 生成）
+src/meridian/web/dist/
+
+# 生成的 API 类型
+frontend/src/api/generated/
+
+# 数据与备份
+*.sqlite
+*.sqlite3
+backups/
+dumps/
+*.dump
+
+# 运行时产物
+logs/
+*.log
+tmp/
+
+# 编辑器与系统
+.idea/
+.vscode/*
+!.vscode/settings.json.example
+.DS_Store
+*.swp

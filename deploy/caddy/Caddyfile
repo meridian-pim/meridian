@@ -1,0 +1,38 @@
+# Caddy 反向代理样例。
+#
+# 要点：
+#   1. /.well-known/{caldav,carddav} 必须用 301，且对所有 HTTP 方法生效 ——
+#      Apple 客户端会直接对它发 PROPFIND，不只是 GET。
+#   2. 必须允许 PROPFIND / REPORT / MKCALENDAR 等非标准方法透传（Caddy 默认允许）。
+#   3. 请求体上限要够大（联系人头像可能几百 KB）。
+#   4. 首次同步可能很慢，超时不能设得太短。
+
+meridian.example.com {
+	encode zstd gzip
+
+	# RFC 6764 服务发现
+	@wellknown path /.well-known/caldav /.well-known/carddav
+	redir @wellknown /dav/ 301
+
+	# 上传大小上限，与 DAV_MAX_RESOURCE_SIZE 保持一致
+	request_body {
+		max_size 10MB
+	}
+
+	reverse_proxy 127.0.0.1:8000 {
+		# 让应用能拿到真实协议与客户端 IP（uvicorn 需配 --proxy-headers）
+		header_up X-Forwarded-Proto {scheme}
+		header_up X-Real-IP {remote_host}
+
+		# 大量数据的首次同步可能持续数分钟
+		transport http {
+			read_timeout 300s
+			write_timeout 300s
+		}
+	}
+
+	log {
+		output file /var/log/caddy/meridian.log
+		format json
+	}
+}

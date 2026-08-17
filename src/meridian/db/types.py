@@ -1,0 +1,77 @@
+"""领域枚举。列类型仍是 TEXT + CHECK，不用 PostgreSQL ENUM，便于演进。"""
+
+from __future__ import annotations
+
+from enum import StrEnum
+
+
+class CollectionType(StrEnum):
+    CALENDAR = "calendar"
+    ADDRESSBOOK = "addressbook"
+
+
+class SourceType(StrEnum):
+    LOCAL = "local"
+    EXTERNAL = "external"
+    GENERATED = "generated"
+
+
+class ComponentType(StrEnum):
+    VEVENT = "VEVENT"
+    VTODO = "VTODO"
+    VJOURNAL = "VJOURNAL"
+    VCARD = "VCARD"
+
+
+class TimeType(StrEnum):
+    DATE = "date"
+    FLOATING = "floating"
+    ZONED = "zoned"
+    UTC = "utc"
+
+
+class VersionChangeType(StrEnum):
+    CREATE = "create"
+    UPDATE = "update"
+    DELETE = "delete"
+    RESTORE = "restore"
+
+
+class JournalChangeType(StrEnum):
+    CREATE = "create"
+    UPDATE = "update"
+    DELETE = "delete"
+
+
+class ActorType(StrEnum):
+    USER = "user"
+    SYSTEM = "system"
+    AGENT = "agent"
+    EXTERNAL = "external"
+
+
+class ChangeSource(StrEnum):
+    DAV = "dav"
+    COMPAT = "compat"
+    REST = "rest"
+    MCP = "mcp"
+    SYNC = "sync"
+    JOB = "job"
+    IMPORT = "import"
+
+
+class GeneratedKind(StrEnum):
+    BIRTHDAY = "birthday"
+    ANNIVERSARY = "anniversary"
+    CUSTOM_DATE = "custom_date"
+
+
+class ContactDateKind(StrEnum):
+    BIRTHDAY = "birthday"
+    ANNIVERSARY = "anniversary"
+    CUSTOM = "custom"
+
+
+class ExternalKind(StrEnum):
+    CALDAV = "caldav"
+    CARDDAV = "carddav"
