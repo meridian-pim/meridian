@@ -6,7 +6,7 @@
 搜索全部用 PostgreSQL 实现，覆盖日历、待办、联系人三类对象的关键词、标签、
 时间范围、状态组合查询。
 
-**Web UI 与 MCP 必须共用同一个 Search Service**，这是根 README 第十九节的明确要求。
+**Web UI 与 MCP 必须共用同一个 Search Service**，这是[产品定义](../00-product.md) 第十九节的明确要求。
 
 ## 前置
 

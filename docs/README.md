@@ -3,13 +3,14 @@
 Meridian 是一套自托管的个人信息管理服务器（Personal Information Server），以**日历、待办、联系人**为核心，
 对外同时提供 CalDAV / CardDAV / REST / MCP / Web UI 五种入口。
 
-顶层设计目标与产品定义见仓库根目录的 [`README.md`](../README.md)。本目录是把根 README 的设计意图
-落到**可执行工程**上的一组文档。
+产品定义与总计划书见 [00-product.md](00-product.md)。本地配置、启动与测试见仓库根目录
+[`README.md`](../README.md)。本目录其余文档把产品意图落到可执行的工程约定上。
 
 ## 阅读顺序
 
 | 文档 | 内容 | 什么时候看 |
 |---|---|---|
+| [00-product.md](00-product.md) | 产品定义、需求与总计划书 | 了解「要做成什么样」 |
 | [01-architecture.md](01-architecture.md) | 分层架构、依赖方向、统一写入管线 | 动手写第一行代码之前 |
 | [02-project-structure.md](02-project-structure.md) | 目录结构与每个包的职责边界 | 不确定新代码该放哪里时 |
 | [03-data-model.md](03-data-model.md) | 数据库表设计、索引、迁移约定 | 写模型或迁移之前 |
@@ -23,13 +24,13 @@ Meridian 是一套自托管的个人信息管理服务器（Personal Information
 
 ## 项目状态
 
-当前处于 **Phase 0（架构与数据模型）**。
+当前处于 **Phase 0 已完成**，下一步是 Phase 1（WebDAV + CalDAV Core）。
 
-进度总览见 [08-roadmap.md](08-roadmap.md)，逐项任务见 [plan/phase-00-foundation.md](plan/phase-00-foundation.md)。
+进度总览见 [08-roadmap.md](08-roadmap.md)，Phase 0 任务见 [plan/phase-00-foundation.md](plan/phase-00-foundation.md)。
 
 ## 三条不可妥协的原则
 
-这三条在根 README 中已经确立，此处重申，因为它们会在几乎每一个实现决策里被引用：
+这三条在 [产品定义](00-product.md) 中已经确立，此处重申，因为它们会在几乎每一个实现决策里被引用：
 
 1. **原始协议数据是最终事实来源。** 数据库里的 `raw_ical` / `raw_vcard` 是权威数据，
    所有结构化列都只是**投影（projection）**，可以随时从原始数据重建。

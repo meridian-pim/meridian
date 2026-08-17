@@ -1,5 +1,7 @@
 # 07 · 本地开发环境
 
+最短路径（配置、启动、测试）见仓库根目录 [`README.md`](../README.md)。本文补充端口、代理、DAV 客户端与常见问题。当前 **Phase 0 不需要 Node.js / 前端**。
+
 ## 1. 前置要求
 
 | 工具 | 版本 | 说明 |
@@ -31,8 +33,8 @@ uv run alembic upgrade head
 # 5. 创建第一个用户
 uv run meridian create-user --username loong --admin
 
-# 6. 前端依赖
-cd frontend && npm install
+# 6. 前端依赖（Phase 8 之前可跳过）
+# cd frontend && npm install
 ```
 
 ## 3. 日常命令

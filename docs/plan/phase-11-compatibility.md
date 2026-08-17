@@ -31,7 +31,7 @@ Phase 9 与 Phase 10 完成。
 - [ ] Windows 第三方 DAV 客户端
 - [ ] Web UI（Chrome / Safari / Firefox）
 
-**场景**（来自根 README 第十一阶段）
+**场景**（来自[产品定义](../00-product.md) 第十一阶段）
 
 - [ ] 首次同步
 - [ ] 增量同步
@@ -65,7 +65,7 @@ Phase 9 与 Phase 10 完成。
 
 ### 11.3 安全清单
 
-逐项确认根 README 第三十四节：
+逐项确认[产品定义](../00-product.md) 第三十四节：
 
 - [ ] PostgreSQL 使用独立最小权限用户（仅所需库的 DML/DDL）
 - [ ] 密码不硬编码进镜像；`APP_SECRET` 缺失时拒绝启动
@@ -105,8 +105,8 @@ Phase 9 与 Phase 10 完成。
 
 ### 11.6 文档收口
 
-- [ ] 根 `README.md` 顶部加一段"这是什么 / 当前状态 / 快速开始"，
-      设计正文保持不变
+- [x] 根 `README.md` 改为当前状态与快速开始；总计划书迁至 [`docs/00-product.md`](../00-product.md)
+- [ ] 发布前再核一次 README 快速开始与产品定义仍准确
 - [ ] `docs/compatibility.md`：测试矩阵结果与已知限制
 - [ ] `docs/deployment.md`：部署、升级、回滚、备份恢复
 - [ ] `docs/operations.md`：常见故障与排查（客户端不同步、同步变慢、投影漂移）
@@ -134,7 +134,7 @@ CHANGELOG.md
 
 ## 验收标准
 
-根 README 第四十节「第一版成功标准」的全部条目通过，另外：
+[产品定义](../00-product.md) 第四十节「第一版成功标准」的全部条目通过，另外：
 
 1. 测试矩阵中第一优先级客户端（iPhone / iPad / macOS / Android DAV / KDE）
    的全部场景通过，或已知限制有明确记录与规避方案。
@@ -145,4 +145,4 @@ CHANGELOG.md
 
 ## 不做
 
-根 README 第三十九节列出的全部内容。第一版到此为止。
+[产品定义](../00-product.md) 第三十九节列出的全部内容。第一版到此为止。

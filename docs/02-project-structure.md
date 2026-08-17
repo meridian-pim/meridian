@@ -4,8 +4,8 @@
 
 ```text
 Meridian/
-├── README.md                  设计总纲（产品定义与需求，不改动）
-├── docs/                      本目录：工程化文档与开发计划
+├── README.md                  快速开始（配置、启动、测试）
+├── docs/                      产品定义、工程文档与开发计划
 ├── pyproject.toml             Python 项目定义 + ruff / mypy / pytest 配置
 ├── uv.lock                    锁定的依赖版本（提交进仓库）
 ├── .python-version            3.13
@@ -177,7 +177,7 @@ frontend/
     └── styles/
 ```
 
-`/widget` 是独立布局与独立视图，**不是把用户侧 UI 缩放**，这一点在根 README 中明确要求。
+`/widget` 是独立布局与独立视图，**不是把用户侧 UI 缩放**，这一点在[产品定义](00-product.md)中明确要求。
 
 ## 4. 测试 `tests/`
 
@@ -213,6 +213,7 @@ deploy/
 └── nginx/meridian.conf    同上
 
 docs/
+├── 00-product.md          产品定义与总计划书
 ├── 01..08-*.md            工程文档
 ├── plan/                  阶段任务清单
 └── adr/                   架构决策记录

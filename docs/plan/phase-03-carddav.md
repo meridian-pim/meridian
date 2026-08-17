@@ -91,7 +91,7 @@ tests/fixtures/vcf/**
 
 ## 验收标准
 
-根 README 第四十节「CardDAV」全部满足：
+[产品定义](../00-product.md) 第四十节「CardDAV」全部满足：
 
 1. Apple Contacts 可以添加账户。
 2. 联系人正常增删改查。

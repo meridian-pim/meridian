@@ -101,7 +101,7 @@ tests/integration/test_external_sync.py
 
 ## 验收标准
 
-根 README 第四十节「外部同步」全部满足：
+[产品定义](../00-product.md) 第四十节「外部同步」全部满足：
 
 1. 可以配置一个外部 CalDAV 源并成功完成首次全量同步。
 2. 自动定时增量同步生效（远端支持 sync-token 时走增量，日志可见）。

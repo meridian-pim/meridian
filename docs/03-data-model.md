@@ -299,7 +299,7 @@ CREATE INDEX ix_contact_index_custom ON contact_index USING GIN (custom_fields j
 CREATE INDEX ix_contact_index_sort   ON contact_index (collection_id, sort_name);
 ```
 
-高频多值字段结构化，低频字段进 JSONB —— 这正是根 README 第十二节要求的
+高频多值字段结构化，低频字段进 JSONB —— 这正是[产品定义](00-product.md)第十二节要求的
 "少量固定基础字段 + 任意自定义字段"。
 
 ```sql
@@ -403,7 +403,7 @@ CREATE INDEX ix_resource_versions_time ON resource_versions (created_at DESC);
 回滚**生成新版本**，不修改历史行：`restore` 会写入一条 `change_type = 'restore'` 的新版本，
 `raw_data` 是被恢复的内容，`restored_from` 记录来源版本号。历史永远只追加。
 
-`source` 列使得根 README 里那个场景可以直接查出来：
+`source` 列使得[产品定义](00-product.md)里那个场景可以直接查出来：
 
 ```text
 10:32  Web UI 修改     source = rest
