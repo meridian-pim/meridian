@@ -1,0 +1,71 @@
+@import 'tailwindcss';
+
+/*
+ * 设计 token。Tailwind v4 用 @theme 声明，之后可直接用 bg-surface / text-muted 等。
+ * 保持极简：只定义真正会复用的语义色，不预先造一整套设计系统。
+ */
+@theme {
+  --color-surface: oklch(100% 0 0);
+  --color-surface-sunken: oklch(97.5% 0.003 250);
+  --color-surface-raised: oklch(100% 0 0);
+  --color-border-subtle: oklch(91% 0.005 250);
+
+  --color-content: oklch(25% 0.01 250);
+  --color-content-muted: oklch(55% 0.01 250);
+
+  --color-brand: oklch(58% 0.16 250);
+  --color-brand-contrast: oklch(100% 0 0);
+
+  --color-danger: oklch(58% 0.19 25);
+  --color-success: oklch(62% 0.15 150);
+  --color-warning: oklch(72% 0.16 75);
+
+  /* 只读日历（external / generated）用它做视觉区分 */
+  --color-readonly: oklch(60% 0.02 250);
+}
+
+@layer theme {
+  .dark {
+    --color-surface: oklch(21% 0.01 250);
+    --color-surface-sunken: oklch(17% 0.01 250);
+    --color-surface-raised: oklch(25% 0.012 250);
+    --color-border-subtle: oklch(32% 0.012 250);
+
+    --color-content: oklch(94% 0.005 250);
+    --color-content-muted: oklch(68% 0.01 250);
+
+    --color-brand: oklch(70% 0.14 250);
+    --color-brand-contrast: oklch(18% 0.01 250);
+  }
+}
+
+@layer base {
+  html {
+    -webkit-text-size-adjust: 100%;
+  }
+
+  body {
+    @apply bg-surface text-content antialiased;
+    font-family:
+      system-ui,
+      -apple-system,
+      'Segoe UI',
+      'Noto Sans SC',
+      'PingFang SC',
+      'Microsoft YaHei',
+      sans-serif;
+  }
+
+  /* Widget 嵌在小窗口里，滚动条要尽量不占地方 */
+  .widget-root ::-webkit-scrollbar {
+    width: 4px;
+    height: 4px;
+  }
+  .widget-root ::-webkit-scrollbar-thumb {
+    @apply rounded-full bg-border-subtle;
+  }
+
+  :focus-visible {
+    @apply outline-brand outline-2 outline-offset-2;
+  }
+}
