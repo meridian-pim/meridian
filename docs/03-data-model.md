@@ -1,0 +1,523 @@
+# 03 · 数据模型
+
+## 1. 总览
+
+数据库分为五组表，职责严格分离：
+
+```text
+┌─ 身份 ───────────────────────────────────────────────────────────┐
+│  users                用户                                       │
+│  dav_credentials      DAV 应用密码（与登录密码分离）                │
+└──────────────────────────────────────────────────────────────────┘
+
+┌─ 权威数据（source of truth） ─────────────────────────────────────┐
+│  dav_collections      日历 / 通讯录集合                            │
+│  dav_resources        raw_ical / raw_vcard —— 唯一权威数据          │
+└──────────────────────────────────────────────────────────────────┘
+
+┌─ 投影（可从权威数据完整重建） ──────────────────────────────────────┐
+│  calendar_index           VEVENT / VTODO 索引                     │
+│  calendar_occurrences     重复日程展开实例                          │
+│  contact_index            联系人索引                              │
+│  contact_emails / contact_phones                                 │
+│  contact_addresses / contact_dates                               │
+│  tags / resource_tags     标签                                    │
+└──────────────────────────────────────────────────────────────────┘
+
+┌─ 审计与同步（只追加，不修改） ──────────────────────────────────────┐
+│  resource_versions    历史版本（面向"恢复到过去某个版本"）            │
+│  collection_changes   同步日志（面向 CalDAV sync-token）            │
+│  audit_log            操作审计                                    │
+└──────────────────────────────────────────────────────────────────┘
+
+┌─ 外部同步 ────────────────────────────────────────────────────────┐
+│  external_sources      外部账户                                   │
+│  external_collections  远端集合 ↔ 本地集合映射                     │
+└──────────────────────────────────────────────────────────────────┘
+```
+
+### 两条贯穿全局的不变量
+
+1. **投影可重建。** 删掉所有投影表的内容，遍历 `dav_resources.raw_data` 重新解析一遍，
+   必须得到完全相同的结果。`meridian reindex` 实现这个操作，CI 里断言重建前后一致。
+2. **历史与同步日志分离。** `resource_versions` 回答"这条数据过去是什么样"，
+   `collection_changes` 回答"客户端上次同步之后有哪些变化"。两者用途、生命周期、
+   清理策略都不同，绝不合并成一张表。
+
+## 2. 身份
+
+```sql
+CREATE TABLE users (
+    id              BIGSERIAL PRIMARY KEY,
+    username        TEXT        NOT NULL,
+    display_name    TEXT        NOT NULL,
+    email           TEXT,
+    password_hash   TEXT        NOT NULL,          -- argon2id
+    is_admin        BOOLEAN     NOT NULL DEFAULT FALSE,
+    is_active       BOOLEAN     NOT NULL DEFAULT TRUE,
+
+    -- floating time 与"今天"的解释基准，也是 Important Dates 的生成时区
+    default_tzid    TEXT        NOT NULL DEFAULT 'UTC',
+    week_start      SMALLINT    NOT NULL DEFAULT 1,  -- ISO：1 = 周一
+
+    created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    deleted_at      TIMESTAMPTZ
+);
+CREATE UNIQUE INDEX uq_users_username ON users (lower(username)) WHERE deleted_at IS NULL;
+```
+
+DAV 客户端（尤其 Apple）会长期保存明文凭证，因此 DAV 认证使用独立的应用密码，
+被泄露时可以单独吊销，不影响 Web 登录：
+
+```sql
+CREATE TABLE dav_credentials (
+    id              BIGSERIAL PRIMARY KEY,
+    user_id         BIGINT      NOT NULL REFERENCES users(id),
+    label           TEXT        NOT NULL,          -- "iPhone" / "KOrganizer"
+    password_hash   TEXT        NOT NULL,
+    last_used_at    TIMESTAMPTZ,
+    last_user_agent TEXT,
+    created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    revoked_at      TIMESTAMPTZ
+);
+```
+
+## 3. 权威数据
+
+### dav_collections
+
+```sql
+CREATE TABLE dav_collections (
+    id                   BIGSERIAL PRIMARY KEY,
+    user_id              BIGINT      NOT NULL REFERENCES users(id),
+
+    type                 TEXT        NOT NULL,   -- calendar | addressbook
+    slug                 TEXT        NOT NULL,   -- URL 段，稳定不变
+    name                 TEXT        NOT NULL,   -- displayname，可改
+    description          TEXT,
+    color                TEXT,                   -- #RRGGBB
+    display_order        INTEGER     NOT NULL DEFAULT 0,
+
+    source_type          TEXT        NOT NULL DEFAULT 'local',
+                                                 -- local | external | generated
+    supported_components TEXT[]      NOT NULL DEFAULT '{VEVENT,VTODO}',
+    calendar_timezone    TEXT,                   -- 原始 VTIMEZONE 文本
+
+    -- 同步游标：仅在事务内 +1，保证 collection_changes.seq 无空洞
+    sync_seq             BIGINT      NOT NULL DEFAULT 0,
+    -- 同步日志清理后抬高，过期 token 返回 valid-sync-token
+    min_valid_seq        BIGINT      NOT NULL DEFAULT 0,
+
+    created_at           TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at           TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    deleted_at           TIMESTAMPTZ,
+
+    CONSTRAINT ck_dav_collections_type
+        CHECK (type IN ('calendar', 'addressbook')),
+    CONSTRAINT ck_dav_collections_source_type
+        CHECK (source_type IN ('local', 'external', 'generated'))
+);
+CREATE UNIQUE INDEX uq_dav_collections_slug
+    ON dav_collections (user_id, type, slug) WHERE deleted_at IS NULL;
+```
+
+`slug` 与 `name` 分开：客户端把 collection URL 当作稳定标识，用户改显示名不能让 URL 变化，
+否则所有客户端会把整个日历当作删除后重建。
+
+`source_type != 'local'` 即只读，这是**唯一**的只读判定依据，不再另设 `is_readonly` 列，
+避免两个字段不一致。
+
+### dav_resources
+
+```sql
+CREATE TABLE dav_resources (
+    id                  BIGSERIAL PRIMARY KEY,
+    collection_id       BIGINT      NOT NULL REFERENCES dav_collections(id),
+
+    href                TEXT        NOT NULL,   -- 集合内文件名，如 abc123.ics
+    uid                 TEXT,                   -- iCalendar UID / vCard UID
+    component_type      TEXT        NOT NULL,   -- VEVENT | VTODO | VJOURNAL | VCARD
+
+    raw_data            TEXT        NOT NULL,   -- ★ 唯一权威数据
+    content_type        TEXT        NOT NULL,   -- text/calendar | text/vcard
+    etag                TEXT        NOT NULL,   -- strong etag，含引号
+    content_hash        TEXT        NOT NULL,   -- SHA-256(canonical bytes)
+    size_bytes          INTEGER     NOT NULL,
+
+    source_type         TEXT        NOT NULL DEFAULT 'local',
+    external_source_id  BIGINT      REFERENCES external_sources(id),
+    external_href       TEXT,
+    external_etag       TEXT,
+
+    -- generated 资源指回派生来源（联系人），便于级联更新与清理
+    generated_from_id   BIGINT      REFERENCES dav_resources(id),
+    generated_kind      TEXT,                   -- birthday | anniversary | custom_date
+
+    created_at          TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at          TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    deleted_at          TIMESTAMPTZ             -- 软删除 = 同步 tombstone
+);
+
+-- href 唯一性覆盖 tombstone：同名资源重建复用同一行，历史得以延续
+CREATE UNIQUE INDEX uq_dav_resources_href
+    ON dav_resources (collection_id, href);
+
+-- CalDAV 要求集合内 UID 唯一（仅对存活资源）
+CREATE UNIQUE INDEX uq_dav_resources_uid
+    ON dav_resources (collection_id, uid) WHERE deleted_at IS NULL AND uid IS NOT NULL;
+
+CREATE INDEX ix_dav_resources_live
+    ON dav_resources (collection_id, component_type) WHERE deleted_at IS NULL;
+CREATE INDEX ix_dav_resources_generated_from
+    ON dav_resources (generated_from_id) WHERE generated_from_id IS NOT NULL;
+```
+
+关键点：`href` 的唯一索引**不排除**已删除行。软删除的资源保留为 tombstone，
+离线客户端重新上线时仍能通过 `sync-collection` 得知它已被删除；
+同一个 href 被重新创建时复用该行，历史版本链因此连续。
+
+## 4. 日历投影
+
+```sql
+CREATE TABLE calendar_index (
+    resource_id       BIGINT PRIMARY KEY REFERENCES dav_resources(id) ON DELETE CASCADE,
+    collection_id     BIGINT      NOT NULL REFERENCES dav_collections(id),
+    component_type    TEXT        NOT NULL,
+
+    summary           TEXT,
+    description       TEXT,
+    location          TEXT,
+
+    -- 时间模型：详见 05-core-mechanisms.md
+    time_type         TEXT        NOT NULL,   -- date | floating | zoned | utc
+    tzid              TEXT,
+    dtstart_utc       TIMESTAMPTZ,            -- 归一化后，供范围查询
+    dtend_utc         TIMESTAMPTZ,
+    dtstart_local     TIMESTAMP,              -- 原始墙上时间，供 UI 与 floating 语义
+    dtend_local       TIMESTAMP,
+    is_all_day        BOOLEAN     NOT NULL DEFAULT FALSE,
+
+    -- VTODO
+    due_utc           TIMESTAMPTZ,
+    completed_utc     TIMESTAMPTZ,
+    percent_complete  SMALLINT,
+
+    status            TEXT,                   -- CONFIRMED / NEEDS-ACTION / COMPLETED …
+    priority          SMALLINT,
+    classification    TEXT,                   -- PUBLIC / PRIVATE / CONFIDENTIAL
+    sequence          INTEGER     NOT NULL DEFAULT 0,
+
+    is_recurring      BOOLEAN     NOT NULL DEFAULT FALSE,
+    recurrence_until  TIMESTAMPTZ,            -- NULL 表示无限重复
+    has_alarms        BOOLEAN     NOT NULL DEFAULT FALSE,
+
+    search_vector     tsvector GENERATED ALWAYS AS (
+        setweight(to_tsvector('simple', coalesce(summary, '')),     'A') ||
+        setweight(to_tsvector('simple', coalesce(location, '')),    'B') ||
+        setweight(to_tsvector('simple', coalesce(description, '')), 'C')
+    ) STORED
+);
+
+CREATE INDEX ix_calendar_index_range   ON calendar_index (collection_id, dtstart_utc, dtend_utc);
+CREATE INDEX ix_calendar_index_due     ON calendar_index (collection_id, due_utc);
+CREATE INDEX ix_calendar_index_search  ON calendar_index USING GIN (search_vector);
+CREATE INDEX ix_calendar_index_summary ON calendar_index USING GIN (summary gin_trgm_ops);
+```
+
+全文检索配置用 `simple`：中文没有内置词典分词，主要靠 `pg_trgm` 做子串匹配，
+`tsvector` 负责英文与数字词元。这个组合对个人数据量（万级）完全够用。
+
+### calendar_occurrences
+
+重复日程展开索引。**它只是索引**，RRULE 始终是最终数据来源。
+
+```sql
+CREATE TABLE calendar_occurrences (
+    id             BIGSERIAL PRIMARY KEY,
+    resource_id    BIGINT      NOT NULL REFERENCES dav_resources(id) ON DELETE CASCADE,
+    collection_id  BIGINT      NOT NULL REFERENCES dav_collections(id),
+
+    recurrence_id  TEXT,                    -- NULL = 非重复或 master 自身
+    instance_start TIMESTAMPTZ NOT NULL,
+    instance_end   TIMESTAMPTZ NOT NULL,
+    instance_start_local TIMESTAMP NOT NULL,
+    is_exception   BOOLEAN     NOT NULL DEFAULT FALSE,  -- 来自 RECURRENCE-ID override
+    is_cancelled   BOOLEAN     NOT NULL DEFAULT FALSE,
+
+    instance_range tstzrange GENERATED ALWAYS AS
+        (tstzrange(instance_start, instance_end, '[)')) STORED
+);
+
+CREATE UNIQUE INDEX uq_calendar_occurrences
+    ON calendar_occurrences (resource_id, instance_start);
+CREATE INDEX ix_calendar_occurrences_overlap
+    ON calendar_occurrences USING GIST (collection_id, instance_range);
+```
+
+用 `tstzrange` + GiST 索引，日期范围查询（CalDAV `time-range`、Web UI 月视图）
+直接写成区间相交 `instance_range && tstzrange(:start, :end)`，比 `start/end` 双列比较更准也更快
+（正确处理零长度事件与跨月事件）。
+
+## 5. 联系人投影
+
+```sql
+CREATE TABLE contact_index (
+    resource_id     BIGINT PRIMARY KEY REFERENCES dav_resources(id) ON DELETE CASCADE,
+    collection_id   BIGINT      NOT NULL REFERENCES dav_collections(id),
+
+    display_name    TEXT,
+    sort_name       TEXT,
+    family_name     TEXT,
+    given_name      TEXT,
+    additional_name TEXT,
+    name_prefix     TEXT,
+    name_suffix     TEXT,
+    nickname        TEXT,
+
+    organization    TEXT,
+    job_title       TEXT,
+    notes           TEXT,
+
+    has_photo       BOOLEAN     NOT NULL DEFAULT FALSE,
+    photo_hash      TEXT,
+
+    -- 低频自定义字段：{"github": "...", "school": "..."}
+    custom_fields   JSONB       NOT NULL DEFAULT '{}',
+
+    search_vector   tsvector GENERATED ALWAYS AS (
+        setweight(to_tsvector('simple', coalesce(display_name, '')), 'A') ||
+        setweight(to_tsvector('simple', coalesce(organization, '')), 'B') ||
+        setweight(to_tsvector('simple', coalesce(nickname, '')),     'B') ||
+        setweight(to_tsvector('simple', coalesce(notes, '')),        'C')
+    ) STORED
+);
+
+CREATE INDEX ix_contact_index_search ON contact_index USING GIN (search_vector);
+CREATE INDEX ix_contact_index_name   ON contact_index USING GIN (display_name gin_trgm_ops);
+CREATE INDEX ix_contact_index_custom ON contact_index USING GIN (custom_fields jsonb_path_ops);
+CREATE INDEX ix_contact_index_sort   ON contact_index (collection_id, sort_name);
+```
+
+高频多值字段结构化，低频字段进 JSONB —— 这正是根 README 第十二节要求的
+"少量固定基础字段 + 任意自定义字段"。
+
+```sql
+CREATE TABLE contact_emails (
+    id           BIGSERIAL PRIMARY KEY,
+    resource_id  BIGINT   NOT NULL REFERENCES dav_resources(id) ON DELETE CASCADE,
+    value        TEXT     NOT NULL,
+    label        TEXT,                       -- home / work / 自定义
+    is_preferred BOOLEAN  NOT NULL DEFAULT FALSE,
+    position     SMALLINT NOT NULL DEFAULT 0
+);
+CREATE INDEX ix_contact_emails_value ON contact_emails (lower(value));
+
+CREATE TABLE contact_phones (
+    id            BIGSERIAL PRIMARY KEY,
+    resource_id   BIGINT   NOT NULL REFERENCES dav_resources(id) ON DELETE CASCADE,
+    value         TEXT     NOT NULL,
+    value_digits  TEXT     NOT NULL,         -- 仅数字，供"后 8 位"模糊匹配
+    label         TEXT,
+    is_preferred  BOOLEAN  NOT NULL DEFAULT FALSE,
+    position      SMALLINT NOT NULL DEFAULT 0
+);
+CREATE INDEX ix_contact_phones_digits ON contact_phones USING GIN (value_digits gin_trgm_ops);
+
+CREATE TABLE contact_addresses (
+    id          BIGSERIAL PRIMARY KEY,
+    resource_id BIGINT   NOT NULL REFERENCES dav_resources(id) ON DELETE CASCADE,
+    label       TEXT,
+    street      TEXT, locality TEXT, region TEXT,
+    postal_code TEXT, country  TEXT,
+    formatted   TEXT,
+    position    SMALLINT NOT NULL DEFAULT 0
+);
+
+-- 生日 / 纪念日 / 自定义日期。vCard 允许省略年份（--MMDD），故拆列存储
+CREATE TABLE contact_dates (
+    id          BIGSERIAL PRIMARY KEY,
+    resource_id BIGINT   NOT NULL REFERENCES dav_resources(id) ON DELETE CASCADE,
+    kind        TEXT     NOT NULL,           -- birthday | anniversary | custom
+    label       TEXT,
+    year        SMALLINT,                    -- NULL = 未提供年份
+    month       SMALLINT NOT NULL,
+    day         SMALLINT NOT NULL,
+    position    SMALLINT NOT NULL DEFAULT 0
+);
+CREATE INDEX ix_contact_dates_md ON contact_dates (month, day);
+```
+
+`(month, day)` 索引让"未来 30 天有哪些生日"成为一次索引扫描，不需要按年份逐条计算。
+
+## 6. 标签
+
+标签的权威存储是 iCalendar / vCard 的 `CATEGORIES`；下面两张表是可重建的索引。
+
+```sql
+CREATE TABLE tags (
+    id           BIGSERIAL PRIMARY KEY,
+    user_id      BIGINT      NOT NULL REFERENCES users(id),
+    name         TEXT        NOT NULL,       -- 归一化：小写、去空格
+    display_name TEXT        NOT NULL,       -- 首次出现时的原始写法
+    color        TEXT,
+    created_at   TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE UNIQUE INDEX uq_tags_name ON tags (user_id, name);
+
+CREATE TABLE resource_tags (
+    resource_id BIGINT NOT NULL REFERENCES dav_resources(id) ON DELETE CASCADE,
+    tag_id      BIGINT NOT NULL REFERENCES tags(id) ON DELETE CASCADE,
+    PRIMARY KEY (resource_id, tag_id)
+);
+CREATE INDEX ix_resource_tags_tag ON resource_tags (tag_id, resource_id);
+```
+
+多标签 AND / OR / 排除三种语义分别落到：`HAVING count(*) = n` / `IN` / `NOT EXISTS`。
+
+## 7. 历史版本
+
+```sql
+CREATE TABLE resource_versions (
+    id            BIGSERIAL PRIMARY KEY,
+    resource_id   BIGINT      NOT NULL REFERENCES dav_resources(id) ON DELETE CASCADE,
+    version_no    INTEGER     NOT NULL,
+
+    raw_data      TEXT,                      -- DELETE 时为 NULL
+    etag          TEXT,
+    content_hash  TEXT,
+
+    change_type   TEXT        NOT NULL,      -- create | update | delete | restore
+    actor_type    TEXT        NOT NULL,      -- user | system | agent | external
+    actor_id      BIGINT,
+    source        TEXT        NOT NULL,      -- dav | compat | rest | mcp | sync | job | import
+    client_info   TEXT,                      -- User-Agent 摘要
+    restored_from INTEGER,                   -- restore 时指向被恢复的 version_no
+
+    created_at    TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE UNIQUE INDEX uq_resource_versions ON resource_versions (resource_id, version_no);
+CREATE INDEX ix_resource_versions_time ON resource_versions (created_at DESC);
+```
+
+回滚**生成新版本**，不修改历史行：`restore` 会写入一条 `change_type = 'restore'` 的新版本，
+`raw_data` 是被恢复的内容，`restored_from` 记录来源版本号。历史永远只追加。
+
+`source` 列使得根 README 里那个场景可以直接查出来：
+
+```text
+10:32  Web UI 修改     source = rest
+10:48  iPad 修改       source = dav,   client_info = "iOS/18 dataaccessd"
+11:05  Hermes 修改     source = mcp
+```
+
+## 8. 同步日志
+
+```sql
+CREATE TABLE collection_changes (
+    id            BIGSERIAL PRIMARY KEY,
+    collection_id BIGINT      NOT NULL REFERENCES dav_collections(id) ON DELETE CASCADE,
+    seq           BIGINT      NOT NULL,      -- 来自 dav_collections.sync_seq，无空洞
+    resource_id   BIGINT,
+    href          TEXT        NOT NULL,
+    change_type   TEXT        NOT NULL,      -- create | update | delete
+    etag          TEXT,
+    changed_at    TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE UNIQUE INDEX uq_collection_changes_seq ON collection_changes (collection_id, seq);
+CREATE INDEX ix_collection_changes_scan ON collection_changes (collection_id, seq DESC);
+```
+
+`seq` 必须来自 `UPDATE dav_collections SET sync_seq = sync_seq + 1 ... RETURNING sync_seq`
+（在写入事务内），而不是数据库 sequence —— sequence 在事务回滚时会留下空洞，
+客户端会因此错误判断"我已经拿到最新了"。
+
+## 9. 外部同步
+
+```sql
+CREATE TABLE external_sources (
+    id                    BIGSERIAL PRIMARY KEY,
+    user_id               BIGINT      NOT NULL REFERENCES users(id),
+    name                  TEXT        NOT NULL,
+    kind                  TEXT        NOT NULL,   -- caldav | carddav
+    base_url              TEXT        NOT NULL,
+    username              TEXT,
+    encrypted_credentials BYTEA,                  -- 用 APP_SECRET 派生密钥加密
+
+    sync_interval_seconds INTEGER     NOT NULL DEFAULT 3600,
+    enabled               BOOLEAN     NOT NULL DEFAULT TRUE,
+
+    last_sync_at          TIMESTAMPTZ,
+    last_success_at       TIMESTAMPTZ,
+    last_error            TEXT,
+    consecutive_failures  INTEGER     NOT NULL DEFAULT 0,
+
+    created_at            TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at            TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    deleted_at            TIMESTAMPTZ
+);
+
+CREATE TABLE external_collections (
+    id                  BIGSERIAL PRIMARY KEY,
+    source_id           BIGINT  NOT NULL REFERENCES external_sources(id) ON DELETE CASCADE,
+    remote_href         TEXT    NOT NULL,
+    remote_display_name TEXT,
+    remote_sync_token   TEXT,                    -- 远端支持 RFC 6578 时使用
+    remote_ctag         TEXT,                    -- fallback：变化检测
+    local_collection_id BIGINT  REFERENCES dav_collections(id),
+    enabled             BOOLEAN NOT NULL DEFAULT TRUE,
+    last_sync_at        TIMESTAMPTZ,
+    last_error          TEXT
+);
+CREATE UNIQUE INDEX uq_external_collections ON external_collections (source_id, remote_href);
+```
+
+## 10. 审计
+
+```sql
+CREATE TABLE audit_log (
+    id          BIGSERIAL PRIMARY KEY,
+    user_id     BIGINT,
+    actor_type  TEXT        NOT NULL,
+    action      TEXT        NOT NULL,        -- login.failed / resource.delete / …
+    target_type TEXT,
+    target_id   BIGINT,
+    source      TEXT,
+    ip          INET,
+    user_agent  TEXT,
+    detail      JSONB       NOT NULL DEFAULT '{}',
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX ix_audit_log_time ON audit_log (created_at DESC);
+CREATE INDEX ix_audit_log_user ON audit_log (user_id, created_at DESC);
+```
+
+## 11. 需要的 PostgreSQL 扩展
+
+```sql
+CREATE EXTENSION IF NOT EXISTS pg_trgm;    -- 模糊匹配、中文子串搜索
+CREATE EXTENSION IF NOT EXISTS btree_gin;  -- GIN 复合索引中混用标量列
+```
+
+`pgcrypto` 不需要：哈希在应用层用 argon2 与 hashlib 完成，外部凭证加密同样在应用层，
+这样密钥不进数据库。
+
+## 12. 迁移约定
+
+- 每个迁移只做一件事，文件名 `NNNN_简短描述.py`，序号连续。
+- 所有 DDL 必须写在 Alembic 迁移里，**禁止**用 `create_all()` 建表（包括测试）。
+- 新增非空列必须分三步：加可空列 → 回填 → 加约束，避免锁表。
+- 生产索引用 `CREATE INDEX CONCURRENTLY`（Alembic 中需 `autocommit_block()`）。
+- 每个迁移都要能 `downgrade`；无法回退的（如删列）必须在 docstring 里写明原因。
+- 投影表的迁移若改变解析规则，必须同时提供 `meridian reindex` 的调用说明。
+
+## 13. 保留策略
+
+| 表 | 策略 | 理由 |
+|---|---|---|
+| `resource_versions` | 永久保留（个人数据量不大）；可选按资源保留最近 N 个 + 全部 delete 记录 | 这是"能回滚"的核心资产 |
+| `collection_changes` | 保留最近 90 天；清理后把 collection 的 `min_valid_seq` 抬高，旧 token 返回 `403 valid-sync-token` 迫使客户端全量重同步 | 无限增长没有意义 |
+| `dav_resources` tombstone | 保留 90 天后物理删除（连带历史） | 与同步日志窗口保持一致，否则会出现"有历史没日志"的空档 |
+| `audit_log` | 保留 180 天 | 安全审计 |
+
+清理由 `jobs/tasks/cleanup.py` 执行，窗口长度通过环境变量配置。

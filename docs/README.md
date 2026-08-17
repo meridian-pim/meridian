@@ -1,0 +1,40 @@
+# Meridian 文档索引
+
+Meridian 是一套自托管的个人信息管理服务器（Personal Information Server），以**日历、待办、联系人**为核心，
+对外同时提供 CalDAV / CardDAV / REST / MCP / Web UI 五种入口。
+
+顶层设计目标与产品定义见仓库根目录的 [`README.md`](../README.md)。本目录是把根 README 的设计意图
+落到**可执行工程**上的一组文档。
+
+## 阅读顺序
+
+| 文档 | 内容 | 什么时候看 |
+|---|---|---|
+| [01-architecture.md](01-architecture.md) | 分层架构、依赖方向、统一写入管线 | 动手写第一行代码之前 |
+| [02-project-structure.md](02-project-structure.md) | 目录结构与每个包的职责边界 | 不确定新代码该放哪里时 |
+| [03-data-model.md](03-data-model.md) | 数据库表设计、索引、迁移约定 | 写模型或迁移之前 |
+| [04-url-namespace.md](04-url-namespace.md) | URL 命名空间与路由划分 | 新增任何对外端点之前 |
+| [05-core-mechanisms.md](05-core-mechanisms.md) | ETag / sync-token / 时间模型 / 重复日程 / 历史版本 | 实现 DAV 与领域层时 |
+| [06-conventions.md](06-conventions.md) | 编码规范、测试分层、Git 与提交约定 | 一次，然后当参考 |
+| [07-development-setup.md](07-development-setup.md) | 本地开发环境、常用命令 | 第一次配环境时 |
+| [08-roadmap.md](08-roadmap.md) | 12 个阶段的总览、里程碑与依赖关系 | 规划与排期 |
+| [plan/](plan/) | 每个阶段拆到可勾选的任务清单 + 验收标准 | 每天干活时 |
+| [adr/](adr/) | 架构决策记录（Architecture Decision Record） | 想推翻某个既有决定时 |
+
+## 项目状态
+
+当前处于 **Phase 0（架构与数据模型）**。
+
+进度总览见 [08-roadmap.md](08-roadmap.md)，逐项任务见 [plan/phase-00-foundation.md](plan/phase-00-foundation.md)。
+
+## 三条不可妥协的原则
+
+这三条在根 README 中已经确立，此处重申，因为它们会在几乎每一个实现决策里被引用：
+
+1. **原始协议数据是最终事实来源。** 数据库里的 `raw_ical` / `raw_vcard` 是权威数据，
+   所有结构化列都只是**投影（projection）**，可以随时从原始数据重建。
+   服务器永远不因为"不认识某个字段"而丢弃它。
+2. **单一 Domain Layer。** CalDAV、CardDAV、REST、MCP、Web UI、外部同步六个入口
+   共用同一套领域服务，不允许任何入口绕过领域层直接写 SQL。
+3. **标准协议优先。** 与 RFC 冲突时改我们的实现，不改协议；只在明确的
+   Client Profile 里为特定客户端做让步。

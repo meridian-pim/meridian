@@ -1,0 +1,218 @@
+# 04 · URL 命名空间
+
+URL 布局必须在 Phase 0 一次定好。DAV 客户端会把发现到的 URL 长期缓存，
+上线后改动路径等于让所有客户端重新配置账户。
+
+## 1. 全局分区
+
+```text
+/                          → 302 /app/
+/.well-known/caldav        → 301 /dav/                    (RFC 6764)
+/.well-known/carddav       → 301 /dav/
+/health                    → 存活探针，无需认证
+/ready                     → 就绪探针（含数据库连通性）
+/version                   → 版本信息
+
+/dav/                      → Full DAV      ← 主要目标客户端
+/compat/                   → Compat DAV    ← 能力较弱的客户端
+/api/v1/                   → REST API      ← Web UI 共用
+/mcp                       → MCP endpoint  ← Hermes 等 Agent
+/app/                      → 用户 Web UI (SPA)
+/admin/                    → 管理 Web UI (SPA)
+/widget/                   → 小窗口 Widget (SPA)
+/assets/                   → Vue 构建产物静态资源
+```
+
+`/.well-known/*` 用 **301** 而不是 302：部分客户端只在 301 时才更新缓存的 base URL。
+必须支持 `PROPFIND` 方法本身被重定向 —— Apple 客户端会直接对 `/.well-known/caldav`
+发 `PROPFIND`，因此重定向要对所有 HTTP 方法生效，不只是 GET。
+
+## 2. DAV 命名空间
+
+`/dav/` 与 `/compat/` 结构完全相同，只是投影策略不同。以下用 `{root}` 代表两者之一。
+
+```text
+{root}/                                         DAV 根，PROPFIND 返回 current-user-principal
+│
+├── principals/
+│   └── {user}/                                 principal 资源
+│                                               ├─ calendar-home-set     → {root}/calendars/{user}/
+│                                               ├─ addressbook-home-set  → {root}/addressbooks/{user}/
+│                                               └─ calendar-user-address-set
+│
+├── calendars/
+│   └── {user}/                                 calendar-home-set
+│       ├── {collection-slug}/                  calendar collection
+│       │   ├── {resource}.ics                  单个 VEVENT / VTODO 资源
+│       │   └── ...
+│       ├── inbox/                              预留（Scheduling，第一版返回空集合）
+│       └── outbox/                             预留
+│
+└── addressbooks/
+    └── {user}/                                 addressbook-home-set
+        └── {collection-slug}/
+            ├── {resource}.vcf
+            └── ...
+```
+
+具体例子：
+
+```text
+/dav/principals/loong/
+/dav/calendars/loong/calendar/                  默认主日历（可写）
+/dav/calendars/loong/calendar/8f2c1a90.ics
+/dav/calendars/loong/important-dates/           系统生成，只读
+/dav/calendars/loong/external-school/           外部镜像，只读
+/dav/addressbooks/loong/contacts/
+/dav/addressbooks/loong/contacts/3d7b52e1.vcf
+```
+
+### 各层支持的方法
+
+| 路径 | 方法 |
+|---|---|
+| `{root}/` | `OPTIONS` `PROPFIND` |
+| `{root}/principals/{user}/` | `OPTIONS` `PROPFIND` `REPORT`(principal-search 可选) |
+| `{root}/calendars/{user}/` | `OPTIONS` `PROPFIND` `MKCALENDAR`(子集合) |
+| `{root}/calendars/{user}/{slug}/` | `OPTIONS` `PROPFIND` `PROPPATCH` `REPORT` `MKCALENDAR` `DELETE` |
+| `{root}/calendars/{user}/{slug}/{res}.ics` | `OPTIONS` `GET` `HEAD` `PUT` `DELETE` `PROPFIND` |
+| `{root}/addressbooks/...` | 同上，`MKCOL` 替代 `MKCALENDAR` |
+
+`REPORT` 支持的报告类型：`calendar-query`、`calendar-multiget`、`sync-collection`、
+`addressbook-query`、`addressbook-multiget`、`free-busy-query`（可选）。
+
+### 租户绑定（硬性不变量）
+
+路径里的 `{user}` 必须等于**当前认证主体**，REST/MCP 的 `{id}` 查找必须带
+`user_id` 过滤。DAV 只验证 `dav_credentials` 有效是不够的：凭据属于用户 A
+时，访问 `/dav/calendars/B/` 必须 403。单用户部署可以暂时只有一个 principal，
+但适配层从第一天就要按这条写，不能等 Phase 5 的共享/ACL 再补。
+
+### 资源 href 规则
+
+- 文件名由服务器生成还是客户端指定？**客户端指定优先**。CalDAV 客户端 `PUT` 到
+  自己选的 URL，服务器必须接受，不能改写。
+- 服务器自己创建资源（REST / MCP / 派生）时，href = `{uuid4-hex-前16位}.ics`。
+- href 大小写敏感，按字节比较。
+- URL 中的 `%` 编码在路由层解码一次，存储的是解码后的文件名。
+
+## 3. REST API
+
+```text
+/api/v1/auth/login              POST    登录，签发会话 cookie
+/api/v1/auth/logout             POST
+/api/v1/auth/me                 GET     当前用户
+
+/api/v1/calendars               GET POST
+/api/v1/calendars/{id}          GET PATCH DELETE
+/api/v1/events                  GET POST            列表支持 start/end/tags/q/calendars
+/api/v1/events/{id}             GET PATCH DELETE
+/api/v1/events/{id}/occurrences GET
+/api/v1/tasks                   GET POST
+/api/v1/tasks/{id}              GET PATCH DELETE
+/api/v1/tasks/{id}/complete     POST
+
+/api/v1/addressbooks            GET POST
+/api/v1/contacts                GET POST
+/api/v1/contacts/{id}           GET PATCH DELETE
+/api/v1/contacts/{id}/photo     GET PUT DELETE
+
+/api/v1/tags                    GET
+/api/v1/tags/{name}             PATCH DELETE        改色 / 重命名 / 删除
+/api/v1/search                  GET                 跨 event / task / contact
+/api/v1/important-dates         GET                 即将到来的生日与纪念日
+
+/api/v1/history/{type}/{id}                 GET     版本列表
+/api/v1/history/{type}/{id}/{version}       GET     单个版本内容
+/api/v1/history/{type}/{id}/{version}/restore POST  回滚
+
+/api/v1/trash                   GET                 回收站
+/api/v1/trash/{type}/{id}/restore POST
+
+/api/v1/external-sources        GET POST
+/api/v1/external-sources/{id}   GET PATCH DELETE
+/api/v1/external-sources/{id}/sync        POST      手动触发
+/api/v1/external-sources/{id}/collections GET
+
+/api/v1/import                  POST                上传 .ics / .vcf
+/api/v1/export/calendars/{id}   GET                 导出 ICS
+/api/v1/export/addressbooks/{id} GET                导出 VCF
+
+/api/v1/admin/system            GET
+/api/v1/admin/users             GET POST
+/api/v1/admin/users/{id}        GET PATCH DELETE
+/api/v1/admin/dav-credentials   GET POST
+/api/v1/admin/jobs              GET
+/api/v1/admin/dav-log           GET                 Debug，可关闭
+```
+
+约定：
+
+- 路径用复数、kebab-case。
+- `{id}` 对内是 `dav_resources.id`；同时接受 `uid:` 前缀按 UID 查找，方便 MCP 与脚本。
+- 列表统一游标分页：`?limit=&cursor=`，响应含 `next_cursor`。
+- 写操作统一支持 `If-Match`（值为资源 ETag），Web UI 借此获得与 DAV 同一套并发控制。
+- 错误体统一：`{"error": {"code": "precondition_failed", "message": "...", "detail": {...}}}`。
+- 版本前缀 `/api/v1` 固定；不兼容变更走 `/api/v2`，不在 v1 里悄悄改语义。
+
+## 4. MCP
+
+```text
+/mcp        Streamable HTTP transport（POST + SSE）
+```
+
+- 单一端点，鉴权用 `Authorization: Bearer <MCP_SECRET>`（或独立 token 表，Phase 7 决定）。
+- `MCP_ENABLED=false` 时该路由完全不注册，不是返回 403。
+- 不允许公网匿名访问；建议只绑内网或经反向代理加 IP 白名单。
+
+工具命名 `<域>_<动作>`，完整列表见根 README 第二十二节。
+
+## 5. 前端 SPA 路由
+
+三个布局各自独立挂载，服务端对每个前缀做 SPA fallback（未匹配的子路径返回对应 `index.html`）。
+
+```text
+/app/                     今日总览
+/app/calendar             月 / 周 / 日 / Agenda（视图与日期走 query string）
+/app/tasks                Today / Upcoming / All / Completed
+/app/contacts             列表 + 详情（详情用 /app/contacts/{id}）
+/app/search               全局搜索结果
+/app/trash                回收站
+/app/settings
+
+/admin/                   系统状态
+/admin/users
+/admin/dav
+/admin/external-sync
+/admin/history
+/admin/jobs
+/admin/debug
+
+/widget/                  今日日程 + 待办 + 即将到来的生日
+```
+
+Widget 需要能被 iframe 嵌入，因此它的响应头与 `/app` 不同：
+`X-Frame-Options` 不设置，改用 `Content-Security-Policy: frame-ancestors`，
+允许来源由 `WIDGET_FRAME_ANCESTORS` 环境变量配置。
+
+## 6. 路由实现注意事项
+
+1. **非标准 HTTP 方法。** `PROPFIND` / `PROPPATCH` / `REPORT` / `MKCALENDAR` / `MKCOL` /
+   `COPY` / `MOVE` 不在 FastAPI 的 `@app.get` 之列，需要用
+   `APIRouter.add_api_route(..., methods=["PROPFIND"])` 或自定义 `APIRoute`。
+   Phase 1 的第一件事就是把这套注册机制封装到 `dav/methods.py`。
+
+2. **末尾斜杠语义是强制的。** 集合 URL 必须以 `/` 结尾，资源 URL 必须不以 `/` 结尾。
+   访问集合时漏了斜杠要 301 到带斜杠版本。Starlette 默认的 `redirect_slashes`
+   行为需要显式核对，不能想当然。
+
+3. **`Depth` 头。** `PROPFIND` 必须正确处理 `Depth: 0` / `1` / `infinity`；
+   对 `infinity` 可以返回 `403` + `DAV:propfind-finite-depth`，这是被允许的。
+
+4. **`OPTIONS` 的 `DAV` 头。** 必须在集合与资源上都返回，内容至少包含
+   `1, 2, 3, calendar-access, addressbook, extended-mkcol`。
+   Apple 客户端依赖这个头判断服务器能力，缺了就直接不认。
+
+5. **认证域分离。** `/dav/` 与 `/compat/` 用 HTTP Basic（校验 `dav_credentials`），
+   `/api/v1/` 用会话 cookie，`/mcp` 用 Bearer token。三套认证互不复用，
+   避免 CSRF 从一个入口跨到另一个。

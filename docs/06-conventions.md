@@ -1,0 +1,92 @@
+# 06 · 开发约定
+
+## 1. Python 代码
+
+- Python 3.13，全异步。同步阻塞调用（文件 IO、`requests`、CPU 密集解析）
+  必须用 `asyncio.to_thread` 包起来，不允许直接在事件循环里跑。
+- 全量类型标注，mypy `strict` 必须通过。第三方库缺 stub 的在 `pyproject.toml`
+  的 `[[tool.mypy.overrides]]` 里单独放行，不用 `# type: ignore` 散落各处。
+- 绝对导入，ruff 已禁用相对导入。
+- 禁止 `print`（ruff `T20`）；日志一律走 `structlog`。
+- 禁止裸 `datetime.now()`（ruff `DTZ`）；用 `core/clock.py`。
+- 异常：领域层抛 `core/errors.py` 中的领域异常，由各 adapter 翻译成
+  HTTP 状态码 / DAV 错误 XML / MCP 错误。领域层不许 `raise HTTPException`。
+- 每个 `domain/*/service.py` 的公开方法都要写 docstring，说明**事务边界**与
+  **会触发哪些副作用**（历史、同步日志、派生任务）。
+
+### 数据库访问
+
+- 一个 HTTP 请求 = 一个 session = 一个事务。session 由 `api/deps.py`
+  或 `dav` 的等价依赖提供。
+- Service 方法接收 session，不自己创建。事务的 commit 由最外层的依赖完成，
+  service 内部只用 `flush()` 与嵌套 `begin_nested()`。
+- 禁止在 service 里做 N+1 查询；跨表加载用 `selectinload`。
+- 禁止 `sessionmaker(expire_on_commit=True)` 默认行为带来的隐式刷新，
+  统一设 `expire_on_commit=False`。
+
+## 2. 测试
+
+| 层 | marker | 依赖 | 目标 |
+|---|---|---|---|
+| `tests/unit` | `unit` | 无 | formats 解析、时间模型、recurrence、merge、etag、tag 语法 |
+| `tests/integration` | `integration` | PostgreSQL | 写入管线不变量、repository、REST、MCP、外部同步 |
+| `tests/dav` | `dav` | PostgreSQL | 协议一致性，按 RFC 条款组织 |
+
+规则：
+
+- **Phase 0–2 期间，测试先行。** 根 README 明确要求"此阶段优先完成单元测试，
+  不急于开发 UI"。DAV 的正确性无法靠手点验证。
+- 每个真机上发现的兼容问题，必须在 `tests/fixtures/` 留一份抓包样本 +
+  一个回归测试，然后才允许修代码。
+- 集成测试用真实 PostgreSQL（`docker-compose.dev.yml` 提供），
+  **不用** SQLite 替身 —— 我们重度依赖 `tsvector`、`tstzrange`、`JSONB`、
+  部分唯一索引，SQLite 上通过的测试没有意义。
+- 每个测试在独立事务里跑并在结束时回滚，schema 由 Alembic 迁移建立一次。
+- 关键不变量必须有专门的测试：
+  - `reindex` 幂等（重建投影前后完全一致）；
+  - `collection_changes.seq` 无空洞且严格递增；
+  - 相同内容重复 PUT 不产生新版本、不推高 sync_seq；
+  - Compat 合并不丢失任何未暴露字段；
+  - 全天事件往返 `PUT` → `GET` 后字节等价。
+
+## 3. 提交与分支
+
+- 分支：`main` 保持可运行。功能分支 `feat/<phase>-<简述>`，如 `feat/p1-propfind`。
+- 提交信息用 Conventional Commits：
+
+```text
+feat(caldav): implement sync-collection REPORT
+fix(ical): keep exclusive DTEND semantics for all-day events
+docs(plan): split phase 2 into checkable tasks
+chore(deps): bump icalendar to 7.2.2
+test(dav): add iOS 18 PROPFIND regression fixture
+```
+
+- scope 用模块名：`caldav` `carddav` `webdav` `ical` `vcard` `domain` `rest` `mcp`
+  `sync` `web` `db` `deps` `plan`。
+- 每个阶段完成时更新 `docs/08-roadmap.md` 的状态表和对应 `plan/phase-XX` 的勾选框。
+- 推翻既有设计决策时，在 `docs/adr/` 新增一条 ADR，不要直接改旧文档正文
+  —— 要留下"为什么改"的痕迹。
+
+## 4. 前端
+
+- Vue 3 `<script setup lang="ts">`，Composition API，不用 Options API。
+- Pinia store 一个领域一个文件，命名 `use<名>Store`。
+- 所有服务端交互经 `src/api/`，组件里不出现 `fetch` / `axios`。
+- REST 的 TypeScript 类型从后端 OpenAPI 生成，不手写。
+- Tailwind 优先；只有真正复用的样式才抽成组件，不预先造设计系统。
+- `/widget` 的组件不允许 import `/app` 的组件 —— 它必须能独立瘦身。
+
+## 5. 配置
+
+- 全部配置来自环境变量，经 `core/config.py` 的 `Settings` 强类型加载。
+- 新增配置项必须同时更新 `.env.example` 并写注释说明默认值与影响。
+- 代码里不允许出现除 `Settings` 之外的 `os.environ` 读取。
+- 密钥不进镜像、不进仓库；`APP_SECRET` 缺失时应用应拒绝启动而不是用默认值。
+
+## 6. 文档
+
+- `README.md`（根目录）是需求与设计总纲，**不随实现改动**。
+  实现与设计不一致时，先判断是实现错了还是设计需要修订；后者走 ADR。
+- `docs/01`–`07` 是工程约定，随实现演进但要保持准确。
+- `docs/plan/` 是干活清单，任务完成就勾掉，不要事后重写历史。
