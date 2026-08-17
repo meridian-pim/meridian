@@ -24,11 +24,12 @@ Meridian 是一套自托管的个人信息管理服务器（Personal Information
 
 ## 项目状态
 
-当前处于 **Phase 1.1–1.5 已完成**（WebDAV + CalDAV Core），1.6 真机联调待人工执行。下一步是 Phase 2（CalDAV 完整同步能力）。
+当前处于 **Phase 2 代码已完成**（CalDAV 完整同步：sync-collection、calendar-query、Compat DAV、jobs）。
+2.8 观察一周与 Phase 1.6 真机联调仍待人工。下一步是 Phase 3（CardDAV）或把日历迁过来自用。
 
 Phase 8 的 Vue 脚手架（`/app` `/admin` `/widget` 三布局与 REST 客户端底座）已提前落地，业务页面仍是占位。
 
-进度总览见 [08-roadmap.md](08-roadmap.md)，Phase 1 任务见 [plan/phase-01-caldav-core.md](plan/phase-01-caldav-core.md)。
+进度总览见 [08-roadmap.md](08-roadmap.md)，Phase 2 任务见 [plan/phase-02-caldav-sync.md](plan/phase-02-caldav-sync.md)。
 
 ## 三条不可妥协的原则
 
