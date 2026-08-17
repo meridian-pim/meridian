@@ -15,76 +15,78 @@ Phase 0 全部完成。
 
 ### 1.1 DAV 基础设施
 
-- [ ] `dav/methods.py`：注册非标准 HTTP 方法
+- [x] `dav/methods.py`：注册非标准 HTTP 方法
       （`PROPFIND` / `PROPPATCH` / `REPORT` / `MKCALENDAR` / `MKCOL` / `COPY` / `MOVE`）
-- [ ] `dav/webdav/xml.py`：命名空间注册表
+- [x] `dav/webdav/xml.py`：命名空间注册表
       （`DAV:`、`urn:ietf:params:xml:ns:caldav`、`http://apple.com/ns/ical/`、
       `http://calendarserver.org/ns/`）+ lxml 构造与解析辅助
-- [ ] `dav/webdav/multistatus.py`：`207 Multi-Status` 构造器，正确分组 `200`/`404` propstat
-- [ ] `dav/webdav/props.py`：属性注册表 —— 每个属性登记
+- [x] `dav/webdav/multistatus.py`：`207 Multi-Status` 构造器，正确分组 `200`/`404` propstat
+- [x] `dav/webdav/props.py`：属性注册表 —— 每个属性登记
       名称、适用资源类型、是否可写、取值函数
-- [ ] `dav/webdav/depth.py`：`Depth` 头解析；`infinity` 返回
+- [x] `dav/webdav/depth.py`：`Depth` 头解析；`infinity` 返回
       `403 + DAV:propfind-finite-depth`
-- [ ] `dav/errors.py`：领域异常 → DAV 状态码 + 错误 XML
-- [ ] `dav/auth.py`：HTTP Basic 校验 `dav_credentials`；
+- [x] `dav/errors.py`：领域异常 → DAV 状态码 + 错误 XML
+- [x] `dav/auth.py`：HTTP Basic 校验 `dav_credentials`；
       失败计数与限流；成功时更新 `last_used_at` / `last_user_agent`
-- [ ] 中间件：记录方法、路径、`Depth`、`User-Agent`、状态码、耗时到结构化日志
+- [x] 中间件：记录方法、路径、`Depth`、`User-Agent`、状态码、耗时到结构化日志
 
 ### 1.2 服务发现
 
-- [ ] `/.well-known/caldav` 与 `/.well-known/carddav` → **301** `/dav/`，
+- [x] `/.well-known/caldav` 与 `/.well-known/carddav` → **301** `/dav/`，
       **对所有 HTTP 方法生效**（Apple 会直接 PROPFIND 它）
-- [ ] `OPTIONS` 在根、集合、资源上都返回
+- [x] `OPTIONS` 在根、集合、资源上都返回
       `DAV: 1, 2, 3, calendar-access, extended-mkcol` 与完整 `Allow`
-- [ ] `PROPFIND /dav/` → `current-user-principal`、`principal-URL`、`resourcetype`
-- [ ] `PROPFIND /dav/principals/{user}/` → `calendar-home-set`、
+- [x] `PROPFIND /dav/` → `current-user-principal`、`principal-URL`、`resourcetype`
+- [x] `PROPFIND /dav/principals/{user}/` → `calendar-home-set`、
       `addressbook-home-set`、`calendar-user-address-set`、`displayname`、
       `principal-URL`、`supported-report-set`
-- [ ] `PROPFIND /dav/calendars/{user}/` `Depth: 1` → 列出所有 calendar collection
-- [ ] 完整发现链路的端到端测试：`/.well-known/caldav` → principal → home-set → collections
+- [x] `PROPFIND /dav/calendars/{user}/` `Depth: 1` → 列出所有 calendar collection
+- [x] 完整发现链路的端到端测试：`/.well-known/caldav` → principal → home-set → collections
 
 ### 1.3 集合属性
 
-- [ ] `PROPFIND` 集合返回：`resourcetype`（`collection` + `calendar`）、
+- [x] `PROPFIND` 集合返回：`resourcetype`（`collection` + `calendar`）、
       `displayname`、`calendar-description`、`supported-calendar-component-set`、
       `supported-calendar-data`、`getctag`、`sync-token`（值先给当前 seq）、
       `current-user-privilege-set`、`owner`、`calendar-color`、`calendar-order`、
       `max-resource-size`
-- [ ] 只读集合（`external` / `generated`）的 `current-user-privilege-set`
+- [x] 只读集合（`external` / `generated`）的 `current-user-privilege-set`
       只含 `read` 类权限
-- [ ] `PROPPATCH`：`displayname` / `calendar-description` / `calendar-color` /
+- [x] `PROPPATCH`：`displayname` / `calendar-description` / `calendar-color` /
       `calendar-order` 可写；其它属性返回 `403 cannot-modify-protected-property`
-- [ ] `MKCALENDAR`（含 `extended-mkcol` 形式）创建集合；重复创建 → `405`
-- [ ] `DELETE` 集合 → 软删除集合及其全部资源，逐条写同步日志
+- [x] `MKCALENDAR`（含 `extended-mkcol` 形式）创建集合；重复创建 → `405`
+- [x] `DELETE` 集合 → 软删除集合及其全部资源，逐条写同步日志
 
 ### 1.4 资源读写
 
-- [ ] `GET {res}.ics` → 返回 `raw_data`，带 `ETag` 与
+- [x] `GET {res}.ics` → 返回 `raw_data`，带 `ETag` 与
       `Content-Type: text/calendar; charset=utf-8; component=VEVENT`
-- [ ] `HEAD` 与 `GET` 头部一致
-- [ ] `GET` 支持 `If-None-Match` → `304`
-- [ ] `PUT` 走 `ResourceService.put()`，
+- [x] `HEAD` 与 `GET` 头部一致
+- [x] `GET` 支持 `If-None-Match` → `304`
+- [x] `PUT` 走 `ResourceService.put()`，
       正确实现 `If-Match` / `If-None-Match` 前置条件（见
       [`05-core-mechanisms.md`](../05-core-mechanisms.md) 第 1 节的表）
-- [ ] `PUT` 校验：`Content-Type`、单一 UID、组件类型在
+- [x] `PUT` 校验：`Content-Type`、单一 UID、组件类型在
       `supported-calendar-component-set` 内、大小上限 →
       `415` / `400` / `403 supported-calendar-data` / `507`
-- [ ] `PUT` 到只读集合 → `403`
-- [ ] `PUT` 响应带新 `ETag`；创建返回 `201`，更新返回 `204`
-- [ ] `DELETE` 走软删除，支持 `If-Match`
-- [ ] `PROPFIND` 资源返回 `getetag` / `getcontenttype` / `getcontentlength` /
+- [x] `PUT` 到只读集合 → `403`
+- [x] `PUT` 响应带新 `ETag`；创建返回 `201`，更新返回 `204`
+- [x] `DELETE` 走软删除，支持 `If-Match`
+- [x] `PROPFIND` 资源返回 `getetag` / `getcontenttype` / `getcontentlength` /
       `getlastmodified` / `resourcetype`（空）
-- [ ] `PROPFIND` 集合 `Depth: 1` 列出全部存活资源（tombstone 不出现）
+- [x] `PROPFIND` 集合 `Depth: 1` 列出全部存活资源（tombstone 不出现）
 
 ### 1.5 基础 REPORT
 
-- [ ] `calendar-multiget`：按 `D:href` 列表返回，缺失的 href 给 `404` propstat
-- [ ] `calendar-query` 最小可用版本：`comp-filter` VCALENDAR/VEVENT/VTODO +
+- [x] `calendar-multiget`：按 `D:href` 列表返回，缺失的 href 给 `404` propstat
+- [x] `calendar-query` 最小可用版本：`comp-filter` VCALENDAR/VEVENT/VTODO +
       `time-range`（不含重复事件展开，Phase 2 补）
-- [ ] `calendar-data` 元素支持整体返回（`expand` / 部分检索留到 Phase 2）
-- [ ] 未支持的 REPORT → `403 supported-report`
+- [x] `calendar-data` 元素支持整体返回（`expand` / 部分检索留到 Phase 2）
+- [x] 未支持的 REPORT → `403 supported-report`
 
 ### 1.6 真机联调
+
+需真机与 HTTPS，待人工执行；1.1–1.5 的代码与协议测试不阻塞于此。
 
 - [ ] HTTPS 可用（Caddy / Tailscale）
 - [ ] macOS Calendar：添加账户、看到日历、建/改/删事件、建/改/删提醒事项

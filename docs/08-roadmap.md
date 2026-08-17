@@ -7,7 +7,7 @@
 | 阶段 | 名称 | 规模 | 状态 | 计划文档 |
 |---|---|---|---|---|
 | Phase 0 | 架构与数据模型 | L | 完成 | [phase-00-foundation.md](plan/phase-00-foundation.md) |
-| Phase 1 | WebDAV + CalDAV Core | L | 未开始 | [phase-01-caldav-core.md](plan/phase-01-caldav-core.md) |
+| Phase 1 | WebDAV + CalDAV Core | L | 1.1–1.5 完成，1.6 待真机验证 | [phase-01-caldav-core.md](plan/phase-01-caldav-core.md) |
 | Phase 2 | CalDAV 完整同步能力 | XL | 未开始 | [phase-02-caldav-sync.md](plan/phase-02-caldav-sync.md) |
 | Phase 3 | CardDAV | M | 未开始 | [phase-03-carddav.md](plan/phase-03-carddav.md) |
 | Phase 4 | Important Dates | S | 未开始 | [phase-04-important-dates.md](plan/phase-04-important-dates.md) |

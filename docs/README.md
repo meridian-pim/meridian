@@ -24,9 +24,9 @@ Meridian 是一套自托管的个人信息管理服务器（Personal Information
 
 ## 项目状态
 
-当前处于 **Phase 0 已完成**，下一步是 Phase 1（WebDAV + CalDAV Core）。
+当前处于 **Phase 1.1–1.5 已完成**（WebDAV + CalDAV Core），1.6 真机联调待人工执行。下一步是 Phase 2（CalDAV 完整同步能力）。
 
-进度总览见 [08-roadmap.md](08-roadmap.md)，Phase 0 任务见 [plan/phase-00-foundation.md](plan/phase-00-foundation.md)。
+进度总览见 [08-roadmap.md](08-roadmap.md)，Phase 1 任务见 [plan/phase-01-caldav-core.md](plan/phase-01-caldav-core.md)。
 
 ## 三条不可妥协的原则
 
