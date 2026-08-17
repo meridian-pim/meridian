@@ -10,6 +10,9 @@ from starlette.responses import Response
 from meridian.core.errors import InvalidPayloadError, NotFoundError
 from meridian.core.hashing import parse_etag_list
 from meridian.core.ids import is_valid_href
+from meridian.dav.compat.profiles import match_profile
+from meridian.dav.compat.projection import project_calendar
+from meridian.dav.deps import dav_compat_of, dav_root_of
 from meridian.dav.methods import parse_xml_body
 from meridian.dav.paths import collection_path, resource_path
 from meridian.dav.views import collection_view, principal_view, resource_view
@@ -89,12 +92,18 @@ async def propfind_resource(
     collection, resource = await _live_resource(session, user, slug, href)
     root = await parse_xml_body(request)
     mode, names = requested_prop_names(root)
+    dav_root = dav_root_of(request)
     ctx = PropContext(
         kind=ResourceKind.RESOURCE,
-        href=resource_path(path_user, slug, href),
+        href=resource_path(path_user, slug, href, root=dav_root),
         principal=principal_view(user),
-        collection=collection_view(collection, collection_path(path_user, slug)),
-        resource=resource_view(resource, include_data=True),
+        dav_root=dav_root,
+        collection=collection_view(collection, collection_path(path_user, slug, root=dav_root)),
+        resource=resource_view(
+            resource,
+            include_data=True,
+            calendar_data=_compat_calendar_data(request, resource.raw_data),
+        ),
         max_resource_size=request.app.state.settings.dav_max_resource_size,
     )
     propstats = evaluate_props(names if mode == "prop" else None, ctx, mode=mode)
@@ -125,13 +134,28 @@ async def _read_resource(
     _collection, resource = await _live_resource(session, user, slug, href)
     if _if_none_match_hits(request.headers.get("if-none-match"), resource.etag):
         return Response(status_code=304, headers={"ETag": resource.etag})
-    body = resource.raw_data.encode("utf-8")
+    body = _response_body(request, resource.raw_data)
     headers = {
         "ETag": resource.etag,
         "Content-Type": f"text/calendar; charset=utf-8; component={resource.component_type}",
         "Content-Length": str(len(body)),
     }
     return Response(content=body if include_body else b"", headers=headers)
+
+
+def _response_body(request: Request, raw: str) -> bytes:
+    # ETag is the storage hash, not the projection hash, so Full and Compat
+    # clients share concurrency (If-Match / If-None-Match) on the same resource.
+    if dav_compat_of(request):
+        projected = project_calendar(raw, match_profile(request.headers.get("user-agent")))
+        return projected.encode("utf-8")
+    return raw.encode("utf-8")
+
+
+def _compat_calendar_data(request: Request, raw: str | None) -> str | None:
+    if raw is None or not dav_compat_of(request):
+        return None
+    return project_calendar(raw, match_profile(request.headers.get("user-agent")))
 
 
 def _if_none_match_hits(header: str | None, etag: str) -> bool:
@@ -142,11 +166,13 @@ def _if_none_match_hits(header: str | None, etag: str) -> bool:
 
 
 def _write_meta(request: Request, user: Any) -> WriteMeta:
+    compat = dav_compat_of(request)
     return WriteMeta(
         actor_type="user",
         actor_id=user.id,
-        source="dav",
+        source="compat" if compat else "dav",
         client_info=request.headers.get("user-agent"),
         if_match=request.headers.get("if-match"),
         if_none_match=request.headers.get("if-none-match"),
+        compat_merge=compat,
     )

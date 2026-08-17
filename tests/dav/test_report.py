@@ -273,7 +273,7 @@ def test_calendar_query_recurring_weekly_master_before_window_is_returned(
     assert "weekly@meridian.test" in _calendar_data(responses[0])
 
 
-def test_unsupported_sync_collection_report_is_403(
+def test_empty_sync_collection_is_400(
     dav_client: TestClient,
     dav_account: tuple[str, str],
     dav_auth_header: dict[str, str],
@@ -284,6 +284,25 @@ def test_unsupported_sync_collection_report_is_403(
         f"/dav/calendars/{username}/calendar/",
         headers={**dav_auth_header, "Content-Type": _XML_TYPE, "Depth": "1"},
         content='<?xml version="1.0" encoding="utf-8"?><D:sync-collection xmlns:D="DAV:"/>',
+        follow_redirects=False,
+    )
+    assert response.status_code == 400
+
+
+def test_unsupported_report_is_403(
+    dav_client: TestClient,
+    dav_account: tuple[str, str],
+    dav_auth_header: dict[str, str],
+) -> None:
+    username, _password = dav_account
+    response = dav_client.request(
+        "REPORT",
+        f"/dav/calendars/{username}/calendar/",
+        headers={**dav_auth_header, "Content-Type": _XML_TYPE, "Depth": "1"},
+        content=(
+            '<?xml version="1.0" encoding="utf-8"?>'
+            '<C:free-busy-query xmlns:C="urn:ietf:params:xml:ns:caldav"/>'
+        ),
         follow_redirects=False,
     )
     assert response.status_code == 403

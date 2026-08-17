@@ -28,10 +28,16 @@ def collection_view(collection: Any, href: str) -> CollectionView:
         sync_seq=collection.sync_seq,
         collection_type=collection.type,
         href=href,
+        calendar_timezone=collection.calendar_timezone,
     )
 
 
-def resource_view(resource: Any, *, include_data: bool = False) -> ResourceView:
+def resource_view(
+    resource: Any,
+    *,
+    include_data: bool = False,
+    calendar_data: str | None = None,
+) -> ResourceView:
     return ResourceView(
         href=resource.href,
         etag=resource.etag,
@@ -40,4 +46,5 @@ def resource_view(resource: Any, *, include_data: bool = False) -> ResourceView:
         component_type=resource.component_type,
         updated_at=resource.updated_at,
         raw_data=resource.raw_data if include_data else None,
+        calendar_data=calendar_data,
     )

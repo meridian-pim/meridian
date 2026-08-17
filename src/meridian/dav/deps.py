@@ -13,10 +13,30 @@ from fastapi import Depends, Request
 
 from meridian.core.errors import PermissionDeniedError
 from meridian.dav.auth import authenticate_request
+from meridian.dav.paths import COMPAT_ROOT, DAV_ROOT
 from meridian.domain.resources.service import run_after_commit_hooks
 
 Session = Any
 User = Any
+
+
+def bind_dav_view(request: Request) -> None:
+    """Select Full vs Compat tree from the URL. Does not change storage."""
+    path = request.url.path
+    if path.startswith(COMPAT_ROOT):
+        request.state.dav_root = COMPAT_ROOT
+        request.state.dav_compat = True
+    else:
+        request.state.dav_root = DAV_ROOT
+        request.state.dav_compat = False
+
+
+def dav_root_of(request: Request) -> str:
+    return getattr(request.state, "dav_root", DAV_ROOT)
+
+
+def dav_compat_of(request: Request) -> bool:
+    return bool(getattr(request.state, "dav_compat", False))
 
 
 async def get_session(request: Request) -> AsyncIterator[Session]:
@@ -39,6 +59,7 @@ async def current_user(
     request: Request,
     session: Annotated[Session, Depends(get_session)],
 ) -> User:
+    bind_dav_view(request)
     settings = request.app.state.settings
     return await authenticate_request(request, session, settings)
 

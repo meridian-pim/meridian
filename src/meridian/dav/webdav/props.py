@@ -74,6 +74,7 @@ class CollectionView:
     sync_seq: int
     collection_type: str  # calendar | addressbook
     href: str  # e.g. /dav/calendars/loong/calendar/
+    calendar_timezone: str | None = None
 
 
 @dataclass
@@ -85,6 +86,7 @@ class ResourceView:
     component_type: str  # VEVENT | VTODO | ...
     updated_at: datetime  # aware
     raw_data: str | None = None  # only needed for calendar-data
+    calendar_data: str | None = None  # Compat projection; Full DAV leaves this unset
 
 
 @dataclass
@@ -332,6 +334,9 @@ def _get_supported_report_set(ctx: PropContext) -> etree._Element:
             supported = subelement(el, NS_DAV, "supported-report")
             report = subelement(supported, NS_DAV, "report")
             subelement(report, NS_CALDAV, report_name)
+        supported = subelement(el, NS_DAV, "supported-report")
+        report = subelement(supported, NS_DAV, "report")
+        subelement(report, NS_DAV, "sync-collection")
     return el
 
 
@@ -386,9 +391,21 @@ def _get_max_resource_size(ctx: PropContext) -> etree._Element:
 
 
 def _get_calendar_data(ctx: PropContext) -> etree._Element | None:
-    if ctx.resource is None or ctx.resource.raw_data is None:
+    if ctx.resource is None:
         return None
-    return element(NS_CALDAV, "calendar-data", ctx.resource.raw_data)
+    data = ctx.resource.calendar_data
+    if data is None:
+        data = ctx.resource.raw_data
+    if data is None:
+        return None
+    return element(NS_CALDAV, "calendar-data", data)
+
+
+def _get_calendar_timezone(ctx: PropContext) -> etree._Element | None:
+    coll = _calendar_collection(ctx)
+    if coll is None or coll.calendar_timezone is None:
+        return None
+    return element(NS_CALDAV, "calendar-timezone", coll.calendar_timezone)
 
 
 def _get_addressbook_home_set(ctx: PropContext) -> etree._Element:
@@ -464,6 +481,7 @@ _add(NS_DAV, "sync-token", _COLLECTION, _get_sync_token)
 _add(NS_CALDAV, "calendar-home-set", _PRINCIPAL, _get_calendar_home_set)
 _add(NS_CALDAV, "calendar-user-address-set", _PRINCIPAL, _get_calendar_user_address_set)
 _add(NS_CALDAV, "calendar-description", _COLLECTION, _get_calendar_description, writable=True)
+_add(NS_CALDAV, "calendar-timezone", _COLLECTION, _get_calendar_timezone, writable=True)
 _add(
     NS_CALDAV,
     "supported-calendar-component-set",

@@ -2,14 +2,22 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from dateutil.rrule import rrulestr
 
+from meridian.core.errors import InvalidPayloadError
 from meridian.formats.ical.parse import ParsedCalendarObject
+from meridian.formats.ical.structure import CalProp
 from meridian.formats.ical.timemodel import TimePoint, TimeType, classify_prop, shift, vtimezone_map
+
+_UNTIL_RE = re.compile(r"(?:^|;)UNTIL=([^;]+)", re.IGNORECASE)
+_COUNT_RE = re.compile(r"(?:^|;)COUNT=(\d+)", re.IGNORECASE)
+# recurrence_until 用字符串解析 UNTIL/COUNT，避免为索引入界去展开上万次。
+_UNTIL_EXPAND_CAP = 10_000
 
 
 @dataclass(frozen=True, slots=True)
@@ -65,33 +73,35 @@ def expand(
             override, cancelled = overrides[rid]
             if not _overlaps(override.start.utc, override.end.utc, window_start, window_end):
                 continue
-            results.append(
+            _append_occurrence(
+                results,
                 Occurrence(
                     recurrence_id=rid,
                     start=override.start,
                     end=override.end,
                     is_exception=True,
                     is_cancelled=cancelled,
-                )
+                ),
+                max_instances,
             )
             continue
         end = shift(start, duration, default_tzid=default_tzid)
         if not _overlaps(start.utc, end.utc, window_start, window_end):
             continue
-        results.append(
+        _append_occurrence(
+            results,
             Occurrence(
                 recurrence_id=rid,
                 start=start,
                 end=end,
                 is_exception=False,
                 is_cancelled=False,
-            )
+            ),
+            max_instances,
         )
-        if len(results) >= max_instances:
-            break
 
     results.sort(key=lambda item: item.start.utc)
-    return results[:max_instances]
+    return results
 
 
 def recurrence_until(parsed: ParsedCalendarObject, default_tzid: str) -> datetime | None:
@@ -99,15 +109,20 @@ def recurrence_until(parsed: ParsedCalendarObject, default_tzid: str) -> datetim
         if parsed.rdates:
             return max(point.utc for point in parsed.rdates)
         return None
-    upper = parsed.rrule.upper()
-    if "UNTIL=" not in upper and "COUNT=" not in upper:
+    until = _until_from_rrule(parsed.rrule, parsed, default_tzid)
+    if until is not None:
+        return until
+    count = _count_from_rrule(parsed.rrule)
+    if count is None:
+        return None
+    if count > _UNTIL_EXPAND_CAP:
         return None
     starts = _rrule_starts(
         parsed,
         datetime(1970, 1, 1, tzinfo=ZoneInfo("UTC")),
         datetime(2100, 1, 1, tzinfo=ZoneInfo("UTC")),
         default_tzid,
-        max_instances=10_000,
+        max_instances=count,
     )
     if not starts:
         return None
@@ -135,6 +150,16 @@ def _exdate_key(point: TimePoint) -> tuple[str, datetime | object]:
     return ("datetime", point.utc)
 
 
+def _append_occurrence(results: list[Occurrence], item: Occurrence, max_instances: int) -> None:
+    if len(results) >= max_instances:
+        raise InvalidPayloadError(_cap_message(max_instances))
+    results.append(item)
+
+
+def _cap_message(max_instances: int) -> str:
+    return f"重复展开超过上限 {max_instances} 个实例"
+
+
 def _rrule_starts(
     parsed: ParsedCalendarObject,
     window_start: datetime,
@@ -154,15 +179,46 @@ def _rrule_starts(
     window_lo = _to_rule_space(window_start, start, default_tzid)
     window_hi = _to_rule_space(window_end, start, default_tzid)
     found: list[TimePoint] = []
-    for index, instant in enumerate(rule):
-        if index >= max_instances:
-            break
+    for instant in rule:
         if instant > window_hi:
             break
         if instant < window_lo:
             continue
+        if len(found) >= max_instances:
+            raise InvalidPayloadError(_cap_message(max_instances))
         found.append(_from_rule_space(instant, start, default_tzid))
     return found
+
+
+def _until_from_rrule(
+    rrule: str, parsed: ParsedCalendarObject, default_tzid: str
+) -> datetime | None:
+    match = _UNTIL_RE.search(rrule)
+    if match is None:
+        return None
+    raw = match.group(1).strip()
+    if not raw:
+        return None
+    tz_map = vtimezone_map(parsed.tree)
+    start = parsed.span.start
+    params: tuple[tuple[str, str], ...]
+    if raw.endswith("Z"):
+        params = ()
+    elif "T" not in raw:
+        params = (("VALUE", "DATE"),)
+    elif start.tzid:
+        params = (("TZID", start.tzid),)
+    else:
+        params = ()
+    point = classify_prop(CalProp("DTSTART", params, raw), default_tzid=default_tzid, tz_map=tz_map)
+    return point.utc
+
+
+def _count_from_rrule(rrule: str) -> int | None:
+    match = _COUNT_RE.search(rrule)
+    if match is None:
+        return None
+    return int(match.group(1))
 
 
 def _rrule_dtstart(start: TimePoint, default_tzid: str) -> datetime:

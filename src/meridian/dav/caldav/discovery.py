@@ -1,6 +1,6 @@
 """CalDAV service discovery (Phase 1.2).
 
-Handlers for ``/dav/``, ``/dav/principals/{user}/``, ``/dav/calendars/{user}/``.
+Handlers for ``{root}/``, ``{root}/principals/{user}/``, ``{root}/calendars/{user}/``.
 """
 
 from __future__ import annotations
@@ -10,8 +10,9 @@ from typing import Any
 from starlette.requests import Request
 from starlette.responses import Response
 
+from meridian.dav.deps import dav_root_of
 from meridian.dav.methods import parse_xml_body
-from meridian.dav.paths import DAV_ROOT, calendar_home_path, collection_path, principal_path
+from meridian.dav.paths import calendar_home_path, collection_path, principal_path
 from meridian.dav.views import collection_view, principal_view
 from meridian.dav.webdav.depth import parse_depth
 from meridian.dav.webdav.multistatus import HrefResponse, multistatus_response
@@ -35,13 +36,14 @@ def _context(
     href: str,
     principal: Any,
     settings: Any,
+    dav_root: str,
     collection: Any | None = None,
 ) -> PropContext:
     return PropContext(
         kind=kind,
         href=href,
         principal=principal,
-        dav_root=DAV_ROOT,
+        dav_root=dav_root,
         max_resource_size=settings.dav_max_resource_size,
         collection=collection,
     )
@@ -58,14 +60,16 @@ async def propfind_root(request: Request, session: Any, user: Any) -> Response:
     depth, mode, names = await _parse_propfind(request)
     settings = request.app.state.settings
     principal = principal_view(user)
+    root = dav_root_of(request)
 
     responses = [
         _eval_one(
             _context(
                 kind=ResourceKind.ROOT,
-                href=f"{DAV_ROOT}/",
+                href=f"{root}/",
                 principal=principal,
                 settings=settings,
+                dav_root=root,
             ),
             mode,
             names,
@@ -76,9 +80,10 @@ async def propfind_root(request: Request, session: Any, user: Any) -> Response:
             _eval_one(
                 _context(
                     kind=ResourceKind.PRINCIPAL,
-                    href=principal_path(user.username),
+                    href=principal_path(user.username, root=root),
                     principal=principal,
                     settings=settings,
+                    dav_root=root,
                 ),
                 mode,
                 names,
@@ -91,11 +96,13 @@ async def propfind_principal(request: Request, session: Any, user: Any, path_use
     _depth, mode, names = await _parse_propfind(request)
     settings = request.app.state.settings
     principal = principal_view(user)
+    root = dav_root_of(request)
     ctx = _context(
         kind=ResourceKind.PRINCIPAL,
-        href=principal_path(path_user),
+        href=principal_path(path_user, root=root),
         principal=principal,
         settings=settings,
+        dav_root=root,
     )
     return multistatus_response([_eval_one(ctx, mode, names)])
 
@@ -104,7 +111,8 @@ async def propfind_home(request: Request, session: Any, user: Any, path_user: st
     depth, mode, names = await _parse_propfind(request)
     settings = request.app.state.settings
     principal = principal_view(user)
-    home_href = calendar_home_path(path_user)
+    root = dav_root_of(request)
+    home_href = calendar_home_path(path_user, root=root)
     responses = [
         _eval_one(
             _context(
@@ -112,6 +120,7 @@ async def propfind_home(request: Request, session: Any, user: Any, path_user: st
                 href=home_href,
                 principal=principal,
                 settings=settings,
+                dav_root=root,
             ),
             mode,
             names,
@@ -120,7 +129,7 @@ async def propfind_home(request: Request, session: Any, user: Any, path_user: st
     if depth == "1":
         calendars = await CollectionService().list_calendars(session, user.id)
         for col in calendars:
-            href = collection_path(path_user, col.slug)
+            href = collection_path(path_user, col.slug, root=root)
             responses.append(
                 _eval_one(
                     _context(
@@ -128,6 +137,7 @@ async def propfind_home(request: Request, session: Any, user: Any, path_user: st
                         href=href,
                         principal=principal,
                         settings=settings,
+                        dav_root=root,
                         collection=collection_view(col, href),
                     ),
                     mode,

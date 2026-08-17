@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 DAV_ROOT = "/dav"
+COMPAT_ROOT = "/compat"
 
 
 def principal_path(username: str, *, root: str = DAV_ROOT) -> str:

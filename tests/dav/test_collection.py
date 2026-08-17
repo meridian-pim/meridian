@@ -212,3 +212,44 @@ def test_delete_collection_then_propfind_404(
 
     missing = _dav(dav_client, "PROPFIND", url, dav_auth_header, _PROPFIND_COLLECTION, depth="0")
     assert missing.status_code == 404
+
+
+_PROPFIND_TIMEZONE = (
+    b'<?xml version="1.0" encoding="utf-8"?>'
+    b'<D:propfind xmlns:D="DAV:" xmlns:C="urn:ietf:params:xml:ns:caldav">'
+    b"<D:prop><C:calendar-timezone/></D:prop>"
+    b"</D:propfind>"
+)
+
+_TZ = (
+    "BEGIN:VCALENDAR\nVERSION:2.0\nBEGIN:VTIMEZONE\nTZID:Asia/Shanghai\n"
+    "BEGIN:STANDARD\nTZOFFSETFROM:+0800\nTZOFFSETTO:+0800\n"
+    "DTSTART:19700101T000000\nTZNAME:CST\nEND:STANDARD\n"
+    "END:VTIMEZONE\nEND:VCALENDAR"
+)
+
+_PROPPATCH_TIMEZONE = (
+    b'<?xml version="1.0" encoding="utf-8"?>'
+    b'<D:propertyupdate xmlns:D="DAV:" xmlns:C="urn:ietf:params:xml:ns:caldav">'
+    b"<D:set><D:prop><C:calendar-timezone>"
+    + _TZ.encode()
+    + b"</C:calendar-timezone></D:prop></D:set>"
+    b"</D:propertyupdate>"
+)
+
+
+def test_proppatch_calendar_timezone_roundtrip(
+    dav_client: TestClient,
+    dav_account: tuple[str, str],
+    dav_auth_header: dict[str, str],
+) -> None:
+    username, _password = dav_account
+    url = _url(username)
+    patched = _dav(dav_client, "PROPPATCH", url, dav_auth_header, _PROPPATCH_TIMEZONE)
+    assert patched.status_code == 207
+
+    found = _dav(dav_client, "PROPFIND", url, dav_auth_header, _PROPFIND_TIMEZONE, depth="0")
+    assert found.status_code == 207
+    timezone = _text(_tree(found).find(".//C:calendar-timezone", NS))
+    assert "TZID:Asia/Shanghai" in timezone
+    assert "BEGIN:VTIMEZONE" in timezone

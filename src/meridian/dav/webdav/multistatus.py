@@ -62,6 +62,7 @@ def build_multistatus(
     responses: list[HrefResponse],
     *,
     nsmap: dict[str, str] | None = None,
+    extra_children: list[etree._Element] | None = None,
 ) -> etree._Element:
     """Root <D:multistatus> with xmlns prefixes from NSMAP."""
     root = element(NS_DAV, "multistatus", nsmap=NSMAP if nsmap is None else nsmap)
@@ -79,6 +80,8 @@ def build_multistatus(
             if propstat.error_local is not None:
                 error_el = subelement(propstat_el, NS_DAV, "error")
                 subelement(error_el, propstat.error_ns, propstat.error_local)
+    for child in extra_children or ():
+        root.append(deepcopy(child))
     return root
 
 
@@ -86,7 +89,19 @@ class XmlResponse(Response):
     media_type = "application/xml; charset=utf-8"
 
 
-def multistatus_response(responses: list[HrefResponse], *, status_code: int = 207) -> XmlResponse:
+def multistatus_response(
+    responses: list[HrefResponse],
+    *,
+    status_code: int = 207,
+    extra_children: list[etree._Element] | None = None,
+    sync_token: str | None = None,
+    truncated: bool = False,
+) -> XmlResponse:
     """Build 207 Multi-Status XML body."""
-    root = build_multistatus(responses)
+    extras: list[etree._Element] = list(extra_children or [])
+    if sync_token is not None:
+        extras.append(element(NS_DAV, "sync-token", sync_token))
+    if truncated:
+        extras.append(element(NS_DAV, "number-of-matches-within-limits"))
+    root = build_multistatus(responses, extra_children=extras)
     return XmlResponse(content=tostring(root), status_code=status_code)

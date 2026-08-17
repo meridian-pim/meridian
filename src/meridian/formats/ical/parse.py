@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime
+from zoneinfo import ZoneInfo
 
 from meridian.core.errors import InvalidPayloadError
 from meridian.formats.fold import as_bytes
@@ -16,6 +17,7 @@ from meridian.formats.ical.structure import (
 from meridian.formats.ical.timemodel import (
     TimePoint,
     TimeSpan,
+    TimeType,
     classify_prop,
     derive_end,
     vtimezone_map,
@@ -47,6 +49,7 @@ class ParsedCalendarObject:
     has_alarms: bool
     x_prop_names: tuple[str, ...]
     is_recurring: bool
+    undated: bool = False
 
 
 def parse(raw: str | bytes, *, default_tzid: str = "UTC") -> ParsedCalendarObject:
@@ -70,14 +73,21 @@ def parse(raw: str | bytes, *, default_tzid: str = "UTC") -> ParsedCalendarObjec
     tz_map = vtimezone_map(tree)
     start_prop = master.get("DTSTART")
     due: TimePoint | None
+    undated = False
     if start_prop is None:
-        # VTODO 允许只有 DUE
         due_prop = master.get("DUE")
         if due_prop is None:
-            raise InvalidPayloadError("缺少 DTSTART")
-        start = classify_prop(due_prop, default_tzid=default_tzid, tz_map=tz_map)
-        end = start
-        due = start
+            if component_type != "VTODO":
+                raise InvalidPayloadError("缺少 DTSTART")
+            # RFC 4791 §9.9：无 DTSTART/DUE/COMPLETED/CREATED 的 VTODO 匹配任意 time-range
+            undated = True
+            start = _undated_anchor(default_tzid)
+            end = start
+            due = None
+        else:
+            start = classify_prop(due_prop, default_tzid=default_tzid, tz_map=tz_map)
+            end = start
+            due = start
     else:
         start = classify_prop(start_prop, default_tzid=default_tzid, tz_map=tz_map)
         end = derive_end(
@@ -149,7 +159,14 @@ def parse(raw: str | bytes, *, default_tzid: str = "UTC") -> ParsedCalendarObjec
         has_alarms=has_alarms,
         x_prop_names=x_names,
         is_recurring=is_recurring,
+        undated=undated,
     )
+
+
+def _undated_anchor(default_tzid: str) -> TimePoint:
+    local = datetime(1970, 1, 1)  # noqa: DTZ001
+    utc = local.replace(tzinfo=ZoneInfo(default_tzid)).astimezone(ZoneInfo("UTC"))
+    return TimePoint(TimeType.FLOATING, None, local, utc, False)
 
 
 def _multi_times(

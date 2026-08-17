@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta
 
-from sqlalchemy import delete, select
+from sqlalchemy import and_, delete, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from meridian.core.clock import Clock, get_clock
@@ -43,6 +43,7 @@ class EventService:
         until = None
         if parsed.is_recurring:
             until = recurrence_until(parsed, default_tzid)
+        undated = parsed.undated
 
         session.add(
             CalendarIndex(
@@ -53,12 +54,12 @@ class EventService:
                 description=parsed.description,
                 location=parsed.location,
                 time_type=span.start.time_type.value,
-                tzid=span.start.tzid,
-                dtstart_utc=span.start.utc,
-                dtend_utc=span.end.utc,
-                dtstart_local=span.start.local,
-                dtend_local=span.end.local,
-                is_all_day=span.start.is_all_day,
+                tzid=None if undated else span.start.tzid,
+                dtstart_utc=None if undated else span.start.utc,
+                dtend_utc=None if undated else span.end.utc,
+                dtstart_local=None if undated else span.start.local,
+                dtend_local=None if undated else span.end.local,
+                is_all_day=False if undated else span.start.is_all_day,
                 due_utc=parsed.due.utc if parsed.due else None,
                 completed_utc=parsed.completed_utc,
                 percent_complete=parsed.percent_complete,
@@ -72,12 +73,16 @@ class EventService:
             )
         )
         window_start, window_end = self.occurrence_window()
-        occurrences = expand(
-            parsed,
-            window_start=window_start,
-            window_end=window_end,
-            default_tzid=default_tzid,
-            max_instances=self._settings.occurrence_max_per_resource,
+        occurrences = (
+            []
+            if undated
+            else expand(
+                parsed,
+                window_start=window_start,
+                window_end=window_end,
+                default_tzid=default_tzid,
+                max_instances=self._settings.occurrence_max_per_resource,
+            )
         )
         for item in occurrences:
             session.add(
@@ -110,16 +115,23 @@ class EventService:
         *,
         component_type: str | None = None,
         default_tzid: str = "UTC",
+        include_cancelled: bool = False,
     ) -> list[CalendarOccurrence]:
         window_start, window_end = self.occurrence_window()
         in_window = start >= window_start and end <= window_end
         if in_window:
+            overlap = CalendarOccurrence.instance_range.op("&&")(func.tstzrange(start, end, "[)"))
+            zero_length = and_(
+                CalendarOccurrence.instance_start == CalendarOccurrence.instance_end,
+                CalendarOccurrence.instance_start >= start,
+                CalendarOccurrence.instance_start < end,
+            )
             stmt = select(CalendarOccurrence).where(
                 CalendarOccurrence.collection_id.in_(collection_ids),
-                CalendarOccurrence.instance_start < end,
-                CalendarOccurrence.instance_end > start,
-                CalendarOccurrence.is_cancelled.is_(False),
+                or_(overlap, zero_length),
             )
+            if not include_cancelled:
+                stmt = stmt.where(CalendarOccurrence.is_cancelled.is_(False))
             if component_type:
                 stmt = stmt.join(
                     CalendarIndex, CalendarIndex.resource_id == CalendarOccurrence.resource_id
@@ -128,7 +140,13 @@ class EventService:
             return list((await session.scalars(stmt)).all())
 
         return await self._expand_outside_window(
-            session, collection_ids, start, end, component_type, default_tzid
+            session,
+            collection_ids,
+            start,
+            end,
+            component_type,
+            default_tzid,
+            include_cancelled,
         )
 
     async def _expand_outside_window(
@@ -139,6 +157,7 @@ class EventService:
         end: datetime,
         component_type: str | None,
         default_tzid: str,
+        include_cancelled: bool,
     ) -> list[CalendarOccurrence]:
         stmt = select(CalendarIndex).where(CalendarIndex.collection_id.in_(collection_ids))
         if component_type:
@@ -159,7 +178,7 @@ class EventService:
                 default_tzid=default_tzid,
                 max_instances=self._settings.occurrence_max_per_resource,
             ):
-                if item.is_cancelled:
+                if item.is_cancelled and not include_cancelled:
                     continue
                 results.append(
                     CalendarOccurrence(

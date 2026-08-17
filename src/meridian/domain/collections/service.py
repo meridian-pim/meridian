@@ -223,12 +223,13 @@ class CollectionService:
         description: str | _Unset | None = _UNSET,
         color: str | _Unset | None = _UNSET,
         display_order: int | _Unset = _UNSET,
+        calendar_timezone: str | _Unset | None = _UNSET,
     ) -> DavCollection:
         """更新集合可写字段。
 
         事务边界：调用方持有 session；本方法只 flush，不 commit。
-        副作用：仅写入 name / description / color / display_order。
-        不递增 sync_seq，不写入 collection_changes。
+        副作用：仅写入 name / description / color / display_order /
+        calendar_timezone。不递增 sync_seq，不写入 collection_changes。
         """
         collection = await self.get_for_update(session, collection_id)
         self.assert_writable(collection)
@@ -244,6 +245,8 @@ class CollectionService:
             collection.color = _normalize_color(color)
         if not isinstance(display_order, _Unset):
             collection.display_order = display_order
+        if not isinstance(calendar_timezone, _Unset):
+            collection.calendar_timezone = calendar_timezone
 
         await session.flush()
         return collection

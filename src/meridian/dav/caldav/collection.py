@@ -9,9 +9,12 @@ from starlette.requests import Request
 from starlette.responses import Response
 
 from meridian.core.errors import InvalidPayloadError
+from meridian.dav.compat.profiles import match_profile
+from meridian.dav.compat.projection import project_calendar
+from meridian.dav.deps import dav_compat_of, dav_root_of
 from meridian.dav.errors import cannot_modify_protected_property
 from meridian.dav.methods import parse_xml_body
-from meridian.dav.paths import DAV_ROOT, collection_path, resource_path
+from meridian.dav.paths import collection_path, resource_path
 from meridian.dav.views import collection_view, principal_view, resource_view
 from meridian.dav.webdav.depth import parse_depth
 from meridian.dav.webdav.multistatus import HrefResponse, Propstat, multistatus_response
@@ -49,6 +52,7 @@ _CALENDAR_DESCRIPTION = (NS_CALDAV, "calendar-description")
 _CALENDAR_COLOR = (NS_ICAL, "calendar-color")
 _CALENDAR_ORDER = (NS_ICAL, "calendar-order")
 _COMPONENT_SET = (NS_CALDAV, "supported-calendar-component-set")
+_CALENDAR_TIMEZONE = (NS_CALDAV, "calendar-timezone")
 
 
 def _element_children(parent: etree._Element) -> list[etree._Element]:
@@ -117,30 +121,39 @@ async def propfind_collection(
 
     col = await _load_calendar(session, user, slug)
     settings = request.app.state.settings
-    href = collection_path(path_user, slug)
+    root = dav_root_of(request)
+    href = collection_path(path_user, slug, root=root)
     coll_view = collection_view(col, href)
     ctx = PropContext(
         kind=ResourceKind.COLLECTION,
         href=href,
         principal=principal_view(user),
-        dav_root=DAV_ROOT,
+        dav_root=root,
         collection=coll_view,
         max_resource_size=settings.dav_max_resource_size,
     )
     responses = [_eval_one(ctx, mode, names)]
     if depth == "1":
         live = await ResourceRepository().list_live(session, col.id)
+        want_data = mode == "prop" and (NS_CALDAV, "calendar-data") in names
         for res in live:
-            res_href = resource_path(path_user, slug, res.href)
+            res_href = resource_path(path_user, slug, res.href, root=root)
+            calendar_data = None
+            if want_data and dav_compat_of(request) and res.raw_data is not None:
+                calendar_data = project_calendar(
+                    res.raw_data, match_profile(request.headers.get("user-agent"))
+                )
             responses.append(
                 _eval_one(
                     PropContext(
                         kind=ResourceKind.RESOURCE,
                         href=res_href,
                         principal=principal_view(user),
-                        dav_root=DAV_ROOT,
+                        dav_root=root,
                         collection=coll_view,
-                        resource=resource_view(res, include_data=False),
+                        resource=resource_view(
+                            res, include_data=want_data, calendar_data=calendar_data
+                        ),
                         max_resource_size=settings.dav_max_resource_size,
                     ),
                     mode,
@@ -167,6 +180,7 @@ async def proppatch_collection(
     description: Any = UNSET
     color: Any = UNSET
     display_order: Any = UNSET
+    calendar_timezone: Any = UNSET
     for action, el in ops:
         key = (namespace(el), localname(el))
         if action == "set":
@@ -178,6 +192,8 @@ async def proppatch_collection(
                 color = _elem_text(el) or None
             elif key == _CALENDAR_ORDER:
                 display_order = _parse_display_order(_elem_text(el))
+            elif key == _CALENDAR_TIMEZONE:
+                calendar_timezone = _elem_text(el) or None
         elif key == _DISPLAYNAME:
             raise InvalidPayloadError("集合名称不能为空")
         elif key == _CALENDAR_DESCRIPTION:
@@ -186,6 +202,8 @@ async def proppatch_collection(
             color = None
         elif key == _CALENDAR_ORDER:
             display_order = 0
+        elif key == _CALENDAR_TIMEZONE:
+            calendar_timezone = None
 
     col = await _load_calendar(session, user, slug)
     await CollectionService().update(
@@ -195,10 +213,11 @@ async def proppatch_collection(
         description=description,
         color=color,
         display_order=display_order,
+        calendar_timezone=calendar_timezone,
     )
 
     patched = [empty_prop(namespace(el), localname(el)) for _action, el in ops]
-    href = collection_path(path_user, slug)
+    href = collection_path(path_user, slug, root=dav_root_of(request))
     return multistatus_response(
         [HrefResponse(href=href, propstats=[Propstat(status=200, props=patched)])]
     )
@@ -241,7 +260,8 @@ async def mkcalendar(
         color=color,
         display_order=display_order,
     )
-    return Response(status_code=201, headers={"Location": collection_path(path_user, slug)})
+    location = collection_path(path_user, slug, root=dav_root_of(request))
+    return Response(status_code=201, headers={"Location": location})
 
 
 async def delete_collection(
@@ -256,7 +276,7 @@ async def delete_collection(
         meta=WriteMeta(
             actor_type="user",
             actor_id=user.id,
-            source="dav",
+            source="compat" if dav_compat_of(request) else "dav",
             client_info=request.headers.get("user-agent"),
         ),
     )
