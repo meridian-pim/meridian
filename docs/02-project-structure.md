@@ -32,11 +32,12 @@ Meridian/
 src/meridian/
 ├── __init__.py
 ├── __main__.py                python -m meridian
-├── cli.py                     serve / migrate / reindex / create-user / import
+├── cli.py                     serve / migrate / reindex / create-user / config
 ├── main.py                    create_app()：装配路由、中间件、生命周期
 │
 ├── core/                      横切关注点（不依赖其它层）
-│   ├── config.py              Settings（pydantic-settings）
+│   ├── config.py              Settings（pydantic-settings，Tier 1：env）
+│   ├── settings_registry.py   SettingDescriptor 与中央注册表
 │   ├── logging.py             structlog 配置 + request_id
 │   ├── errors.py              领域异常基类（PreconditionFailed / NotFound / ReadOnly …）
 │   ├── clock.py               可注入时钟，禁止散落 datetime.now()
@@ -58,7 +59,8 @@ src/meridian/
 │   │   ├── version.py         resource_versions
 │   │   ├── sync.py            collection_changes
 │   │   ├── external.py        external_sources / external_collections
-│   │   └── audit.py           audit_log
+│   │   ├── audit.py           audit_log
+│   │   └── app_settings.py    运行时配置覆盖（Phase 4A）
 │   └── migrations/            Alembic（env.py 为 async 版本）
 │       └── versions/
 │
@@ -69,7 +71,8 @@ src/meridian/
 │   │   ├── timemodel.py       DATE / FLOATING / ZONED / UTC 判定与归一化
 │   │   ├── recurrence.py      RRULE / RDATE / EXDATE 展开
 │   │   ├── merge.py           Compat 视图的字段级合并
-│   │   └── canonical.py       用于 content_hash 的规范化字节
+│   │   ├── canonical.py       用于 content_hash 的规范化字节
+│   │   └── build.py           从结构化字段构造 VCALENDAR（Highlights 等）
 │   └── vcard/
 │       ├── parse.py           raw_vcard → ParsedContact（含未知 X-* 保留）
 │       ├── serialize.py
@@ -86,7 +89,8 @@ src/meridian/
 │   ├── tags/                  CATEGORIES ⇄ tags 双向映射、#tag 语法解析
 │   ├── history/               版本列表与回滚
 │   ├── search/                统一 Search Service（Web UI 与 MCP 共用）
-│   ├── important_dates/       生日 / 纪念日派生日历
+│   ├── highlights/            系统派生日历（生日 / 纪念日等）
+│   ├── app_settings/          运行时配置读写与 on_change
 │   └── sync_journal/          collection_changes 与 sync-token 编解码
 │
 ├── dav/
@@ -107,7 +111,7 @@ src/meridian/
 ├── mcp/
 │   ├── server.py              MCP server 装配与挂载
 │   ├── auth.py                MCP 独立鉴权（不允许公网匿名）
-│   └── tools/                 calendar / todo / contact / search / history / important_dates
+│   └── tools/                 calendar / todo / contact / search / history / highlights
 │
 ├── sync/
 │   ├── client.py              最小 CalDAV/CardDAV 客户端（httpx）
@@ -117,7 +121,7 @@ src/meridian/
 │
 ├── jobs/
 │   ├── scheduler.py           APScheduler 装配与 advisory lock
-│   └── tasks/                 external_sync / important_dates / occurrence_window / cleanup
+│   └── tasks/                 external_sync / highlights / occurrence_window / cleanup
 │
 └── web/
     ├── static.py              Vue 构建产物挂载与 SPA fallback
@@ -223,7 +227,7 @@ docs/
 
 | 对象 | 约定 | 示例 |
 |---|---|---|
-| Python 包 / 模块 | `snake_case` | `important_dates` |
+| Python 包 / 模块 | `snake_case` | `highlights` |
 | 数据库表 | 复数 `snake_case` | `dav_resources` |
 | 数据库索引 | `ix_<表>_<列>` | `ix_dav_resources_collection_id` |
 | 唯一约束 | `uq_<表>_<列>` | `uq_dav_resources_collection_href` |

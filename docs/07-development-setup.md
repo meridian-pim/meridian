@@ -120,9 +120,9 @@ DAV_DEBUG_LOG=true
 LOG_LEVEL=DEBUG
 ```
 
-请求与响应会记录到数据库，可在 `/admin/debug` 查看，也可以直接查
-`dav_request_log` 表。确认无误后把关键样本存进 `tests/fixtures/dav_requests/`
-并写回归测试。
+请求体会以截断预览的形式打进结构化日志（structlog），**不会**写入数据库。
+`dav_request_log` 表与 `/admin/debug` 页面属于 [Phase 9](plan/phase-09-admin-web-ui.md)，
+现在还不存在。确认无误后把关键样本存进 `tests/fixtures/dav_requests/` 并写回归测试。
 
 **生产必须关闭** —— 请求体里含日程与联系人全文。
 

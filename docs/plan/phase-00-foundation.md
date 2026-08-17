@@ -149,4 +149,4 @@ docs/**
 
 ## 不做
 
-DAV 端点、REST、MCP、前端、外部同步、Important Dates。
+DAV 端点、REST、MCP、前端、外部同步、派生日历。

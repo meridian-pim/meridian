@@ -1,6 +1,6 @@
 # 08 · 开发路线图
 
-12 个阶段，5 个里程碑。每个阶段的逐项任务与验收标准在 [`plan/`](plan/) 下。
+13 个阶段（Phase 4 拆成 4A / 4B），5 个里程碑。每个阶段的逐项任务与验收标准在 [`plan/`](plan/) 下。
 
 ## 1. 阶段总览
 
@@ -10,7 +10,8 @@
 | Phase 1 | WebDAV + CalDAV Core | L | 1.1–1.5 完成，1.6 待真机验证 | [phase-01-caldav-core.md](plan/phase-01-caldav-core.md) |
 | Phase 2 | CalDAV 完整同步能力 | XL | 代码完成，2.8 观察周待人工 | [phase-02-caldav-sync.md](plan/phase-02-caldav-sync.md) |
 | Phase 3 | CardDAV | M | 3.1–3.6 代码完成，3.7 真机待人工 | [phase-03-carddav.md](plan/phase-03-carddav.md) |
-| Phase 4 | Important Dates | S | 未开始 | [phase-04-important-dates.md](plan/phase-04-important-dates.md) |
+| Phase 4A | 配置注册表 | M | 未开始 | [phase-04a-settings-registry.md](plan/phase-04a-settings-registry.md) |
+| Phase 4B | Highlights 派生日历 | S | 未开始 | [phase-04b-highlights.md](plan/phase-04b-highlights.md) |
 | Phase 5 | REST + Search | L | 未开始 | [phase-05-rest-search.md](plan/phase-05-rest-search.md) |
 | Phase 6 | External CalDAV Sync | M | 未开始 | [phase-06-external-sync.md](plan/phase-06-external-sync.md) |
 | Phase 7 | MCP | M | 未开始 | [phase-07-mcp.md](plan/phase-07-mcp.md) |
@@ -28,16 +29,19 @@ graph LR
     P0[Phase 0<br/>架构与数据模型] --> P1[Phase 1<br/>CalDAV Core]
     P1 --> P2[Phase 2<br/>CalDAV 完整同步]
     P2 --> P3[Phase 3<br/>CardDAV]
-    P3 --> P4[Phase 4<br/>Important Dates]
+    P3 --> P4A[Phase 4A<br/>配置注册表]
+    P4A --> P4B[Phase 4B<br/>Highlights]
     P2 --> P5[Phase 5<br/>REST + Search]
     P3 --> P5
+    P4A --> P5
     P2 --> P6[Phase 6<br/>External Sync]
     P5 --> P7[Phase 7<br/>MCP]
     P5 --> P8[Phase 8<br/>用户 Web UI]
     P6 --> P9[Phase 9<br/>管理 Web UI]
     P8 --> P9
+    P4A --> P9
     P8 --> P10[Phase 10<br/>Widget]
-    P4 --> P10
+    P4B --> P10
     P9 --> P11[Phase 11<br/>兼容性测试]
     P10 --> P11
 ```
@@ -46,7 +50,7 @@ graph LR
 
 可以并行的部分：
 
-- Phase 6（外部同步）只依赖 Phase 2，可以和 Phase 3/4/5 并行；
+- Phase 6（外部同步）只依赖 Phase 2，可以和 Phase 3/4A/4B/5 并行；
 - Phase 7（MCP）在 Phase 5 完成后即可开工，不必等 Web UI；
 - Phase 8 的前端脚手架与静态页面可以在 Phase 5 期间提前搭，
   但真实数据联调必须等 REST 完成。
@@ -61,10 +65,10 @@ graph LR
 达成后即可把日常日历从旧的 PHP 方案迁过来，此后每一个阶段都在"已经在用的系统"上做增量。
 这是整个路线图最重要的一个点 —— 尽早让系统进入自用状态，兼容性问题才会暴露。
 
-### M2 — 联系人可用（Phase 4 结束）
+### M2 — 联系人可用（Phase 4B 结束）
 
 **判据**：Apple Contacts 能添加账户，联系人增删改查正常，自定义未知 vCard 字段不被洗掉，
-生日与纪念日自动出现在只读的 Important Dates 日历里。
+生日与纪念日自动出现在只读的 Highlights 日历里。
 
 ### M3 — Agent 可用（Phase 7 结束）
 

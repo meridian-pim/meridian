@@ -33,3 +33,5 @@
 | [0001](0001-raw-data-as-source-of-truth.md) | 原始协议数据为最终事实来源 | 已采纳 |
 | [0002](0002-collection-scoped-sync-seq.md) | sync 序号用 collection 级计数器而非数据库 sequence | 已采纳 |
 | [0003](0003-compat-dav-field-merge.md) | Compat DAV 采用字段级合并而非标题标签还原 | 已采纳 |
+| [0004](0004-two-tier-settings.md) | 功能性配置进数据库注册表 | 已采纳 |
+| [0005](0005-highlights-yearly-events.md) | Highlights 逐年物化，取代一条 YEARLY RRULE | 已采纳 |

@@ -20,7 +20,8 @@
 | Phase 1 | [WebDAV + CalDAV Core](phase-01-caldav-core.md) |
 | Phase 2 | [CalDAV 完整同步能力](phase-02-caldav-sync.md) |
 | Phase 3 | [CardDAV](phase-03-carddav.md) |
-| Phase 4 | [Important Dates](phase-04-important-dates.md) |
+| Phase 4A | [配置注册表](phase-04a-settings-registry.md) |
+| Phase 4B | [Highlights 派生日历](phase-04b-highlights.md) |
 | Phase 5 | [REST + Search](phase-05-rest-search.md) |
 | Phase 6 | [External CalDAV Sync](phase-06-external-sync.md) |
 | Phase 7 | [MCP](phase-07-mcp.md) |

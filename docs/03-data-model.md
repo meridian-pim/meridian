@@ -56,7 +56,7 @@ CREATE TABLE users (
     is_admin        BOOLEAN     NOT NULL DEFAULT FALSE,
     is_active       BOOLEAN     NOT NULL DEFAULT TRUE,
 
-    -- floating time 与"今天"的解释基准，也是 Important Dates 的生成时区
+    -- floating time 与"今天"的解释基准，也是 Highlights 的生成时区
     default_tzid    TEXT        NOT NULL DEFAULT 'UTC',
     week_start      SMALLINT    NOT NULL DEFAULT 1,  -- ISO：1 = 周一
 

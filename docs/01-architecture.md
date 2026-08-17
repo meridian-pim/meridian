@@ -22,8 +22,8 @@ Meridian 采用严格单向依赖的四层结构。箭头方向即允许的 impo
 │   domain/resources      ← 统一写入管线，全系统最核心的模块              │
 │   domain/collections    domain/calendars   domain/events            │
 │   domain/tasks          domain/contacts    domain/tags              │
-│   domain/history        domain/search      domain/important_dates   │
-│   domain/sync_journal                                               │
+│   domain/history        domain/search      domain/highlights        │
+│   domain/sync_journal   domain/app_settings                         │
 │                                                                     │
 │   职责：事务边界、不变量、权限、编排                                    │
 │   禁止：import fastapi / lxml / starlette，禁止感知 HTTP               │
@@ -70,7 +70,7 @@ REST 调用、Hermes 的 MCP 工具，还是外部日历同步任务 —— 都�
 实现在 `domain/resources/service.py` 中。
 
 ```text
-入口:  CalDAV PUT │ CardDAV PUT │ REST │ MCP │ External Sync │ Important Dates Job
+入口:  CalDAV PUT │ CardDAV PUT │ REST │ MCP │ External Sync │ Highlights Job
                   └──────────────┴──────┴─────┴──────────────┴────────┘
                                         │
                                         ▼
@@ -79,7 +79,7 @@ REST 调用、Hermes 的 MCP 工具，还是外部日历同步任务 —— 都�
    ┌────────────────────────────────────┴────────────────────────────────┐
    │  单个数据库事务                                                       │
    │                                                                     │
-   │   1. 加载 collection，校验可写性（external / generated 为只读）        │
+   │   1. 加载 collection，校验可写性（external / generated 为只读；派生任务可走系统通道） │
    │   2. 加载现有 resource（含 tombstone），行级锁 FOR UPDATE             │
    │   3. 校验前置条件：If-Match / If-None-Match → 412 / 428              │
    │   4. 解析原始数据（formats 层），结构校验 → 400 / 415                 │
@@ -91,7 +91,7 @@ REST 调用、Hermes 的 MCP 工具，还是外部日历同步任务 —— 都�
    │      contact_index / contact_* / resource_tags                      │
    │   9. 追加 resource_versions（历史版本，version_no += 1）              │
    │  10. 追加 collection_changes（同步日志，collection.sync_seq += 1）    │
-   │  11. 登记派生副作用（重算 Important Dates 等），事务提交后执行           │
+   │  11. 登记派生副作用（重算 Highlights 等），事务提交后执行               │
    │                                                                     │
    └─────────────────────────────────────────────────────────────────────┘
                                         │
@@ -121,7 +121,7 @@ REST 调用、Hermes 的 MCP 工具，还是外部日历同步任务 —— 都�
 |---|---|---|---|
 | `local` | 用户自己的数据 | 全部 | 主日历 `Calendar`、通讯录 |
 | `external` | 外部 CalDAV 单向镜像 | 仅同步任务 | `External - School` |
-| `generated` | 系统按规则派生 | 仅派生任务 | `Important Dates` |
+| `generated` | 系统按规则派生 | 仅派生任务 | `Highlights` |
 
 `external` 与 `generated` 的 collection 在 CalDAV、REST、MCP、Web UI 中一律只读；
 用户想改就用"复制到我的日历"，复制后生成新的本地 UID，与来源彻底解耦。
@@ -170,7 +170,7 @@ REST 调用、Hermes 的 MCP 工具，还是外部日历同步任务 —— 都�
 │   │                                                                │
 │   └── APScheduler（同进程 asyncio）                                 │
 │       ├── external CalDAV 增量同步                                  │
-│       ├── Important Dates 重算                                     │
+│       ├── Highlights 重算                                          │
 │       ├── occurrence 展开窗口滚动                                    │
 │       └── tombstone / 历史版本清理                                   │
 └────────────────────────────────┬───────────────────────────────────┘
@@ -193,7 +193,7 @@ REST 调用、Hermes 的 MCP 工具，还是外部日历同步任务 —— 都�
 | ORM | SQLAlchemy 2.x（async） | 模型与查询，全异步 |
 | 驱动 | asyncpg | PostgreSQL 异步驱动 |
 | 迁移 | Alembic | 版本化 schema |
-| 配置 | pydantic-settings | 环境变量强类型加载 |
+| 配置 | pydantic-settings + `app_settings` 注册表 | 环境/密钥走 env；产品行为走数据库，见 [ADR 0004](adr/0004-two-tier-settings.md) |
 | iCalendar | icalendar + python-dateutil | 解析 / 序列化 / RRULE 展开 |
 | vCard | vobject | vCard 3.0 与 4.0 |
 | XML | lxml | WebDAV multistatus 构造与 REPORT 请求解析（命名空间处理必需） |

@@ -11,7 +11,7 @@
 
 ## 前置
 
-Phase 8（前端基础）与 Phase 4（Important Dates）完成。
+Phase 8（前端基础）与 Phase 4B（Highlights）完成。
 
 ## 任务
 

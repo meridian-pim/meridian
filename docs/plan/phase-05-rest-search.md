@@ -11,6 +11,8 @@
 ## 前置
 
 Phase 3 完成（联系人投影可用）；Phase 2 完成（日历投影可用）。
+`GET /api/v1/highlights` 依赖 [Phase 4B](phase-04b-highlights.md)；4B 未完成时可先留空列表。
+限流 / 会话时长等产品配置依赖 [Phase 4A](phase-04a-settings-registry.md) 的注册表。
 
 ## 任务
 
@@ -39,6 +41,8 @@ Phase 3 完成（联系人投影可用）；Phase 2 完成（日历投影可用�
       创建、更新、`POST /tasks/{id}/complete`、删除
 - [ ] `contacts`：列表、详情、创建、更新（含自定义字段）、删除、
       `GET/PUT/DELETE /contacts/{id}/photo`
+- [ ] `GET /api/v1/highlights`：窗口内派生事件（生日、纪念日等），
+      参数 `start` / `end` / `limit`
 - [ ] 所有写接口支持 `If-Match`（资源 ETag），走同一套并发控制
 - [ ] 所有写操作透传 `source='rest'` 与 `actor_id` 到历史版本
 

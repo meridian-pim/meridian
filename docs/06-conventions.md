@@ -79,8 +79,13 @@ test(dav): add iOS 18 PROPFIND regression fixture
 
 ## 5. 配置
 
-- 全部配置来自环境变量，经 `core/config.py` 的 `Settings` 强类型加载。
-- 新增配置项必须同时更新 `.env.example` 并写注释说明默认值与影响。
+- 全部 **Tier 1** 配置来自环境变量，经 `core/config.py` 的 `Settings` 强类型加载。
+- **Tier 2**（产品行为）在 Phase 4A 迁入 `app_settings` 注册表，见
+  [ADR 0004](adr/0004-two-tier-settings.md) 与
+  [phase-04a-settings-registry.md](plan/phase-04a-settings-registry.md)。
+  4A 落地前仍暂时全部走环境变量。
+- 新增 Tier 1 项必须同时更新 `.env.example`；新增 Tier 2 项必须加描述符并更新
+  `docs/09-settings.md`（4A 之后）。
 - 代码里不允许出现除 `Settings` 之外的 `os.environ` 读取。
 - 密钥不进镜像、不进仓库；`APP_SECRET` 缺失时应用应拒绝启动而不是用默认值。
 

@@ -363,8 +363,8 @@ CalDAV 本身继续完整支持多个 Calendar Collection。
 Calendar
     本地主日历，可读写
 
-Important Dates
-    联系人重要日期，系统生成，只读
+Highlights
+    系统派生（生日、纪念日等），只读
 
 External - School
     外部 CalDAV 镜像，只读
@@ -884,10 +884,10 @@ Custom Dates
 系统自动生成：
 
 ```text
-Important Dates
+Highlights
 ```
 
-日历。
+日历（所有系统派生内容的容器，本阶段先放联系人日期）。
 
 该日历：
 
@@ -899,19 +899,20 @@ Important Dates
 例如：
 
 ```text
-🎂 Alice Birthday
-💍 Anniversary
+🎂 Alice 15 岁生日
+💍 Alice 5 周年
 📌 Other Important Date
 ```
 
-UID 使用确定性生成方式，例如：
+每年一条独立事件，UID 带年份：
 
 ```text
-birthday-{contact_uid}
-anniversary-{contact_uid}
+birthday-{contact_uid}-{year}
+anniversary-{contact_uid}-{year}
 ```
 
-联系人日期改变时更新同一个日历事件，不重复生成。
+联系人日期改变时更新同一组派生事件，不重复生成。
+无年份日期不在标题里写年龄。
 
 ---
 
@@ -1217,7 +1218,7 @@ School
 Google / Other
     外部同步，只读
 
-Important Dates
+Highlights
     系统生成，只读
 ```
 
@@ -1392,10 +1393,10 @@ contact_history
 
 ---
 
-## Important Dates
+## Highlights
 
 ```text
-important_dates
+highlights
 ```
 
 ---
@@ -1967,7 +1968,8 @@ pim-server:latest
 
 ## 推荐环境变量
 
-例如：
+部署不变量（DSN、密钥、日志）。完整列表见仓库 `.env.example`。
+产品行为（保留天数、展开窗口、限流）在 Phase 4A 进入数据库注册表，不进 `.env`。
 
 ```text
 DATABASE_URL
@@ -2110,14 +2112,22 @@ Compat DAV
 
 ---
 
-## Phase 4 — Important Dates
+## Phase 4A — 配置注册表
 
 实现：
 
-- Birthday
-- Anniversary
-- Custom Dates
-- Important Dates Calendar
+- 功能性配置进 `app_settings`
+- `.env` 只留环境与密钥
+- 运行时修改与 `on_change`
+- `meridian config`
+
+## Phase 4B — Highlights
+
+实现：
+
+- Birthday / Anniversary / Custom Dates
+- Highlights 派生集合
+- 逐年物化事件
 - 自动更新
 - 防止重复事件
 
@@ -2162,7 +2172,7 @@ Compat DAV
 - Contact Tools
 - Search
 - History
-- Important Dates
+- Highlights
 
 并与 Hermes Agent 联调。
 
@@ -2406,7 +2416,7 @@ Hermes 可以完成：
            │                   │                  │
         Local Data         External DAV      Generated Data
            │                   │                  │
-      Calendar/Tasks       School/etc.       Important Dates
+      Calendar/Tasks       School/etc.       Highlights
 ```
 
 最终目标是形成一个：

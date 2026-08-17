@@ -23,7 +23,7 @@
 | 演示数据 | `make seed` |
 | 测试 | 单元 + 集成 + `tests/dav`（需要 PostgreSQL） |
 
-下一步是 [Phase 1.6 / 3.7 真机联调](docs/plan/phase-03-carddav.md)、把日历与联系人迁过来自用，或 [Phase 4：Important Dates](docs/plan/phase-04-important-dates.md)。阶段总览见 [`docs/08-roadmap.md`](docs/08-roadmap.md)。
+下一步是 [Phase 1.6 / 3.7 真机联调](docs/plan/phase-03-carddav.md)、把日历与联系人迁过来自用，或 [Phase 4A：配置注册表](docs/plan/phase-04a-settings-registry.md)。阶段总览见 [`docs/08-roadmap.md`](docs/08-roadmap.md)。
 
 ## 前置
 
@@ -144,5 +144,5 @@ CLI：`uv run meridian --help`。
 | [docs/00-product.md](docs/00-product.md) | 产品定义与总计划书 |
 | [docs/README.md](docs/README.md) | 工程文档索引 |
 | [docs/07-development-setup.md](docs/07-development-setup.md) | 更细的本地开发说明 |
-| [docs/08-roadmap.md](docs/08-roadmap.md) | 12 个阶段与里程碑 |
+| [docs/08-roadmap.md](docs/08-roadmap.md) | 阶段与里程碑 |
 | [docs/plan/](docs/plan/) | 每个阶段的任务清单 |

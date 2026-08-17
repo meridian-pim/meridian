@@ -61,7 +61,7 @@ URL 布局必须在 Phase 0 一次定好。DAV 客户端会把发现到的 URL �
 /dav/principals/loong/
 /dav/calendars/loong/calendar/                  默认主日历（可写）
 /dav/calendars/loong/calendar/8f2c1a90.ics
-/dav/calendars/loong/important-dates/           系统生成，只读
+/dav/calendars/loong/highlights/                系统生成，只读
 /dav/calendars/loong/external-school/           外部镜像，只读
 /dav/addressbooks/loong/contacts/
 /dav/addressbooks/loong/contacts/3d7b52e1.vcf
@@ -92,7 +92,9 @@ URL 布局必须在 Phase 0 一次定好。DAV 客户端会把发现到的 URL �
 
 - 文件名由服务器生成还是客户端指定？**客户端指定优先**。CalDAV 客户端 `PUT` 到
   自己选的 URL，服务器必须接受，不能改写。
-- 服务器自己创建资源（REST / MCP / 派生）时，href = `{uuid4-hex-前16位}.ics`。
+- 服务器自己创建资源（REST / MCP）时，href = `{uuid4-hex-前16位}.ics`。
+- 派生资源（Highlights）用确定性 href：`sha256(uid).hexdigest()[:32] + ".ics"`，
+  以便同一 UID 始终落到同一路径。
 - href 大小写敏感，按字节比较。
 - URL 中的 `%` 编码在路由层解码一次，存储的是解码后的文件名。
 
@@ -120,7 +122,7 @@ URL 布局必须在 Phase 0 一次定好。DAV 客户端会把发现到的 URL �
 /api/v1/tags                    GET
 /api/v1/tags/{name}             PATCH DELETE        改色 / 重命名 / 删除
 /api/v1/search                  GET                 跨 event / task / contact
-/api/v1/important-dates         GET                 即将到来的生日与纪念日
+/api/v1/highlights              GET                 窗口内的派生事件（生日、纪念日等）
 
 /api/v1/history/{type}/{id}                 GET     版本列表
 /api/v1/history/{type}/{id}/{version}       GET     单个版本内容

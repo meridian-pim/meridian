@@ -128,5 +128,5 @@ scripts/backup.sh
 
 ## 不做
 
-CardDAV、Important Dates、REST、Web UI、外部同步、CalDAV Scheduling
+CardDAV、Highlights、REST、Web UI、外部同步、CalDAV Scheduling
 （`free-busy-query` 可选实现，`inbox`/`outbox` 返回空集合即可）。

@@ -73,7 +73,7 @@ Phase 5 完成（领域服务与 Search Service 已就绪）。
 
 ### 7.6 其它工具
 
-- [ ] `important_dates` — 未来 N 天的生日与纪念日
+- [ ] `highlights` — 未来 N 天的派生事件（生日、纪念日等）
 - [ ] `search` — 跨 event / task / contact 的统一搜索
       （参数与 Search Service 对齐：`query` / `start` / `end` / `calendars` /
       `tags_any` / `tags_all` / `status` / `source`）

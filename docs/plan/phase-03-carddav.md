@@ -111,5 +111,5 @@ tests/fixtures/vcf/**
 
 ## 不做
 
-Important Dates 生成（Phase 4）、联系人 Web UI（Phase 8）、
+Highlights 派生（Phase 4B）、联系人 Web UI（Phase 8）、
 联系人去重与合并、CardDAV 分组作为独立集合（Apple 的 group vCard 只需保留原样）。
