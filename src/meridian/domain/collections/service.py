@@ -12,7 +12,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from meridian.core.clock import get_clock
 from meridian.core.config import Settings
-from meridian.core.errors import InvalidPayloadError, NotFoundError, ReadOnlyCollectionError
+from meridian.core.errors import (
+    ConflictError,
+    InvalidPayloadError,
+    NotFoundError,
+    ReadOnlyCollectionError,
+)
 from meridian.core.ids import is_valid_slug, slugify
 from meridian.db.models.collection import DavCollection
 from meridian.db.types import CollectionType, SourceType
@@ -32,6 +37,7 @@ class _Unset:
 
 
 _UNSET = _Unset()
+UNSET = _UNSET
 
 
 def _normalize_color(value: str | None) -> str | None:
@@ -130,6 +136,70 @@ class CollectionService:
 
     async def list_for_user(self, session: AsyncSession, user_id: int) -> list[DavCollection]:
         return await self._repo.list_for_user(session, user_id)
+
+    async def list_calendars(self, session: AsyncSession, user_id: int) -> list[DavCollection]:
+        return [
+            collection
+            for collection in await self.list_for_user(session, user_id)
+            if collection.type == CollectionType.CALENDAR
+        ]
+
+    async def get_by_slug(
+        self,
+        session: AsyncSession,
+        user_id: int,
+        collection_type: str,
+        slug: str,
+    ) -> DavCollection:
+        collection = await self._repo.get_by_slug(session, user_id, collection_type, slug)
+        if collection is None:
+            raise NotFoundError("集合不存在", slug=slug)
+        return collection
+
+    async def create_with_slug(
+        self,
+        session: AsyncSession,
+        *,
+        user_id: int,
+        collection_type: str,
+        slug: str,
+        name: str,
+        supported_components: list[str] | None = None,
+        description: str | None = None,
+        color: str | None = None,
+        display_order: int = 0,
+    ) -> DavCollection:
+        """按 URL slug 创建集合。slug 已存在则 ConflictError（DAV 映射为 405）。
+
+        事务边界：调用方持有 session；只 flush，不 commit。
+        """
+        if not is_valid_slug(slug):
+            raise InvalidPayloadError("非法 slug", slug=slug)
+        existing = await self._repo.get_by_slug(session, user_id, collection_type, slug)
+        if existing is not None:
+            raise ConflictError("集合已存在", slug=slug)
+        if collection_type == CollectionType.CALENDAR:
+            components = supported_components or ["VEVENT", "VTODO"]
+        else:
+            components = supported_components or ["VCARD"]
+        normalized_color = _normalize_color(color) if color is not None else None
+        stripped = name.strip()
+        if not stripped:
+            raise InvalidPayloadError("集合名称不能为空")
+        return await self._repo.add(
+            session,
+            DavCollection(
+                user_id=user_id,
+                type=collection_type,
+                slug=slug,
+                name=stripped,
+                description=description,
+                color=normalized_color,
+                display_order=display_order,
+                source_type=SourceType.LOCAL,
+                supported_components=components,
+            ),
+        )
 
     async def allocate_slug(
         self, session: AsyncSession, user_id: int, collection_type: str, name: str

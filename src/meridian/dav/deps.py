@@ -1,0 +1,53 @@
+"""DAV request dependencies: session, auth, tenant check.
+
+L1 adapter: does not import ``meridian.db``. Session factory lives on
+``app.state.session_factory`` (wired in ``main.py``).
+"""
+
+from __future__ import annotations
+
+from collections.abc import AsyncIterator
+from typing import Annotated, Any
+
+from fastapi import Depends, Request
+
+from meridian.core.errors import PermissionDeniedError
+from meridian.dav.auth import authenticate_request
+from meridian.domain.resources.service import run_after_commit_hooks
+
+Session = Any
+User = Any
+
+
+async def get_session(request: Request) -> AsyncIterator[Session]:
+    """One HTTP request = one session = one transaction.
+
+    Commit on success, then run after-commit hooks. Rollback on error.
+    """
+    factory = request.app.state.session_factory
+    async with factory() as session:
+        try:
+            yield session
+            await session.commit()
+        except Exception:
+            await session.rollback()
+            raise
+        await run_after_commit_hooks(session)
+
+
+async def current_user(
+    request: Request,
+    session: Annotated[Session, Depends(get_session)],
+) -> User:
+    settings = request.app.state.settings
+    return await authenticate_request(request, session, settings)
+
+
+def assert_same_user(path_user: str, user: User) -> None:
+    """Path ``{user}`` must equal the authenticated principal (case-insensitive)."""
+    if path_user.lower() != str(user.username).lower():
+        raise PermissionDeniedError("禁止访问其他用户的 DAV 资源")
+
+
+DavSession = Annotated[Session, Depends(get_session)]
+DavUser = Annotated[User, Depends(current_user)]

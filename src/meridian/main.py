@@ -20,6 +20,10 @@ from meridian.core.logging import (
     configure_logging,
     get_logger,
 )
+from meridian.dav.errors import exception_to_response
+from meridian.dav.middleware import dav_logging_middleware
+from meridian.dav.router import router as dav_router
+from meridian.dav.webdav.depth import InfiniteDepthNotAllowed
 from meridian.db.session import create_engine, create_session_factory
 
 log = get_logger(__name__)
@@ -61,17 +65,32 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         docs_url="/api/docs",
         redoc_url=None,
         openapi_url="/api/openapi.json",
+        redirect_slashes=False,
     )
     app.state.settings = settings
 
     _register_middleware(app)
     _register_exception_handlers(app)
     _register_system_routes(app, settings)
+    app.include_router(dav_router)
 
     return app
 
 
+def _is_dav_path(path: str) -> bool:
+    return path.startswith("/dav") or path.startswith("/.well-known") or path.startswith("/compat")
+
+
 def _register_middleware(app: FastAPI) -> None:
+    @app.middleware("http")
+    async def dav_logging(
+        request: Request,
+        call_next: Callable[[Request], Awaitable[Response]],
+    ) -> Response:
+        if _is_dav_path(request.url.path):
+            return await dav_logging_middleware(request, call_next)
+        return await call_next(request)
+
     @app.middleware("http")
     async def request_context(
         request: Request,
@@ -110,7 +129,9 @@ def _register_exception_handlers(app: FastAPI) -> None:
     }
 
     @app.exception_handler(MeridianError)
-    async def handle_domain_error(_: Request, exc: MeridianError) -> JSONResponse:
+    async def handle_domain_error(request: Request, exc: MeridianError) -> Response:
+        if _is_dav_path(request.url.path):
+            return exception_to_response(exc)
         return JSONResponse(
             status_code=status_by_code.get(exc.code, 500),
             content={
@@ -121,6 +142,10 @@ def _register_exception_handlers(app: FastAPI) -> None:
                 }
             },
         )
+
+    @app.exception_handler(InfiniteDepthNotAllowed)
+    async def handle_infinite_depth(_: Request, exc: InfiniteDepthNotAllowed) -> Response:
+        return exception_to_response(exc)
 
 
 def _register_system_routes(app: FastAPI, settings: Settings) -> None:

@@ -9,7 +9,7 @@ from sqlalchemy.engine.url import make_url
 
 from meridian.core.config import get_settings
 from meridian.db.migrate import downgrade_base, upgrade_head
-from tests.integration.conftest import ensure_database
+from tests.conftest import ensure_database
 
 pytestmark = pytest.mark.integration
 

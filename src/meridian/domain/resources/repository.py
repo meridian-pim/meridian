@@ -11,6 +11,14 @@ from meridian.db.models.resource import DavResource
 
 
 class ResourceRepository:
+    async def get_by_href(
+        self, session: AsyncSession, collection_id: int, href: str
+    ) -> DavResource | None:
+        stmt = select(DavResource).where(
+            DavResource.collection_id == collection_id, DavResource.href == href
+        )
+        return cast(DavResource | None, await session.scalar(stmt))
+
     async def get_by_href_for_update(
         self, session: AsyncSession, collection_id: int, href: str
     ) -> DavResource | None:
