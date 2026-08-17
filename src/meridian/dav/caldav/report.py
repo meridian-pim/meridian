@@ -155,17 +155,20 @@ def resource_href_response(
     resource: Any,
     requested: list[tuple[str, str]],
     calendar_data_el: etree._Element | None,
+    home: str = "calendars",
 ) -> HrefResponse:
     dav_root = dav_root_of(request)
     filename = str(resource.href)
-    href = resource_path(path_user, slug, filename, root=dav_root)
+    href = resource_path(path_user, slug, filename, home=home, root=dav_root)
     want_data = _CALENDAR_DATA in requested
     ctx = PropContext(
         kind=ResourceKind.RESOURCE,
         href=href,
         principal=principal_view(user),
         dav_root=dav_root,
-        collection=collection_view(collection, collection_path(path_user, slug, root=dav_root)),
+        collection=collection_view(
+            collection, collection_path(path_user, slug, home=home, root=dav_root)
+        ),
         resource=resource_view(resource, include_data=want_data),
         max_resource_size=request.app.state.settings.dav_max_resource_size,
     )

@@ -143,6 +143,7 @@ class ResourceService:
             raise UnsupportedComponentError(
                 "组件类型不受此集合支持",
                 component_type=parsed.component_type,
+                collection_type=collection.type,
             )
 
         if live and existing is not None and existing.content_hash == parsed.digest:

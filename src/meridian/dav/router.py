@@ -1,8 +1,7 @@
-"""DAV / CalDAV HTTP routes.
+"""DAV / CalDAV / CardDAV HTTP routes.
 
 Well-known redirects and OPTIONS live here. PROPFIND / PUT / REPORT etc.
-delegate to ``meridian.dav.caldav.*`` so those modules can be filled without
-touching this file.
+delegate to ``meridian.dav.caldav.*`` and ``meridian.dav.carddav.*``.
 
 Path parameter is ``username`` (not ``user``) so it does not collide with the
 authenticated-principal dependency.
@@ -22,6 +21,10 @@ from meridian.dav.caldav import collection as cal_collection
 from meridian.dav.caldav import discovery as cal_discovery
 from meridian.dav.caldav import report as cal_report
 from meridian.dav.caldav import resource as cal_resource
+from meridian.dav.carddav import collection as ab_collection
+from meridian.dav.carddav import discovery as ab_discovery
+from meridian.dav.carddav import report as ab_report
+from meridian.dav.carddav import resource as ab_resource
 from meridian.dav.deps import DavSession, DavUser, assert_same_user, bind_dav_view
 from meridian.dav.methods import DAV_COMPLIANCE, WELL_KNOWN_METHODS, dav_route
 
@@ -31,6 +34,8 @@ _ALLOW_ROOT = "OPTIONS, PROPFIND"
 _ALLOW_PRINCIPAL = "OPTIONS, PROPFIND"
 _ALLOW_HOME = "OPTIONS, PROPFIND, MKCALENDAR"
 _ALLOW_COLLECTION = "OPTIONS, PROPFIND, PROPPATCH, REPORT, MKCALENDAR, DELETE"
+_ALLOW_AB_HOME = "OPTIONS, PROPFIND, MKCOL"
+_ALLOW_AB_COLLECTION = "OPTIONS, PROPFIND, PROPPATCH, REPORT, MKCOL, DELETE"
 _ALLOW_RESOURCE = "OPTIONS, GET, HEAD, PUT, DELETE, PROPFIND"
 
 
@@ -337,6 +342,230 @@ def register_caldav_routes(app: APIRouter, prefix: str) -> None:
     )
 
 
+def options_ab_home() -> Response:
+    return _options(_ALLOW_AB_HOME)
+
+
+def options_ab_collection() -> Response:
+    return _options(_ALLOW_AB_COLLECTION)
+
+
+async def mkcol_on_home() -> Response:
+    return Response(status_code=403)
+
+
+async def propfind_ab_home(
+    request: Request, session: DavSession, user: DavUser, username: str
+) -> Response:
+    assert_same_user(username, user)
+    return await ab_discovery.propfind_home(request, session, user, username)
+
+
+async def propfind_ab_collection(
+    request: Request, session: DavSession, user: DavUser, username: str, slug: str
+) -> Response:
+    assert_same_user(username, user)
+    return await ab_collection.propfind_collection(request, session, user, username, slug)
+
+
+async def proppatch_ab_collection(
+    request: Request, session: DavSession, user: DavUser, username: str, slug: str
+) -> Response:
+    assert_same_user(username, user)
+    return await ab_collection.proppatch_collection(request, session, user, username, slug)
+
+
+async def mkcol_collection(
+    request: Request, session: DavSession, user: DavUser, username: str, slug: str
+) -> Response:
+    assert_same_user(username, user)
+    return await ab_collection.mkcol(request, session, user, username, slug)
+
+
+async def delete_ab_collection(
+    request: Request, session: DavSession, user: DavUser, username: str, slug: str
+) -> Response:
+    assert_same_user(username, user)
+    return await ab_collection.delete_collection(request, session, user, username, slug)
+
+
+async def report_ab_collection(
+    request: Request, session: DavSession, user: DavUser, username: str, slug: str
+) -> Response:
+    assert_same_user(username, user)
+    return await ab_report.report_collection(request, session, user, username, slug)
+
+
+async def get_ab_resource(
+    request: Request, session: DavSession, user: DavUser, username: str, slug: str, href: str
+) -> Response:
+    assert_same_user(username, user)
+    return await ab_resource.get_resource(request, session, user, username, slug, href)
+
+
+async def head_ab_resource(
+    request: Request, session: DavSession, user: DavUser, username: str, slug: str, href: str
+) -> Response:
+    assert_same_user(username, user)
+    return await ab_resource.head_resource(request, session, user, username, slug, href)
+
+
+async def put_ab_resource(
+    request: Request, session: DavSession, user: DavUser, username: str, slug: str, href: str
+) -> Response:
+    assert_same_user(username, user)
+    return await ab_resource.put_resource(request, session, user, username, slug, href)
+
+
+async def delete_ab_resource(
+    request: Request, session: DavSession, user: DavUser, username: str, slug: str, href: str
+) -> Response:
+    assert_same_user(username, user)
+    return await ab_resource.delete_resource(request, session, user, username, slug, href)
+
+
+async def propfind_ab_resource(
+    request: Request, session: DavSession, user: DavUser, username: str, slug: str, href: str
+) -> Response:
+    assert_same_user(username, user)
+    return await ab_resource.propfind_resource(request, session, user, username, slug, href)
+
+
+def register_carddav_routes(app: APIRouter, prefix: str) -> None:
+    """Mount the CardDAV tree at *prefix* (``/dav`` or ``/compat``)."""
+    tag = prefix.strip("/")
+
+    def add(path: str, methods: list[str], endpoint: Any, suffix: str) -> None:
+        app.add_api_route(
+            path,
+            endpoint,
+            methods=methods,
+            include_in_schema=False,
+            name=f"{tag}_{suffix}",
+        )
+
+    def dav(path: str, method: str, endpoint: Any, suffix: str) -> None:
+        dav_route(app, path, method, name=f"{tag}_{suffix}")(endpoint)
+
+    add(
+        f"{prefix}/addressbooks/{{username}}",
+        ["OPTIONS"],
+        options_home_noslash,
+        "ab_options_home_noslash",
+    )
+    add(
+        f"{prefix}/addressbooks/{{username}}/",
+        ["OPTIONS"],
+        options_ab_home,
+        "ab_options_home",
+    )
+    dav(
+        f"{prefix}/addressbooks/{{username}}",
+        "PROPFIND",
+        propfind_home_noslash,
+        "ab_propfind_home_noslash",
+    )
+    dav(
+        f"{prefix}/addressbooks/{{username}}/",
+        "PROPFIND",
+        propfind_ab_home,
+        "ab_propfind_home",
+    )
+    dav(
+        f"{prefix}/addressbooks/{{username}}/",
+        "MKCOL",
+        mkcol_on_home,
+        "ab_mkcol_on_home",
+    )
+
+    add(
+        f"{prefix}/addressbooks/{{username}}/{{slug}}",
+        ["OPTIONS"],
+        options_collection_noslash,
+        "ab_options_collection_noslash",
+    )
+    add(
+        f"{prefix}/addressbooks/{{username}}/{{slug}}/",
+        ["OPTIONS"],
+        options_ab_collection,
+        "ab_options_collection",
+    )
+    for method in ("PROPFIND", "PROPPATCH", "REPORT", "MKCOL", "DELETE"):
+        dav(
+            f"{prefix}/addressbooks/{{username}}/{{slug}}",
+            method,
+            collection_noslash,
+            f"ab_collection_noslash_{method.lower()}",
+        )
+    dav(
+        f"{prefix}/addressbooks/{{username}}/{{slug}}/",
+        "PROPFIND",
+        propfind_ab_collection,
+        "ab_propfind_collection",
+    )
+    dav(
+        f"{prefix}/addressbooks/{{username}}/{{slug}}/",
+        "PROPPATCH",
+        proppatch_ab_collection,
+        "ab_proppatch_collection",
+    )
+    dav(
+        f"{prefix}/addressbooks/{{username}}/{{slug}}/",
+        "MKCOL",
+        mkcol_collection,
+        "ab_mkcol",
+    )
+    dav(
+        f"{prefix}/addressbooks/{{username}}/{{slug}}/",
+        "DELETE",
+        delete_ab_collection,
+        "ab_delete_collection",
+    )
+    dav(
+        f"{prefix}/addressbooks/{{username}}/{{slug}}/",
+        "REPORT",
+        report_ab_collection,
+        "ab_report_collection",
+    )
+
+    add(
+        f"{prefix}/addressbooks/{{username}}/{{slug}}/{{href}}",
+        ["OPTIONS"],
+        options_resource,
+        "ab_options_resource",
+    )
+    add(
+        f"{prefix}/addressbooks/{{username}}/{{slug}}/{{href}}",
+        ["GET"],
+        get_ab_resource,
+        "ab_get_resource",
+    )
+    add(
+        f"{prefix}/addressbooks/{{username}}/{{slug}}/{{href}}",
+        ["HEAD"],
+        head_ab_resource,
+        "ab_head_resource",
+    )
+    add(
+        f"{prefix}/addressbooks/{{username}}/{{slug}}/{{href}}",
+        ["PUT"],
+        put_ab_resource,
+        "ab_put_resource",
+    )
+    add(
+        f"{prefix}/addressbooks/{{username}}/{{slug}}/{{href}}",
+        ["DELETE"],
+        delete_ab_resource,
+        "ab_delete_resource",
+    )
+    dav(
+        f"{prefix}/addressbooks/{{username}}/{{slug}}/{{href}}",
+        "PROPFIND",
+        propfind_ab_resource,
+        "ab_propfind_resource",
+    )
+
+
 router.add_api_route(
     "/.well-known/caldav",
     _well_known,
@@ -364,3 +593,5 @@ router.add_api_route(
 
 register_caldav_routes(router, "/dav")
 register_caldav_routes(router, "/compat")
+register_carddav_routes(router, "/dav")
+register_carddav_routes(router, "/compat")

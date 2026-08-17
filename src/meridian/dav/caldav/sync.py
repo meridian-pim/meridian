@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Any
 
 from lxml import etree
@@ -18,16 +19,31 @@ from meridian.domain.collections.service import CollectionService
 from meridian.domain.resources.repository import ResourceRepository
 from meridian.domain.sync_journal.service import SyncChange, SyncJournalService
 
+HrefBuilder = Callable[..., HrefResponse]
+
 
 async def handle_sync_collection(
-    request: Request, session: Any, user: Any, path_user: str, slug: str, root: etree._Element
+    request: Request,
+    session: Any,
+    user: Any,
+    path_user: str,
+    slug: str,
+    root: etree._Element,
+    *,
+    collection_type: str = "calendar",
+    home: str = "calendars",
+    href_builder: HrefBuilder | None = None,
+    parse_requested: Callable[[etree._Element], tuple[list[tuple[str, str]], etree._Element | None]]
+    | None = None,
 ) -> Response:
-    collection = await CollectionService().get_by_slug(session, user.id, "calendar", slug)
+    collection = await CollectionService().get_by_slug(session, user.id, collection_type, slug)
     token_text, level, limit = _parse_sync_request(root)
     if level != "1":
         raise InvalidPayloadError("仅支持 sync-level 1", value=level)
-    requested, calendar_data_el = requested_props(root)
+    parser = parse_requested or requested_props
+    requested, calendar_data_el = parser(root)
     journal = SyncJournalService()
+    builder = href_builder or _default_href_builder(home)
     if token_text == "":
         return await _initial_sync(
             request,
@@ -39,6 +55,8 @@ async def handle_sync_collection(
             requested,
             calendar_data_el,
             journal,
+            builder,
+            home=home,
             limit=limit,
             after_href=None,
         )
@@ -56,6 +74,8 @@ async def handle_sync_collection(
             requested,
             calendar_data_el,
             journal,
+            builder,
+            home=home,
             limit=limit,
             after_href=after_href,
         )
@@ -71,6 +91,8 @@ async def handle_sync_collection(
         collapsed,
         requested,
         calendar_data_el,
+        builder,
+        home=home,
     )
     token_seq = last_seq if truncated else collection.sync_seq
     return multistatus_response(
@@ -78,6 +100,13 @@ async def handle_sync_collection(
         sync_token=journal.encode(collection.id, token_seq),
         truncated=truncated,
     )
+
+
+def _default_href_builder(home: str) -> HrefBuilder:
+    def _build(**kwargs: Any) -> HrefResponse:
+        return resource_href_response(**kwargs, home=home)
+
+    return _build
 
 
 def collapse_changes(
@@ -109,7 +138,9 @@ async def _initial_sync(
     requested: list[tuple[str, str]],
     calendar_data_el: etree._Element | None,
     journal: SyncJournalService,
+    href_builder: HrefBuilder,
     *,
+    home: str,
     limit: int | None,
     after_href: str | None,
 ) -> Response:
@@ -120,7 +151,7 @@ async def _initial_sync(
     truncated = limit is not None and len(live) > limit
     page = live[:limit] if limit is not None else live
     responses = [
-        resource_href_response(
+        href_builder(
             request=request,
             user=user,
             path_user=path_user,
@@ -147,12 +178,15 @@ async def _change_responses(
     changes: list[SyncChange],
     requested: list[tuple[str, str]],
     calendar_data_el: etree._Element | None,
+    href_builder: HrefBuilder,
+    *,
+    home: str,
 ) -> list[HrefResponse]:
     dav_root = dav_root_of(request)
     repo = ResourceRepository()
     responses: list[HrefResponse] = []
     for change in changes:
-        href = resource_path(path_user, slug, change.href, root=dav_root)
+        href = resource_path(path_user, slug, change.href, home=home, root=dav_root)
         if change.change_type == "delete":
             responses.append(HrefResponse(href=href, status=404))
             continue
@@ -161,7 +195,7 @@ async def _change_responses(
             responses.append(HrefResponse(href=href, status=404))
             continue
         responses.append(
-            resource_href_response(
+            href_builder(
                 request=request,
                 user=user,
                 path_user=path_user,

@@ -222,6 +222,14 @@ def _dates(card: VCard) -> list[ContactDate]:
             ContactDate("anniversary", None, year, month, day, position, anniversary.group)
         )
         position += 1
+    else:
+        x_anniversary = card.get("X-ANNIVERSARY")
+        if x_anniversary is not None:
+            year, month, day = parse_partial_date(x_anniversary.value)
+            result.append(
+                ContactDate("anniversary", None, year, month, day, position, x_anniversary.group)
+            )
+            position += 1
     for prop in card.get_all("X-ABDATE"):
         try:
             year, month, day = parse_partial_date(prop.value)

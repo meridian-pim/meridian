@@ -13,11 +13,18 @@ from meridian.core.errors import InvalidPayloadError
 
 NS_DAV = "DAV:"
 NS_CALDAV = "urn:ietf:params:xml:ns:caldav"
+NS_CARDDAV = "urn:ietf:params:xml:ns:carddav"
 NS_ICAL = "http://apple.com/ns/ical/"
 NS_CS = "http://calendarserver.org/ns/"
 
 # 序列化时使用的推荐前缀。
-NSMAP: dict[str, str] = {"D": NS_DAV, "C": NS_CALDAV, "A": NS_ICAL, "CS": NS_CS}
+NSMAP: dict[str, str] = {
+    "D": NS_DAV,
+    "C": NS_CALDAV,
+    "CARD": NS_CARDDAV,
+    "A": NS_ICAL,
+    "CS": NS_CS,
+}
 
 _DTD_MARKERS = (b"<!DOCTYPE", b"<!ENTITY")
 
@@ -33,6 +40,10 @@ def qn_dav(local: str) -> str:
 
 def qn_caldav(local: str) -> str:
     return qn(NS_CALDAV, local)
+
+
+def qn_carddav(local: str) -> str:
+    return qn(NS_CARDDAV, local)
 
 
 def qn_ical(local: str) -> str:

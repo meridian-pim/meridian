@@ -7,6 +7,7 @@ from collections.abc import Callable
 import pytest
 
 from meridian.core.errors import InvalidPayloadError
+from meridian.formats.vcard import select_props
 from meridian.formats.vcard.canonical import canonical_bytes
 from meridian.formats.vcard.merge import compat_project, merge
 from meridian.formats.vcard.parse import digits_only, parse, parse_partial_date
@@ -64,14 +65,20 @@ def test_version_3_to_4_bday_and_kind(vcf_fixture: Callable[[str], bytes]) -> No
 
 
 def test_compat_merge_keeps_x_abuid(vcf_fixture: Callable[[str], bytes]) -> None:
-    raw = canonical_bytes(vcf_fixture("apple-contact-grouped.vcf"))
+    raw = canonical_bytes(vcf_fixture("apple-contact-grouped.vcf")).replace(
+        b"END:VCARD",
+        b"CATEGORIES:family,work\r\nPHOTO;VALUE=URI:https://example.com/p.jpg\r\nEND:VCARD",
+    )
     merged = raw
     for _ in range(20):
         client = compat_project(merged)
         assert b"X-ABUID" not in client
+        assert b"PHOTO" not in client
         merged = merge(merged, client, "legacy")
     parsed = parse(merged)
     assert "X-ABUID" in parsed.x_prop_names
+    assert parsed.has_photo is True
+    assert parsed.categories == ["family", "work"]
     assert parsed.emails[0].value == "alice@example.com"
 
 
@@ -174,6 +181,7 @@ END:VCARD
     (
         "apple-contact-grouped.vcf",
         "apple-contact-bday-photo.vcf",
+        "photo-uri.vcf",
     ),
 )
 def test_apple_vcf_serialize_equals_canonical(
@@ -192,3 +200,122 @@ def test_large_photo_parse_and_byte_roundtrip(vcf_fixture: Callable[[str], bytes
     assert len(parsed.photo_hash) == 64
     assert serialize(parsed.card) == canonical_bytes(raw)
     assert parse(raw).photo_hash == parsed.photo_hash
+
+
+def test_rejects_concatenated_vcards() -> None:
+    raw = (
+        b"BEGIN:VCARD\nVERSION:3.0\nUID:a@x\nFN:A\nEND:VCARD\n"
+        b"BEGIN:VCARD\nVERSION:3.0\nUID:b@x\nFN:B\nEND:VCARD\n"
+    )
+    with pytest.raises(InvalidPayloadError, match="只允许单一 vCard"):
+        parse_card(raw)
+
+
+def test_x_anniversary_roundtrip_with_4() -> None:
+    three = b"""BEGIN:VCARD
+VERSION:3.0
+UID:ann@x
+FN:Ann
+X-ANNIVERSARY:2010-06-01
+END:VCARD
+"""
+    parsed = parse(three)
+    kinds = [item.kind for item in parsed.dates]
+    assert kinds.count("anniversary") == 1
+    anniversary = next(item for item in parsed.dates if item.kind == "anniversary")
+    assert anniversary.year == 2010
+    assert anniversary.month == 6
+    assert anniversary.day == 1
+
+    as_four = to_version(three, "4.0")
+    four = parse(as_four)
+    assert four.version == "4.0"
+    assert four.card.get("ANNIVERSARY") is not None
+    assert four.card.get("X-ANNIVERSARY") is None
+    assert [item.kind for item in four.dates].count("anniversary") == 1
+
+    both = b"""BEGIN:VCARD
+VERSION:3.0
+UID:ann@x
+FN:Ann
+ANNIVERSARY:2010-06-01
+X-ANNIVERSARY:1999-01-01
+END:VCARD
+"""
+    assert [item.kind for item in parse(both).dates].count("anniversary") == 1
+    promoted = parse(to_version(both, "4.0"))
+    assert promoted.card.get("X-ANNIVERSARY") is None
+    ann_prop = promoted.card.get("ANNIVERSARY")
+    assert ann_prop is not None
+    assert "20100601" in ann_prop.value or "2010-06-01" in ann_prop.value
+
+    back = parse(to_version(as_four, "3.0"))
+    assert back.version == "3.0"
+    assert back.card.get("ANNIVERSARY") is None
+    x_ann = back.card.get("X-ANNIVERSARY")
+    assert x_ann is not None
+    assert x_ann.value == "2010-06-01"
+    assert back.card.get("X-ABDATE") is not None
+
+
+def test_photo_uri_fixture(vcf_fixture: Callable[[str], bytes]) -> None:
+    raw = vcf_fixture("photo-uri.vcf")
+    parsed = parse(raw)
+    photo = parsed.card.get("PHOTO")
+    assert photo is not None
+    assert photo.value == "https://example.com/p.jpg"
+    assert parsed.has_photo is True
+    assert parsed.photo_hash is not None
+    assert len(parsed.photo_hash) == 64
+    assert serialize(parsed.card) == canonical_bytes(raw)
+
+
+def test_select_props_subset_and_grouped_label(vcf_fixture: Callable[[str], bytes]) -> None:
+    raw = vcf_fixture("apple-contact-bday-photo.vcf")
+    subset = select_props(raw, frozenset({"UID", "FN", "REV"}))
+    selected = parse(subset)
+    names = {prop.name for prop in selected.card.props}
+    assert "VERSION" in names
+    assert "UID" in names
+    assert "FN" in names
+    assert "PHOTO" not in names
+    assert "NOTE" not in names
+
+    grouped = vcf_fixture("apple-contact-grouped.vcf")
+    with_tel = parse_card(select_props(grouped, frozenset({"TEL"})))
+    tel_names = {prop.name for prop in with_tel.props}
+    assert "TEL" in tel_names
+    assert "X-ABLABEL" in tel_names
+    assert "EMAIL" not in tel_names
+    labels = with_tel.get_all("X-ABLABEL")
+    assert labels
+    assert all(prop.group == "item2" for prop in labels)
+
+
+def test_unknown_x_props_kept_until_select(vcf_fixture: Callable[[str], bytes]) -> None:
+    raw = vcf_fixture("unknown-x-props.vcf")
+    parsed = parse(raw)
+    expected = {f"X-FOO-{index}" for index in range(1, 11)}
+    assert expected <= set(parsed.x_prop_names)
+    assert expected <= set(parsed.custom_fields)
+    dropped = parse(select_props(raw, frozenset({"UID", "FN"})))
+    remaining = {prop.name for prop in dropped.card.props}
+    assert remaining.isdisjoint(expected)
+    assert "FN" in remaining
+    assert "UID" in remaining
+
+
+def test_generated_large_photo_roundtrip() -> None:
+    photo = "A" * 520_000
+    raw = (
+        "BEGIN:VCARD\n"
+        "VERSION:3.0\n"
+        "UID:big-photo@meridian.test\n"
+        "FN:Big Photo\n"
+        f"PHOTO;ENCODING=b;TYPE=JPEG:{photo}\n"
+        "END:VCARD\n"
+    ).encode()
+    parsed = parse(raw)
+    assert parsed.has_photo is True
+    assert parsed.photo_hash is not None
+    assert serialize(parsed.card) == canonical_bytes(raw)

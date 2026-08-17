@@ -13,7 +13,12 @@ from starlette.requests import Request
 
 from meridian.core.clock import FrozenClock, reset_clock, set_clock
 from meridian.core.config import Settings
-from meridian.core.errors import AuthenticationError, NotFoundError, RateLimitedError
+from meridian.core.errors import (
+    AuthenticationError,
+    NotFoundError,
+    RateLimitedError,
+    UnsupportedComponentError,
+)
 from meridian.dav.auth import (
     AuthRateLimiter,
     authenticate_request,
@@ -24,6 +29,7 @@ from meridian.dav.errors import (
     RequestBodyTooLarge,
     cannot_modify_protected_property,
     exception_to_response,
+    supported_address_data,
     supported_calendar_data,
 )
 from meridian.dav.webdav.depth import InfiniteDepthNotAllowed
@@ -226,3 +232,19 @@ def test_cannot_modify_protected_property_and_supported_calendar_data() -> None:
     calendar_data = supported_calendar_data()
     assert calendar_data.status_code == 403
     assert b"supported-calendar-data" in calendar_data.body
+
+    address_data = supported_address_data()
+    assert address_data.status_code == 403
+    assert b"supported-address-data" in address_data.body
+
+    calendar_component = exception_to_response(
+        UnsupportedComponentError("nope", component_type="VJOURNAL")
+    )
+    assert calendar_component.status_code == 403
+    assert b"supported-calendar-data" in calendar_component.body
+
+    contact_component = exception_to_response(
+        UnsupportedComponentError("nope", component_type="VEVENT", collection_type="addressbook")
+    )
+    assert contact_component.status_code == 403
+    assert b"supported-address-data" in contact_component.body

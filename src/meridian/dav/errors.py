@@ -24,7 +24,15 @@ from meridian.core.errors import (
     UnsupportedComponentError,
 )
 from meridian.dav.webdav.depth import InfiniteDepthNotAllowed
-from meridian.dav.webdav.xml import NS_CALDAV, NS_DAV, NSMAP, element, subelement, tostring
+from meridian.dav.webdav.xml import (
+    NS_CALDAV,
+    NS_CARDDAV,
+    NS_DAV,
+    NSMAP,
+    element,
+    subelement,
+    tostring,
+)
 
 WWW_AUTHENTICATE = 'Basic realm="Meridian"'
 
@@ -86,6 +94,10 @@ def exception_to_response(exc: BaseException) -> Response:
     if isinstance(exc, InvalidPayloadError):
         return dav_http_exception(400)
     if isinstance(exc, UnsupportedComponentError):
+        if exc.detail.get("collection_type") == "addressbook":
+            return dav_http_exception(
+                403, error_local="supported-address-data", error_ns=NS_CARDDAV
+            )
         return dav_http_exception(403, error_local="supported-calendar-data", error_ns=NS_CALDAV)
     if isinstance(exc, ResourceTooLargeError):
         return dav_http_exception(507)
@@ -123,3 +135,15 @@ def supported_report() -> Response:
 def supported_calendar_data() -> Response:
     """403 + ``C:supported-calendar-data``."""
     return dav_http_exception(403, error_local="supported-calendar-data", error_ns=NS_CALDAV)
+
+
+def supported_address_data() -> Response:
+    """403 + ``CARD:supported-address-data``."""
+    return dav_http_exception(403, error_local="supported-address-data", error_ns=NS_CARDDAV)
+
+
+def number_of_matches_within_limits() -> Response:
+    """507 + ``CARD:number-of-matches-within-limits`` (RFC 6352 §8.6.2)."""
+    return dav_http_exception(
+        507, error_local="number-of-matches-within-limits", error_ns=NS_CARDDAV
+    )

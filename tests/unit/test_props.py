@@ -227,15 +227,17 @@ def test_unknown_prop_is_404_empty_element() -> None:
     assert list(missing) == []
 
 
-def test_is_writable_only_for_four_collection_props() -> None:
+def test_is_writable_only_for_known_collection_props() -> None:
     assert is_writable(NS_DAV, "displayname") is True
     assert is_writable(NS_CALDAV, "calendar-description") is True
     assert is_writable(NS_ICAL, "calendar-color") is True
     assert is_writable(NS_ICAL, "calendar-order") is True
+    assert is_writable(NS_CARDDAV, "addressbook-description") is True
     assert is_writable(NS_DAV, "getetag") is False
     assert is_writable(NS_DAV, "resourcetype") is False
     assert is_writable(NS_CS, "getctag") is False
     assert is_writable(NS_CALDAV, "calendar-data") is False
+    assert is_writable(NS_CARDDAV, "address-data") is False
     assert is_writable(NS_DAV, "no-such-prop") is False
 
 
@@ -294,3 +296,100 @@ def test_calendar_color_and_order_present() -> None:
     order = _find(ok, NS_ICAL, "calendar-order")
     assert order is not None
     assert order.text == "9"
+
+
+def _addressbook_collection() -> CollectionView:
+    return CollectionView(
+        id=2,
+        slug="contacts",
+        name="Contacts",
+        description="People",
+        color=None,
+        display_order=1,
+        source_type="local",
+        supported_components=["VCARD"],
+        sync_seq=3,
+        collection_type="addressbook",
+        href="/dav/addressbooks/loong/contacts/",
+    )
+
+
+def test_addressbook_collection_carddav_props() -> None:
+    collection = _addressbook_collection()
+    ctx = PropContext(
+        kind=ResourceKind.COLLECTION,
+        href=collection.href,
+        principal=_principal(),
+        collection=collection,
+        max_resource_size=10 * 1024 * 1024,
+    )
+    propstats = evaluate_props(
+        [
+            (NS_DAV, "resourcetype"),
+            (NS_CARDDAV, "addressbook-description"),
+            (NS_CARDDAV, "supported-address-data"),
+            (NS_CARDDAV, "max-resource-size"),
+            (NS_CALDAV, "max-resource-size"),
+            (NS_DAV, "supported-report-set"),
+        ],
+        ctx,
+    )
+    ok = _ok_props(propstats)
+    missing = [item for item in propstats if item.status == 404]
+    resourcetype = _find(ok, NS_DAV, "resourcetype")
+    assert resourcetype is not None
+    assert resourcetype.find(qn(NS_CARDDAV, "addressbook")) is not None
+    description = _find(ok, NS_CARDDAV, "addressbook-description")
+    assert description is not None
+    assert description.text == "People"
+    supported = _find(ok, NS_CARDDAV, "supported-address-data")
+    assert supported is not None
+    versions = {el.get("version") for el in supported}
+    assert versions == {"3.0", "4.0"}
+    card_max = _find(ok, NS_CARDDAV, "max-resource-size")
+    assert card_max is not None
+    assert card_max.text == str(10 * 1024 * 1024)
+    assert _find(ok, NS_CALDAV, "max-resource-size") is None
+    assert missing
+    reports = _find(ok, NS_DAV, "supported-report-set")
+    assert reports is not None
+    report_xml = etree.tostring(reports)
+    assert b"addressbook-query" in report_xml
+    assert b"addressbook-multiget" in report_xml
+    assert b"sync-collection" in report_xml
+    assert b"calendar-query" not in report_xml
+
+
+def test_vcard_getcontenttype_and_address_data() -> None:
+    collection = _addressbook_collection()
+    resource = ResourceView(
+        href="ada.vcf",
+        etag='"etag-v"',
+        content_type="text/vcard",
+        size_bytes=32,
+        component_type="VCARD",
+        updated_at=_UPDATED_AT,
+        raw_data="BEGIN:VCARD\nUID:ada\nEND:VCARD\n",
+    )
+    ctx = PropContext(
+        kind=ResourceKind.RESOURCE,
+        href=f"{collection.href}{resource.href}",
+        principal=_principal(),
+        collection=collection,
+        resource=resource,
+    )
+    propstats = evaluate_props(
+        [(NS_DAV, "getcontenttype"), (NS_CARDDAV, "address-data"), (NS_CALDAV, "calendar-data")],
+        ctx,
+    )
+    ok = _ok_props(propstats)
+    contenttype = _find(ok, NS_DAV, "getcontenttype")
+    assert contenttype is not None
+    assert contenttype.text == "text/vcard; charset=utf-8"
+    address_data = _find(ok, NS_CARDDAV, "address-data")
+    assert address_data is not None
+    assert address_data.text is not None
+    assert "BEGIN:VCARD" in address_data.text
+    assert _find(ok, NS_CALDAV, "calendar-data") is None
+    allprop = evaluate_props(None, ctx, mode="allprop")
+    assert _find(_ok_props(allprop), NS_CARDDAV, "address-data") is None

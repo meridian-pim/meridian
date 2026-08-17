@@ -160,6 +160,11 @@ def parse_card(data: str | bytes) -> VCard:
         raise InvalidPayloadError("根组件必须是 VCARD")
     if props[-1].name != "END":
         raise InvalidPayloadError("vCard 未闭合")
+    vcard_begins = sum(
+        1 for prop in props if prop.name == "BEGIN" and prop.value.upper() == "VCARD"
+    )
+    if vcard_begins != 1:
+        raise InvalidPayloadError("只允许单一 vCard")
     inner = [prop for prop in props if prop.name not in {"BEGIN", "END"}]
     return VCard(props=inner)
 

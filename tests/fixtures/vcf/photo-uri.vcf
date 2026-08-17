@@ -1,0 +1,6 @@
+BEGIN:VCARD
+VERSION:3.0
+FN:Photo URI
+UID:photo-uri@meridian.test
+PHOTO;VALUE=URI:https://example.com/p.jpg
+END:VCARD

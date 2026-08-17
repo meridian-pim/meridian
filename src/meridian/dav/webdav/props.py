@@ -22,6 +22,7 @@ from meridian.dav.webdav.xml import (
     DAV_PROPFIND,
     DAV_PROPNAME,
     NS_CALDAV,
+    NS_CARDDAV,
     NS_CS,
     NS_DAV,
     NS_ICAL,
@@ -31,8 +32,6 @@ from meridian.dav.webdav.xml import (
     subelement,
 )
 from meridian.domain.sync_journal.service import SyncJournalService
-
-NS_CARDDAV = "urn:ietf:params:xml:ns:carddav"
 
 _DEFAULT_CALENDAR_COLOR = "#3178C6"
 _FULL_PRIVILEGES: tuple[str, ...] = (
@@ -49,7 +48,7 @@ _READ_PRIVILEGES: tuple[str, ...] = ("read",)
 class ResourceKind(StrEnum):
     ROOT = "root"
     PRINCIPAL = "principal"
-    HOME = "home"  # /dav/calendars/{user}/
+    HOME = "home"  # /dav/calendars/{user}/ or /dav/addressbooks/{user}/
     COLLECTION = "collection"
     RESOURCE = "resource"
 
@@ -85,8 +84,9 @@ class ResourceView:
     size_bytes: int
     component_type: str  # VEVENT | VTODO | ...
     updated_at: datetime  # aware
-    raw_data: str | None = None  # only needed for calendar-data
+    raw_data: str | None = None  # only needed for calendar-data / address-data
     calendar_data: str | None = None  # Compat projection; Full DAV leaves this unset
+    address_data: str | None = None
 
 
 @dataclass
@@ -246,6 +246,12 @@ def _calendar_collection(ctx: PropContext) -> CollectionView | None:
     return ctx.collection
 
 
+def _addressbook_collection(ctx: PropContext) -> CollectionView | None:
+    if ctx.collection is None or ctx.collection.collection_type != "addressbook":
+        return None
+    return ctx.collection
+
+
 def _allows_write(ctx: PropContext) -> bool:
     return ctx.collection is None or ctx.collection.source_type == "local"
 
@@ -310,7 +316,11 @@ def _get_getetag(ctx: PropContext) -> etree._Element | None:
 def _get_getcontenttype(ctx: PropContext) -> etree._Element | None:
     if ctx.resource is None:
         return None
-    value = f"text/calendar; charset=utf-8; component={ctx.resource.component_type}"
+    stored = ctx.resource.content_type.lower()
+    if "vcard" in stored or ctx.resource.component_type == "VCARD":
+        value = "text/vcard; charset=utf-8"
+    else:
+        value = f"text/calendar; charset=utf-8; component={ctx.resource.component_type}"
     return element(NS_DAV, "getcontenttype", value)
 
 
@@ -329,11 +339,21 @@ def _get_getlastmodified(ctx: PropContext) -> etree._Element | None:
 
 def _get_supported_report_set(ctx: PropContext) -> etree._Element:
     el = element(NS_DAV, "supported-report-set")
-    if ctx.kind == ResourceKind.COLLECTION and _calendar_collection(ctx) is not None:
+    if ctx.kind != ResourceKind.COLLECTION:
+        return el
+    if _calendar_collection(ctx) is not None:
         for report_name in ("calendar-query", "calendar-multiget"):
             supported = subelement(el, NS_DAV, "supported-report")
             report = subelement(supported, NS_DAV, "report")
             subelement(report, NS_CALDAV, report_name)
+        supported = subelement(el, NS_DAV, "supported-report")
+        report = subelement(supported, NS_DAV, "report")
+        subelement(report, NS_DAV, "sync-collection")
+    elif _addressbook_collection(ctx) is not None:
+        for report_name in ("addressbook-query", "addressbook-multiget"):
+            supported = subelement(el, NS_DAV, "supported-report")
+            report = subelement(supported, NS_DAV, "report")
+            subelement(report, NS_CARDDAV, report_name)
         supported = subelement(el, NS_DAV, "supported-report")
         report = subelement(supported, NS_DAV, "report")
         subelement(report, NS_DAV, "sync-collection")
@@ -386,12 +406,14 @@ def _get_supported_calendar_data(ctx: PropContext) -> etree._Element | None:
     return el
 
 
-def _get_max_resource_size(ctx: PropContext) -> etree._Element:
+def _get_max_resource_size(ctx: PropContext) -> etree._Element | None:
+    if _calendar_collection(ctx) is None:
+        return None
     return element(NS_CALDAV, "max-resource-size", str(ctx.max_resource_size))
 
 
 def _get_calendar_data(ctx: PropContext) -> etree._Element | None:
-    if ctx.resource is None:
+    if ctx.resource is None or _calendar_collection(ctx) is None:
         return None
     data = ctx.resource.calendar_data
     if data is None:
@@ -410,6 +432,41 @@ def _get_calendar_timezone(ctx: PropContext) -> etree._Element | None:
 
 def _get_addressbook_home_set(ctx: PropContext) -> etree._Element:
     return _wrap_href(NS_CARDDAV, "addressbook-home-set", _addressbook_home_href(ctx))
+
+
+def _get_addressbook_description(ctx: PropContext) -> etree._Element | None:
+    coll = _addressbook_collection(ctx)
+    if coll is None:
+        return None
+    return element(NS_CARDDAV, "addressbook-description", coll.description)
+
+
+def _get_supported_address_data(ctx: PropContext) -> etree._Element | None:
+    if _addressbook_collection(ctx) is None:
+        return None
+    el = element(NS_CARDDAV, "supported-address-data")
+    for version in ("3.0", "4.0"):
+        address_data = subelement(el, NS_CARDDAV, "address-data")
+        address_data.set("content-type", "text/vcard")
+        address_data.set("version", version)
+    return el
+
+
+def _get_carddav_max_resource_size(ctx: PropContext) -> etree._Element | None:
+    if _addressbook_collection(ctx) is None:
+        return None
+    return element(NS_CARDDAV, "max-resource-size", str(ctx.max_resource_size))
+
+
+def _get_address_data(ctx: PropContext) -> etree._Element | None:
+    if ctx.resource is None or _addressbook_collection(ctx) is None:
+        return None
+    data = ctx.resource.address_data
+    if data is None:
+        data = ctx.resource.raw_data
+    if data is None:
+        return None
+    return element(NS_CARDDAV, "address-data", data)
 
 
 def _get_calendar_color(ctx: PropContext) -> etree._Element | None:
@@ -498,6 +555,22 @@ _add(
     include_in_allprop=False,
 )
 _add(NS_CARDDAV, "addressbook-home-set", _PRINCIPAL, _get_addressbook_home_set)
+_add(
+    NS_CARDDAV,
+    "addressbook-description",
+    _COLLECTION,
+    _get_addressbook_description,
+    writable=True,
+)
+_add(NS_CARDDAV, "supported-address-data", _COLLECTION, _get_supported_address_data)
+_add(NS_CARDDAV, "max-resource-size", _COLLECTION, _get_carddav_max_resource_size)
+_add(
+    NS_CARDDAV,
+    "address-data",
+    _RESOURCE,
+    _get_address_data,
+    include_in_allprop=False,
+)
 _add(NS_ICAL, "calendar-color", _COLLECTION, _get_calendar_color, writable=True)
 _add(NS_ICAL, "calendar-order", _COLLECTION, _get_calendar_order, writable=True)
 _add(NS_CS, "getctag", _COLLECTION, _get_getctag)

@@ -37,6 +37,7 @@ def resource_view(
     *,
     include_data: bool = False,
     calendar_data: str | None = None,
+    address_data: str | None = None,
 ) -> ResourceView:
     return ResourceView(
         href=resource.href,
@@ -47,4 +48,5 @@ def resource_view(
         updated_at=resource.updated_at,
         raw_data=resource.raw_data if include_data else None,
         calendar_data=calendar_data,
+        address_data=address_data,
     )

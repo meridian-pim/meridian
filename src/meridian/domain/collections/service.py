@@ -144,6 +144,13 @@ class CollectionService:
             if collection.type == CollectionType.CALENDAR
         ]
 
+    async def list_addressbooks(self, session: AsyncSession, user_id: int) -> list[DavCollection]:
+        return [
+            collection
+            for collection in await self.list_for_user(session, user_id)
+            if collection.type == CollectionType.ADDRESSBOOK
+        ]
+
     async def get_by_slug(
         self,
         session: AsyncSession,

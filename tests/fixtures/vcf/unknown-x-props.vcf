@@ -1,0 +1,15 @@
+BEGIN:VCARD
+VERSION:3.0
+FN:Unknown X Props
+UID:unknown-x-props@meridian.test
+X-FOO-1:one
+X-FOO-2:two
+X-FOO-3:three
+X-FOO-4:four
+X-FOO-5:five
+X-FOO-6:six
+X-FOO-7:seven
+X-FOO-8:eight
+X-FOO-9:nine
+X-FOO-10:ten
+END:VCARD

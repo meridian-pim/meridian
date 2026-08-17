@@ -5,7 +5,19 @@ from __future__ import annotations
 from meridian.formats.vcard.parse import parse
 from meridian.formats.vcard.serialize import serialize
 
-COMPAT_WRITABLE = {"FN", "N", "NICKNAME", "ORG", "TITLE", "TEL", "EMAIL", "ADR", "NOTE", "BDAY"}
+COMPAT_WRITABLE = {
+    "FN",
+    "N",
+    "NICKNAME",
+    "ORG",
+    "TITLE",
+    "TEL",
+    "EMAIL",
+    "ADR",
+    "NOTE",
+    "BDAY",
+    "CATEGORIES",
+}
 
 
 def merge(old_raw: str | bytes, new_raw: str | bytes, profile: str = "legacy") -> bytes:

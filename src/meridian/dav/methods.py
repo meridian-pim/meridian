@@ -21,7 +21,7 @@ _DEFAULT_BODY_LIMIT = 10 * 1024 * 1024
 F = TypeVar("F", bound=Callable[..., Any])
 
 DAV_METHODS = ("PROPFIND", "PROPPATCH", "REPORT", "MKCALENDAR", "MKCOL", "COPY", "MOVE")
-DAV_COMPLIANCE = "1, 2, 3, calendar-access, extended-mkcol"
+DAV_COMPLIANCE = "1, 2, 3, calendar-access, addressbook, extended-mkcol"
 WELL_KNOWN_METHODS = (
     "GET",
     "HEAD",

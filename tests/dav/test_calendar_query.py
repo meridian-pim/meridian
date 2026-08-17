@@ -646,3 +646,78 @@ def test_limit_recurrence_set_does_not_500(
     )
     assert len(_responses(root)) == 1
     assert "limit@meridian.test" in _calendar_data(_responses(root)[0])
+
+
+def test_text_match_octet_collation_is_case_sensitive(
+    dav_client: TestClient,
+    dav_account: tuple[str, str],
+    dav_auth_header: dict[str, str],
+) -> None:
+    username, _password = dav_account
+    _put(
+        dav_client,
+        dav_auth_header,
+        username,
+        "case.ics",
+        _vevent(
+            uid="case@meridian.test",
+            dtstart="20260801T100000Z",
+            dtend="20260801T110000Z",
+            summary="Hello",
+        ),
+    )
+    folded = (
+        '        <C:prop-filter name="SUMMARY">\n'
+        '          <C:text-match collation="i;unicode-casemap">hello</C:text-match>\n'
+        "        </C:prop-filter>\n"
+    )
+    octet = (
+        '        <C:prop-filter name="SUMMARY">\n'
+        '          <C:text-match collation="i;octet">hello</C:text-match>\n'
+        "        </C:prop-filter>\n"
+    )
+    folded_root = _report(
+        dav_client, dav_auth_header, username, _query_xml(_vevent_filter(extra=folded))
+    )
+    assert "case@meridian.test" in _joined(folded_root)
+    octet_root = _report(
+        dav_client, dav_auth_header, username, _query_xml(_vevent_filter(extra=octet))
+    )
+    assert _responses(octet_root) == []
+
+
+def test_limit_freebusy_set_clips_freebusy_periods(
+    dav_client: TestClient,
+    dav_account: tuple[str, str],
+    dav_auth_header: dict[str, str],
+) -> None:
+    username, _password = dav_account
+    body = _calendar(
+        "BEGIN:VEVENT",
+        "UID:fb@meridian.test",
+        "DTSTART:20260801T100000Z",
+        "DTEND:20260801T110000Z",
+        "SUMMARY:with freebusy",
+        "END:VEVENT",
+        "BEGIN:VFREEBUSY",
+        "UID:fb-comp@meridian.test",
+        "FREEBUSY:20260801T000000Z/20260802T000000Z,20260901T000000Z/20260902T000000Z",
+        "END:VFREEBUSY",
+    )
+    assert _put(dav_client, dav_auth_header, username, "freebusy.ics", body) == 201
+    calendar_data = (
+        "        <C:calendar-data>\n"
+        '          <C:limit-freebusy-set start="20260801T000000Z"'
+        ' end="20260815T000000Z"/>\n'
+        "        </C:calendar-data>\n"
+    )
+    root = _report(
+        dav_client,
+        dav_auth_header,
+        username,
+        _query_xml(_vevent_filter(), calendar_data=calendar_data),
+    )
+    assert len(_responses(root)) == 1
+    data = _calendar_data(_responses(root)[0])
+    assert "20260801T000000Z/20260802T000000Z" in data
+    assert "20260901T000000Z" not in data
