@@ -15,13 +15,15 @@ Phase 5 完成。脚手架部分可在 Phase 5 期间提前搭。
 
 ### 8.1 前端基础设施
 
-- [ ] Vite + Vue 3 + TypeScript 项目（已初始化）
-- [ ] TailwindCSS + 设计 token（颜色、间距、圆角、阴影）
-- [ ] Pinia + 持久化（仅 UI 偏好，不缓存业务数据）
-- [ ] Vue Router：`/app` `/admin` `/widget` 三段路由 + 懒加载分包
-- [ ] `src/api/`：REST 客户端封装（统一错误处理、`If-Match` 传递、游标分页）
+脚手架已在 Phase 0 收口后提前落地（`frontend/`，commit `843b6f3`），业务联调仍等 Phase 5。
+
+- [x] Vite + Vue 3 + TypeScript 项目（已初始化）
+- [x] TailwindCSS + 设计 token（颜色、间距、圆角、阴影）
+- [x] Pinia + 持久化（仅 UI 偏好，不缓存业务数据）
+- [x] Vue Router：`/app` `/admin` `/widget` 三段路由 + 懒加载分包
+- [x] `src/api/`：REST 客户端封装（统一错误处理、`If-Match` 传递、游标分页）
 - [ ] TypeScript 类型从 OpenAPI 生成（`make gen-types`）
-- [ ] 深色模式（跟随系统 + 手动切换）
+- [x] 深色模式（跟随系统 + 手动切换）
 - [ ] i18n 骨架（中文为主，英文预留）
 - [ ] 全局快捷键：`/` 搜索、`c` 新建、`t` 跳到今天、`Esc` 关闭
 - [ ] Toast / 确认对话框 / 加载骨架屏等基础组件

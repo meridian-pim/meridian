@@ -14,9 +14,9 @@
 | Phase 5 | REST + Search | L | 未开始 | [phase-05-rest-search.md](plan/phase-05-rest-search.md) |
 | Phase 6 | External CalDAV Sync | M | 未开始 | [phase-06-external-sync.md](plan/phase-06-external-sync.md) |
 | Phase 7 | MCP | M | 未开始 | [phase-07-mcp.md](plan/phase-07-mcp.md) |
-| Phase 8 | 用户 Web UI | XL | 未开始 | [phase-08-user-web-ui.md](plan/phase-08-user-web-ui.md) |
+| Phase 8 | 用户 Web UI | XL | 脚手架已提前落地，功能未开始 | [phase-08-user-web-ui.md](plan/phase-08-user-web-ui.md) |
 | Phase 9 | 管理 Web UI | M | 未开始 | [phase-09-admin-web-ui.md](plan/phase-09-admin-web-ui.md) |
-| Phase 10 | Widget | S | 未开始 | [phase-10-widget.md](plan/phase-10-widget.md) |
+| Phase 10 | Widget | S | 布局壳已有，功能未开始 | [phase-10-widget.md](plan/phase-10-widget.md) |
 | Phase 11 | 兼容性测试与发布 | L | 未开始 | [phase-11-compatibility.md](plan/phase-11-compatibility.md) |
 
 规模是相对复杂度，不是工期承诺：S ≈ 几天，M ≈ 一到两周，L ≈ 两到四周，XL ≈ 一个月以上（单人业余节奏）。
