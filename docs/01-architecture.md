@@ -1,5 +1,18 @@
 # 01 · 整体架构
 
+## 0. 当前阶段
+
+第一版按**单用户**做完：一个人用、一份数据、一份产品配置。
+
+`/app`、`/admin`、`/widget` 是三个前端布局，分开是为了日常使用和运维页面不搅在一起，
+**不是**多租户权限模型，也不是两套配置。管理区里出现的旋钮（保留天数、Highlights 窗口、
+对账时刻……）现在就是这个使用者的设置，进全局 `app_settings`。不要预先拆
+「实例配置 vs 用户偏好」，也不要为「将来每人一份」加 `user_settings`。
+
+数据行上保留 `user_id` / `is_admin`，DAV 路径继续校验 `{user}` 等于当前主体
+（见 [`04-url-namespace.md`](04-url-namespace.md)）—— 这是适配层不变量，防止凭据串号，
+不是在做多人产品。真要多人再用。
+
 ## 1. 分层与依赖方向
 
 Meridian 采用严格单向依赖的四层结构。箭头方向即允许的 import 方向，反向 import 一律禁止。
@@ -166,7 +179,7 @@ REST 调用、Hermes 的 MCP 工具，还是外部日历同步任务 —— 都�
 │   │   ├── /compat/*   Compat DAV router                            │
 │   │   ├── /api/v1/*   REST                                         │
 │   │   ├── /mcp        MCP (Streamable HTTP)                        │
-│   │   └── /app /admin /widget   Vue 静态文件 + SPA fallback         │
+│   │   └── /app /admin /widget   三个布局；第一版同一使用者都进     │
 │   │                                                                │
 │   └── APScheduler（同进程 asyncio）                                 │
 │       ├── external CalDAV 增量同步                                  │

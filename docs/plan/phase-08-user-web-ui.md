@@ -129,3 +129,5 @@ Dockerfile（前端构建阶段）
 
 `/admin`（Phase 9）、`/widget`（Phase 10）、离线 PWA、
 实时推送（用轮询或手动刷新）、多用户切换。
+`/app` 里不要再做一套与注册表平行的「用户配置」页
+（时区等已有字段继续放用户资料；主题继续 localStorage）。

@@ -76,6 +76,8 @@ test(dav): add iOS 18 PROPFIND regression fixture
 - REST 的 TypeScript 类型从后端 OpenAPI 生成，不手写。
 - Tailwind 优先；只有真正复用的样式才抽成组件，不预先造设计系统。
 - `/widget` 的组件不允许 import `/app` 的组件 —— 它必须能独立瘦身。
+- `/app` 与 `/admin` 只是布局分区。第一版同一使用者两边都进；
+  不要在 `/app` 再做一套与 `app_settings` 平行的「用户配置」。
 
 ## 5. 配置
 
@@ -86,6 +88,8 @@ test(dav): add iOS 18 PROPFIND regression fixture
   4A 落地前仍暂时全部走环境变量。
 - 新增 Tier 1 项必须同时更新 `.env.example`；新增 Tier 2 项必须加描述符并更新
   `docs/09-settings.md`（4A 之后）。
+- 第一版单用户：Tier 2 全局一份。不要为「将来每人一份」加 `user_id`，
+  也不要把管理区里的项预先分类成「用户偏好」。
 - 代码里不允许出现除 `Settings` 之外的 `os.environ` 读取。
 - 密钥不进镜像、不进仓库；`APP_SECRET` 缺失时应用应拒绝启动而不是用默认值。
 

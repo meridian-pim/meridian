@@ -22,6 +22,9 @@
 
 规模是相对复杂度，不是工期承诺：S ≈ 几天，M ≈ 一到两周，L ≈ 两到四周，XL ≈ 一个月以上（单人业余节奏）。
 
+第一版按单用户做完。`/app` 与 `/admin` 是界面分区，不是多租户；产品配置全局一份。
+不要为「将来每人一份」提前拆设置模型。数据行上的 `user_id` 够用。
+
 ## 2. 依赖关系
 
 ```mermaid
@@ -102,8 +105,8 @@ graph LR
 来自[产品定义](00-product.md) 第三十九节，此处作为排期纪律重申：
 
 CalDAV Scheduling、服务端会议邀请、ATTENDEE 邮件调度、企业级 ACL、复杂共享日历、
-Elasticsearch、Redis、消息队列、微服务、Bonds 双向同步、Exchange/Outlook 原生协议、
-Google Calendar API 双向同步。
+多用户切换、把配置拆成「每用户一份」、Elasticsearch、Redis、消息队列、微服务、
+Bonds 双向同步、Exchange/Outlook 原生协议、Google Calendar API 双向同步。
 
 架构不阻止后续加入它们，但第一版一行都不写。任何"顺手也做了吧"的想法，
 先写成 ADR 走一遍，再决定要不要进当前阶段。

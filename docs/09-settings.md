@@ -12,6 +12,6 @@
 | 层 | 存放 | 谁改 |
 |---|---|---|
 | Tier 1 | `.env` | 部署时改，改完重启 |
-| Tier 2 | `app_settings` 表 | 管理员在 Web UI / `meridian config` 改，可选择立即 `apply` |
+| Tier 2 | `app_settings` 表 | 这个实例的使用者改（现在 `meridian config`，以后 `/admin`）。全局一份，不为每个用户复制。 |
 
 Highlights 专用键（窗口、对账时刻）由 [Phase 4B](plan/phase-04b-highlights.md) 登记。

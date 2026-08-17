@@ -42,6 +42,23 @@ Phase 0 完成（`Settings`、Alembic、领域服务约定）。不依赖 Phase 
 未出现在 `app_settings` 里的键回落到描述符的 `default`。
 升级新增配置项**不需要数据迁移**。
 
+## 单用户，界面分区不是权限模型
+
+第一版只服务一个使用者。`/app` 与 `/admin` 分开，是为了日常使用和运维页面不搅在一起，
+**不是**为多租户预留两套配置。
+
+因此本阶段：
+
+- 产品旋钮（Highlights 窗口、展开窗口、对账时刻、保留天数、默认可视名……）
+  全部进**一份**全局 `app_settings`，由这个使用者改（CLI 现在，`/admin` 以后）。
+- **不要**做 `user_settings` 表、不要给描述符加 `user_id`、不要预先分类
+  「这是实例配置 / 那是用户偏好」。多用户以后，今天放在管理区的某些项
+  可能变成某个人的自定义，到那时候再拆；现在拆只会把 4A 做复杂。
+- 已经在 `users` 行上的字段（`default_tzid`、`week_start`）保持原样，
+  主题继续浏览器 `localStorage`。不要为了「看起来一致」把它们再搬进注册表。
+- 注册表里的 `users.default_tzid` 只表示**新建用户时的缺省值**；
+  当前这个使用者自己的时区仍读 `users.default_tzid` 列。
+
 ## 任务
 
 ### 4A.0 基线
@@ -262,5 +279,5 @@ tests/integration/test_app_settings.py
 - Highlights 的窗口/对账键（4B 登记描述符；本阶段只预留 `regenerate_highlights` 动作名）
 - 跨进程配置推送、多 worker 热更新 cron
 - 把 `BACKUP_DIR` 收进应用
-- 用户级偏好（`users.week_start` / 主题）—— 那是每用户一行，不是全局注册表
-- 按集合覆盖（例如某个日历自己的展开窗口）
+- 按用户或按集合覆盖（`user_settings`、某个日历自己的展开窗口）
+- 为多用户提前区分「实例配置 vs 用户偏好」
