@@ -6,7 +6,7 @@
 
 ## 当前进度
 
-**Phase 2 代码已完成**（CalDAV 完整同步）。`/dav/` 与 `/compat/` 可做发现、增删改查、`sync-collection` 增量同步与完整 `calendar-query`。1.6 真机联调与 2.8 观察一周仍待人工。前端脚手架在 `frontend/`，业务页仍是占位。
+**Phase 3 代码已完成**（CardDAV）。`/dav/` 与 `/compat/` 可同步日历与通讯录：发现、增删改查、`sync-collection`、`calendar-query` / `addressbook-query`。1.6 / 3.7 真机联调与 2.8 观察一周仍待人工。前端脚手架在 `frontend/`，业务页仍是占位。
 
 现在能用的：
 
@@ -15,6 +15,7 @@
 | 数据库迁移 | Alembic `0001`–`0009`，`make migrate` |
 | HTTP | `GET /health`、`GET /ready`（检查数据库） |
 | CalDAV | `/.well-known/caldav` → `/dav/`；另有 `/compat/`。PROPFIND / PUT / DELETE / REPORT（含 sync-collection） |
+| CardDAV | `/.well-known/carddav` → `/dav/`。`/dav/addressbooks/{user}/` 与 `/compat/addressbooks/`。PUT `.vcf` 时头像可能很大，`DAV_MAX_RESOURCE_SIZE` 默认 10 MiB，不要设太小 |
 | 后台任务 | `SCHEDULER_ENABLED=true` 时滚动 occurrence 窗口并清理 tombstone |
 | 备份 / 导入 | `make backup`；`uv run python scripts/import_ics.py --username USER --collection calendar file.ics` |
 | CLI | `serve` / `migrate` / `reindex` / `create-user` / `create-dav-password` |
@@ -22,7 +23,7 @@
 | 演示数据 | `make seed` |
 | 测试 | 单元 + 集成 + `tests/dav`（需要 PostgreSQL） |
 
-下一步是 [Phase 1.6 真机联调](docs/plan/phase-01-caldav-core.md)、把日历迁过来自用，或 [Phase 3：CardDAV](docs/plan/phase-03-carddav.md)。阶段总览见 [`docs/08-roadmap.md`](docs/08-roadmap.md)。
+下一步是 [Phase 1.6 / 3.7 真机联调](docs/plan/phase-03-carddav.md)、把日历与联系人迁过来自用，或 [Phase 4：Important Dates](docs/plan/phase-04-important-dates.md)。阶段总览见 [`docs/08-roadmap.md`](docs/08-roadmap.md)。
 
 ## 前置
 

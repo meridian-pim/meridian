@@ -17,67 +17,73 @@ Phase 2 全部完成。
 
 ### 3.1 Address Book 集合
 
-- [ ] `addressbook-home-set` 发现（`PROPFIND /dav/principals/{user}/`）
-- [ ] `PROPFIND /dav/addressbooks/{user}/` `Depth: 1` 列出通讯录
-- [ ] 集合属性：`resourcetype`（`collection` + `addressbook`）、`displayname`、
+- [x] `addressbook-home-set` 发现（`PROPFIND /dav/principals/{user}/`）
+- [x] `PROPFIND /dav/addressbooks/{user}/` `Depth: 1` 列出通讯录
+- [x] 集合属性：`resourcetype`（`collection` + `addressbook`）、`displayname`、
       `addressbook-description`、`supported-address-data`、
       `max-resource-size`、`getctag`、`sync-token`
-- [ ] `MKCOL` + `extended-mkcol` 创建通讯录
-- [ ] `PROPPATCH` 支持 `displayname` / `addressbook-description`
-- [ ] 默认通讯录 `Contacts` 在用户初始化时创建
+- [x] `MKCOL` + `extended-mkcol` 创建通讯录
+- [x] `PROPPATCH` 支持 `displayname` / `addressbook-description`
+- [x] 默认通讯录 `Contacts` 在用户初始化时创建
 
 ### 3.2 资源读写
 
-- [ ] `GET {res}.vcf` → `raw_vcard`，`Content-Type: text/vcard; charset=utf-8; version=4.0`
-- [ ] `PUT` 走 `ResourceService.put()`，复用全部前置条件与幂等逻辑
-- [ ] `PUT` 校验：`Content-Type`、单一 vCard、`UID` 存在、大小上限
-- [ ] `DELETE` 软删除
-- [ ] 大 vCard（含 base64 PHOTO，可能数百 KB）不触发大小上限；
-      `max-resource-size` 设成足够大的值并在文档说明
+- [x] `GET {res}.vcf` → 存储的 `raw_vcard`（可经版本转换 / Compat 投影），
+      `Content-Type: text/vcard; charset=utf-8; version=3.0|4.0`
+      （按 `address-data@version` / `Accept` / Apple profile / 存储 VERSION；不以 4.0 写死）
+- [x] `PUT` 走 `ResourceService.put()`，复用全部前置条件与幂等逻辑
+- [x] `PUT` 校验：`Content-Type`、单一 vCard、`UID` 存在、大小上限
+- [x] `DELETE` 软删除
+- [x] 大 vCard（含 base64 PHOTO，可能数百 KB）不触发大小上限；
+      `max-resource-size` 默认 10 MiB，`.env.example` 注明头像不要把上限设太小
 
 ### 3.3 REPORT
 
-- [ ] `addressbook-multiget`
-- [ ] `addressbook-query`：`prop-filter` + `text-match` + `param-filter` +
+- [x] `addressbook-multiget`
+- [x] `addressbook-query`：`prop-filter` + `text-match` + `param-filter` +
       `is-not-defined`、`allof`/`anyof` 语义、`limit` + `nresults`
-- [ ] `address-data` 的 `prop` 部分检索（Apple 首次同步只要 `UID`/`FN`/`REV`，
+- [x] `address-data` 的 `prop` 部分检索（Apple 首次同步只要 `UID`/`FN`/`REV`，
       这条不做会导致首次同步拉取全部 PHOTO，非常慢）
-- [ ] `sync-collection` 复用 Phase 2 实现（无需重写）
+- [x] `sync-collection` 复用 Phase 2 实现（无需重写）
 
 ### 3.4 vCard 方言处理
 
-- [ ] vCard 3.0 与 4.0 同时支持；按 `supported-address-data` 与客户端声明选择输出版本
-- [ ] `BDAY`：3.0 的 `YYYY-MM-DD` 与 4.0 的 `--MMDD`（无年份）都要正确解析
-- [ ] `ANNIVERSARY`（4.0）与 `X-ANNIVERSARY`（3.0 / Apple）互通
-- [ ] Apple 的 `item1.TEL` + `item1.X-ABLabel:_$!<Home>!$_` 分组标签解析与保留
-- [ ] Apple 的 `X-ABDATE` 自定义日期 → `contact_dates(kind='custom')`
-- [ ] 未识别的 `X-*` 属性与未知参数完整保留在 `raw_vcard`
-- [ ] `PHOTO` 内联 base64 与 URI 两种形式都保留；只投影 `has_photo` + `photo_hash`
+- [x] vCard 3.0 与 4.0 同时支持；按 `supported-address-data` 与客户端声明选择输出版本
+- [x] `BDAY`：3.0 的 `YYYY-MM-DD` 与 4.0 的 `--MMDD`（无年份）都要正确解析
+- [x] `ANNIVERSARY`（4.0）与 `X-ANNIVERSARY`（3.0 / Apple）互通
+- [x] Apple 的 `item1.TEL` + `item1.X-ABLabel:_$!<Home>!$_` 分组标签解析与保留
+- [x] Apple 的 `X-ABDATE` 自定义日期 → `contact_dates(kind='custom')`
+- [x] 未识别的 `X-*` 属性与未知参数完整保留在 `raw_vcard`
+- [x] `PHOTO` 内联 base64 与 URI 两种形式都保留；只投影 `has_photo` + `photo_hash`
 
 ### 3.5 联系人投影与自定义字段
 
-- [ ] `contact_index` 投影：姓名各部件、`sort_name`、组织、职位、备注
-- [ ] `contact_emails` / `contact_phones` / `contact_addresses` 投影，含 label 与 preferred
-- [ ] `contact_phones.value_digits` 归一化（去掉非数字），支持"后 8 位"匹配
-- [ ] `contact_dates` 投影（birthday / anniversary / custom，年份可空）
-- [ ] 自定义字段 → `custom_fields JSONB`
+- [x] `contact_index` 投影：姓名各部件、`sort_name`、组织、职位、备注
+- [x] `contact_emails` / `contact_phones` / `contact_addresses` 投影，含 label 与 preferred
+- [x] `contact_phones.value_digits` 归一化（去掉非数字），支持"后 8 位"匹配
+- [x] `contact_dates` 投影（birthday / anniversary / custom，年份可空）
+- [x] 自定义字段 → `custom_fields JSONB`
       （映射规则：非标准 `X-*` 与带自定义 `X-ABLabel` 的字段）
-- [ ] 联系人 `CATEGORIES` → `tags` / `resource_tags`（复用 Phase 0 的 tags 领域）
-- [ ] 联系人全文搜索的 `search_vector` 与 trgm 索引可用
+- [x] 联系人 `CATEGORIES` → `tags` / `resource_tags`（复用 Phase 0 的 tags 领域）
+- [x] 联系人全文搜索的 `search_vector` 与 trgm 索引可用
 
 ### 3.6 Compat 视图
 
-- [ ] `/compat/addressbooks/...` 输出保守字段集
-- [ ] `formats/vcard/merge.py` 字段级合并；未暴露字段不丢失
-- [ ] 测试：Compat 往返后 `CATEGORIES`、自定义字段、PHOTO 均保留
+- [x] `/compat/addressbooks/...` 输出保守字段集
+- [x] `formats/vcard/merge.py` 字段级合并；未暴露字段不丢失
+- [x] 测试：Compat 往返后 `CATEGORIES`、自定义字段、PHOTO 均保留
 
 ### 3.7 真机联调
 
-- [ ] macOS Contacts：添加账户、增删改查、分组标签、生日、自定义字段
-- [ ] iPhone / iPad 通讯录
-- [ ] KDE KAddressBook
-- [ ] Android DAV 工具
-- [ ] 抓包存入 `tests/fixtures/dav_requests/`，每个问题写回归测试
+协议序列（发现、CRUD、query 部分检索、sync 删除、Compat 往返）由
+`tests/dav/test_carddav_*.py` 覆盖。抓包命名约定见
+`tests/fixtures/dav_requests/carddav/README.md`。下列真机项待人工，不标完成。
+
+- [ ] macOS Contacts：添加账户、增删改查、分组标签、生日、自定义字段（真机待人工）
+- [ ] iPhone / iPad 通讯录（真机待人工）
+- [ ] KDE KAddressBook（真机待人工）
+- [ ] Android DAV 工具（真机待人工）
+- [ ] 抓包存入 `tests/fixtures/dav_requests/`，每个问题写回归测试（目录与命名已就绪；尚无真机样本）
 
 ## 交付物
 
