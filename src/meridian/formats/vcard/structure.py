@@ -14,6 +14,7 @@ class VCardProp:
     name: str
     params: tuple[tuple[str, str], ...]
     value: str
+    raw_name: str | None = None
 
     def param(self, key: str) -> str | None:
         want = key.upper()
@@ -127,8 +128,8 @@ def parse_line(line: str) -> VCardProp:
             params.append(("TYPE", token.strip('"')))
             continue
         key, raw = token.split("=", 1)
-        params.append((key.upper(), raw.strip('"')))
-    return VCardProp(group=group, name=name, params=tuple(params), value=value)
+        params.append((key, raw.strip('"')))
+    return VCardProp(group=group, name=name, params=tuple(params), value=value, raw_name=name_token)
 
 
 def _split_unquoted(text: str, sep: str) -> list[str]:
@@ -164,7 +165,8 @@ def parse_card(data: str | bytes) -> VCard:
 
 
 def format_prop(prop: VCardProp) -> str:
-    name = f"{prop.group}.{prop.name}" if prop.group else prop.name
+    local = prop.raw_name or prop.name
+    name = f"{prop.group}.{local}" if prop.group else local
     head = name
     for key, value in prop.params:
         if not value:

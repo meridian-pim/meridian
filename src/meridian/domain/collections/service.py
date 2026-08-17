@@ -1,20 +1,48 @@
 """集合 CRUD、默认集、只读判定。
 
-事务边界：调用方持有 session。ensure_defaults 只 flush，不 commit。
+事务边界：调用方持有 session。写方法只 flush，不 commit。
 """
 
 from __future__ import annotations
 
+import re
+from typing import TYPE_CHECKING
+
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from meridian.core.errors import NotFoundError, ReadOnlyCollectionError
+from meridian.core.clock import get_clock
+from meridian.core.config import Settings
+from meridian.core.errors import InvalidPayloadError, NotFoundError, ReadOnlyCollectionError
 from meridian.core.ids import is_valid_slug, slugify
 from meridian.db.models.collection import DavCollection
 from meridian.db.types import CollectionType, SourceType
 from meridian.domain.collections.repository import CollectionRepository
 
+if TYPE_CHECKING:
+    from meridian.domain.resources.schemas import WriteMeta
+
 DEFAULT_CALENDAR_SLUG = "calendar"
 DEFAULT_CONTACTS_SLUG = "contacts"
+
+_COLOR_RE = re.compile(r"^#[0-9A-Fa-f]{6}$")
+
+
+class _Unset:
+    __slots__ = ()
+
+
+_UNSET = _Unset()
+
+
+def _normalize_color(value: str | None) -> str | None:
+    if value is None:
+        return None
+    stripped = value.strip()
+    if stripped == "":
+        return None
+    if _COLOR_RE.fullmatch(stripped) is None:
+        raise InvalidPayloadError("颜色必须是 #RRGGBB", color=value)
+    return stripped
 
 
 class CollectionService:
@@ -115,3 +143,68 @@ class CollectionService:
             candidate = f"{base}-{suffix}"
             suffix += 1
         return candidate
+
+    async def update(
+        self,
+        session: AsyncSession,
+        collection_id: int,
+        *,
+        name: str | _Unset = _UNSET,
+        description: str | _Unset | None = _UNSET,
+        color: str | _Unset | None = _UNSET,
+        display_order: int | _Unset = _UNSET,
+    ) -> DavCollection:
+        """更新集合可写字段。
+
+        事务边界：调用方持有 session；本方法只 flush，不 commit。
+        副作用：仅写入 name / description / color / display_order。
+        不递增 sync_seq，不写入 collection_changes。
+        """
+        collection = await self.get_for_update(session, collection_id)
+        self.assert_writable(collection)
+
+        if not isinstance(name, _Unset):
+            stripped = name.strip()
+            if not stripped:
+                raise InvalidPayloadError("集合名称不能为空")
+            collection.name = stripped
+        if not isinstance(description, _Unset):
+            collection.description = description
+        if not isinstance(color, _Unset):
+            collection.color = _normalize_color(color)
+        if not isinstance(display_order, _Unset):
+            collection.display_order = display_order
+
+        await session.flush()
+        return collection
+
+    async def soft_delete(
+        self,
+        session: AsyncSession,
+        collection_id: int,
+        *,
+        settings: Settings,
+        meta: WriteMeta | None = None,
+    ) -> DavCollection:
+        """软删除集合及其存活资源。
+
+        事务边界：调用方持有 session；本方法只 flush，不 commit。
+        副作用：对每个存活资源调用 ResourceService.delete（历史版本 +
+        collection_changes 删除记录），然后将集合自身标记 deleted_at 墓碑。
+        不为集合单独写入 collection_changes。
+        """
+        from meridian.domain.resources.repository import ResourceRepository
+        from meridian.domain.resources.service import ResourceService
+
+        collection = await self.get_for_update(session, collection_id)
+        self.assert_writable(collection)
+
+        live = await ResourceRepository().list_live(session, collection_id)
+        resource_service = ResourceService(settings)
+        for resource in live:
+            await resource_service.delete(session, resource_id=resource.id, meta=meta)
+
+        await session.refresh(collection)
+        collection.deleted_at = get_clock().now()
+        await session.flush()
+        return collection

@@ -2,6 +2,7 @@
 
 Service 接收 session，不自己创建，也不 commit。
 事务提交由最外层（CLI / HTTP 依赖 / 测试 fixture）完成。
+session_scope 在 commit 成功后执行 session.info["meridian_after_commit"] 中的 hook。
 """
 
 from __future__ import annotations
@@ -18,6 +19,8 @@ from sqlalchemy.ext.asyncio import (
 )
 
 from meridian.core.config import Settings
+
+AFTER_COMMIT_KEY = "meridian_after_commit"
 
 
 def create_engine(settings: Settings) -> AsyncEngine:
@@ -55,3 +58,6 @@ async def session_scope(
         except Exception:
             await session.rollback()
             raise
+        hooks = list(session.info.pop(AFTER_COMMIT_KEY, []) or [])
+        for hook in hooks:
+            await hook()

@@ -167,3 +167,28 @@ END:VCARD
     card = parse(back).card
     assert card.get("ANNIVERSARY") is None
     assert card.get("X-ABDATE") is not None
+
+
+@pytest.mark.parametrize(
+    "filename",
+    (
+        "apple-contact-grouped.vcf",
+        "apple-contact-bday-photo.vcf",
+    ),
+)
+def test_apple_vcf_serialize_equals_canonical(
+    vcf_fixture: Callable[[str], bytes], filename: str
+) -> None:
+    raw = vcf_fixture(filename)
+    assert serialize(parse(raw).card) == canonical_bytes(raw)
+
+
+def test_large_photo_parse_and_byte_roundtrip(vcf_fixture: Callable[[str], bytes]) -> None:
+    raw = vcf_fixture("apple-contact-large-photo.vcf")
+    assert len(raw) >= 64 * 1024
+    parsed = parse(raw)
+    assert parsed.has_photo is True
+    assert parsed.photo_hash is not None
+    assert len(parsed.photo_hash) == 64
+    assert serialize(parsed.card) == canonical_bytes(raw)
+    assert parse(raw).photo_hash == parsed.photo_hash

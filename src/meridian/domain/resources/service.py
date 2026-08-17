@@ -1,7 +1,8 @@
 """统一写入管线。
 
 所有写操作必须经过本服务。单个事务内完成 11 步（见 docs/01-architecture.md 第 2 节）。
-本服务不 commit，只 flush；副作用 hook 在 Phase 4 才会真正执行。
+本服务不 commit，只 flush；步骤 11 将副作用 hook 入队，事务提交后由
+session_scope 或 run_after_commit_hooks 执行。
 """
 
 from __future__ import annotations
@@ -26,6 +27,7 @@ from meridian.core.ids import is_valid_href
 from meridian.db.models.collection import DavCollection
 from meridian.db.models.resource import DavResource
 from meridian.db.models.user import User
+from meridian.db.session import AFTER_COMMIT_KEY
 from meridian.db.types import CollectionType, ComponentType, JournalChangeType, VersionChangeType
 from meridian.domain.collections.service import CollectionService
 from meridian.domain.contacts.service import ContactService
@@ -44,6 +46,25 @@ from meridian.formats.vcard.parse import ParsedContact
 from meridian.formats.vcard.parse import parse as parse_vcard
 
 AfterCommitHook = Callable[[], Awaitable[None]]
+
+
+def queue_after_commit(session: AsyncSession, hook: AfterCommitHook) -> None:
+    """Queue a hook to run after the outermost transaction commits."""
+    queued: list[AfterCommitHook] = session.info.setdefault(AFTER_COMMIT_KEY, [])
+    queued.append(hook)
+
+
+async def run_after_commit_hooks(session: AsyncSession) -> None:
+    """Drain and await queued hooks. Safe to call when empty.
+
+    The queue is popped before any hook runs, so a retry cannot double-fire and a
+    hook that queues more work is deferred to a future commit. Fail-fast: the
+    first exception aborts remaining hooks.
+    """
+    queued = session.info.pop(AFTER_COMMIT_KEY, []) or []
+    hooks: list[AfterCommitHook] = list(queued)
+    for hook in hooks:
+        await hook()
 
 
 @dataclass
@@ -73,6 +94,10 @@ class ResourceService:
 
     def register_after_commit(self, hook: AfterCommitHook) -> None:
         self._after_commit.append(hook)
+
+    def _queue_registered_hooks(self, session: AsyncSession) -> None:
+        for hook in self._after_commit:
+            queue_after_commit(session, hook)
 
     async def put(
         self,
@@ -189,6 +214,7 @@ class ResourceService:
             change_type=journal_type,
             etag=resource.etag,
         )
+        self._queue_registered_hooks(session)
         return PutResult(
             resource_id=resource.id,
             href=resource.href,
@@ -231,7 +257,7 @@ class ResourceService:
             source=meta.source,
             client_info=meta.client_info,
         )
-        return await self.sync.append(
+        seq = await self.sync.append(
             session,
             collection_id=collection.id,
             resource_id=resource.id,
@@ -239,6 +265,8 @@ class ResourceService:
             change_type=JournalChangeType.DELETE,
             etag=resource.etag,
         )
+        self._queue_registered_hooks(session)
+        return seq
 
     async def restore(
         self,
@@ -299,6 +327,7 @@ class ResourceService:
             change_type=JournalChangeType.CREATE,
             etag=resource.etag,
         )
+        self._queue_registered_hooks(session)
         return PutResult(
             resource_id=resource.id,
             href=resource.href,

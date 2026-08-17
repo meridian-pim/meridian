@@ -27,7 +27,7 @@ from meridian.db.models.sync import CollectionChange
 from meridian.db.session import create_engine, create_session_factory, session_scope
 from meridian.db.types import ComponentType, SourceType
 from meridian.domain.resources.schemas import WriteMeta
-from meridian.domain.resources.service import ResourceService
+from meridian.domain.resources.service import ResourceService, run_after_commit_hooks
 from meridian.domain.tasks.service import TaskService
 from meridian.domain.users.service import UserService
 from meridian.formats.ical.serialize import set_master_text
@@ -396,3 +396,100 @@ async def _projection_snapshot(session: AsyncSession, resource_id: int) -> tuple
             for row in occ
         ),
     )
+
+
+async def test_after_commit_hook_not_run_inside_put(
+    db_session: AsyncSession, integration_settings: Settings
+) -> None:
+    _user_id, calendar = await _user_and_calendar(db_session, integration_settings)
+    service = ResourceService(integration_settings)
+    fired: list[int] = []
+
+    async def _hook() -> None:
+        fired.append(1)
+
+    service.register_after_commit(_hook)
+    created = await service.put(
+        db_session, collection_id=calendar.id, href=new_href(), raw_data=SAMPLE
+    )
+    assert created.idempotent is False
+    assert fired == []
+    await run_after_commit_hooks(db_session)
+    assert fired == [1]
+
+
+async def test_idempotent_put_does_not_queue_after_commit_hook(
+    db_session: AsyncSession, integration_settings: Settings
+) -> None:
+    _user_id, calendar = await _user_and_calendar(db_session, integration_settings)
+    service = ResourceService(integration_settings)
+    fired: list[int] = []
+
+    async def _hook() -> None:
+        fired.append(1)
+
+    service.register_after_commit(_hook)
+    href = new_href()
+    await service.put(db_session, collection_id=calendar.id, href=href, raw_data=SAMPLE)
+    await run_after_commit_hooks(db_session)
+    assert fired == [1]
+
+    second = await service.put(db_session, collection_id=calendar.id, href=href, raw_data=SAMPLE)
+    assert second.idempotent is True
+    await run_after_commit_hooks(db_session)
+    assert fired == [1]
+
+
+async def test_delete_and_restore_queue_after_commit_hooks(
+    db_session: AsyncSession, integration_settings: Settings
+) -> None:
+    _user_id, calendar = await _user_and_calendar(db_session, integration_settings)
+    service = ResourceService(integration_settings)
+    fired: list[int] = []
+
+    async def _hook() -> None:
+        fired.append(1)
+
+    service.register_after_commit(_hook)
+    created = await service.put(
+        db_session, collection_id=calendar.id, href=new_href(), raw_data=SAMPLE
+    )
+    await run_after_commit_hooks(db_session)
+    fired.clear()
+
+    await service.delete(db_session, resource_id=created.resource_id)
+    assert fired == []
+    await run_after_commit_hooks(db_session)
+    assert fired == [1]
+
+    await service.restore(db_session, resource_id=created.resource_id)
+    assert fired == [1]
+    await run_after_commit_hooks(db_session)
+    assert fired == [1, 1]
+
+
+async def test_session_scope_runs_after_commit_hooks(
+    integration_settings: Settings, migrated_database: None
+) -> None:
+    engine = create_engine(integration_settings)
+    factory = create_session_factory(engine)
+    service = ResourceService(integration_settings)
+    fired: list[int] = []
+
+    async def _hook() -> None:
+        fired.append(1)
+
+    service.register_after_commit(_hook)
+
+    async with session_scope(factory) as session:
+        _user_id, calendar = await _user_and_calendar(session, integration_settings)
+        await service.put(
+            session,
+            collection_id=calendar.id,
+            href=new_href(),
+            raw_data=_event("after-commit-scope@meridian.test"),
+        )
+        assert fired == []
+
+    assert fired == [1]
+    await engine.dispose()

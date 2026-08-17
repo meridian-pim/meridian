@@ -482,3 +482,18 @@ END:VCALENDAR
     parsed = parse(merge(old, client), default_tzid="Asia/Shanghai")
     assert "X-CLIENT" in parsed.x_prop_names
     assert any(child.text("SUMMARY") == "moved by client" for child in parsed.overrides)
+
+
+@pytest.mark.parametrize(
+    "filename",
+    (
+        "apple-allday.ics",
+        "apple-event-rrule-alarm.ics",
+        "apple-override-exdate.ics",
+    ),
+)
+def test_apple_ics_serialize_equals_canonical(
+    ics_fixture: Callable[[str], bytes], filename: str
+) -> None:
+    raw = ics_fixture(filename)
+    assert serialize(parse(raw).tree) == canonical_bytes(raw)
