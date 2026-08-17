@@ -75,3 +75,29 @@ class ContactDateKind(StrEnum):
 class ExternalKind(StrEnum):
     CALDAV = "caldav"
     CARDDAV = "carddav"
+
+
+class JobState(StrEnum):
+    PENDING = "pending"
+    RUNNING = "running"
+    DONE = "done"
+    FAILED = "failed"
+    CANCELLED = "cancelled"
+
+
+class JobRunStatus(StrEnum):
+    RUNNING = "running"
+    SUCCEEDED = "succeeded"
+    FAILED = "failed"
+    INTERRUPTED = "interrupted"
+    CANCELLED = "cancelled"
+    SKIPPED = "skipped"
+
+
+class JobTrigger(StrEnum):
+    CRON = "cron"
+    MANUAL = "manual"
+    ON_CHANGE = "on_change"
+    HOOK = "hook"
+    RETRY = "retry"
+    STARTUP = "startup"

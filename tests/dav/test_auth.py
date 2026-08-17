@@ -10,9 +10,9 @@ from datetime import timedelta
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.requests import Request
+from tests.conftest import TEST_USER_TZID
 
 from meridian.core.clock import FrozenClock, reset_clock, set_clock
-from meridian.core.config import Settings
 from meridian.core.errors import (
     AuthenticationError,
     NotFoundError,
@@ -33,6 +33,7 @@ from meridian.dav.errors import (
     supported_calendar_data,
 )
 from meridian.dav.webdav.depth import InfiniteDepthNotAllowed
+from meridian.domain.app_settings.runtime import RuntimeSettings
 from meridian.domain.users.service import UserService
 
 pytestmark = pytest.mark.dav
@@ -45,11 +46,11 @@ def _reset_auth_limiter() -> Iterator[None]:
     reset_limiter()
 
 
-async def _create_dav_user(session: AsyncSession, settings: Settings) -> tuple[str, str]:
+async def _create_dav_user(session: AsyncSession, runtime: RuntimeSettings) -> tuple[str, str]:
     username = f"dav-{uuid.uuid4().hex[:12]}"
     users = UserService()
     await users.create_user(
-        session, username=username, password="login-pw", tzid=settings.default_tzid
+        session, username=username, password="login-pw", tzid=TEST_USER_TZID, runtime=runtime
     )
     created = await users.create_dav_password(session, username=username, label="iphone")
     return username, created.password
@@ -89,10 +90,10 @@ def _basic_request(
 
 async def test_authenticate_dav_success_wrong_password_and_revoked(
     db_session: AsyncSession,
-    integration_settings: Settings,
+    runtime_settings: RuntimeSettings,
     frozen_clock: FrozenClock,
 ) -> None:
-    username, password = await _create_dav_user(db_session, integration_settings)
+    username, password = await _create_dav_user(db_session, runtime_settings)
     users = UserService()
 
     matched = await users.authenticate_dav(db_session, username=username.upper(), password=password)
@@ -109,9 +110,9 @@ async def test_authenticate_dav_success_wrong_password_and_revoked(
 
 
 async def test_authenticate_dav_rejects_inactive_user(
-    db_session: AsyncSession, integration_settings: Settings
+    db_session: AsyncSession, runtime_settings: RuntimeSettings
 ) -> None:
-    username, password = await _create_dav_user(db_session, integration_settings)
+    username, password = await _create_dav_user(db_session, runtime_settings)
     users = UserService()
     user = await users.get_by_username_ci(db_session, username)
     user.is_active = False
@@ -124,10 +125,10 @@ async def test_authenticate_dav_rejects_inactive_user(
 
 async def test_touch_dav_credential_sets_last_used(
     db_session: AsyncSession,
-    integration_settings: Settings,
+    runtime_settings: RuntimeSettings,
     frozen_clock: FrozenClock,
 ) -> None:
-    username, password = await _create_dav_user(db_session, integration_settings)
+    username, password = await _create_dav_user(db_session, runtime_settings)
     users = UserService()
     matched = await users.authenticate_dav(db_session, username=username, password=password)
     assert matched is not None
@@ -141,11 +142,11 @@ async def test_touch_dav_credential_sets_last_used(
 
 
 async def test_authenticate_request_basic_success(
-    db_session: AsyncSession, integration_settings: Settings
+    db_session: AsyncSession, runtime_settings: RuntimeSettings
 ) -> None:
-    username, password = await _create_dav_user(db_session, integration_settings)
+    username, password = await _create_dav_user(db_session, runtime_settings)
     request = _basic_request(username, password)
-    user = await authenticate_request(request, db_session, integration_settings)
+    user = await authenticate_request(request, db_session, runtime_settings)
     assert user.username == username
 
     matched = await UserService().authenticate_dav(db_session, username=username, password=password)
@@ -155,16 +156,16 @@ async def test_authenticate_request_basic_success(
 
 
 async def test_authenticate_request_rejects_bad_password(
-    db_session: AsyncSession, integration_settings: Settings
+    db_session: AsyncSession, runtime_settings: RuntimeSettings
 ) -> None:
-    username, _password = await _create_dav_user(db_session, integration_settings)
+    username, _password = await _create_dav_user(db_session, runtime_settings)
     request = _basic_request(username, "not-the-dav-password")
     with pytest.raises(AuthenticationError):
-        await authenticate_request(request, db_session, integration_settings)
+        await authenticate_request(request, db_session, runtime_settings)
 
 
 async def test_authenticate_request_rejects_missing_authorization(
-    db_session: AsyncSession, integration_settings: Settings
+    db_session: AsyncSession, runtime_settings: RuntimeSettings
 ) -> None:
     async def receive() -> dict[str, object]:
         return {"type": "http.request", "body": b"", "more_body": False}
@@ -180,7 +181,7 @@ async def test_authenticate_request_rejects_missing_authorization(
         receive,
     )
     with pytest.raises(AuthenticationError):
-        await authenticate_request(request, db_session, integration_settings)
+        await authenticate_request(request, db_session, runtime_settings)
 
 
 def test_auth_rate_limiter_lockout(frozen_clock: FrozenClock) -> None:

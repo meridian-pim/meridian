@@ -21,23 +21,45 @@ from meridian.core.clock import FrozenClock
 from meridian.core.config import Settings, get_settings
 from meridian.db.migrate import upgrade_head
 from meridian.db.session import create_engine, create_session_factory
+from meridian.domain.app_settings.runtime import RuntimeSettings
+from meridian.domain.app_settings.service import (
+    invalidate_snapshot_cache,
+    reset_boot_restart_values,
+)
 
 FIXTURES = Path(__file__).parent / "fixtures"
+TEST_USER_TZID = "Asia/Shanghai"
+
+
+@pytest.fixture(autouse=True)
+def _reset_app_settings_cache() -> Iterator[None]:
+    invalidate_snapshot_cache()
+    reset_boot_restart_values()
+    yield
+    invalidate_snapshot_cache()
+    reset_boot_restart_values()
 
 
 @pytest.fixture
 def settings() -> Iterator[Settings]:
-    """不依赖 .env 的确定性配置。"""
+    """不依赖 .env 的确定性配置（仅 Tier 0 / 启动期字段）。"""
     get_settings.cache_clear()
     yield Settings(
         database_url="postgresql+asyncpg://meridian:meridian@localhost:5432/meridian_test",
         app_secret="0" * 64,
         base_url="https://meridian.test",
-        default_tzid="Asia/Shanghai",
+        scheduler_tzid=TEST_USER_TZID,
         log_format="console",
         log_level="DEBUG",
+        scheduler_enabled=False,
     )
     get_settings.cache_clear()
+
+
+@pytest.fixture
+def runtime_settings() -> RuntimeSettings:
+    """描述符默认值快照。测试里改窗口/限流用 ``dataclasses.replace``。"""
+    return RuntimeSettings.defaults()
 
 
 @pytest.fixture
@@ -78,7 +100,7 @@ def integration_settings() -> Settings:
         database_url=_test_url(),
         app_secret="0" * 64,
         base_url="https://meridian.test",
-        default_tzid="Asia/Shanghai",
+        scheduler_tzid=TEST_USER_TZID,
         log_format="console",
         log_level="WARNING",
         scheduler_enabled=False,

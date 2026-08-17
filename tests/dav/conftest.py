@@ -9,10 +9,12 @@ from collections.abc import Iterator
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from tests.conftest import TEST_USER_TZID
 
 from meridian.core.config import Settings
 from meridian.dav.auth import reset_limiter
 from meridian.db.session import create_engine, create_session_factory, session_scope
+from meridian.domain.app_settings.runtime import RuntimeSettings
 from meridian.domain.users.service import UserService
 from meridian.main import create_app
 
@@ -49,7 +51,8 @@ async def dav_account(integration_settings: Settings, migrated_database: None) -
                 session,
                 username=username,
                 password="login-pw",
-                tzid=integration_settings.default_tzid,
+                tzid=TEST_USER_TZID,
+                runtime=RuntimeSettings.defaults(),
             )
             created = await users.create_dav_password(
                 session, username=username, label="test-client"

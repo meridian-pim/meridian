@@ -15,7 +15,8 @@ from meridian.core.ids import new_href
 from meridian.db.models.calendar_index import CalendarOccurrence
 from meridian.db.models.version import ResourceVersion
 from meridian.db.session import create_engine, create_session_factory, session_scope
-from meridian.domain.collections.service import DEFAULT_CALENDAR_SLUG, CollectionService
+from meridian.domain.app_settings.service import AppSettingsService
+from meridian.domain.collections.service import CollectionService
 from meridian.domain.resources.schemas import WriteMeta
 from meridian.domain.resources.service import ResourceService
 from meridian.domain.users.service import UserService
@@ -48,6 +49,7 @@ async def seed() -> int:
     factory = create_session_factory(engine)
     try:
         async with session_scope(factory) as session:
+            runtime = await AppSettingsService().get_snapshot(session)
             users = UserService()
             try:
                 user = await users.get_by_username(session, "seed")
@@ -57,15 +59,16 @@ async def seed() -> int:
                     username="seed",
                     password="seed-password",
                     display_name="Seed User",
-                    tzid=settings.default_tzid,
+                    tzid=runtime.users.default_tzid,
+                    runtime=runtime,
                 )
             collections = CollectionService()
-            calendar, _contacts = await collections.ensure_defaults(session, user.id)
-            if calendar.slug != DEFAULT_CALENDAR_SLUG:
+            calendar, _contacts = await collections.ensure_defaults(session, user.id, runtime)
+            if calendar.slug != runtime.collections.default_calendar_slug:
                 sys.stderr.write("seed: 默认日历 slug 不正确\n")
                 return 1
 
-            resources = ResourceService(settings)
+            resources = ResourceService(runtime)
             href = new_href()
             created = await resources.put(
                 session,

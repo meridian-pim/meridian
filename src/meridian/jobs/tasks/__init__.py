@@ -1,4 +1,8 @@
+"""具体任务：import 本包即登记描述符与 handler。"""
+
 from meridian.jobs.tasks.cleanup import run_cleanup
 from meridian.jobs.tasks.occurrence_window import run_occurrence_window
+from meridian.jobs.tasks.reindex import run as run_reindex  # noqa: F401
+from meridian.jobs.tasks.restart import run as run_restart  # noqa: F401
 
 __all__ = ["run_cleanup", "run_occurrence_window"]

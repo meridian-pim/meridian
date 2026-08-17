@@ -42,6 +42,9 @@ Phase 0 完成（`Settings`、Alembic、领域服务约定）。不依赖 Phase 
 未出现在 `app_settings` 里的键回落到描述符的 `default`。
 升级新增配置项**不需要数据迁移**。
 
+落地后的分层以 [ADR 0007](../adr/0007-hot-reload-and-restart.md) 为准；上表与
+「因此」列表保留 0004 原文。见下方 4A.10。
+
 ## 单用户，界面分区不是权限模型
 
 第一版只服务一个使用者。`/app` 与 `/admin` 分开，是为了日常使用和运维页面不搅在一起，
@@ -63,12 +66,12 @@ Phase 0 完成（`Settings`、Alembic、领域服务约定）。不依赖 Phase 
 
 ### 4A.0 基线
 
-- [ ] 修 `tests/unit/test_props.py`：`NS_CARDDAV` 从 `meridian.dav.webdav.xml` 导入
+- [x] 修 `tests/unit/test_props.py`：`NS_CARDDAV` 从 `meridian.dav.webdav.xml` 导入
       （`props` 未显式再导出，mypy strict 因此红）。`make check` 必须先全绿。
 
 ### 4A.1 表与模型
 
-- [ ] 迁移 `0010_app_settings`：
+- [x] 迁移 `0010_app_settings`：
 
 ```sql
 CREATE TABLE app_settings (
@@ -79,14 +82,14 @@ CREATE TABLE app_settings (
 );
 ```
 
-- [ ] 只存**被显式改过**的键。删行 = 恢复默认。
-- [ ] ORM 模型 `db/models/app_settings.py`，从 `db/models/__init__.py` 导出。
-- [ ] [`03-data-model.md`](../03-data-model.md) 总览增加第六组「运行时配置」，
+- [x] 只存**被显式改过**的键。删行 = 恢复默认。
+- [x] ORM 模型 `db/models/app_settings.py`，从 `db/models/__init__.py` 导出。
+- [x] [`03-data-model.md`](../03-data-model.md) 总览增加第六组「运行时配置」，
       并写上这条表。保留策略表加一行：`app_settings` 永久保留（行数 = 被改过的键）。
 
 ### 4A.2 声明式注册表
 
-- [ ] `core/settings_registry.py`：
+- [x] `core/settings_registry.py`：
 
 ```text
 SettingType     = bool | int | str | json
@@ -95,16 +98,16 @@ OnChange        = none | reschedule_jobs | reset_rate_limiter
 SettingDescriptor(key, type, default, description, on_change=none, constraints=…)
 ```
 
-- [ ] `register(descriptor)`；重复 key 在导入时失败。
-- [ ] 每个**拥有配置的模块**放 `settings.py`，模块 import 时登记。
+- [x] `register(descriptor)`；重复 key 在导入时失败。
+- [x] 每个**拥有配置的模块**放 `settings.py`，模块 import 时登记。
       中央注册表在应用启动时 import 这些模块（显式列表，禁止隐式扫盘）。
       这是模块化接缝：将来插件自带描述符即可。
-- [ ] `regenerate_highlights` 本阶段只登记动作名，处理函数由 4B 挂上；
+- [x] `regenerate_highlights` 本阶段只登记动作名，处理函数由 4B 挂上；
       4B 未落地时 `set(..., apply=True)` 对该动作记一条 warning 日志并跳过。
-- [ ] 校验：类型、取值范围、跨键约束
+- [x] 校验：类型、取值范围、跨键约束
       （`retention.tombstone_days >= retention.sync_journal_days`，
       从 `Settings` 的 model_validator 搬过来）。
-- [ ] 未知 key、只读/Tier 1 key、类型错误 → 领域异常，不写库。
+- [x] 未知 key、只读/Tier 1 key、类型错误 → 领域异常，不写库。
 
 ### 4A.3 RuntimeSettings
 
@@ -113,18 +116,20 @@ SettingDescriptor(key, type, default, description, on_change=none, constraints=�
 APScheduler `_make_tick` 闭包、`AuthRateLimiter` 进程单例
 （首次认证把数值抄走，之后改什么都没用）。
 
-- [ ] `domain/app_settings/service.py`：`get_snapshot(session) -> RuntimeSettings`
+- [x] `domain/app_settings/service.py`：`get_snapshot(session) -> RuntimeSettings`
       - 进程内缓存 + `generation` 计数器
       - 写路径 bump generation，下次 get 重新读库
       - 未覆盖的键用描述符 default
-- [ ] HTTP 与 job tick **每次从访问器读**，禁止把 `RuntimeSettings` 存进
+- [x] HTTP 与 job tick **每次从访问器读**，禁止把 `RuntimeSettings` 存进
       `ResourceService` / `EventService` 的长期字段（构造时可注入，但 job
       必须在 `_tick` 内重新取）。
-- [ ] `_make_tick` 不再 close-over 整份 `Settings` 去读 Tier 2 字段；
+- [x] `_make_tick` 不再 close-over 整份 `Settings` 去读 Tier 2 字段；
       tick 内 `get_snapshot(session)`。
-- [ ] `get_limiter(settings)` 改为每次认证读 snapshot，或 `reset_limiter()`
+- [x] `get_limiter(settings)` 改为每次认证读 snapshot，或 `reset_limiter()`
       挂到 `on_change=reset_rate_limiter`。
-- [ ] `session_scope` / DAV `get_session` 不必为配置单独加 hook；
+      实现是 `get_limiter(runtime)` 在原单例上 `reconfigure`（不拆掉重建）；
+      `--apply` 仍可 `reset_limiter()` 清锁定状态。
+- [x] `session_scope` / DAV `get_session` 不必为配置单独加 hook；
       配置写入走 `AppSettingsService.set`，由调用方决定是否 `apply`。
 
 ### 4A.4 迁出 Settings（一次切干净）
@@ -166,6 +171,9 @@ APScheduler `_make_tick` 闭包、`AuthRateLimiter` 进程单例
 | `props.py` `_DEFAULT_CALENDAR_COLOR` | `collections.default_calendar_color` | `#3178C6` | none（只影响 color 为 NULL 的展示） |
 | `MIN_PHONE_SUFFIX_DIGITS = 8` | `contacts.phone_suffix_digits` | 8 | none |
 
+实现把 cron 键拍成两段：`jobs.occurrence_window_hour` / `_minute`、
+`jobs.cleanup_hour` / `_minute`（不是计划里的 `jobs.occurrence_window.hour`）。
+
 **留在 env（Tier 1），`.env.example` 只保留这些：**
 
 `DATABASE_URL`、`APP_SECRET`、`BASE_URL`、`DAV_BASE_URL`、
@@ -175,75 +183,96 @@ APScheduler `_make_tick` 闭包、`AuthRateLimiter` 进程单例
 `AUTO_MIGRATE`、`DB_POOL_SIZE`、`DB_MAX_OVERFLOW`、`DB_ECHO`。
 备份脚本的 `BACKUP_DIR` / `BACKUP_KEEP_DAYS` 继续只属于 `scripts/backup.sh`。
 
-- [ ] `DEFAULT_TZID` 从 Settings 删除；调度器用 `SCHEDULER_TZID`，
+- [x] `DEFAULT_TZID` 从 Settings 删除；调度器用 `SCHEDULER_TZID`，
       新建用户用 `users.default_tzid`。所有 `or "UTC"` 的散落兜底改为读 snapshot。
-- [ ] `.env.example` 重写为只含 Tier 1，文首说明功能性配置在数据库、
+- [x] `.env.example` 重写为只含 Tier 1，文首说明功能性配置在数据库、
       用 `meridian config` 查看。
-- [ ] [`06-conventions.md`](../06-conventions.md) 第 5 节改为两层配置约定。
-- [ ] [`01-architecture.md`](../01-architecture.md) 技术选型：配置 = env + 注册表。
+- [x] [`06-conventions.md`](../06-conventions.md) 第 5 节改为两层配置约定。
+- [x] [`01-architecture.md`](../01-architecture.md) 技术选型：配置 = env + 注册表。
 
 ### 4A.5 收掉重复真相源
 
 这些字面量与 Settings/注册表默认值重复，改了注册表也不生效。必须删掉默认值、
 改为调用方传入或读 snapshot：
 
-- [ ] `dav/webdav/props.py` `PropContext.max_resource_size = 10 * 1024 * 1024`
-- [ ] `dav/methods.py` `_DEFAULT_BODY_LIMIT = 10 * 1024 * 1024`
-- [ ] `formats/ical/recurrence.py` `max_instances: int = 10_000` 与 `_UNTIL_EXPAND_CAP`
+- [x] `dav/webdav/props.py` `PropContext.max_resource_size = 10 * 1024 * 1024`
+- [x] `dav/methods.py` `_DEFAULT_BODY_LIMIT = 10 * 1024 * 1024`
+- [x] `formats/ical/recurrence.py` `max_instances: int = 10_000` 与 `_UNTIL_EXPAND_CAP`
       （调用方传入 `occurrence.max_per_resource`；纯函数层仍可保留「未传入时」的安全上限，
       但默认必须与描述符相同且在注释里指向注册表 key）
-- [ ] `UserService.create_user(tzid: str = "UTC")` 改为调用方传入 snapshot 值
-- [ ] `dav/caldav/report.py`、`domain/events/service.py`、`domain/tasks/service.py`、
-      `formats/ical/parse.py` 里 `or "UTC"` 改为用户 tzid → snapshot `users.default_tzid`
+- [x] `UserService.create_user(tzid: str = "UTC")` 改为调用方传入 snapshot 值
+- [x] `dav/caldav/report.py`、`domain/events/service.py`、`domain/tasks/service.py`
+      改为用户 tzid → snapshot `users.default_tzid`
+- [x] `formats/ical/parse.py`：计划写有 `or "UTC"`，实际只有形参默认值，没有散落兜底；保持形参，调用方传入用户 tzid / snapshot。
 
 RFC 硬性常量**不要**进注册表：折行 75 字节、privilege 名、`DAV_ROOT`、ETag 长度、
 argon2 参数、sync-token 前缀。
 
 ### 4A.6 变更动作
 
-- [ ] `AppSettingsService.set(session, key, value, *, actor_id, apply: bool)`
+- [x] `AppSettingsService.set(session, key, value, *, actor_id, apply: bool)`
       - `apply=False`（默认）：只写库 + bump generation，动作留给对应每日任务
       - `apply=True`：写库后在**本进程**执行 `on_change`
-- [ ] `reschedule_jobs`：按 snapshot 里的 hour/minute `remove_job` + `add_job`。
+- [x] `reschedule_jobs`：按 snapshot 里的 hour/minute `remove_job` + `add_job`。
       调度器时区仍是 env 的 `SCHEDULER_TZID`，改它必须重启。
-- [ ] `reset_rate_limiter`：清掉 `AuthRateLimiter` 单例。
-- [ ] `reindex_occurrences`：调用已有 `run_occurrence_window`。
-- [ ] `run_cleanup`：调用已有 `run_cleanup`。
-- [ ] 多 worker：advisory lock 已在 job 上；`reschedule_jobs` 只改**本进程**
+- [x] `reset_rate_limiter`：清掉 `AuthRateLimiter` 单例。
+- [x] `reindex_occurrences`：调用已有 `run_occurrence_window`。
+      落地后改为入队到 4C 任务平台（`occurrence_window`），不再本进程内联执行。
+- [x] `run_cleanup`：调用已有 `run_cleanup`。
+      同样改为入队 `cleanup`，与 cron 共用一条执行路径。
+- [x] 多 worker：advisory lock 已在 job 上；`reschedule_jobs` 只改**本进程**
       的 APScheduler。文档写明：多 worker 时改 cron 需重启或接受「下一轮
       misfire 后各进程各自重读」（第一版单 worker，不在本阶段做跨进程通知）。
-- [ ] 写 `audit_log`：`action=settings.set`，`detail` 含 key / 旧值 / 新值 / apply。
+- [x] 写 `audit_log`：`action=settings.set`，`detail` 含 key / 旧值 / 新值 / apply。
       密钥类不会进注册表，无需脱敏。
 
 ### 4A.7 CLI
 
-- [ ] `meridian config list`：全部描述符 + 当前值 + 是否被覆盖 + on_change
-- [ ] `meridian config get KEY`
-- [ ] `meridian config set KEY VALUE [--apply]`
-- [ ] `meridian config unset KEY`：删行，恢复默认
-- [ ] 帮助文本指向 `docs/09-settings.md`
+- [x] `meridian config list`：全部描述符 + 当前值 + 是否被覆盖 + on_change
+- [x] `meridian config get KEY`
+- [x] `meridian config set KEY VALUE [--apply]`
+- [x] `meridian config unset KEY`：删行，恢复默认
+- [x] 帮助文本指向 `docs/09-settings.md`
 
 ### 4A.8 面向 Web UI 的清单
 
-- [ ] 新建 [`docs/09-settings.md`](../09-settings.md)：每个 key 一行表格
+- [x] 新建 [`docs/09-settings.md`](../09-settings.md)：每个 key 一行表格
       （key、类型、默认、on_change、说明、是否立即生效、改了会怎样）。
       Phase 9 对照此表做编辑页，不在本阶段做 HTTP。
-- [ ] [`docs/README.md`](../README.md) 阅读顺序表加入该文档。
-- [ ] [Phase 9](phase-09-admin-web-ui.md) 9.1「关键配置只读展示」改为
+- [x] [`docs/README.md`](../README.md) 阅读顺序表加入该文档。
+- [x] [Phase 9](phase-09-admin-web-ui.md) 9.1「关键配置只读展示」改为
       「注册表可编辑 + 保存时询问是否立即 `apply`」。
 
 ### 4A.9 测试
 
-- [ ] `tests/unit/test_settings_registry.py`：登记、重复 key、类型/范围校验、
+- [x] `tests/unit/test_settings_registry.py`：登记、重复 key、类型/范围校验、
       跨键约束、未知 key、默认回落、snapshot 合并。
-- [ ] `tests/integration/test_app_settings.py`：
+- [x] `tests/integration/test_app_settings.py`：
       - 写库后同进程下一拍读到新值（不重启）
       - `unset` 回到 default
       - `apply=True` 触发 limiter reset / 调度器 hour 变更（可用假 clock + 检查 job 定义）
       - `apply=False` 不跑动作但 generation 已变
       - CLI `set` / `get` / `list` / `unset`
-- [ ] 原读取 `settings.occurrence_*` / `settings.dav_max_resource_size` 的测试改为 snapshot。
-- [ ] 现有 `make check` 全绿（迁移 0010 进测试库）。
+- [x] 原读取 `settings.occurrence_*` / `settings.dav_max_resource_size` 的测试改为 snapshot。
+- [x] 现有 `make check` 全绿（迁移 0010 进测试库）。
+
+### 4A.10 落地扩展（ADR 0007）
+
+原计划把日志、连接池、对外 URL、HTTPS、CSP、调度器时区全部留 env。实现按
+[ADR 0007](../adr/0007-hot-reload-and-restart.md) 把能热重载的收回注册表：
+
+- [x] **Tier 0**（仅 env）：`DATABASE_URL`、`APP_SECRET`、`MCP_SECRET`、
+      `AUTO_MIGRATE`、`RESTART_STRATEGY`。进程旗标 `SCHEDULER_ENABLED` 可留在
+      bootstrap `Settings` 上（测试用，不进 `.env.example`）。
+- [x] **Tier 1.5** `restart_required`：`db.pool_size` / `db.max_overflow` / `db.echo`。
+- [x] **热重载**：`logging.level` / `logging.format`，`scheduler.enabled` /
+      `scheduler.tzid`，`server.base_url` / `server.dav_base_url`，
+      `security.require_https`，`widget.frame_ancestors`，`mcp.enabled`。
+- [x] `GET /ready` 返回 `pending_restart`（当前值与启动指纹不同的
+      `restart_required` 键）。
+- [x] [ADR 0007](../adr/0007-hot-reload-and-restart.md) 已采纳。
+- [x] 启动：先用 `NullPool` 短命引擎读快照，再按 `db.pool_*` 建真正的引擎。
+- [x] `AuthRateLimiter.get_limiter(runtime)` 在原单例上 `reconfigure`，不拆掉重建。
 
 ## 交付物
 

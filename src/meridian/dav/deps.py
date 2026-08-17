@@ -14,6 +14,8 @@ from fastapi import Depends, Request
 from meridian.core.errors import PermissionDeniedError
 from meridian.dav.auth import authenticate_request
 from meridian.dav.paths import COMPAT_ROOT, DAV_ROOT
+from meridian.domain.app_settings.runtime import RuntimeSettings
+from meridian.domain.app_settings.service import AppSettingsService
 from meridian.domain.resources.service import run_after_commit_hooks
 
 Session = Any
@@ -55,13 +57,18 @@ async def get_session(request: Request) -> AsyncIterator[Session]:
         await run_after_commit_hooks(session)
 
 
+async def current_runtime(session: Session) -> RuntimeSettings:
+    return await AppSettingsService().get_snapshot(session)
+
+
 async def current_user(
     request: Request,
     session: Annotated[Session, Depends(get_session)],
 ) -> User:
     bind_dav_view(request)
-    settings = request.app.state.settings
-    return await authenticate_request(request, session, settings)
+    runtime = await current_runtime(session)
+    request.state.runtime = runtime
+    return await authenticate_request(request, session, runtime)
 
 
 def assert_same_user(path_user: str, user: User) -> None:

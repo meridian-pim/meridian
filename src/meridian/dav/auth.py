@@ -15,8 +15,8 @@ from typing import Any
 from starlette.requests import Request
 
 from meridian.core.clock import get_clock
-from meridian.core.config import Settings
 from meridian.core.errors import AuthenticationError, RateLimitedError
+from meridian.domain.app_settings.runtime import RuntimeSettings
 from meridian.domain.users.service import UserService
 
 
@@ -67,18 +67,38 @@ class AuthRateLimiter:
         self._failures.pop(key, None)
         self._locked_until.pop(key, None)
 
+    def reconfigure(self, *, max_per_minute: int, max_failures: int, lockout_seconds: int) -> None:
+        """Update thresholds in place; does not clear attempt or lockout state."""
+        self._max_per_minute = max_per_minute
+        self._max_failures = max_failures
+        self._lockout_seconds = lockout_seconds
+
 
 _limiter: AuthRateLimiter | None = None
 
 
-def get_limiter(settings: Settings) -> AuthRateLimiter:
-    """Lazy process-wide singleton. Tests may call ``reset_limiter()``."""
+def get_limiter(runtime: RuntimeSettings) -> AuthRateLimiter:
+    """Lazy process-wide singleton. Tests may call ``reset_limiter()``.
+
+    Changing ``auth.rate_limit_per_minute`` (and the other auth thresholds)
+    is picked up on the next request without ``--apply``. ``reset_limiter()``
+    still clears lock state.
+    """
     global _limiter
+    max_per_minute = runtime.auth.rate_limit_per_minute
+    max_failures = runtime.auth.login_max_attempts
+    lockout_seconds = runtime.auth.login_lockout_seconds
     if _limiter is None:
         _limiter = AuthRateLimiter(
-            max_per_minute=settings.rate_limit_per_minute,
-            max_failures=settings.login_max_attempts,
-            lockout_seconds=settings.login_lockout_seconds,
+            max_per_minute=max_per_minute,
+            max_failures=max_failures,
+            lockout_seconds=lockout_seconds,
+        )
+    else:
+        _limiter.reconfigure(
+            max_per_minute=max_per_minute,
+            max_failures=max_failures,
+            lockout_seconds=lockout_seconds,
         )
     return _limiter
 
@@ -88,7 +108,7 @@ def reset_limiter() -> None:
     _limiter = None
 
 
-async def authenticate_request(request: Request, session: Any, settings: Settings) -> Any:
+async def authenticate_request(request: Request, session: Any, runtime: RuntimeSettings) -> Any:
     """Parse ``Authorization: Basic`` and return the authenticated ``User``.
 
     *session* is an ``AsyncSession``; typed as ``Any`` so this L1 module does
@@ -99,7 +119,7 @@ async def authenticate_request(request: Request, session: Any, settings: Setting
     ip = request.client.host if request.client is not None else "unknown"
     user_agent = request.headers.get("user-agent")
     key = f"{username.lower()}|{ip}"
-    limiter = get_limiter(settings)
+    limiter = get_limiter(runtime)
     limiter.check(key)
     users = UserService()
     authenticated = await users.authenticate_dav(session, username=username, password=password)

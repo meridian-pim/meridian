@@ -112,7 +112,8 @@ customdate-{contact_uid}-{slug(label)}-{year}
             canonical 相同）→ 跳过
 - [ ] 联系人被删除 → 其派生事件一并硬删除（带同步日志）
 - [ ] 联系人被恢复 → 派生事件重新生成
-- [ ] `jobs/tasks/highlights.py`：每日全量对账一次（默认 02:17，注册表可改），
+- [ ] `jobs/tasks/highlights.py`：登记 `JobDescriptor`，每日全量对账一次
+      （默认 02:17，注册表可改）。cron tick 只入队，worker 执行。
       含窗口滚动、孤儿（`generated_from_id` 已被 cleanup 置 NULL）清理、
       存量用户补建集合。按用户 try/except 隔离。
 - [ ] `meridian reindex --highlights` 读取该 flag（今日 argparse 有
@@ -123,11 +124,13 @@ customdate-{contact_uid}-{slug(label)}-{year}
 |---|---|---|
 | `highlights.past_window_years` | 1 | regenerate_highlights |
 | `highlights.future_window_years` | 5 | regenerate_highlights |
-| `jobs.highlights.hour` / `.minute` | 2 / 17 | reschedule_jobs |
+| `jobs.highlights_hour` / `jobs.highlights_minute` | 2 / 17 | reschedule_jobs |
 | `collections.default_highlights_slug` / `_name` | `highlights` / `Highlights` | none（仅新用户） |
 
 窗口从 1+5 改成 0+2：`apply=True` 立即重算；否则下一轮每日对账自愈。
-`.env.example` 旁**不要**再写这些（它们不在 env）。
+时刻键与其它 cron 任务一样，由 `cron_job_descriptors("highlights", hour=2, minute=17)`
+生成两段 key（`jobs.highlights_hour` / `_minute`，以及 `_enabled` / `_max_attempts`），
+不要写成 `jobs.highlights.hour`。`.env.example` 旁**不要**再写这些（它们不在 env）。
 
 ### 4B.4 vCard 无年份
 

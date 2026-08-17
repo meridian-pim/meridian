@@ -32,12 +32,13 @@ Meridian/
 src/meridian/
 ├── __init__.py
 ├── __main__.py                python -m meridian
-├── cli.py                     serve / migrate / reindex / create-user / config
+├── cli.py                     serve / migrate / reindex / create-user / create-dav-password / config / jobs / status / restart
 ├── main.py                    create_app()：装配路由、中间件、生命周期
 │
 ├── core/                      横切关注点（不依赖其它层）
 │   ├── config.py              Settings（pydantic-settings，Tier 1：env）
 │   ├── settings_registry.py   SettingDescriptor 与中央注册表
+│   ├── job_registry.py        JobDescriptor 与任务注册表（不含执行）
 │   ├── logging.py             structlog 配置 + request_id
 │   ├── errors.py              领域异常基类（PreconditionFailed / NotFound / ReadOnly …）
 │   ├── clock.py               可注入时钟，禁止散落 datetime.now()
@@ -60,9 +61,10 @@ src/meridian/
 │   │   ├── sync.py            collection_changes
 │   │   ├── external.py        external_sources / external_collections
 │   │   ├── audit.py           audit_log
-│   │   └── app_settings.py    运行时配置覆盖（Phase 4A）
+│   │   ├── app_settings.py    运行时配置覆盖（Phase 4A）
+│   │   └── jobs.py            job_queue / job_runs（Phase 4C）
 │   └── migrations/            Alembic（env.py 为 async 版本）
-│       └── versions/
+│       └── versions/          含 0011_jobs 等
 │
 ├── formats/                   纯函数解析层：bytes ⇄ 领域对象，零 IO
 │   ├── ical/
@@ -91,6 +93,7 @@ src/meridian/
 │   ├── search/                统一 Search Service（Web UI 与 MCP 共用）
 │   ├── highlights/            系统派生日历（生日 / 纪念日等）
 │   ├── app_settings/          运行时配置读写与 on_change
+│   ├── jobs/                  JobService（入队 / 领取 / 心跳 / 取消）
 │   └── sync_journal/          collection_changes 与 sync-token 编解码
 │
 ├── dav/
@@ -120,8 +123,14 @@ src/meridian/
 │   └── credentials.py         外部凭证加解密
 │
 ├── jobs/
-│   ├── scheduler.py           APScheduler 装配与 advisory lock
-│   └── tasks/                 external_sync / highlights / occurrence_window / cleanup
+│   ├── scheduler.py           APScheduler cron 只入队
+│   ├── runtime.py             进程内 worker（SKIP LOCKED 领取）
+│   ├── context.py             JobContext
+│   ├── handlers.py            可执行体登记（与 JobDescriptor 分开）
+│   ├── lock.py                cron tick 的 advisory lock（防重复入队）
+│   ├── restart.py             RESTART_STRATEGY：SIGTERM / touch / disabled
+│   ├── settings.py            jobs.* / scheduler.* 描述符
+│   └── tasks/                 cleanup、occurrence_window、restart、reindex
 │
 └── web/
     ├── static.py              Vue 构建产物挂载与 SPA fallback
@@ -130,18 +139,23 @@ src/meridian/
 
 ### 领域模块的标准内部结构
 
-每个 `domain/<name>/` 目录固定四个文件，便于定位与审计：
+每个 `domain/<name>/` 目录通常是四个文件，便于定位与审计：
 
 ```text
 domain/<name>/
-├── __init__.py       只导出 service 与 schemas，隐藏 repository
+├── __init__.py
 ├── schemas.py        DTO / 值对象（dataclass 或 pydantic，不是 ORM 模型）
 ├── repository.py     该领域的 SQL / ORM 查询，不含业务规则
 └── service.py        业务规则、事务边界，唯一对外接口
 ```
 
-`__init__.py` 只 re-export `service` 与 `schemas`，是为了让"L1 不许碰 repository"这条规则
-在 import 层面就有摩擦力。
+没有 `settings.py` 的包，`__init__.py` 仍只 re-export `service` 与 `schemas`，
+让「L1 不许碰 repository」在 import 层面有摩擦力。
+
+有 `settings.py` 的包（以及 `jobs`）的 `__init__.py` **只留模块文档，禁止再导出
+service**。描述符在导入期 `register()`，若 `__init__` 再拉 `service`，会和
+`settings.py` / `runtime` 互相拖进循环。调用方写
+`from meridian.domain.<name>.service import ...`。
 
 ## 3. 前端 `frontend/`
 
@@ -219,7 +233,7 @@ deploy/
 
 docs/
 ├── 00-product.md          产品定义与总计划书
-├── 01..08-*.md            工程文档
+├── 01..10-*.md            工程文档（含 09-settings、10-jobs）
 ├── plan/                  阶段任务清单
 └── adr/                   架构决策记录
 ```

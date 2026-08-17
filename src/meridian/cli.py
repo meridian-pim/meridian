@@ -5,6 +5,10 @@ meridian migrate
 meridian reindex
 meridian create-user
 meridian create-dav-password
+meridian config
+meridian jobs
+meridian status
+meridian restart
 """
 
 from __future__ import annotations
@@ -12,19 +16,40 @@ from __future__ import annotations
 import argparse
 import asyncio
 import getpass
+import json
 import sys
 from collections.abc import Awaitable, Callable, Sequence
+from datetime import datetime
+from typing import TYPE_CHECKING
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from meridian import __version__
 from meridian.core.config import Settings
 
+if TYPE_CHECKING:
+    from meridian.db.models.jobs import JobQueueItem, JobRun
+    from meridian.domain.app_settings.service import SettingEntry
+
 Handler = Callable[[AsyncSession, Settings], Awaitable[int]]
 
 
+def _parse_payload_arg(raw: str) -> dict[str, object]:
+    try:
+        parsed = json.loads(raw)
+    except json.JSONDecodeError as exc:
+        raise argparse.ArgumentTypeError(f"不是合法 JSON: {exc}") from exc
+    if not isinstance(parsed, dict):
+        raise argparse.ArgumentTypeError("payload 必须是 JSON 对象")
+    return {str(key): value for key, value in parsed.items()}
+
+
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="meridian", description="Meridian PIM Server")
+    parser = argparse.ArgumentParser(
+        prog="meridian",
+        description="Meridian PIM Server",
+        epilog="运行时配置见 docs/09-settings.md",
+    )
     parser.add_argument("--version", action="version", version=f"meridian {__version__}")
 
     sub = parser.add_subparsers(dest="command", required=True)
@@ -48,13 +73,65 @@ def build_parser() -> argparse.ArgumentParser:
     create_user.add_argument("--username", required=True)
     create_user.add_argument("--display-name")
     create_user.add_argument("--email")
-    create_user.add_argument("--tzid", help="默认时区，缺省取 DEFAULT_TZID")
+    create_user.add_argument("--tzid", help="默认时区，缺省取注册表 users.default_tzid")
     create_user.add_argument("--admin", action="store_true")
     create_user.add_argument("--password", help="非交互场景下传入；缺省则提示输入")
 
     dav_password = sub.add_parser("create-dav-password", help="为用户签发 DAV 应用密码")
     dav_password.add_argument("--username", required=True)
     dav_password.add_argument("--label", required=True, help='用途标签，如 "iPhone"')
+
+    config = sub.add_parser(
+        "config",
+        help="查看或修改运行时配置（见 docs/09-settings.md）",
+        description="查看或修改运行时配置。完整清单见 docs/09-settings.md。",
+    )
+    config_sub = config.add_subparsers(dest="config_command", required=True)
+    config_sub.add_parser("list", help="列出全部配置项")
+    g = config_sub.add_parser("get", help="读取一个配置项")
+    g.add_argument("key")
+    s = config_sub.add_parser("set", help="写入一个配置项")
+    s.add_argument("key")
+    s.add_argument("value")
+    s.add_argument("--apply", action="store_true", help="立即执行 on_change 动作")
+    u = config_sub.add_parser("unset", help="删除覆盖，恢复默认")
+    u.add_argument("key")
+    u.add_argument("--apply", action="store_true", help="立即执行 on_change 动作")
+
+    jobs = sub.add_parser(
+        "jobs",
+        help="查看与操作任务队列",
+        description=(
+            "任务队列。同步重建投影仍用 `meridian reindex`；"
+            "平台任务用 `meridian jobs run system.reindex`。"
+        ),
+    )
+    jobs_sub = jobs.add_subparsers(dest="jobs_command", required=True)
+
+    jobs_list = jobs_sub.add_parser("list", help="列出队列项")
+    jobs_list.add_argument("--state", help="按状态过滤：pending/running/done/failed/cancelled")
+    jobs_list.add_argument("--job", dest="job_name", help="按任务名过滤")
+
+    jobs_runs = jobs_sub.add_parser("runs", help="列出运行历史")
+    jobs_runs.add_argument("--job", dest="job_name", help="按任务名过滤")
+    jobs_runs.add_argument("--limit", type=int, default=100, metavar="N")
+
+    jobs_show = jobs_sub.add_parser("show", help="查看一条 run 或队列项")
+    jobs_show.add_argument("id", type=int, metavar="ID")
+
+    jobs_run = jobs_sub.add_parser("run", help="手动入队一个任务")
+    jobs_run.add_argument("name")
+    jobs_run.add_argument("--payload", type=_parse_payload_arg, help="JSON 对象")
+    jobs_run.add_argument("--dedupe-key", dest="dedupe_key", metavar="KEY")
+
+    jobs_cancel = jobs_sub.add_parser("cancel", help="取消队列项")
+    jobs_cancel.add_argument("id", type=int, metavar="ID")
+
+    jobs_retry = jobs_sub.add_parser("retry", help="重试终态队列项")
+    jobs_retry.add_argument("id", type=int, metavar="ID")
+
+    sub.add_parser("status", help="进程、探针与队列深度")
+    sub.add_parser("restart", help="入队 system.restart，由服务端按策略退出")
 
     return parser
 
@@ -99,12 +176,25 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.command == "create-dav-password":
         return asyncio.run(_create_dav_password(args.username, args.label))
 
+    if args.command == "config":
+        return asyncio.run(_config_dispatch(args))
+
+    if args.command == "jobs":
+        return asyncio.run(_jobs_dispatch(args))
+
+    if args.command == "status":
+        return asyncio.run(_status())
+
+    if args.command == "restart":
+        return asyncio.run(_restart())
+
     sys.stderr.write(f"未知命令 {args.command!r}\n")
     return 1
 
 
 async def _session_run(handler: Handler) -> int:
     from meridian.core.config import get_settings
+    from meridian.core.errors import MeridianError
     from meridian.db.session import create_engine, create_session_factory, session_scope
 
     settings = get_settings()
@@ -113,15 +203,178 @@ async def _session_run(handler: Handler) -> int:
     try:
         async with session_scope(factory) as session:
             return await handler(session, settings)
+    except MeridianError as exc:
+        sys.stderr.write(f"{exc.message}\n")
+        return 1
     finally:
         await engine.dispose()
 
 
+def _ensure_job_tasks() -> None:
+    """import 即登记描述符（cleanup / occurrence_window，以及日后的 system.*）。"""
+    import meridian.jobs.tasks  # noqa: F401
+
+
+def _is_likely_supervised() -> bool:
+    try:
+        from meridian.jobs.restart import is_likely_supervised
+    except ImportError:
+        return False
+    return bool(is_likely_supervised())
+
+
+def _cli_ts(value: datetime | None) -> str:
+    if value is None:
+        return ""
+    return value.isoformat()
+
+
+def _cli_json(value: object) -> str:
+    return json.dumps(value, ensure_ascii=False)
+
+
+def _cli_optional(value: object | None) -> str:
+    if value is None:
+        return ""
+    return str(value)
+
+
+def _format_cli_value(value: object) -> str:
+    """stdout 用的规范值：bool/int/str 走 str()，字符串不加 JSON 引号。"""
+    if isinstance(value, str):
+        return value
+    if isinstance(value, bool):
+        return str(value)
+    if isinstance(value, int):
+        return str(value)
+    return json.dumps(value, ensure_ascii=False)
+
+
+def _write_setting_block(entry: SettingEntry) -> None:
+    overridden = "yes" if entry.overridden else "no"
+    restart = "yes" if entry.restart_required else "no"
+    sys.stdout.write(f"{entry.key}\n")
+    sys.stdout.write(
+        f"  type={entry.type}  value={_format_cli_value(entry.value)}  "
+        f"default={_format_cli_value(entry.default)}  overridden={overridden}  "
+        f"on_change={entry.on_change}  restart_required={restart}\n"
+    )
+
+
+def _write_queue_list_line(item: JobQueueItem) -> None:
+    dedupe = "" if item.dedupe_key is None else item.dedupe_key
+    sys.stdout.write(
+        f"queue_id={item.id}  job={item.job_name}  state={item.state}  "
+        f"attempts={item.attempts}/{item.max_attempts}  "
+        f"run_after={_cli_ts(item.run_after)}  dedupe_key={dedupe}\n"
+    )
+
+
+def _write_run_list_line(run: JobRun) -> None:
+    sys.stdout.write(
+        f"run_id={run.id}  queue_id={_cli_optional(run.queue_id)}  job={run.job_name}  "
+        f"status={run.status}  attempt={run.attempt}  started={_cli_ts(run.started_at)}  "
+        f"duration_ms={_cli_optional(run.duration_ms)}\n"
+    )
+
+
+def _write_queue_show(item: JobQueueItem) -> None:
+    sys.stdout.write("kind=queue\n")
+    sys.stdout.write(f"queue_id={item.id}\n")
+    sys.stdout.write(f"job={item.job_name}\n")
+    sys.stdout.write(f"state={item.state}\n")
+    sys.stdout.write(f"attempts={item.attempts}\n")
+    sys.stdout.write(f"max_attempts={item.max_attempts}\n")
+    sys.stdout.write(f"priority={item.priority}\n")
+    sys.stdout.write(f"run_after={_cli_ts(item.run_after)}\n")
+    sys.stdout.write(f"dedupe_key={_cli_optional(item.dedupe_key)}\n")
+    sys.stdout.write(f"enqueued_by={_cli_optional(item.enqueued_by)}\n")
+    sys.stdout.write(f"locked_by={_cli_optional(item.locked_by)}\n")
+    sys.stdout.write(f"locked_at={_cli_ts(item.locked_at)}\n")
+    sys.stdout.write(f"cancel_requested_at={_cli_ts(item.cancel_requested_at)}\n")
+    sys.stdout.write(f"last_error={_cli_json(item.last_error)}\n")
+    sys.stdout.write(f"created_at={_cli_ts(item.created_at)}\n")
+    sys.stdout.write(f"updated_at={_cli_ts(item.updated_at)}\n")
+    sys.stdout.write(f"payload={_cli_json(item.payload)}\n")
+
+
+def _write_run_show(run: JobRun) -> None:
+    sys.stdout.write("kind=run\n")
+    sys.stdout.write(f"run_id={run.id}\n")
+    sys.stdout.write(f"queue_id={_cli_optional(run.queue_id)}\n")
+    sys.stdout.write(f"job={run.job_name}\n")
+    sys.stdout.write(f"status={run.status}\n")
+    sys.stdout.write(f"trigger={run.trigger}\n")
+    sys.stdout.write(f"attempt={run.attempt}\n")
+    sys.stdout.write(f"started={_cli_ts(run.started_at)}\n")
+    sys.stdout.write(f"finished={_cli_ts(run.finished_at)}\n")
+    sys.stdout.write(f"duration_ms={_cli_optional(run.duration_ms)}\n")
+    sys.stdout.write(f"heartbeat_at={_cli_ts(run.heartbeat_at)}\n")
+    sys.stdout.write(f"worker_id={_cli_optional(run.worker_id)}\n")
+    sys.stdout.write(f"actor_id={_cli_optional(run.actor_id)}\n")
+    sys.stdout.write(f"progress={_cli_json(run.progress)}\n")
+    sys.stdout.write(f"checkpoint={_cli_json(run.checkpoint)}\n")
+    sys.stdout.write(f"stats={_cli_json(run.stats)}\n")
+    sys.stdout.write(f"error={_cli_json(run.error)}\n")
+
+
+def _format_pending_restart(raw: object) -> str:
+    if isinstance(raw, list):
+        return ",".join(str(item) for item in raw)
+    if raw is None:
+        return ""
+    return str(raw)
+
+
+async def _fetch_ready(base_url: str) -> dict[str, object] | None:
+    """GET {base_url}/ready；连不上或非 200 返回 None，不抛。"""
+    import httpx
+
+    from meridian.core.urls import join_public_url
+
+    url = join_public_url(base_url, "/ready")
+    try:
+        async with httpx.AsyncClient(timeout=2.0) as client:
+            response = await client.get(url)
+    except httpx.RequestError as exc:
+        sys.stderr.write(f"server=unreachable: {exc}\n")
+        return None
+    if response.status_code != 200:
+        sys.stderr.write(f"GET {url} -> HTTP {response.status_code}\n")
+        return None
+    try:
+        body = response.json()
+    except ValueError:
+        sys.stderr.write(f"GET {url} 返回非 JSON\n")
+        return None
+    if not isinstance(body, dict):
+        sys.stderr.write(f"GET {url} JSON 不是对象\n")
+        return None
+    return body
+
+
+async def _queue_depth(session: AsyncSession) -> tuple[int, int]:
+    from sqlalchemy import func, select
+
+    from meridian.db.models.jobs import JobQueueItem
+    from meridian.db.types import JobState
+
+    pending = await session.scalar(
+        select(func.count()).select_from(JobQueueItem).where(JobQueueItem.state == JobState.PENDING)
+    )
+    running = await session.scalar(
+        select(func.count()).select_from(JobQueueItem).where(JobQueueItem.state == JobState.RUNNING)
+    )
+    return int(pending or 0), int(running or 0)
+
+
 async def _reindex(slug: str | None) -> int:
     async def _run(session: AsyncSession, settings: Settings) -> int:
+        del settings
         from sqlalchemy import select
 
         from meridian.db.models.collection import DavCollection
+        from meridian.domain.app_settings.service import AppSettingsService
         from meridian.domain.resources.service import ResourceService
 
         collection_id = None
@@ -134,7 +387,8 @@ async def _reindex(slug: str | None) -> int:
             if collection_id is None:
                 sys.stderr.write(f"集合不存在: {slug}\n")
                 return 1
-        service = ResourceService(settings)
+        runtime = await AppSettingsService().get_snapshot(session)
+        service = ResourceService(runtime)
         count = await service.reindex(session, collection_id=collection_id)
         sys.stdout.write(f"reindex {count} resources\n")
         return 0
@@ -152,15 +406,19 @@ async def _create_user(
     is_admin: bool,
 ) -> int:
     async def _run(session: AsyncSession, settings: Settings) -> int:
+        del settings
+        from meridian.domain.app_settings.service import AppSettingsService
         from meridian.domain.users.service import UserService
 
+        runtime = await AppSettingsService().get_snapshot(session)
         user = await UserService().create_user(
             session,
             username=username,
             password=password,
             display_name=display_name,
             email=email,
-            tzid=tzid or settings.default_tzid,
+            tzid=tzid or runtime.users.default_tzid,
+            runtime=runtime,
             is_admin=is_admin,
         )
         sys.stdout.write(f"created user {user.username} id={user.id}\n")
@@ -176,6 +434,200 @@ async def _create_dav_password(username: str, label: str) -> int:
 
         created = await UserService().create_dav_password(session, username=username, label=label)
         sys.stdout.write(f"DAV password for {username} ({created.label}): {created.password}\n")
+        return 0
+
+    return int(await _session_run(_run))
+
+
+async def _config_dispatch(args: argparse.Namespace) -> int:
+    command = args.config_command
+
+    async def _run(session: AsyncSession, settings: Settings) -> int:
+        del settings
+        from meridian.domain.app_settings.service import AppSettingsService
+
+        service = AppSettingsService()
+        if command == "list":
+            for entry in await service.list_current(session):
+                _write_setting_block(entry)
+            return 0
+        if command == "get":
+            entry = await service.get(session, args.key)
+            sys.stdout.write(f"{_format_cli_value(entry.value)}\n")
+            return 0
+        if command == "set":
+            await service.set(
+                session,
+                args.key,
+                args.value,
+                actor_id=None,
+                apply=args.apply,
+                source="cli",
+            )
+            entry = await service.get(session, args.key)
+            sys.stdout.write(f"set {entry.key}={_format_cli_value(entry.value)}\n")
+            if args.apply:
+                sys.stdout.write(f"applied on_change={entry.on_change}\n")
+            return 0
+        if command == "unset":
+            await service.unset(
+                session,
+                args.key,
+                actor_id=None,
+                apply=args.apply,
+                source="cli",
+            )
+            entry = await service.get(session, args.key)
+            restored = _format_cli_value(entry.default)
+            sys.stdout.write(f"unset {entry.key} (restored default {restored})\n")
+            if args.apply:
+                sys.stdout.write(f"applied on_change={entry.on_change}\n")
+            return 0
+        sys.stderr.write(f"未知 config 子命令 {command!r}\n")
+        return 1
+
+    return int(await _session_run(_run))
+
+
+async def _jobs_dispatch(args: argparse.Namespace) -> int:
+    command = args.jobs_command
+
+    async def _run(session: AsyncSession, settings: Settings) -> int:
+        del settings
+        _ensure_job_tasks()
+        from meridian.core.errors import NotFoundError
+        from meridian.db.types import JobTrigger
+        from meridian.domain.jobs.service import JobService
+
+        service = JobService()
+        if command == "list":
+            items = await service.list_queue(
+                session,
+                job_name=args.job_name,
+                state=args.state,
+                limit=1000,
+            )
+            for item in items:
+                _write_queue_list_line(item)
+            return 0
+        if command == "runs":
+            limit = args.limit if args.limit > 0 else 100
+            runs = await service.list_runs(session, job_name=args.job_name, limit=limit)
+            for run in runs:
+                _write_run_list_line(run)
+            return 0
+        if command == "show":
+            try:
+                run = await service.get_run(session, args.id)
+            except NotFoundError:
+                item = await service.get_queue_item(session, args.id)
+                _write_queue_show(item)
+                return 0
+            _write_run_show(run)
+            return 0
+        if command == "run":
+            name = args.name
+            dedupe_key = args.dedupe_key or f"manual:{name}"
+            item = await service.enqueue(
+                session,
+                name,
+                payload=args.payload,
+                trigger=JobTrigger.MANUAL,
+                dedupe_key=dedupe_key,
+                enqueued_by="cli",
+            )
+            sys.stdout.write(
+                f"enqueued queue_id={item.id} job={item.job_name} state={item.state}\n"
+            )
+            return 0
+        if command == "cancel":
+            item = await service.request_cancel(session, args.id)
+            sys.stdout.write(
+                f"cancelled queue_id={item.id} job={item.job_name} state={item.state}\n"
+            )
+            return 0
+        if command == "retry":
+            item = await service.retry(session, args.id)
+            sys.stdout.write(f"retried queue_id={item.id} job={item.job_name} state={item.state}\n")
+            return 0
+        sys.stderr.write(f"未知 jobs 子命令 {command!r}\n")
+        return 1
+
+    return int(await _session_run(_run))
+
+
+async def _status() -> int:
+    async def _run(session: AsyncSession, settings: Settings) -> int:
+        _ensure_job_tasks()
+        from sqlalchemy import text
+
+        from meridian.core.urls import join_public_url
+        from meridian.domain.app_settings.service import AppSettingsService
+
+        try:
+            await session.execute(text("SELECT 1"))
+        except Exception as exc:
+            sys.stderr.write(f"{exc}\n")
+            return 1
+
+        snapshot = await AppSettingsService().get_snapshot(session)
+        base_url = join_public_url(snapshot.server.base_url)
+        database = "ok"
+        pending_restart = ""
+        ready = await _fetch_ready(snapshot.server.base_url)
+        server_line: str | None = None
+        if ready is None:
+            pending_restart = "unknown"
+            server_line = "unreachable"
+        else:
+            raw_db = ready.get("database")
+            if isinstance(raw_db, str) and raw_db:
+                database = raw_db
+            pending_restart = _format_pending_restart(ready.get("pending_restart"))
+
+        pending, running = await _queue_depth(session)
+        supervised = "yes" if _is_likely_supervised() else "no"
+
+        sys.stdout.write("name=meridian\n")
+        sys.stdout.write(f"version={__version__}\n")
+        sys.stdout.write(f"base_url={base_url}\n")
+        sys.stdout.write(f"database={database}\n")
+        sys.stdout.write(f"pending_restart={pending_restart}\n")
+        if server_line is not None:
+            sys.stdout.write(f"server={server_line}\n")
+        sys.stdout.write(f"restart_strategy={settings.restart_strategy}\n")
+        sys.stdout.write(f"supervised={supervised}\n")
+        sys.stdout.write(f"scheduler_enabled={settings.scheduler_enabled}\n")
+        sys.stdout.write(f"queue_pending={pending}\n")
+        sys.stdout.write(f"queue_running={running}\n")
+        return 0
+
+    return int(await _session_run(_run))
+
+
+async def _restart() -> int:
+    async def _run(session: AsyncSession, settings: Settings) -> int:
+        _ensure_job_tasks()
+        from meridian.db.types import JobTrigger
+        from meridian.domain.jobs.service import JobService
+
+        strategy = settings.restart_strategy
+        if strategy == "disabled":
+            sys.stderr.write("RESTART_STRATEGY=disabled，请手工重启进程\n")
+        elif strategy == "exit" and not _is_likely_supervised():
+            sys.stderr.write(
+                "RESTART_STRATEGY=exit 且当前不像受托管进程；"
+                "入队后服务端将对本进程 SIGTERM，可能无人拉起\n"
+            )
+        item = await JobService().enqueue(
+            session,
+            "system.restart",
+            trigger=JobTrigger.MANUAL,
+            dedupe_key="system.restart",
+            max_attempts=1,
+            enqueued_by="cli",
+        )
+        sys.stdout.write(f"restart queued queue_id={item.id} strategy={strategy}\n")
         return 0
 
     return int(await _session_run(_run))

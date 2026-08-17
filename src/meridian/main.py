@@ -20,11 +20,19 @@ from meridian.core.logging import (
     configure_logging,
     get_logger,
 )
+from meridian.core.urls import join_public_url
 from meridian.dav.errors import RequestBodyTooLarge, exception_to_response
 from meridian.dav.middleware import dav_logging_middleware
 from meridian.dav.router import router as dav_router
 from meridian.dav.webdav.depth import InfiniteDepthNotAllowed
-from meridian.db.session import create_engine, create_session_factory
+from meridian.db.session import (
+    create_bootstrap_engine,
+    create_engine,
+    create_session_factory,
+    session_scope,
+)
+from meridian.domain.app_settings.runtime import RuntimeSettings
+from meridian.domain.app_settings.service import load_live_snapshot
 
 log = get_logger(__name__)
 
@@ -32,31 +40,69 @@ log = get_logger(__name__)
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     settings: Settings = app.state.settings
-    engine = create_engine(settings)
+    import meridian.jobs.tasks  # noqa: F401
+    from meridian.domain.app_settings.runtime import RuntimeSettings
+    from meridian.domain.app_settings.service import (
+        AppSettingsService,
+        capture_boot_restart_values,
+    )
+    from meridian.jobs.scheduler import bind_scheduler_deps, create_scheduler, get_active_scheduler
+    from meridian.mcp.settings import effective_mcp_enabled
+
+    runtime = RuntimeSettings.defaults()
+    bootstrap_engine = create_bootstrap_engine(settings)
+    try:
+        if settings.auto_migrate:
+            from meridian.db.migrate import upgrade_head
+
+            await asyncio.to_thread(upgrade_head)
+        factory_boot = create_session_factory(bootstrap_engine)
+        try:
+            async with session_scope(factory_boot) as session:
+                runtime = await AppSettingsService().get_snapshot(session)
+        except Exception as exc:
+            log.warning("meridian.startup.runtime_settings_failed", error=str(exc))
+            runtime = RuntimeSettings.defaults()
+        capture_boot_restart_values(runtime)
+    finally:
+        await bootstrap_engine.dispose()
+
+    engine = create_engine(
+        settings,
+        pool_size=runtime.db.pool_size,
+        max_overflow=runtime.db.max_overflow,
+        echo=runtime.db.echo,
+    )
     app.state.engine = engine
     app.state.session_factory = create_session_factory(engine)
-    if settings.auto_migrate:
-        from meridian.db.migrate import upgrade_head
-
-        await asyncio.to_thread(upgrade_head)
+    configure_logging(log_level=runtime.logging.level, log_format=runtime.logging.format)
     log.info(
         "meridian.startup",
         version=__version__,
         scheduler_enabled=settings.scheduler_enabled,
-        mcp_enabled=settings.mcp_enabled,
-        dav_debug_log=settings.dav_debug_log,
+        mcp_enabled=effective_mcp_enabled(settings, runtime),
     )
+    bind_scheduler_deps(settings, app.state.session_factory)
     app.state.scheduler = None
-    if settings.scheduler_enabled:
-        from meridian.jobs.scheduler import create_scheduler
-
-        sched = create_scheduler(settings, app.state.session_factory)
+    app.state.job_worker = None
+    if settings.scheduler_enabled and runtime.scheduler.enabled:
+        sched = create_scheduler(settings, app.state.session_factory, runtime)
         await sched.start()
         app.state.scheduler = sched
+    if settings.scheduler_enabled:
+        from meridian.jobs.runtime import JobWorker
+
+        started_worker = JobWorker(settings, app.state.session_factory)
+        await started_worker.start()
+        app.state.job_worker = started_worker
     try:
         yield
     finally:
-        running = getattr(app.state, "scheduler", None)
+        stopping_worker = getattr(app.state, "job_worker", None)
+        if stopping_worker is not None:
+            await stopping_worker.stop()
+            app.state.job_worker = None
+        running = get_active_scheduler()
         if running is not None:
             await running.stop()
             app.state.scheduler = None
@@ -66,7 +112,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
 def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or get_settings()
-    configure_logging(settings)
+    configure_logging(log_level=settings.log_level, log_format=settings.log_format)
 
     app = FastAPI(
         title="Meridian",
@@ -88,8 +134,25 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     return app
 
 
+_HTTPS_EXEMPT_PATHS = frozenset({"/health", "/ready"})
+
+
 def _is_dav_path(path: str) -> bool:
     return path.startswith("/dav") or path.startswith("/.well-known") or path.startswith("/compat")
+
+
+def _request_is_https(request: Request) -> bool:
+    """是否视为 HTTPS。
+
+    用 ASGI 的 ``url.scheme``，不直接读客户端的 ``X-Forwarded-Proto``。
+    反代改写由 uvicorn ``ProxyHeadersMiddleware`` 按 ``FORWARDED_ALLOW_IPS``
+    过滤后再反映到 scheme。
+    """
+    return request.url.scheme == "https"
+
+
+async def _live_snapshot(request: Request) -> RuntimeSettings:
+    return await load_live_snapshot(getattr(request.app.state, "session_factory", None))
 
 
 def _register_middleware(app: FastAPI) -> None:
@@ -120,6 +183,37 @@ def _register_middleware(app: FastAPI) -> None:
         response.headers["X-Request-ID"] = request_id
         return response
 
+    @app.middleware("http")
+    async def security_headers(
+        request: Request,
+        call_next: Callable[[Request], Awaitable[Response]],
+    ) -> Response:
+        snapshot = await _live_snapshot(request)
+        path = request.url.path
+        if (
+            snapshot.security.require_https
+            and not _request_is_https(request)
+            and path not in _HTTPS_EXEMPT_PATHS
+        ):
+            return JSONResponse(
+                status_code=400,
+                content={
+                    "error": {
+                        "code": "https_required",
+                        "message": "本实例要求 HTTPS",
+                        "detail": {},
+                    }
+                },
+            )
+        response = await call_next(request)
+        if path == "/widget" or path.startswith("/widget/"):
+            response.headers["Content-Security-Policy"] = (
+                f"frame-ancestors {snapshot.widget.frame_ancestors}"
+            )
+        if snapshot.security.require_https:
+            response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
+        return response
+
 
 def _register_exception_handlers(app: FastAPI) -> None:
     status_by_code = {
@@ -137,6 +231,11 @@ def _register_exception_handlers(app: FastAPI) -> None:
         "invalid_sync_token": 403,
         "rate_limited": 429,
         "external_sync_failed": 502,
+        "unknown_setting": 400,
+        "invalid_setting": 400,
+        "unknown_job": 400,
+        "job_conflict": 409,
+        "invalid_job": 400,
     }
 
     @app.exception_handler(MeridianError)
@@ -170,6 +269,8 @@ def _register_system_routes(app: FastAPI, settings: Settings) -> None:
 
     @app.get("/ready", tags=["system"], summary="就绪探针（含数据库连通性）")
     async def ready() -> JSONResponse:
+        from meridian.domain.app_settings.service import load_live_snapshot, pending_restart_keys
+
         engine = getattr(app.state, "engine", None)
         if engine is None:
             return JSONResponse(
@@ -185,11 +286,25 @@ def _register_system_routes(app: FastAPI, settings: Settings) -> None:
                 status_code=503,
                 content={"status": "unready", "database": "error"},
             )
+        snapshot = await load_live_snapshot(getattr(app.state, "session_factory", None))
         return JSONResponse(
             status_code=200,
-            content={"status": "ok", "database": "ok", "base_url": settings.base_url},
+            content={
+                "status": "ok",
+                "database": "ok",
+                "base_url": join_public_url(snapshot.server.base_url),
+                "pending_restart": pending_restart_keys(snapshot),
+                "restart_strategy": settings.restart_strategy,
+            },
         )
 
     @app.get("/version", tags=["system"], summary="版本信息")
     async def version() -> dict[str, str]:
-        return {"name": "meridian", "version": __version__, "base_url": settings.base_url}
+        from meridian.domain.app_settings.service import load_live_snapshot
+
+        snapshot = await load_live_snapshot(getattr(app.state, "session_factory", None))
+        return {
+            "name": "meridian",
+            "version": __version__,
+            "base_url": join_public_url(snapshot.server.base_url),
+        }

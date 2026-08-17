@@ -9,7 +9,6 @@ from lxml import etree
 
 from meridian.dav.webdav.multistatus import Propstat
 from meridian.dav.webdav.props import (
-    NS_CARDDAV,
     CollectionView,
     PrincipalView,
     PropContext,
@@ -21,6 +20,7 @@ from meridian.dav.webdav.props import (
 )
 from meridian.dav.webdav.xml import (
     NS_CALDAV,
+    NS_CARDDAV,
     NS_CS,
     NS_DAV,
     NS_ICAL,

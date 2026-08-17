@@ -10,7 +10,7 @@
 ```markdown
 # NNNN · 标题
 
-- 状态：提议 | 已采纳 | 已废弃 | 被 NNNN 取代
+- 状态：提议 | 已采纳 | 已废弃 | 被 NNNN 取代 | 被 NNNN 补充
 - 日期：YYYY-MM-DD
 
 ## 背景
@@ -23,7 +23,8 @@
 
 - 序号递增，不复用。
 - 已采纳的 ADR **不修改正文**。改变主意就写新的一条，并把旧的状态改为
-  "被 NNNN 取代"。
+  "被 NNNN 取代"。若新决定只是补充而非推翻，旧条状态改为「被 NNNN 补充」，
+  正文仍不改。
 - 推翻 `docs/01`–`08` 里的既有设计时，必须先有 ADR。
 
 ## 索引
@@ -33,5 +34,7 @@
 | [0001](0001-raw-data-as-source-of-truth.md) | 原始协议数据为最终事实来源 | 已采纳 |
 | [0002](0002-collection-scoped-sync-seq.md) | sync 序号用 collection 级计数器而非数据库 sequence | 已采纳 |
 | [0003](0003-compat-dav-field-merge.md) | Compat DAV 采用字段级合并而非标题标签还原 | 已采纳 |
-| [0004](0004-two-tier-settings.md) | 功能性配置进数据库注册表 | 已采纳 |
+| [0004](0004-two-tier-settings.md) | 功能性配置进数据库注册表 | 被 0007 补充 |
 | [0005](0005-highlights-yearly-events.md) | Highlights 逐年物化，取代一条 YEARLY RRULE | 已采纳 |
+| [0006](0006-jobs-platform.md) | 统一任务平台：PostgreSQL 队列 + 进程内 worker | 已采纳 |
+| [0007](0007-hot-reload-and-restart.md) | 热重载优先，少数键重启生效 | 已采纳 |

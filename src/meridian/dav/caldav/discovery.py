@@ -10,7 +10,7 @@ from typing import Any
 from starlette.requests import Request
 from starlette.responses import Response
 
-from meridian.dav.deps import dav_root_of
+from meridian.dav.deps import current_runtime, dav_root_of
 from meridian.dav.methods import parse_xml_body
 from meridian.dav.paths import calendar_home_path, collection_path, principal_path
 from meridian.dav.views import collection_view, principal_view
@@ -22,6 +22,7 @@ from meridian.dav.webdav.props import (
     evaluate_props,
     requested_prop_names,
 )
+from meridian.domain.app_settings.runtime import RuntimeSettings
 from meridian.domain.collections.service import CollectionService
 
 
@@ -35,7 +36,7 @@ def _context(
     kind: ResourceKind,
     href: str,
     principal: Any,
-    settings: Any,
+    runtime: RuntimeSettings,
     dav_root: str,
     collection: Any | None = None,
 ) -> PropContext:
@@ -44,7 +45,8 @@ def _context(
         href=href,
         principal=principal,
         dav_root=dav_root,
-        max_resource_size=settings.dav_max_resource_size,
+        max_resource_size=runtime.dav.max_resource_size,
+        default_calendar_color=runtime.collections.default_calendar_color,
         collection=collection,
     )
 
@@ -58,7 +60,7 @@ async def _parse_propfind(request: Request) -> tuple[str, str, list[tuple[str, s
 
 async def propfind_root(request: Request, session: Any, user: Any) -> Response:
     depth, mode, names = await _parse_propfind(request)
-    settings = request.app.state.settings
+    runtime = await current_runtime(session)
     principal = principal_view(user)
     root = dav_root_of(request)
 
@@ -68,7 +70,7 @@ async def propfind_root(request: Request, session: Any, user: Any) -> Response:
                 kind=ResourceKind.ROOT,
                 href=f"{root}/",
                 principal=principal,
-                settings=settings,
+                runtime=runtime,
                 dav_root=root,
             ),
             mode,
@@ -82,7 +84,7 @@ async def propfind_root(request: Request, session: Any, user: Any) -> Response:
                     kind=ResourceKind.PRINCIPAL,
                     href=principal_path(user.username, root=root),
                     principal=principal,
-                    settings=settings,
+                    runtime=runtime,
                     dav_root=root,
                 ),
                 mode,
@@ -94,14 +96,14 @@ async def propfind_root(request: Request, session: Any, user: Any) -> Response:
 
 async def propfind_principal(request: Request, session: Any, user: Any, path_user: str) -> Response:
     _depth, mode, names = await _parse_propfind(request)
-    settings = request.app.state.settings
+    runtime = await current_runtime(session)
     principal = principal_view(user)
     root = dav_root_of(request)
     ctx = _context(
         kind=ResourceKind.PRINCIPAL,
         href=principal_path(path_user, root=root),
         principal=principal,
-        settings=settings,
+        runtime=runtime,
         dav_root=root,
     )
     return multistatus_response([_eval_one(ctx, mode, names)])
@@ -109,7 +111,7 @@ async def propfind_principal(request: Request, session: Any, user: Any, path_use
 
 async def propfind_home(request: Request, session: Any, user: Any, path_user: str) -> Response:
     depth, mode, names = await _parse_propfind(request)
-    settings = request.app.state.settings
+    runtime = await current_runtime(session)
     principal = principal_view(user)
     root = dav_root_of(request)
     home_href = calendar_home_path(path_user, root=root)
@@ -119,7 +121,7 @@ async def propfind_home(request: Request, session: Any, user: Any, path_user: st
                 kind=ResourceKind.HOME,
                 href=home_href,
                 principal=principal,
-                settings=settings,
+                runtime=runtime,
                 dav_root=root,
             ),
             mode,
@@ -136,7 +138,7 @@ async def propfind_home(request: Request, session: Any, user: Any, path_user: st
                         kind=ResourceKind.COLLECTION,
                         href=href,
                         principal=principal,
-                        settings=settings,
+                        runtime=runtime,
                         dav_root=root,
                         collection=collection_view(col, href),
                     ),

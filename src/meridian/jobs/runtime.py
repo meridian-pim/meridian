@@ -1,0 +1,289 @@
+"""进程内任务 worker：领取、心跳、优雅停止。
+
+cron 只入队；本模块才执行 handler。``settings.scheduler_enabled`` 为假时
+调用方不应 start（TestClient / 集成测试）。
+"""
+
+from __future__ import annotations
+
+import asyncio
+import os
+import socket
+import traceback
+import uuid
+from datetime import timedelta
+
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from meridian.core.clock import get_clock
+from meridian.core.config import Settings
+from meridian.core.errors import NotFoundError, UnknownJobError
+from meridian.core.job_registry import JOBS, JobDescriptor
+from meridian.core.logging import get_logger
+from meridian.db.session import session_scope
+from meridian.domain.app_settings.service import AppSettingsService, cached_snapshot
+from meridian.domain.jobs.service import JobService
+from meridian.jobs.context import JobContext
+from meridian.jobs.handlers import get_handler
+
+log = get_logger(__name__)
+
+_process_worker_id: str | None = None
+_active_worker: JobWorker | None = None
+_factory: async_sessionmaker[AsyncSession] | None = None
+_boot_settings: Settings | None = None
+
+
+def worker_id() -> str:
+    """本进程 worker 标识：hostname:pid:shortuuid，进程内只算一次。"""
+    global _process_worker_id
+    if _process_worker_id is None:
+        short = uuid.uuid4().hex[:8]
+        _process_worker_id = f"{socket.gethostname()}:{os.getpid()}:{short}"
+    return _process_worker_id
+
+
+def bind_worker_deps(
+    settings: Settings,
+    factory: async_sessionmaker[AsyncSession],
+) -> None:
+    """lifespan / JobWorker 登记本进程 Settings 与 session factory。"""
+    global _factory, _boot_settings
+    _boot_settings = settings
+    _factory = factory
+
+
+def get_active_worker() -> JobWorker | None:
+    """本进程已 start 的 worker；``stop`` 后为 ``None``。"""
+    return _active_worker
+
+
+class JobWorker:
+    def __init__(
+        self,
+        settings: Settings,
+        factory: async_sessionmaker[AsyncSession],
+    ) -> None:
+        bind_worker_deps(settings, factory)
+        self._settings = settings
+        self._factory = factory
+        self._worker_id = worker_id()
+        self._stopping = False
+        self._in_flight: dict[int, int] = {}
+        self._in_flight_tasks: set[asyncio.Task[None]] = set()
+        self._idle = asyncio.Event()
+        self._idle.set()
+        self._poll_task: asyncio.Task[None] | None = None
+        self._heartbeat_task: asyncio.Task[None] | None = None
+
+    async def start(self) -> None:
+        """启动时回收僵尸，再拉起领取循环与心跳循环。"""
+        global _active_worker
+        import meridian.jobs.tasks  # noqa: F401
+
+        self._stopping = False
+        async with session_scope(self._factory) as session:
+            runtime = await AppSettingsService().get_snapshot(session)
+            cutoff = get_clock().now() - timedelta(seconds=runtime.jobs.heartbeat_stale_seconds)
+            reaped = await JobService().reap_stale(session, stale_before=cutoff)
+            if reaped:
+                log.info("meridian.jobs.worker.reaped", count=reaped)
+        _active_worker = self
+        self._poll_task = asyncio.create_task(self._poll_loop(), name="jobs-poll")
+        self._heartbeat_task = asyncio.create_task(self._heartbeat_loop(), name="jobs-heartbeat")
+        log.info("meridian.jobs.worker.started", worker_id=self._worker_id)
+
+    async def stop(self) -> None:
+        """停止领取 → 通知在飞任务取消 → 等宽限 → 剩余标 interrupted。"""
+        global _active_worker
+        self._stopping = True
+        await self._cancel_loop(self._poll_task)
+        self._poll_task = None
+        service = JobService()
+        queue_ids = set(self._in_flight.values())
+        if queue_ids:
+            async with session_scope(self._factory) as session:
+                for queue_id in queue_ids:
+                    try:
+                        await service.request_cancel(session, queue_id)
+                    except NotFoundError:
+                        continue
+        grace = float(cached_snapshot().jobs.shutdown_grace_seconds)
+        try:
+            async with asyncio.timeout(grace):
+                await self._idle.wait()
+        except TimeoutError:
+            log.warning(
+                "meridian.jobs.worker.stop_timeout",
+                in_flight=len(self._in_flight),
+                grace_seconds=grace,
+            )
+        async with session_scope(self._factory) as session:
+            leftover = await service.interrupt_running_for_worker(session, self._worker_id)
+            if leftover:
+                log.warning("meridian.jobs.worker.interrupted_leftover", count=leftover)
+        await self._cancel_loop(self._heartbeat_task)
+        self._heartbeat_task = None
+        if _active_worker is self:
+            _active_worker = None
+        log.info("meridian.jobs.worker.stopped", worker_id=self._worker_id)
+
+    async def _poll_loop(self) -> None:
+        while not self._stopping:
+            runtime = cached_snapshot()
+            poll = float(runtime.jobs.worker_poll_seconds)
+            if not self._settings.scheduler_enabled:
+                await asyncio.sleep(poll)
+                continue
+            if len(self._in_flight_tasks) >= runtime.jobs.worker_concurrency:
+                await asyncio.sleep(poll)
+                continue
+            try:
+                claimed = await self._try_claim()
+            except Exception:
+                log.exception("meridian.jobs.worker.claim_failed")
+                await asyncio.sleep(poll)
+                continue
+            if claimed is None:
+                await asyncio.sleep(poll)
+                continue
+            queue_id, run_id = claimed
+            self._idle.clear()
+            self._in_flight[run_id] = queue_id
+            task = asyncio.create_task(
+                self._execute(queue_id, run_id),
+                name=f"job-run-{run_id}",
+            )
+            self._in_flight_tasks.add(task)
+            task.add_done_callback(self._on_execute_done)
+
+    async def _heartbeat_loop(self) -> None:
+        while not self._stopping:
+            runtime = cached_snapshot()
+            interval = min(10.0, max(1.0, runtime.jobs.heartbeat_stale_seconds / 3.0))
+            run_ids = list(self._in_flight)
+            if run_ids:
+                try:
+                    async with session_scope(self._factory) as session:
+                        service = JobService()
+                        for run_id in run_ids:
+                            await service.heartbeat(session, run_id)
+                except Exception:
+                    log.exception("meridian.jobs.worker.heartbeat_failed")
+            try:
+                await asyncio.sleep(interval)
+            except asyncio.CancelledError:
+                raise
+
+    async def _try_claim(self) -> tuple[int, int] | None:
+        if self._stopping:
+            return None
+        async with session_scope(self._factory) as session:
+            claimed = await JobService().claim(session, worker_id=self._worker_id)
+            if claimed is None:
+                return None
+            item, run = claimed
+            log.info(
+                "meridian.jobs.worker.claimed",
+                job=item.job_name,
+                queue_id=item.id,
+                run_id=run.id,
+            )
+            return item.id, run.id
+
+    async def _execute(self, queue_id: int, run_id: int) -> None:
+        service = JobService()
+        try:
+            async with session_scope(self._factory) as session:
+                item = await service.get_queue_item(session, queue_id)
+                job_name = item.job_name
+                payload = dict(item.payload)
+                descriptor = JOBS.get(job_name)
+            ctx = JobContext(
+                factory=self._factory,
+                run_id=run_id,
+                queue_id=queue_id,
+                worker_id=self._worker_id,
+                job_name=job_name,
+                payload=payload,
+                descriptor=descriptor,
+            )
+            try:
+                handler = get_handler(job_name)
+                async with asyncio.timeout(descriptor.timeout_seconds):
+                    await handler(ctx)
+            except TimeoutError:
+                await self._fail_run(service, queue_id, run_id, "timed out", descriptor)
+                log.warning("meridian.jobs.worker.timed_out", job=job_name, run_id=run_id)
+                return
+            except Exception:
+                error = traceback.format_exc()
+                await self._fail_run(service, queue_id, run_id, error, descriptor)
+                log.exception("meridian.jobs.worker.failed", job=job_name, run_id=run_id)
+                return
+            async with session_scope(self._factory) as session:
+                item = await service.get_queue_item(session, queue_id)
+                run = await service.get_run(session, run_id)
+                if await service.cancel_requested(session, queue_id):
+                    await service.finish_cancelled(session, item, run)
+                    log.info("meridian.jobs.worker.cancelled", job=job_name, run_id=run_id)
+                else:
+                    await service.complete(session, item, run)
+                    log.info("meridian.jobs.worker.succeeded", job=job_name, run_id=run_id)
+        except UnknownJobError as exc:
+            log.error("meridian.jobs.worker.unknown_job", queue_id=queue_id, error=str(exc))
+            await self._fail_unknown(service, queue_id, run_id, str(exc))
+        except NotFoundError:
+            log.warning("meridian.jobs.worker.missing_row", queue_id=queue_id, run_id=run_id)
+        finally:
+            self._in_flight.pop(run_id, None)
+
+    async def _fail_run(
+        self,
+        service: JobService,
+        queue_id: int,
+        run_id: int,
+        error: str,
+        descriptor: JobDescriptor,
+    ) -> None:
+        async with session_scope(self._factory) as session:
+            item = await service.get_queue_item(session, queue_id)
+            run = await service.get_run(session, run_id)
+            await service.fail(session, item, run, error=error, descriptor=descriptor)
+
+    async def _fail_unknown(
+        self, service: JobService, queue_id: int, run_id: int, error: str
+    ) -> None:
+        async with session_scope(self._factory) as session:
+            try:
+                item = await service.get_queue_item(session, queue_id)
+                run = await service.get_run(session, run_id)
+            except NotFoundError:
+                return
+            dummy = JobDescriptor(
+                name=item.job_name,
+                title=item.job_name,
+                description="",
+                max_attempts=item.max_attempts,
+            )
+            await service.fail(session, item, run, error=error, descriptor=dummy)
+
+    def _on_execute_done(self, task: asyncio.Task[None]) -> None:
+        self._in_flight_tasks.discard(task)
+        if not self._in_flight_tasks:
+            self._idle.set()
+        if task.cancelled():
+            return
+        exc = task.exception()
+        if exc is not None:
+            log.error("meridian.jobs.worker.execute_crashed", error=str(exc))
+
+    @staticmethod
+    async def _cancel_loop(task: asyncio.Task[None] | None) -> None:
+        if task is None or task.done():
+            return
+        task.cancel()
+        try:
+            await task
+        except asyncio.CancelledError:
+            return

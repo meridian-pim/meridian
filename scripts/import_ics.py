@@ -21,12 +21,14 @@ from pathlib import Path
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from meridian.core.config import Settings, get_settings
+from meridian.core.config import get_settings
 from meridian.core.errors import ConflictError, InvalidPayloadError, NotFoundError
 from meridian.core.ids import is_valid_href
 from meridian.db.models.resource import DavResource
 from meridian.db.session import create_engine, create_session_factory, session_scope
 from meridian.db.types import CollectionType
+from meridian.domain.app_settings.runtime import RuntimeSettings
+from meridian.domain.app_settings.service import AppSettingsService
 from meridian.domain.collections.service import CollectionService
 from meridian.domain.resources.schemas import WriteMeta
 from meridian.domain.resources.service import ResourceService
@@ -42,8 +44,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--username", required=True, help="Existing Meridian username")
     parser.add_argument(
         "--collection",
-        default="calendar",
-        help="Calendar slug (default: calendar)",
+        default=RuntimeSettings.defaults().collections.default_calendar_slug,
+        help="Calendar slug (default: collections.default_calendar_slug)",
     )
     parser.add_argument(
         "--update",
@@ -107,7 +109,7 @@ async def _live_by_uid(session: AsyncSession, collection_id: int, uid: str) -> D
 
 async def import_files(
     session: AsyncSession,
-    settings: Settings,
+    runtime: RuntimeSettings,
     *,
     username: str,
     collection_slug: str,
@@ -118,7 +120,7 @@ async def import_files(
     collection = await CollectionService().get_by_slug(
         session, user.id, CollectionType.CALENDAR, collection_slug
     )
-    resources = ResourceService(settings)
+    resources = ResourceService(runtime)
     meta = WriteMeta(actor_type="user", actor_id=user.id, source="import")
     imported = 0
     skipped = 0
@@ -167,9 +169,10 @@ async def _run(args: argparse.Namespace) -> int:
     try:
         async with session_scope(factory) as session:
             try:
+                runtime = await AppSettingsService().get_snapshot(session)
                 return await import_files(
                     session,
-                    settings,
+                    runtime,
                     username=args.username,
                     collection_slug=args.collection,
                     files=list(args.files),

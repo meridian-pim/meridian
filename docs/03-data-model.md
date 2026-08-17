@@ -2,7 +2,7 @@
 
 ## 1. 总览
 
-数据库分为五组表，职责严格分离：
+数据库分为七组表，职责严格分离：
 
 ```text
 ┌─ 身份 ───────────────────────────────────────────────────────────┐
@@ -33,6 +33,15 @@
 ┌─ 外部同步 ────────────────────────────────────────────────────────┐
 │  external_sources      外部账户                                   │
 │  external_collections  远端集合 ↔ 本地集合映射                     │
+└──────────────────────────────────────────────────────────────────┘
+
+┌─ 运行时配置 ──────────────────────────────────────────────────────┐
+│  app_settings         被显式改过的产品旋钮；未出现的键用描述符默认值 │
+└──────────────────────────────────────────────────────────────────┘
+
+┌─ 后台任务 ────────────────────────────────────────────────────────┐
+│  job_queue            待执行 / 在飞 / 终态队列项                    │
+│  job_runs             每次领取的运行历史（心跳、进度、断点）         │
 └──────────────────────────────────────────────────────────────────┘
 ```
 
@@ -69,7 +78,7 @@ CREATE UNIQUE INDEX uq_users_username ON users (lower(username)) WHERE deleted_a
 
 第一版只有一个使用者，通常也是管理员。`user_id` / `is_admin` 留在行上，
 适配层按用户隔离数据；**不要**据此再做 `user_settings` 或把产品旋钮按人拆开。
-时区、周起始日属于这一行；其余产品行为进全局 `app_settings`（Phase 4A）。
+时区、周起始日属于这一行；其余产品行为进全局 `app_settings`（见第 11 节）。
 
 DAV 客户端（尤其 Apple）会长期保存明文凭证，因此 DAV 认证使用独立的应用密码，
 被泄露时可以单独吊销，不影响 Web 登录：
@@ -496,7 +505,90 @@ CREATE INDEX ix_audit_log_time ON audit_log (created_at DESC);
 CREATE INDEX ix_audit_log_user ON audit_log (user_id, created_at DESC);
 ```
 
-## 11. 需要的 PostgreSQL 扩展
+## 11. 运行时配置
+
+产品行为（保留天数、展开窗口、限流、默认可视名、定时任务时刻）存在这里，
+不进 `.env`。表上只有被改过的键；删行 = 恢复描述符默认值。
+全局一份，没有 `user_id`。键清单见 [09-settings.md](09-settings.md)。
+
+```sql
+CREATE TABLE app_settings (
+    key         TEXT        PRIMARY KEY,
+    value       JSONB       NOT NULL,
+    updated_at  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_by  BIGINT      REFERENCES users(id)
+);
+```
+
+升级新增配置项不需要数据迁移：描述符带默认值，库里没有该行就用默认。
+
+## 12. 后台任务
+
+队列就是这两张表，不另起 broker。cron / CLI / `on_change` 只入队；worker 用
+`FOR UPDATE SKIP LOCKED` 领取。说明见 [10-jobs.md](10-jobs.md)，列以迁移
+`0011_jobs` 为准。
+
+```sql
+CREATE TABLE job_queue (
+    id                   BIGSERIAL PRIMARY KEY,
+    job_name             TEXT        NOT NULL,
+    payload              JSONB       NOT NULL DEFAULT '{}',
+    dedupe_key           TEXT,
+    state                TEXT        NOT NULL DEFAULT 'pending',
+    priority             INTEGER     NOT NULL DEFAULT 0,
+    run_after            TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    attempts             INTEGER     NOT NULL DEFAULT 0,
+    max_attempts         INTEGER     NOT NULL DEFAULT 3,
+    locked_by            TEXT,
+    locked_at            TIMESTAMPTZ,
+    cancel_requested_at  TIMESTAMPTZ,
+    last_error           TEXT,
+    enqueued_by          TEXT,
+    created_at           TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at           TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    CONSTRAINT ck_job_queue_state
+        CHECK (state IN ('pending','running','done','failed','cancelled'))
+);
+
+-- 同一 dedupe_key 在 pending/running 时只允许一条（NULL 不参与 unique）
+CREATE UNIQUE INDEX uq_job_queue_dedupe_active
+    ON job_queue (dedupe_key)
+    WHERE dedupe_key IS NOT NULL AND state IN ('pending', 'running');
+
+CREATE INDEX ix_job_queue_claim
+    ON job_queue (state, run_after, priority DESC, id)
+    WHERE state = 'pending';
+
+CREATE TABLE job_runs (
+    id             BIGSERIAL PRIMARY KEY,
+    job_name       TEXT        NOT NULL,
+    queue_id       BIGINT      REFERENCES job_queue(id) ON DELETE SET NULL,
+    trigger        TEXT        NOT NULL,
+    status         TEXT        NOT NULL,
+    attempt        INTEGER     NOT NULL DEFAULT 1,
+    started_at     TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    finished_at    TIMESTAMPTZ,
+    duration_ms    INTEGER,
+    heartbeat_at   TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    progress       JSONB       NOT NULL DEFAULT '{}',
+    checkpoint     JSONB,
+    stats          JSONB       NOT NULL DEFAULT '{}',
+    error          TEXT,
+    actor_id       BIGINT      REFERENCES users(id),
+    worker_id      TEXT,
+    CONSTRAINT ck_job_runs_trigger
+        CHECK (trigger IN ('cron','manual','on_change','hook','retry','startup')),
+    CONSTRAINT ck_job_runs_status
+        CHECK (status IN ('running','succeeded','failed','interrupted','cancelled','skipped'))
+);
+
+CREATE INDEX ix_job_runs_job_started ON job_runs (job_name, started_at DESC);
+CREATE INDEX ix_job_runs_running ON job_runs (status) WHERE status = 'running';
+```
+
+`state` / `trigger` / `status` 用 TEXT + CHECK，不用 PostgreSQL ENUM，避免改枚举要重写类型。
+
+## 13. 需要的 PostgreSQL 扩展
 
 ```sql
 CREATE EXTENSION IF NOT EXISTS pg_trgm;    -- 模糊匹配、中文子串搜索
@@ -506,7 +598,7 @@ CREATE EXTENSION IF NOT EXISTS btree_gin;  -- GIN 复合索引中混用标量列
 `pgcrypto` 不需要：哈希在应用层用 argon2 与 hashlib 完成，外部凭证加密同样在应用层，
 这样密钥不进数据库。
 
-## 12. 迁移约定
+## 14. 迁移约定
 
 - 每个迁移只做一件事，文件名 `NNNN_简短描述.py`，序号连续。
 - 所有 DDL 必须写在 Alembic 迁移里，**禁止**用 `create_all()` 建表（包括测试）。
@@ -515,7 +607,7 @@ CREATE EXTENSION IF NOT EXISTS btree_gin;  -- GIN 复合索引中混用标量列
 - 每个迁移都要能 `downgrade`；无法回退的（如删列）必须在 docstring 里写明原因。
 - 投影表的迁移若改变解析规则，必须同时提供 `meridian reindex` 的调用说明。
 
-## 13. 保留策略
+## 15. 保留策略
 
 | 表 | 策略 | 理由 |
 |---|---|---|
@@ -523,5 +615,9 @@ CREATE EXTENSION IF NOT EXISTS btree_gin;  -- GIN 复合索引中混用标量列
 | `collection_changes` | 保留最近 90 天；清理后把 collection 的 `min_valid_seq` 抬高，旧 token 返回 `403 valid-sync-token` 迫使客户端全量重同步 | 无限增长没有意义 |
 | `dav_resources` tombstone | 保留 90 天后物理删除（连带历史） | 与同步日志窗口保持一致，否则会出现"有历史没日志"的空档 |
 | `audit_log` | 保留 180 天 | 安全审计 |
+| `app_settings` | 永久保留（行数 = 被改过的键） | 未改过的键不占行；删行即恢复默认 |
+| `job_runs` | 可按时间清；**本阶段未做自动清理** | 运行历史给 CLI / 日后管理页看；量不大 |
+| `job_queue` | 终态行可留作历史，或日后另清 | pending/running 是活队列；done/failed/cancelled 不是投影，不必跟 tombstone 窗口绑在一起 |
 
-清理由 `jobs/tasks/cleanup.py` 执行，窗口长度通过环境变量配置。
+清理由 `jobs/tasks/cleanup.py` 执行，窗口长度走注册表 `retention.*`（见 [09-settings.md](09-settings.md)）。
+它现在清同步日志、tombstone、可选历史版本、审计日志，**还不删** `job_queue` / `job_runs`。

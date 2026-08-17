@@ -52,6 +52,7 @@ class ParsedCalendarObject:
     undated: bool = False
 
 
+# 调用方应传入 snapshot ``users.default_tzid``；此处 ``UTC`` 仅作纯函数兜底。
 def parse(raw: str | bytes, *, default_tzid: str = "UTC") -> ParsedCalendarObject:
     tree = parse_tree(as_bytes(raw))
     if tree.name != "VCALENDAR":

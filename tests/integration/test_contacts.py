@@ -8,13 +8,14 @@ import pytest
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from meridian.core.config import Settings
 from meridian.core.ids import new_href
 from meridian.db.models.collection import DavCollection
+from meridian.domain.app_settings.runtime import RuntimeSettings
 from meridian.domain.contacts.service import ContactService
 from meridian.domain.resources.service import ResourceService
 from meridian.domain.tags.repository import TagRepository
 from meridian.domain.users.service import UserService
+from tests.conftest import TEST_USER_TZID
 
 pytestmark = pytest.mark.integration
 
@@ -49,11 +50,11 @@ def _vcard(
 
 
 async def _user_and_contacts(
-    session: AsyncSession, settings: Settings
+    session: AsyncSession, runtime: RuntimeSettings
 ) -> tuple[int, DavCollection]:
     name = f"u-{uuid.uuid4().hex[:12]}"
     user = await UserService().create_user(
-        session, username=name, password="pw", tzid=settings.default_tzid
+        session, username=name, password="pw", tzid=TEST_USER_TZID, runtime=runtime
     )
     contacts = await session.scalar(
         select(DavCollection).where(
@@ -68,11 +69,11 @@ async def _user_and_contacts(
 
 async def _put_contact(
     session: AsyncSession,
-    settings: Settings,
+    runtime: RuntimeSettings,
     collection_id: int,
     raw: bytes,
 ) -> int:
-    created = await ResourceService(settings).put(
+    created = await ResourceService(runtime).put(
         session,
         collection_id=collection_id,
         href=new_href(addressbook=True),
@@ -82,12 +83,12 @@ async def _put_contact(
 
 
 async def test_search_email_phone_and_custom_fields(
-    db_session: AsyncSession, integration_settings: Settings
+    db_session: AsyncSession, runtime_settings: RuntimeSettings
 ) -> None:
-    _user_id, contacts = await _user_and_contacts(db_session, integration_settings)
+    _user_id, contacts = await _user_and_contacts(db_session, runtime_settings)
     ada_id = await _put_contact(
         db_session,
-        integration_settings,
+        runtime_settings,
         contacts.id,
         _vcard(
             uid="ada@meridian.test",
@@ -101,7 +102,7 @@ async def test_search_email_phone_and_custom_fields(
     )
     charles_id = await _put_contact(
         db_session,
-        integration_settings,
+        runtime_settings,
         contacts.id,
         _vcard(
             uid="charles@meridian.test",
@@ -128,11 +129,29 @@ async def test_search_email_phone_and_custom_fields(
     assert [row.resource_id for row in by_email] == [ada_id]
     assert await service.find_by_email(db_session, contacts.id, "missing@example.test") == []
 
-    by_phone = await service.match_phone_suffix(db_session, contacts.id, "8765-4321")
+    by_phone = await service.match_phone_suffix(
+        db_session,
+        contacts.id,
+        "8765-4321",
+        suffix_digits=runtime_settings.contacts.phone_suffix_digits,
+    )
     assert [row.resource_id for row in by_phone] == [ada_id]
-    formatted = await service.match_phone_suffix(db_session, contacts.id, "+1 (555) 8765-4321")
+    formatted = await service.match_phone_suffix(
+        db_session,
+        contacts.id,
+        "+1 (555) 8765-4321",
+        suffix_digits=runtime_settings.contacts.phone_suffix_digits,
+    )
     assert [row.resource_id for row in formatted] == [ada_id]
-    assert await service.match_phone_suffix(db_session, contacts.id, "1234567") == []
+    assert (
+        await service.match_phone_suffix(
+            db_session,
+            contacts.id,
+            "1234567",
+            suffix_digits=runtime_settings.contacts.phone_suffix_digits,
+        )
+        == []
+    )
 
     idx = await service.get(db_session, ada_id)
     assert idx is not None

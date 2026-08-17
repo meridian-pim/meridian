@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import uuid
+from dataclasses import replace
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
@@ -11,13 +12,14 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from meridian.core.clock import FrozenClock
-from meridian.core.config import Settings
 from meridian.core.errors import InvalidPayloadError
 from meridian.core.ids import new_href
 from meridian.db.models.calendar_index import CalendarIndex, CalendarOccurrence
 from meridian.db.models.collection import DavCollection
+from meridian.domain.app_settings.runtime import RuntimeSettings
 from meridian.domain.resources.service import ResourceService
 from meridian.domain.users.service import UserService
+from tests.conftest import TEST_USER_TZID
 
 pytestmark = pytest.mark.integration
 
@@ -132,11 +134,11 @@ END:VCALENDAR
 
 
 async def _user_and_calendar(
-    session: AsyncSession, settings: Settings
+    session: AsyncSession, runtime: RuntimeSettings
 ) -> tuple[int, DavCollection]:
     name = f"u-{uuid.uuid4().hex[:12]}"
     user = await UserService().create_user(
-        session, username=name, password="pw", tzid=settings.default_tzid
+        session, username=name, password="pw", tzid=TEST_USER_TZID, runtime=runtime
     )
     calendar = await session.scalar(
         select(DavCollection).where(
@@ -163,11 +165,11 @@ async def _rows_for(session: AsyncSession, resource_id: int) -> list[CalendarOcc
 
 async def test_override_exdate_cancelled_projection(
     db_session: AsyncSession,
-    integration_settings: Settings,
+    runtime_settings: RuntimeSettings,
     frozen_clock: FrozenClock,
 ) -> None:
-    _user_id, calendar = await _user_and_calendar(db_session, integration_settings)
-    service = ResourceService(integration_settings, frozen_clock)
+    _user_id, calendar = await _user_and_calendar(db_session, runtime_settings)
+    service = ResourceService(runtime_settings, frozen_clock)
     created = await service.put(
         db_session,
         collection_id=calendar.id,
@@ -210,11 +212,11 @@ async def test_override_exdate_cancelled_projection(
 
 async def test_override_moved_outside_window_drops_master_seed(
     db_session: AsyncSession,
-    integration_settings: Settings,
+    runtime_settings: RuntimeSettings,
     frozen_clock: FrozenClock,
 ) -> None:
-    _user_id, calendar = await _user_and_calendar(db_session, integration_settings)
-    service = ResourceService(integration_settings, frozen_clock)
+    _user_id, calendar = await _user_and_calendar(db_session, runtime_settings)
+    service = ResourceService(runtime_settings, frozen_clock)
     created = await service.put(
         db_session,
         collection_id=calendar.id,
@@ -231,14 +233,15 @@ async def test_override_moved_outside_window_drops_master_seed(
 
 async def test_infinite_rrule_live_expands_outside_window(
     db_session: AsyncSession,
-    integration_settings: Settings,
+    runtime_settings: RuntimeSettings,
     frozen_clock: FrozenClock,
 ) -> None:
-    settings = integration_settings.model_copy(
-        update={"occurrence_past_window_days": 1, "occurrence_future_window_days": 1}
+    narrow = replace(
+        runtime_settings,
+        occurrence=replace(runtime_settings.occurrence, past_window_days=1, future_window_days=1),
     )
-    _user_id, calendar = await _user_and_calendar(db_session, settings)
-    service = ResourceService(settings, frozen_clock)
+    _user_id, calendar = await _user_and_calendar(db_session, narrow)
+    service = ResourceService(narrow, frozen_clock)
     created = await service.put(
         db_session,
         collection_id=calendar.id,
@@ -266,11 +269,11 @@ async def test_infinite_rrule_live_expands_outside_window(
 
 async def test_floating_matches_shanghai_interpreted_utc_range(
     db_session: AsyncSession,
-    integration_settings: Settings,
+    runtime_settings: RuntimeSettings,
     frozen_clock: FrozenClock,
 ) -> None:
-    _user_id, calendar = await _user_and_calendar(db_session, integration_settings)
-    service = ResourceService(integration_settings, frozen_clock)
+    _user_id, calendar = await _user_and_calendar(db_session, runtime_settings)
+    service = ResourceService(runtime_settings, frozen_clock)
     created = await service.put(
         db_session, collection_id=calendar.id, href=new_href(), raw_data=_FLOATING
     )
@@ -290,11 +293,11 @@ async def test_floating_matches_shanghai_interpreted_utc_range(
 
 async def test_zero_length_occurrence_overlaps_half_open_range(
     db_session: AsyncSession,
-    integration_settings: Settings,
+    runtime_settings: RuntimeSettings,
     frozen_clock: FrozenClock,
 ) -> None:
-    _user_id, calendar = await _user_and_calendar(db_session, integration_settings)
-    service = ResourceService(integration_settings, frozen_clock)
+    _user_id, calendar = await _user_and_calendar(db_session, runtime_settings)
+    service = ResourceService(runtime_settings, frozen_clock)
     created = await service.put(
         db_session, collection_id=calendar.id, href=new_href(), raw_data=_ZERO_LENGTH
     )
@@ -312,11 +315,11 @@ async def test_zero_length_occurrence_overlaps_half_open_range(
 
 async def test_expand_cap_does_not_fill_occurrences(
     db_session: AsyncSession,
-    integration_settings: Settings,
+    runtime_settings: RuntimeSettings,
     frozen_clock: FrozenClock,
 ) -> None:
-    _user_id, calendar = await _user_and_calendar(db_session, integration_settings)
-    service = ResourceService(integration_settings, frozen_clock)
+    _user_id, calendar = await _user_and_calendar(db_session, runtime_settings)
+    service = ResourceService(runtime_settings, frozen_clock)
     href = new_href()
     with pytest.raises(InvalidPayloadError, match="10000"):
         await service.put(db_session, collection_id=calendar.id, href=href, raw_data=_CAP)

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import uuid
+from dataclasses import replace
 from datetime import timedelta
 
 import pytest
@@ -26,11 +27,13 @@ from meridian.db.models.resource import DavResource
 from meridian.db.models.sync import CollectionChange
 from meridian.db.session import create_engine, create_session_factory, session_scope
 from meridian.db.types import ComponentType, SourceType
+from meridian.domain.app_settings.runtime import RuntimeSettings
 from meridian.domain.resources.schemas import WriteMeta
 from meridian.domain.resources.service import ResourceService, run_after_commit_hooks
 from meridian.domain.tasks.service import TaskService
 from meridian.domain.users.service import UserService
 from meridian.formats.ical.serialize import set_master_text
+from tests.conftest import TEST_USER_TZID
 
 pytestmark = pytest.mark.integration
 
@@ -81,11 +84,11 @@ END:VCALENDAR
 
 
 async def _user_and_calendar(
-    session: AsyncSession, settings: Settings
+    session: AsyncSession, runtime: RuntimeSettings
 ) -> tuple[int, DavCollection]:
     name = f"u-{uuid.uuid4().hex[:12]}"
     user = await UserService().create_user(
-        session, username=name, password="pw", tzid=settings.default_tzid
+        session, username=name, password="pw", tzid=TEST_USER_TZID, runtime=runtime
     )
     calendar = await session.scalar(
         select(DavCollection).where(
@@ -107,10 +110,10 @@ def _event(uid: str, summary: str = "s") -> bytes:
 
 
 async def test_idempotent_put_does_not_bump_seq(
-    db_session: AsyncSession, integration_settings: Settings
+    db_session: AsyncSession, runtime_settings: RuntimeSettings
 ) -> None:
-    _user_id, calendar = await _user_and_calendar(db_session, integration_settings)
-    service = ResourceService(integration_settings)
+    _user_id, calendar = await _user_and_calendar(db_session, runtime_settings)
+    service = ResourceService(runtime_settings)
     href = new_href()
     first = await service.put(db_session, collection_id=calendar.id, href=href, raw_data=SAMPLE)
     await db_session.refresh(calendar)
@@ -124,9 +127,11 @@ async def test_idempotent_put_does_not_bump_seq(
     assert calendar.sync_seq == seq_after_first
 
 
-async def test_if_match_mismatch(db_session: AsyncSession, integration_settings: Settings) -> None:
-    _user_id, calendar = await _user_and_calendar(db_session, integration_settings)
-    service = ResourceService(integration_settings)
+async def test_if_match_mismatch(
+    db_session: AsyncSession, runtime_settings: RuntimeSettings
+) -> None:
+    _user_id, calendar = await _user_and_calendar(db_session, runtime_settings)
+    service = ResourceService(runtime_settings)
     href = new_href()
     await service.put(db_session, collection_id=calendar.id, href=href, raw_data=SAMPLE)
     with pytest.raises(PreconditionFailedError):
@@ -140,10 +145,10 @@ async def test_if_match_mismatch(db_session: AsyncSession, integration_settings:
 
 
 async def test_soft_delete_restore_and_history(
-    db_session: AsyncSession, integration_settings: Settings
+    db_session: AsyncSession, runtime_settings: RuntimeSettings
 ) -> None:
-    _user_id, calendar = await _user_and_calendar(db_session, integration_settings)
-    service = ResourceService(integration_settings)
+    _user_id, calendar = await _user_and_calendar(db_session, runtime_settings)
+    service = ResourceService(runtime_settings)
     href = new_href()
     created = await service.put(db_session, collection_id=calendar.id, href=href, raw_data=SAMPLE)
     await service.put(
@@ -184,9 +189,11 @@ async def test_soft_delete_restore_and_history(
     assert occ
 
 
-async def test_reindex_idempotent(db_session: AsyncSession, integration_settings: Settings) -> None:
-    _user_id, calendar = await _user_and_calendar(db_session, integration_settings)
-    service = ResourceService(integration_settings)
+async def test_reindex_idempotent(
+    db_session: AsyncSession, runtime_settings: RuntimeSettings
+) -> None:
+    _user_id, calendar = await _user_and_calendar(db_session, runtime_settings)
+    service = ResourceService(runtime_settings)
     href = new_href()
     created = await service.put(db_session, collection_id=calendar.id, href=href, raw_data=SAMPLE)
     before = await _projection_snapshot(db_session, created.resource_id)
@@ -203,25 +210,25 @@ async def test_reindex_idempotent(db_session: AsyncSession, integration_settings
 
 
 async def test_readonly_collection_rejected(
-    db_session: AsyncSession, integration_settings: Settings
+    db_session: AsyncSession, runtime_settings: RuntimeSettings
 ) -> None:
-    _user_id, calendar = await _user_and_calendar(db_session, integration_settings)
+    _user_id, calendar = await _user_and_calendar(db_session, runtime_settings)
     calendar.source_type = SourceType.EXTERNAL
     await db_session.flush()
-    service = ResourceService(integration_settings)
+    service = ResourceService(runtime_settings)
     with pytest.raises(ReadOnlyCollectionError):
         await service.put(db_session, collection_id=calendar.id, href=new_href(), raw_data=SAMPLE)
 
 
 async def test_seq_strictly_increasing_under_concurrency(
-    integration_settings: Settings, migrated_database: None
+    integration_settings: Settings, runtime_settings: RuntimeSettings, migrated_database: None
 ) -> None:
     engine = create_engine(integration_settings)
     factory = create_session_factory(engine)
-    service = ResourceService(integration_settings)
+    service = ResourceService(runtime_settings)
 
     async with session_scope(factory) as session:
-        _user_id, calendar = await _user_and_calendar(session, integration_settings)
+        _user_id, calendar = await _user_and_calendar(session, runtime_settings)
         collection_id = calendar.id
 
     async def _write(index: int) -> None:
@@ -258,9 +265,11 @@ async def test_seq_strictly_increasing_under_concurrency(
     await engine.dispose()
 
 
-async def test_occurrences_query(db_session: AsyncSession, integration_settings: Settings) -> None:
-    _user_id, calendar = await _user_and_calendar(db_session, integration_settings)
-    service = ResourceService(integration_settings)
+async def test_occurrences_query(
+    db_session: AsyncSession, runtime_settings: RuntimeSettings
+) -> None:
+    _user_id, calendar = await _user_and_calendar(db_session, runtime_settings)
+    service = ResourceService(runtime_settings)
     created = await service.put(
         db_session, collection_id=calendar.id, href=new_href(), raw_data=SAMPLE
     )
@@ -274,10 +283,10 @@ async def test_occurrences_query(db_session: AsyncSession, integration_settings:
 
 
 async def test_uid_conflict_and_tombstone_reuse(
-    db_session: AsyncSession, integration_settings: Settings
+    db_session: AsyncSession, runtime_settings: RuntimeSettings
 ) -> None:
-    _user_id, calendar = await _user_and_calendar(db_session, integration_settings)
-    service = ResourceService(integration_settings)
+    _user_id, calendar = await _user_and_calendar(db_session, runtime_settings)
+    service = ResourceService(runtime_settings)
     href = new_href()
     created = await service.put(db_session, collection_id=calendar.id, href=href, raw_data=SAMPLE)
     with pytest.raises(ConflictError):
@@ -293,17 +302,21 @@ async def test_uid_conflict_and_tombstone_reuse(
     assert restored.resource_id == created.resource_id
 
 
-async def test_resource_too_large(db_session: AsyncSession, integration_settings: Settings) -> None:
-    _user_id, calendar = await _user_and_calendar(db_session, integration_settings)
-    tight = integration_settings.model_copy(update={"dav_max_resource_size": 32})
+async def test_resource_too_large(
+    db_session: AsyncSession, runtime_settings: RuntimeSettings
+) -> None:
+    _user_id, calendar = await _user_and_calendar(db_session, runtime_settings)
+    tight = replace(runtime_settings, dav=replace(runtime_settings.dav, max_resource_size=32))
     service = ResourceService(tight)
     with pytest.raises(ResourceTooLargeError):
         await service.put(db_session, collection_id=calendar.id, href=new_href(), raw_data=SAMPLE)
 
 
-async def test_if_none_match_star(db_session: AsyncSession, integration_settings: Settings) -> None:
-    _user_id, calendar = await _user_and_calendar(db_session, integration_settings)
-    service = ResourceService(integration_settings)
+async def test_if_none_match_star(
+    db_session: AsyncSession, runtime_settings: RuntimeSettings
+) -> None:
+    _user_id, calendar = await _user_and_calendar(db_session, runtime_settings)
+    service = ResourceService(runtime_settings)
     href = new_href()
     await service.put(db_session, collection_id=calendar.id, href=href, raw_data=SAMPLE)
     with pytest.raises(PreconditionFailedError):
@@ -317,9 +330,9 @@ async def test_if_none_match_star(db_session: AsyncSession, integration_settings
 
 
 async def test_contact_put_and_query(
-    db_session: AsyncSession, integration_settings: Settings
+    db_session: AsyncSession, runtime_settings: RuntimeSettings
 ) -> None:
-    user_id, _calendar = await _user_and_calendar(db_session, integration_settings)
+    user_id, _calendar = await _user_and_calendar(db_session, runtime_settings)
     contacts = await db_session.scalar(
         select(DavCollection).where(
             DavCollection.user_id == user_id,
@@ -328,7 +341,7 @@ async def test_contact_put_and_query(
         )
     )
     assert contacts is not None
-    service = ResourceService(integration_settings)
+    service = ResourceService(runtime_settings)
     created = await service.put(
         db_session,
         collection_id=contacts.id,
@@ -343,10 +356,10 @@ async def test_contact_put_and_query(
 
 
 async def test_vtodo_via_task_service(
-    db_session: AsyncSession, integration_settings: Settings
+    db_session: AsyncSession, runtime_settings: RuntimeSettings
 ) -> None:
-    _user_id, calendar = await _user_and_calendar(db_session, integration_settings)
-    service = ResourceService(integration_settings)
+    _user_id, calendar = await _user_and_calendar(db_session, runtime_settings)
+    service = ResourceService(runtime_settings)
     created = await service.put(
         db_session, collection_id=calendar.id, href=new_href(), raw_data=SAMPLE_VTODO
     )
@@ -399,10 +412,10 @@ async def _projection_snapshot(session: AsyncSession, resource_id: int) -> tuple
 
 
 async def test_after_commit_hook_not_run_inside_put(
-    db_session: AsyncSession, integration_settings: Settings
+    db_session: AsyncSession, runtime_settings: RuntimeSettings
 ) -> None:
-    _user_id, calendar = await _user_and_calendar(db_session, integration_settings)
-    service = ResourceService(integration_settings)
+    _user_id, calendar = await _user_and_calendar(db_session, runtime_settings)
+    service = ResourceService(runtime_settings)
     fired: list[int] = []
 
     async def _hook() -> None:
@@ -419,10 +432,10 @@ async def test_after_commit_hook_not_run_inside_put(
 
 
 async def test_idempotent_put_does_not_queue_after_commit_hook(
-    db_session: AsyncSession, integration_settings: Settings
+    db_session: AsyncSession, runtime_settings: RuntimeSettings
 ) -> None:
-    _user_id, calendar = await _user_and_calendar(db_session, integration_settings)
-    service = ResourceService(integration_settings)
+    _user_id, calendar = await _user_and_calendar(db_session, runtime_settings)
+    service = ResourceService(runtime_settings)
     fired: list[int] = []
 
     async def _hook() -> None:
@@ -441,10 +454,10 @@ async def test_idempotent_put_does_not_queue_after_commit_hook(
 
 
 async def test_delete_and_restore_queue_after_commit_hooks(
-    db_session: AsyncSession, integration_settings: Settings
+    db_session: AsyncSession, runtime_settings: RuntimeSettings
 ) -> None:
-    _user_id, calendar = await _user_and_calendar(db_session, integration_settings)
-    service = ResourceService(integration_settings)
+    _user_id, calendar = await _user_and_calendar(db_session, runtime_settings)
+    service = ResourceService(runtime_settings)
     fired: list[int] = []
 
     async def _hook() -> None:
@@ -469,11 +482,11 @@ async def test_delete_and_restore_queue_after_commit_hooks(
 
 
 async def test_session_scope_runs_after_commit_hooks(
-    integration_settings: Settings, migrated_database: None
+    integration_settings: Settings, runtime_settings: RuntimeSettings, migrated_database: None
 ) -> None:
     engine = create_engine(integration_settings)
     factory = create_session_factory(engine)
-    service = ResourceService(integration_settings)
+    service = ResourceService(runtime_settings)
     fired: list[int] = []
 
     async def _hook() -> None:
@@ -482,7 +495,7 @@ async def test_session_scope_runs_after_commit_hooks(
     service.register_after_commit(_hook)
 
     async with session_scope(factory) as session:
-        _user_id, calendar = await _user_and_calendar(session, integration_settings)
+        _user_id, calendar = await _user_and_calendar(session, runtime_settings)
         await service.put(
             session,
             collection_id=calendar.id,

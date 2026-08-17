@@ -36,7 +36,7 @@ Meridian 采用严格单向依赖的四层结构。箭头方向即允许的 impo
 │   domain/collections    domain/calendars   domain/events            │
 │   domain/tasks          domain/contacts    domain/tags              │
 │   domain/history        domain/search      domain/highlights        │
-│   domain/sync_journal   domain/app_settings                         │
+│   domain/sync_journal   domain/app_settings   domain/jobs           │
 │                                                                     │
 │   职责：事务边界、不变量、权限、编排                                    │
 │   禁止：import fastapi / lxml / starlette，禁止感知 HTTP               │
@@ -181,19 +181,22 @@ REST 调用、Hermes 的 MCP 工具，还是外部日历同步任务 —— 都�
 │   │   ├── /mcp        MCP (Streamable HTTP)                        │
 │   │   └── /app /admin /widget   三个布局；第一版同一使用者都进     │
 │   │                                                                │
-│   └── APScheduler（同进程 asyncio）                                 │
-│       ├── external CalDAV 增量同步                                  │
-│       ├── Highlights 重算                                          │
-│       ├── occurrence 展开窗口滚动                                    │
-│       └── tombstone / 历史版本清理                                   │
+│   ├── APScheduler（同进程 asyncio）：cron tick 只入队               │
+│   └── 进程内 worker：FOR UPDATE SKIP LOCKED 从 job_queue 领取      │
 └────────────────────────────────┬───────────────────────────────────┘
                                  │ TCP (asyncpg)
                                  ▼
-                    既有 PostgreSQL 实例（不打包）
+                    PostgreSQL（权威数据 + 任务队列 job_queue / job_runs）
 ```
 
-单 worker 的原因是后台任务在进程内，多 worker 会重复执行。将来需要横向扩展时，
-用 PostgreSQL advisory lock 给每个 job 加互斥，而不是引入 Redis 或 Celery。
+队列就是 PostgreSQL 表，不另起 Redis / Celery。cron、CLI、`on_change` 都只入队；
+执行统一由 worker 领取。详见 [10-jobs.md](10-jobs.md) 与
+[ADR 0006](adr/0006-jobs-platform.md)。
+
+单 worker 是第一版部署形态。多进程领取靠 `FOR UPDATE SKIP LOCKED`；
+`reschedule_jobs` 仍只改本进程 APScheduler。不要引入 Redis 或 Celery。
+产品旋钮不进 env：每个 HTTP 请求与每个 job tick 从 `RuntimeSettings` 取当前快照，
+见 [09-settings.md](09-settings.md)。
 
 第一阶段明确不引入：Redis、Elasticsearch、Celery、独立消息队列、微服务。
 
@@ -213,7 +216,7 @@ REST 调用、Hermes 的 MCP 工具，还是外部日历同步任务 —— 都�
 | HTTP 客户端 | httpx | 外部 CalDAV 同步 |
 | 密码 | argon2-cffi | 用户与 DAV 应用密码哈希 |
 | 日志 | structlog | 结构化日志，DAV 请求可完整留痕 |
-| 调度 | APScheduler | 进程内定时任务 |
+| 调度 | APScheduler + PostgreSQL 队列 | cron 只入队；进程内 worker 执行。见 [ADR 0006](adr/0006-jobs-platform.md) |
 | MCP | 官方 `mcp` SDK | 作为独立 Adapter 挂在 `/mcp` |
 | 搜索 | PostgreSQL FTS + GIN + pg_trgm | 不引入外部搜索引擎 |
 | 前端 | Vue 3 + TS + Vite + Tailwind + Pinia | 单项目三布局 |

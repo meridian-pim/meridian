@@ -12,14 +12,22 @@ from typing import Any
 
 import structlog
 
-from meridian.core.config import Settings
 
+def configure_logging(*, log_level: str, log_format: str) -> None:
+    """按级别与格式配置（或热重载）structlog。
 
-def configure_logging(settings: Settings) -> None:
-    level = getattr(logging, settings.log_level)
+    ``cache_logger_on_first_use=False``，否则首次 get_logger 之后改配置不生效。
+    """
+    level = getattr(logging, log_level.upper())
 
-    logging.basicConfig(format="%(message)s", stream=sys.stdout, level=level)
-    # SQLAlchemy 的 echo 由 DB_ECHO 控制，这里避免它重复输出
+    root = logging.getLogger()
+    if not root.handlers:
+        logging.basicConfig(format="%(message)s", stream=sys.stdout, level=level)
+    else:
+        root.setLevel(level)
+        for handler in root.handlers:
+            handler.setLevel(level)
+    # SQLAlchemy 的 echo 由 db.echo 控制，这里避免 uvicorn access 重复输出
     logging.getLogger("uvicorn.access").handlers = []
 
     processors: list[Any] = [
@@ -31,16 +39,17 @@ def configure_logging(settings: Settings) -> None:
         structlog.processors.format_exc_info,
     ]
 
-    if settings.log_format == "console":
+    if log_format == "console":
         processors.append(structlog.dev.ConsoleRenderer())
     else:
         processors.append(structlog.processors.JSONRenderer())
 
+    structlog.reset_defaults()
     structlog.configure(
         processors=processors,
         wrapper_class=structlog.make_filtering_bound_logger(level),
         logger_factory=structlog.stdlib.LoggerFactory(),
-        cache_logger_on_first_use=True,
+        cache_logger_on_first_use=False,
     )
 
 

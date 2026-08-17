@@ -19,16 +19,18 @@ Meridian 是一套自托管的个人信息管理服务器（Personal Information
 | [06-conventions.md](06-conventions.md) | 编码规范、测试分层、Git 与提交约定 | 一次，然后当参考 |
 | [07-development-setup.md](07-development-setup.md) | 本地开发环境、常用命令 | 第一次配环境时 |
 | [08-roadmap.md](08-roadmap.md) | 阶段总览、里程碑与依赖关系 | 规划与排期 |
-| [09-settings.md](09-settings.md) | 运行时配置清单（注册表 key） | Phase 4A 落地后；写管理界面时 |
+| [09-settings.md](09-settings.md) | 运行时配置清单（注册表 key） | 改产品旋钮或写管理界面时 |
+| [10-jobs.md](10-jobs.md) | 后台任务：队列、worker、CLI、重启 | 改定时任务、运维队列或写管理任务页时 |
 | [plan/](plan/) | 每个阶段拆到可勾选的任务清单 + 验收标准 | 每天干活时 |
 | [adr/](adr/) | 架构决策记录（Architecture Decision Record） | 想推翻某个既有决定时 |
 
 ## 项目状态
 
 当前处于 **Phase 3 代码已完成**（CardDAV：发现、集合、`.vcf` CRUD、REPORT、vCard 方言、Compat）。
-3.7 真机联调、Phase 2.8 观察一周与 Phase 1.6 真机仍待人工。下一步是
-[Phase 4A 配置注册表](plan/phase-04a-settings-registry.md)，然后
-[Phase 4B Highlights](plan/phase-04b-highlights.md)。
+3.7 真机联调、Phase 2.8 观察一周与 Phase 1.6 真机仍待人工。
+[Phase 4A 配置注册表](plan/phase-04a-settings-registry.md) 与
+[Phase 4C 统一任务平台](plan/phase-04c-jobs-platform.md) 已落地；下一步
+[Phase 4B Highlights](plan/phase-04b-highlights.md)，或 1.6 / 3.7 真机。
 
 Phase 8 的 Vue 脚手架（`/app` `/admin` `/widget` 三布局与 REST 客户端底座）已提前落地，业务页面仍是占位。
 

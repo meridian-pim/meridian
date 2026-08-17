@@ -23,7 +23,11 @@ Phase 6（外部同步）与 Phase 8（前端基础设施）完成。
 - [ ] 数据库连接状态、PostgreSQL 版本、连接池使用情况
 - [ ] Alembic 当前 revision 与是否有未应用迁移
 - [ ] 数据统计：各类资源数量、tombstone 数量、历史版本总量、数据库占用
-- [ ] 后台任务状态：各 job 的上次执行、下次执行、耗时、成功/失败
+- [ ] 后台任务状态：读 `job_runs`（上次执行、耗时、成功/失败），不要反射
+      APScheduler 内存态；下次 cron 从描述符 + 注册表 hour/minute 计算
+- [ ] `pending_restart` 横幅：读 `GET /ready` 的 `pending_restart`（与指纹不一致的键）；
+      没有则为空，不横幅
+- [ ] 重启按钮：入队 `system.restart`（Phase 9 HTTP；机制见 [10-jobs.md](../10-jobs.md)）
 - [ ] 配置注册表：列出全部 key / 当前值 / 默认值 / on_change；
       编辑后询问是否立即 `apply`（见 [`docs/09-settings.md`](../09-settings.md)）
 
@@ -47,7 +51,8 @@ Phase 6（外部同步）与 Phase 8（前端基础设施）完成。
 - [ ] 客户端访问情况：按 User-Agent 聚合的请求量、最后访问时间、
       匹配到的 Client Profile
 - [ ] 单个资源查看器：`raw_ical` / `raw_vcard` 原文 + ETag + 版本数
-- [ ] 手动触发 `reindex`（全量或单集合）
+- [ ] 手动触发 `reindex`：入队 `system.reindex`（全量或单集合），不要在 HTTP
+      请求里同步跑完。同步 CLI `meridian reindex` 仍保留给运维。
 
 ### 9.4 External Sync
 
@@ -101,7 +106,7 @@ src/meridian/db/models/dav_request_log.py + 迁移
 2. 能添加一个外部同步源并看到首次同步结果。
 3. 能在全局历史里找到"iPad 在某时刻改了某个事件"并恢复到上一版本。
 4. Debug 关闭时无法访问任何请求内容；打开时能看到完整 XML。
-5. 后台任务状态真实反映 APScheduler 的调度情况。
+5. 后台任务状态反映 `job_queue` / `job_runs`。`pending_restart` 横幅来自 `GET /ready`。
 6. 非管理员用户访问 `/admin` 与 `/api/v1/admin/*` 被拒绝。
 
 ## 不做

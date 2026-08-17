@@ -1,5 +1,6 @@
 """ORM 模型导出。Alembic 与 repository 从此处一次性导入，保证 metadata 完整。"""
 
+from meridian.db.models.app_settings import AppSetting
 from meridian.db.models.audit import AuditLog
 from meridian.db.models.calendar_index import CalendarIndex, CalendarOccurrence
 from meridian.db.models.collection import DavCollection
@@ -11,6 +12,7 @@ from meridian.db.models.contact_index import (
     ContactPhone,
 )
 from meridian.db.models.external import ExternalCollection, ExternalSource
+from meridian.db.models.jobs import JobQueueItem, JobRun
 from meridian.db.models.resource import DavResource
 from meridian.db.models.sync import CollectionChange
 from meridian.db.models.tag import ResourceTag, Tag
@@ -18,6 +20,7 @@ from meridian.db.models.user import DavCredential, User
 from meridian.db.models.version import ResourceVersion
 
 __all__ = [
+    "AppSetting",
     "AuditLog",
     "CalendarIndex",
     "CalendarOccurrence",
@@ -32,6 +35,8 @@ __all__ = [
     "DavResource",
     "ExternalCollection",
     "ExternalSource",
+    "JobQueueItem",
+    "JobRun",
     "ResourceTag",
     "ResourceVersion",
     "Tag",

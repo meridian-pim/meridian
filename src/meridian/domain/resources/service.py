@@ -13,7 +13,6 @@ from dataclasses import dataclass
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from meridian.core.clock import Clock, get_clock
-from meridian.core.config import Settings
 from meridian.core.errors import (
     ConflictError,
     InvalidPayloadError,
@@ -29,6 +28,7 @@ from meridian.db.models.resource import DavResource
 from meridian.db.models.user import User
 from meridian.db.session import AFTER_COMMIT_KEY
 from meridian.db.types import CollectionType, ComponentType, JournalChangeType, VersionChangeType
+from meridian.domain.app_settings.runtime import RuntimeSettings
 from meridian.domain.collections.service import CollectionService
 from meridian.domain.contacts.service import ContactService
 from meridian.domain.events.service import EventService
@@ -80,12 +80,12 @@ class _ParsedWrite:
 
 
 class ResourceService:
-    def __init__(self, settings: Settings, clock: Clock | None = None) -> None:
-        self._settings = settings
+    def __init__(self, runtime: RuntimeSettings, clock: Clock | None = None) -> None:
+        self._runtime = runtime
         self._clock = clock or get_clock()
         self._repo = ResourceRepository()
         self.collections = CollectionService()
-        self.events = EventService(settings, self._clock)
+        self.events = EventService(runtime, self._clock)
         self.contacts = ContactService()
         self.tags = TagService()
         self.history = HistoryService()
@@ -116,14 +116,14 @@ class ResourceService:
         collection = await self.collections.get_for_update(session, collection_id)
         self.collections.assert_writable(collection)
         user = await session.get(User, collection.user_id)
-        default_tzid = user.default_tzid if user else self._settings.default_tzid
+        default_tzid = user.default_tzid if user else self._runtime.users.default_tzid
 
         payload = as_bytes(raw_data)
-        if len(payload) > self._settings.dav_max_resource_size:
+        if len(payload) > self._runtime.dav.max_resource_size:
             raise ResourceTooLargeError(
                 "资源超过大小上限",
                 size=len(payload),
-                limit=self._settings.dav_max_resource_size,
+                limit=self._runtime.dav.max_resource_size,
             )
 
         existing = await self._repo.get_by_href_for_update(session, collection_id, href)
@@ -284,7 +284,7 @@ class ResourceService:
         collection = await self.collections.get_for_update(session, resource.collection_id)
         self.collections.assert_writable(collection)
         user = await session.get(User, collection.user_id)
-        default_tzid = user.default_tzid if user else self._settings.default_tzid
+        default_tzid = user.default_tzid if user else self._runtime.users.default_tzid
 
         if version_no is None:
             source_version = await self.history.last_content(session, resource.id)
@@ -340,15 +340,20 @@ class ResourceService:
             component_type=resource.component_type,
         )
 
+    async def reindex_one(self, session: AsyncSession, resource: DavResource) -> None:
+        """从 raw_data 重建单条资源的投影。调用方持有 session；只 flush，不 commit。"""
+        collection = await self.collections.get(session, resource.collection_id)
+        user = await session.get(User, collection.user_id)
+        default_tzid = user.default_tzid if user else self._runtime.users.default_tzid
+        parsed = _parse_write(collection, resource.raw_data.encode("utf-8"), default_tzid)
+        await self._rebuild(session, collection, resource, parsed, default_tzid)
+
     async def reindex(self, session: AsyncSession, *, collection_id: int | None = None) -> int:
+        """从 raw_data 重建存活资源的投影。可选限定集合。调用方持有 session；只 flush。"""
         resources = await self._repo.list_live(session, collection_id)
         count = 0
         for resource in resources:
-            collection = await self.collections.get(session, resource.collection_id)
-            user = await session.get(User, collection.user_id)
-            default_tzid = user.default_tzid if user else self._settings.default_tzid
-            parsed = _parse_write(collection, resource.raw_data.encode("utf-8"), default_tzid)
-            await self._rebuild(session, collection, resource, parsed, default_tzid)
+            await self.reindex_one(session, resource)
             count += 1
         return count
 

@@ -1,3 +1,1 @@
-from meridian.domain.collections.service import CollectionService
-
-__all__ = ["CollectionService"]
+"""集合 CRUD、默认集、只读判定。"""

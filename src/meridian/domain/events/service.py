@@ -8,23 +8,23 @@ from sqlalchemy import and_, delete, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from meridian.core.clock import Clock, get_clock
-from meridian.core.config import Settings
 from meridian.db.models.calendar_index import CalendarIndex, CalendarOccurrence
 from meridian.db.models.resource import DavResource
 from meridian.db.models.user import User
+from meridian.domain.app_settings.runtime import RuntimeSettings
 from meridian.formats.ical.parse import ParsedCalendarObject, parse
 from meridian.formats.ical.recurrence import expand, recurrence_until
 
 
 class EventService:
-    def __init__(self, settings: Settings, clock: Clock | None = None) -> None:
-        self._settings = settings
+    def __init__(self, runtime: RuntimeSettings, clock: Clock | None = None) -> None:
+        self._runtime = runtime
         self._clock = clock or get_clock()
 
     def occurrence_window(self) -> tuple[datetime, datetime]:
         now = self._clock.now()
-        start = now - timedelta(days=self._settings.occurrence_past_window_days)
-        end = now + timedelta(days=self._settings.occurrence_future_window_days)
+        start = now - timedelta(days=self._runtime.occurrence.past_window_days)
+        end = now + timedelta(days=self._runtime.occurrence.future_window_days)
         return start, end
 
     async def rebuild_projection(
@@ -81,7 +81,7 @@ class EventService:
                 window_start=window_start,
                 window_end=window_end,
                 default_tzid=default_tzid,
-                max_instances=self._settings.occurrence_max_per_resource,
+                max_instances=self._runtime.occurrence.max_per_resource,
             )
         )
         for item in occurrences:
@@ -114,7 +114,7 @@ class EventService:
         end: datetime,
         *,
         component_type: str | None = None,
-        default_tzid: str = "UTC",
+        default_tzid: str,
         include_cancelled: bool = False,
     ) -> list[CalendarOccurrence]:
         window_start, window_end = self.occurrence_window()
@@ -176,7 +176,7 @@ class EventService:
                 window_start=start,
                 window_end=end,
                 default_tzid=default_tzid,
-                max_instances=self._settings.occurrence_max_per_resource,
+                max_instances=self._runtime.occurrence.max_per_resource,
             ):
                 if item.is_cancelled and not include_cancelled:
                     continue

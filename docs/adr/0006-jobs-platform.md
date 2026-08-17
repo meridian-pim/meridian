@@ -1,0 +1,73 @@
+# 0006 · 统一任务平台：PostgreSQL 队列 + 进程内 worker
+
+- 状态：已采纳
+- 日期：2026-08-17
+
+## 背景
+
+后台任务今天挂在进程内 APScheduler 上：cron tick **直接执行**
+`occurrence_window` / `cleanup`，靠 `pg_try_advisory_lock` 互斥。没有队列表、
+没有运行历史、没有重试、没有心跳。手动触发、配置 `on_change`、启动补跑
+若再各写一套，就会出现两套超时、两套失败语义。
+
+产品文档已经禁止 Redis / Celery / 独立消息队列。Phase 9 的管理页要展示
+「上次执行、耗时、成功/失败」，不能只反射 APScheduler 内存态。
+[0007](0007-hot-reload-and-restart.md) 还要求不挂 `docker.sock`、用一次优雅
+退出完成重启 —— 这必须是一个可审计的任务，而不是 CLI 对服务进程发信号。
+
+## 决策
+
+**一条执行路径。** cron tick **只负责入队**；真正执行统一由 worker 用
+`FOR UPDATE SKIP LOCKED` 领取。定时、CLI、`settings set --apply`、
+`queue_after_commit` 钩子都进同一张 `job_queue`，共用重试、历史、断点、
+取消、进度。
+
+队列就是 PostgreSQL 表 `job_queue` + `job_runs`，不另起 broker。
+`dedupe_key` 在 `pending` / `running` 上做部分唯一索引，同一业务键不会排两趟。
+
+Worker **留在本进程**（单 uvicorn worker / 同一个 compose 服务）。
+`job_queue` 的设计不阻碍以后拆成独立 `meridian worker`，本轮不做。
+
+平台能力：按描述符退避重试、心跳、僵尸回收、协作取消、checkpoint 续跑。
+任务旋钮（`enabled` / `hour` / `minute` / `max_attempts`）走既有
+`SettingDescriptor`，由 `cron_job_descriptors` 批量生成，不另搞一套配置。
+
+不必 SSH 的重启：`system.restart` 先把本次 run 标成功并 **commit**，再向
+本进程发 SIGTERM；compose `restart: unless-stopped` 拉起新进程。不挂
+`docker.sock`。HTTP `/admin` 任务页留给 Phase 9；本阶段 CLI + 机制。
+
+实现清单见 [phase-04c-jobs-platform.md](../plan/phase-04c-jobs-platform.md)。
+
+## 否决的方案
+
+**A. Celery / RQ / Redis**
+产品文档已禁止额外消息队列。个人实例的任务量撑不住再引入一套 broker 的
+运维面。否决。
+
+**B. 本轮拆独立 `meridian worker` 进程**
+能隔离 CPU，但多一个要保活的进程，compose 与本地开发都变复杂。
+队列已经在库里，以后要拆只换领取方。否决（延后，不是永远不做）。
+
+**C. LISTEN/NOTIFY 推配置、推任务**
+跨进程热更新的常见做法。第一版单 worker，TTL + 入队足够；NOTIFY 还要处理
+重连与丢失。否决。
+
+**D. 继续让 APScheduler tick 自己跑任务**
+实现成本最低，但手动跑、`on_change`、启动补跑各自一套语义，历史与重试
+只能事后补。否决。
+
+## 后果
+
+**好的：**
+
+- 定时与手动同一条管线，失败、重试、取消、进度只有一种解释。
+- 运行历史在库里，Phase 9 与 `meridian jobs` 读同一张表。
+- 重启是普通任务：有 run 记录、有成功提交点，不必把编排权塞进业务进程。
+
+**代价：**
+
+- 多两张表、一个领取循环；现有 cron 任务要改成 `JobContext` 签名。
+- 第一版仍是单 worker；多进程领取靠 SKIP LOCKED，但 `reschedule_jobs`
+  仍只改本进程 APScheduler。
+- 长任务必须在 checkpoint 处看 `should_cancel`、写心跳，否则僵尸回收与
+  取消都不成立。

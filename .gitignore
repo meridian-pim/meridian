@@ -45,6 +45,7 @@ dumps/
 logs/
 *.log
 tmp/
+src/meridian/.reload
 
 # 编辑器与系统
 .idea/

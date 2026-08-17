@@ -15,6 +15,7 @@ from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from meridian.core.clock import Clock, get_clock
+from meridian.db.models.audit import AuditLog
 from meridian.db.models.collection import DavCollection
 from meridian.db.models.resource import DavResource
 from meridian.db.models.sync import CollectionChange
@@ -27,6 +28,7 @@ class CleanupStats:
     collections_raised: int
     tombstones_deleted: int
     versions_trimmed: int
+    audit_deleted: int
 
 
 class CleanupService:
@@ -40,12 +42,13 @@ class CleanupService:
         now: datetime | None = None,
         journal_days: int,
         tombstone_days: int,
+        audit_log_days: int,
         version_retention_count: int = 0,
     ) -> CleanupStats:
-        """按截止时刻清理过期同步日志与 tombstone。
+        """按截止时刻清理过期同步日志、tombstone、审计日志与可选历史版本。
 
-        ``journal_days`` / ``tombstone_days`` 为 0 时截止点就是 ``now``，
-        只会删 ``changed_at`` / ``deleted_at`` **早于** ``now`` 的行。
+        ``journal_days`` / ``tombstone_days`` / ``audit_log_days`` 为 0 时截止点就是 ``now``，
+        只会删 ``changed_at`` / ``deleted_at`` / ``created_at`` **早于** ``now`` 的行。
         """
         instant = now if now is not None else self._clock.now()
         journal_cutoff = instant - timedelta(days=journal_days)
@@ -56,6 +59,8 @@ class CleanupService:
         versions_trimmed = 0
         if version_retention_count > 0:
             versions_trimmed = await self._trim_versions(session, version_retention_count)
+        audit_cutoff = instant - timedelta(days=audit_log_days)
+        audit_deleted = await self._purge_audit_logs(session, audit_cutoff)
 
         session.expire_all()
         return CleanupStats(
@@ -63,6 +68,7 @@ class CleanupService:
             collections_raised=collections_raised,
             tombstones_deleted=tombstones_deleted,
             versions_trimmed=versions_trimmed,
+            audit_deleted=audit_deleted,
         )
 
     async def _purge_journal(self, session: AsyncSession, cutoff: datetime) -> tuple[int, int]:
@@ -134,3 +140,10 @@ class CleanupService:
         if stale_ids:
             await session.execute(delete(ResourceVersion).where(ResourceVersion.id.in_(stale_ids)))
         return len(stale_ids)
+
+    async def _purge_audit_logs(self, session: AsyncSession, cutoff: datetime) -> int:
+        to_delete = await session.scalar(
+            select(func.count()).select_from(AuditLog).where(AuditLog.created_at < cutoff)
+        )
+        await session.execute(delete(AuditLog).where(AuditLog.created_at < cutoff))
+        return int(to_delete or 0)

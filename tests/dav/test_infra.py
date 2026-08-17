@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import pytest
-from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from meridian.core.config import Settings
 from meridian.dav.errors import WWW_AUTHENTICATE
 from meridian.dav.methods import DAV_COMPLIANCE
+from meridian.db.session import create_engine, create_session_factory, session_scope
+from meridian.domain.app_settings.service import AppSettingsService, invalidate_snapshot_cache
 
 pytestmark = pytest.mark.dav
 
@@ -88,15 +90,29 @@ def test_tenant_mismatch_is_forbidden(
     assert response.status_code == 403
 
 
-def test_propfind_oversized_xml_is_rejected(
-    dav_app: FastAPI, dav_client: TestClient, dav_auth_header: dict[str, str]
+async def test_propfind_oversized_xml_is_rejected(
+    dav_client: TestClient,
+    dav_auth_header: dict[str, str],
+    integration_settings: Settings,
 ) -> None:
-    dav_app.state.settings = dav_app.state.settings.model_copy(update={"dav_max_resource_size": 64})
-    response = dav_client.request(
-        "PROPFIND",
-        "/dav/",
-        headers={**dav_auth_header, "Depth": "0"},
-        content=b"<D:propfind xmlns:D='DAV:'>" + b"x" * 80 + b"</D:propfind>",
-        follow_redirects=False,
-    )
-    assert response.status_code == 413
+    engine = create_engine(integration_settings)
+    factory = create_session_factory(engine)
+    try:
+        async with session_scope(factory) as session:
+            await AppSettingsService().set(session, "dav.max_resource_size", 1024, actor_id=None)
+        invalidate_snapshot_cache()
+        response = dav_client.request(
+            "PROPFIND",
+            "/dav/",
+            headers={**dav_auth_header, "Depth": "0"},
+            content=b"<D:propfind xmlns:D='DAV:'>" + b"x" * 1100 + b"</D:propfind>",
+            follow_redirects=False,
+        )
+        assert response.status_code == 413
+    finally:
+        try:
+            async with session_scope(factory) as session:
+                await AppSettingsService().unset(session, "dav.max_resource_size", actor_id=None)
+        finally:
+            await engine.dispose()
+        invalidate_snapshot_cache()

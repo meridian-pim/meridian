@@ -13,6 +13,7 @@ from meridian.core.clock import Clock, get_clock
 from meridian.core.errors import ConflictError, NotFoundError
 from meridian.core.passwords import hash_password, verify_password
 from meridian.db.models.user import DavCredential, User
+from meridian.domain.app_settings.runtime import RuntimeSettings
 from meridian.domain.collections.service import CollectionService
 
 _USER_AGENT_MAX_LEN = 512
@@ -41,9 +42,10 @@ class UserService:
         *,
         username: str,
         password: str,
+        tzid: str,
+        runtime: RuntimeSettings,
         display_name: str | None = None,
         email: str | None = None,
-        tzid: str = "UTC",
         is_admin: bool = False,
     ) -> User:
         existing = await session.scalar(
@@ -61,7 +63,7 @@ class UserService:
         )
         session.add(user)
         await session.flush()
-        await self._collections.ensure_defaults(session, user.id)
+        await self._collections.ensure_defaults(session, user.id, runtime)
         return user
 
     async def create_dav_password(

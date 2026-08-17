@@ -66,6 +66,9 @@ USER meridian
 EXPOSE 8000
 
 # 单 worker：应用内含 APScheduler，多 worker 会重复执行后台任务。
+# --forwarded-allow-ips *：宿主机 Caddy 经端口映射进来时，容器内源地址是
+# docker bridge 而非 127.0.0.1。compose 必须只绑 127.0.0.1:8000，不要把
+# 应用端口暴露到公网，否则客户端可伪造成 https。
 CMD ["uvicorn", "meridian.main:create_app", "--factory", \
      "--host", "0.0.0.0", "--port", "8000", \
      "--workers", "1", "--proxy-headers", "--forwarded-allow-ips", "*"]

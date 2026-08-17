@@ -65,11 +65,16 @@ Phase 2 完成。可与 Phase 3/4/5 并行。
 
 ### 6.5 调度
 
-- [ ] `jobs/scheduler.py`：APScheduler 装配
-- [ ] `jobs/tasks/external_sync.py`：按 `sync_interval_seconds` 逐源调度
-- [ ] PostgreSQL advisory lock 保证同一源不会并发同步（为将来多 worker 预留）
-- [ ] 手动触发：`POST /api/v1/external-sources/{id}/sync`（异步执行，返回任务状态）
-- [ ] 应用启动时不立即同步全部源，错开首次执行时间
+平台已落地：cron tick 只入队，worker 用 `FOR UPDATE SKIP LOCKED` 领取，
+`concurrency_key` 与 advisory lock 都在任务平台里（见 [10-jobs.md](../10-jobs.md)、
+[ADR 0006](../adr/0006-jobs-platform.md)）。本阶段不要再写一套领取或互斥。
+
+- [ ] 为每个外部源入队一条任务，`concurrency_key` 按源区分（同一源不并发）；
+      worker 执行 `jobs/tasks/external_sync.py`
+- [ ] 按 `sync_interval_seconds` 到期后入队，不要让 APScheduler 直接跑同步
+- [ ] 手动触发：`POST /api/v1/external-sources/{id}/sync` 入队；返回 queue / run id
+      留给 Phase 9 管理 API。现在运维可走 `meridian jobs run`
+- [ ] 应用启动时不立即同步全部源，错开首次入队时间
 
 ### 6.6 管理接口
 

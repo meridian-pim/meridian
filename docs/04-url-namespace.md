@@ -10,7 +10,7 @@ URL 布局必须在 Phase 0 一次定好。DAV 客户端会把发现到的 URL �
 /.well-known/caldav        → 301 /dav/                    (RFC 6764)
 /.well-known/carddav       → 301 /dav/
 /health                    → 存活探针，无需认证
-/ready                     → 就绪探针（含数据库连通性）
+/ready                     → 就绪探针（数据库；JSON 含 pending_restart / restart_strategy / base_url）
 /version                   → 版本信息
 
 /dav/                      → Full DAV      ← 主要目标客户端
@@ -26,6 +26,10 @@ URL 布局必须在 Phase 0 一次定好。DAV 客户端会把发现到的 URL �
 `/.well-known/*` 用 **301** 而不是 302：部分客户端只在 301 时才更新缓存的 base URL。
 必须支持 `PROPFIND` 方法本身被重定向 —— Apple 客户端会直接对 `/.well-known/caldav`
 发 `PROPFIND`，因此重定向要对所有 HTTP 方法生效，不只是 GET。
+
+`GET /ready` 数据库可达时 200，JSON 含 `status`、`database`、`base_url`、
+`pending_restart`（与启动指纹不一致的 `restart_required` 键；没有则为空列表）、
+`restart_strategy`。`/health` 只表示进程活着。详见 [10-jobs.md](10-jobs.md)。
 
 ## 2. DAV 命名空间
 
@@ -159,6 +163,10 @@ URL 布局必须在 Phase 0 一次定好。DAV 客户端会把发现到的 URL �
 - 错误体统一：`{"error": {"code": "precondition_failed", "message": "...", "detail": {...}}}`。
 - 版本前缀 `/api/v1` 固定；不兼容变更走 `/api/v2`，不在 v1 里悄悄改语义。
 
+`/api/v1/admin/jobs` 与 `/admin/jobs` 仍是 [Phase 9](plan/phase-09-admin-web-ui.md)。
+现在运维走 CLI：`meridian jobs` / `status` / `restart`。不要在本阶段发明其它
+REST 任务路由。
+
 ## 4. MCP
 
 ```text
@@ -166,7 +174,7 @@ URL 布局必须在 Phase 0 一次定好。DAV 客户端会把发现到的 URL �
 ```
 
 - 单一端点，鉴权用 `Authorization: Bearer <MCP_SECRET>`（或独立 token 表，Phase 7 决定）。
-- `MCP_ENABLED=false` 时该路由完全不注册，不是返回 403。
+- 注册表 `mcp.enabled=false`（或 `MCP_SECRET` 留空）时该路由完全不注册，不是返回 403。
 - 不允许公网匿名访问；建议只绑内网或经反向代理加 IP 白名单。
 
 工具命名 `<域>_<动作>`，完整列表见[产品定义](00-product.md)第二十二节。
@@ -197,7 +205,7 @@ URL 布局必须在 Phase 0 一次定好。DAV 客户端会把发现到的 URL �
 
 Widget 需要能被 iframe 嵌入，因此它的响应头与 `/app` 不同：
 `X-Frame-Options` 不设置，改用 `Content-Security-Policy: frame-ancestors`，
-允许来源由 `WIDGET_FRAME_ANCESTORS` 环境变量配置。
+允许来源由注册表 `widget.frame_ancestors` 配置。
 
 ## 6. 路由实现注意事项
 

@@ -12,6 +12,7 @@ from lxml import etree
 
 from meridian.core.errors import InvalidPayloadError
 from meridian.dav.webdav.xml import NS_CARDDAV, localname, namespace
+from meridian.domain.app_settings.runtime import RuntimeSettings
 from meridian.domain.contacts.service import ContactService
 from meridian.domain.resources.repository import ResourceRepository
 from meridian.formats.vcard.parse import parse as parse_vcard
@@ -139,9 +140,13 @@ async def find_matching_resources(
     session: Any,
     collection_id: int,
     filt: AddressbookFilter,
+    *,
+    runtime: RuntimeSettings,
 ) -> list[Any]:
     live = list(await ResourceRepository().list_live(session, collection_id))
-    candidate_ids = await _projection_candidates(session, collection_id, filt)
+    candidate_ids = await _projection_candidates(
+        session, collection_id, filt, suffix_digits=runtime.contacts.phone_suffix_digits
+    )
     if candidate_ids is not None:
         live = [resource for resource in live if resource.id in candidate_ids]
     matched: list[Any] = []
@@ -156,19 +161,21 @@ async def find_matching_resources(
 
 
 async def _projection_candidates(
-    session: Any, collection_id: int, filt: AddressbookFilter
+    session: Any, collection_id: int, filt: AddressbookFilter, *, suffix_digits: int
 ) -> set[int] | None:
-    """Use contact_index / emails / phones when every prop-filter is indexable.
+    """当所有 prop-filter 都可走索引时，用 contact_index / emails / phones 缩小候选。
 
-    Unknown filters return None so the caller scans ``raw_vcard``. Indexed
-    hits are a candidate set only; ``matches_filter`` still decides.
+    无法索引的过滤条件返回 None，由调用方扫描 ``raw_vcard``。
+    索引命中只是候选集，最终仍由 ``matches_filter`` 判定。
     """
     if not filt.prop_filters:
         return None
     contacts = ContactService()
     groups: list[set[int]] = []
     for prop_filter in filt.prop_filters:
-        ids = await _index_ids_for_filter(contacts, session, collection_id, prop_filter)
+        ids = await _index_ids_for_filter(
+            contacts, session, collection_id, prop_filter, suffix_digits=suffix_digits
+        )
         if ids is None:
             return None
         groups.append(ids)
@@ -182,6 +189,8 @@ async def _index_ids_for_filter(
     session: Any,
     collection_id: int,
     filt: PropFilter,
+    *,
+    suffix_digits: int,
 ) -> set[int] | None:
     if filt.is_not_defined or filt.param_filters or filt.text_match is None:
         return None
@@ -197,7 +206,9 @@ async def _index_ids_for_filter(
         rows = await contacts.find_by_email(session, collection_id, match.text)
         return {row.resource_id for row in rows}
     if filt.name == "TEL":
-        rows = await contacts.match_phone_suffix(session, collection_id, match.text)
+        rows = await contacts.match_phone_suffix(
+            session, collection_id, match.text, suffix_digits=suffix_digits
+        )
         return {row.resource_id for row in rows}
     return None
 

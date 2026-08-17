@@ -10,7 +10,7 @@ from starlette.responses import Response
 
 from meridian.core.errors import InvalidPayloadError
 from meridian.dav.carddav.util import HOME, compat_project_vcard, eval_one, write_meta
-from meridian.dav.deps import dav_compat_of, dav_root_of
+from meridian.dav.deps import current_runtime, dav_compat_of, dav_root_of
 from meridian.dav.errors import cannot_modify_protected_property
 from meridian.dav.methods import parse_xml_body
 from meridian.dav.paths import collection_path, resource_path
@@ -94,7 +94,7 @@ async def propfind_collection(
     mode, names = requested_prop_names(xml_root)
 
     col = await _load_addressbook(session, user, slug)
-    settings = request.app.state.settings
+    runtime = await current_runtime(session)
     root = dav_root_of(request)
     href = collection_path(path_user, slug, home=HOME, root=root)
     coll_view = collection_view(col, href)
@@ -104,7 +104,8 @@ async def propfind_collection(
         principal=principal_view(user),
         dav_root=root,
         collection=coll_view,
-        max_resource_size=settings.dav_max_resource_size,
+        max_resource_size=runtime.dav.max_resource_size,
+        default_calendar_color=runtime.collections.default_calendar_color,
     )
     responses = [eval_one(ctx, mode, names)]
     if depth == "1":
@@ -126,7 +127,8 @@ async def propfind_collection(
                         resource=resource_view(
                             res, include_data=want_data, address_data=address_data
                         ),
-                        max_resource_size=settings.dav_max_resource_size,
+                        max_resource_size=runtime.dav.max_resource_size,
+                        default_calendar_color=runtime.collections.default_calendar_color,
                     ),
                     mode,
                     names,
@@ -215,11 +217,8 @@ async def delete_collection(
     request: Request, session: Any, user: Any, path_user: str, slug: str
 ) -> Response:
     col = await _load_addressbook(session, user, slug)
-    settings = request.app.state.settings
+    runtime = await current_runtime(session)
     await CollectionService().soft_delete(
-        session,
-        col.id,
-        settings=settings,
-        meta=write_meta(request, user),
+        session, col.id, runtime=runtime, meta=write_meta(request, user)
     )
     return Response(status_code=204)

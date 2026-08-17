@@ -8,16 +8,17 @@ import pytest
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from meridian.core.config import Settings
 from meridian.core.errors import InvalidPayloadError, ReadOnlyCollectionError
 from meridian.core.ids import new_href
 from meridian.db.models.collection import DavCollection
 from meridian.db.models.resource import DavResource
 from meridian.db.models.sync import CollectionChange
 from meridian.db.types import CollectionType, JournalChangeType, SourceType
+from meridian.domain.app_settings.runtime import RuntimeSettings
 from meridian.domain.collections.service import CollectionService
 from meridian.domain.resources.service import ResourceService
 from meridian.domain.users.service import UserService
+from tests.conftest import TEST_USER_TZID
 
 pytestmark = pytest.mark.integration
 
@@ -31,11 +32,11 @@ def _event(uid: str, summary: str = "s") -> bytes:
 
 
 async def _user_and_calendar(
-    session: AsyncSession, settings: Settings
+    session: AsyncSession, runtime: RuntimeSettings
 ) -> tuple[int, DavCollection]:
     name = f"u-{uuid.uuid4().hex[:12]}"
     user = await UserService().create_user(
-        session, username=name, password="pw", tzid=settings.default_tzid
+        session, username=name, password="pw", tzid=TEST_USER_TZID, runtime=runtime
     )
     calendar = await session.scalar(
         select(DavCollection).where(
@@ -69,9 +70,9 @@ async def _add_collection(
 
 
 async def test_update_local_calendar_fields_persist(
-    db_session: AsyncSession, integration_settings: Settings
+    db_session: AsyncSession, runtime_settings: RuntimeSettings
 ) -> None:
-    _user_id, calendar = await _user_and_calendar(db_session, integration_settings)
+    _user_id, calendar = await _user_and_calendar(db_session, runtime_settings)
     seq_before = calendar.sync_seq
     service = CollectionService()
 
@@ -102,9 +103,9 @@ async def test_update_local_calendar_fields_persist(
 
 
 async def test_update_invalid_color_rejected(
-    db_session: AsyncSession, integration_settings: Settings
+    db_session: AsyncSession, runtime_settings: RuntimeSettings
 ) -> None:
-    _user_id, calendar = await _user_and_calendar(db_session, integration_settings)
+    _user_id, calendar = await _user_and_calendar(db_session, runtime_settings)
     original_color = calendar.color
     service = CollectionService()
     with pytest.raises(InvalidPayloadError):
@@ -114,9 +115,9 @@ async def test_update_invalid_color_rejected(
 
 
 async def test_update_external_collection_rejected(
-    db_session: AsyncSession, integration_settings: Settings
+    db_session: AsyncSession, runtime_settings: RuntimeSettings
 ) -> None:
-    user_id, _calendar = await _user_and_calendar(db_session, integration_settings)
+    user_id, _calendar = await _user_and_calendar(db_session, runtime_settings)
     external = await _add_collection(
         db_session, user_id=user_id, slug="external-cal", source_type=SourceType.EXTERNAL
     )
@@ -127,10 +128,10 @@ async def test_update_external_collection_rejected(
 
 
 async def test_soft_delete_local_calendar_deletes_resources_and_journals(
-    db_session: AsyncSession, integration_settings: Settings
+    db_session: AsyncSession, runtime_settings: RuntimeSettings
 ) -> None:
-    _user_id, calendar = await _user_and_calendar(db_session, integration_settings)
-    resources = ResourceService(integration_settings)
+    _user_id, calendar = await _user_and_calendar(db_session, runtime_settings)
+    resources = ResourceService(runtime_settings)
     created = []
     for index in range(2):
         created.append(
@@ -145,7 +146,7 @@ async def test_soft_delete_local_calendar_deletes_resources_and_journals(
     seq_before = calendar.sync_seq
     resource_ids = [row.resource_id for row in created]
 
-    await CollectionService().soft_delete(db_session, calendar.id, settings=integration_settings)
+    await CollectionService().soft_delete(db_session, calendar.id, runtime=runtime_settings)
     await db_session.refresh(calendar)
     assert calendar.deleted_at is not None
     assert calendar.sync_seq == seq_before + len(resource_ids)
@@ -169,9 +170,9 @@ async def test_soft_delete_local_calendar_deletes_resources_and_journals(
 
 
 async def test_soft_delete_readonly_collection_rejected(
-    db_session: AsyncSession, integration_settings: Settings
+    db_session: AsyncSession, runtime_settings: RuntimeSettings
 ) -> None:
-    user_id, _calendar = await _user_and_calendar(db_session, integration_settings)
+    user_id, _calendar = await _user_and_calendar(db_session, runtime_settings)
     service = CollectionService()
     for source_type, slug in (
         (SourceType.EXTERNAL, "ext-cal"),
@@ -181,6 +182,6 @@ async def test_soft_delete_readonly_collection_rejected(
             db_session, user_id=user_id, slug=slug, source_type=source_type
         )
         with pytest.raises(ReadOnlyCollectionError):
-            await service.soft_delete(db_session, collection.id, settings=integration_settings)
+            await service.soft_delete(db_session, collection.id, runtime=runtime_settings)
         await db_session.refresh(collection)
         assert collection.deleted_at is None

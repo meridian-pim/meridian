@@ -1,3 +1,1 @@
-from meridian.domain.users.service import CreatedDavPassword, UserService
-
-__all__ = ["CreatedDavPassword", "UserService"]
+"""用户与 DAV 应用密码。"""

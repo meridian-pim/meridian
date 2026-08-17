@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import timedelta
 
 import pytest
@@ -15,7 +16,11 @@ from meridian.core.clock import FrozenClock
 from meridian.core.config import Settings
 from meridian.core.errors import PreconditionFailedError
 from meridian.core.hashing import content_hash, etag_for, parse_etag_list
+from meridian.core.urls import join_public_url
+from meridian.domain.app_settings.runtime import RuntimeSettings
+from meridian.domain.app_settings.service import prime_snapshot_cache
 from meridian.main import create_app
+from meridian.mcp.settings import effective_mcp_enabled
 
 pytestmark = pytest.mark.unit
 
@@ -54,10 +59,12 @@ def test_mcp_disables_itself_without_a_secret() -> None:
     settings = Settings(
         database_url="postgresql+asyncpg://u:p@localhost/db",
         app_secret="0" * 64,
-        mcp_enabled=True,
         mcp_secret="",
     )
-    assert settings.mcp_enabled is False
+    assert settings.mcp_secret_configured() is False
+    runtime = RuntimeSettings.defaults()
+    assert runtime.mcp.enabled is True
+    assert effective_mcp_enabled(settings, runtime) is False
 
 
 def test_mcp_secret_must_be_strong_when_enabled() -> None:
@@ -65,7 +72,6 @@ def test_mcp_secret_must_be_strong_when_enabled() -> None:
         Settings(
             database_url="postgresql+asyncpg://u:p@localhost/db",
             app_secret="0" * 64,
-            mcp_enabled=True,
             mcp_secret="abc",
         )
 
@@ -83,6 +89,48 @@ def test_etag_header_parsing() -> None:
     assert parse_etag_list("*") == ["*"]
     # 个别客户端会把收到的 strong ETag 加上 W/ 再发回来
     assert parse_etag_list('W/"abc", "def"') == ['"abc"', '"def"']
+
+
+def test_join_public_url_strips_and_joins() -> None:
+    assert join_public_url("https://example.test/") == "https://example.test"
+    assert join_public_url("https://example.test", "/dav/calendars/") == (
+        "https://example.test/dav/calendars/"
+    )
+
+
+def test_security_headers_read_snapshot(settings: Settings) -> None:
+    runtime = RuntimeSettings.defaults()
+    primed = replace(
+        runtime,
+        security=replace(runtime.security, require_https=True),
+        widget=replace(runtime.widget, frame_ancestors="https://home.example"),
+    )
+    with TestClient(create_app(settings), base_url="https://testserver") as client:
+        prime_snapshot_cache(primed)
+        health = client.get("/health")
+        assert health.status_code == 200
+        assert "strict-transport-security" in health.headers
+        version = client.get("/version")
+        assert version.status_code == 200
+        widget = client.get("/widget/")
+        assert "frame-ancestors https://home.example" in widget.headers.get(
+            "content-security-policy", ""
+        )
+
+
+def test_require_https_rejects_http_and_spoofed_forwarded_proto(settings: Settings) -> None:
+    runtime = RuntimeSettings.defaults()
+    primed = replace(runtime, security=replace(runtime.security, require_https=True))
+    with TestClient(create_app(settings), base_url="http://testserver") as client:
+        prime_snapshot_cache(primed)
+        blocked = client.get("/version")
+        assert blocked.status_code == 400
+        assert blocked.json()["error"]["code"] == "https_required"
+        spoofed = client.get("/version", headers={"X-Forwarded-Proto": "https"})
+        assert spoofed.status_code == 400
+        assert spoofed.json()["error"]["code"] == "https_required"
+        health = client.get("/health")
+        assert health.status_code == 200
 
 
 def test_frozen_clock_resolves_today_in_user_timezone(frozen_clock: FrozenClock) -> None:

@@ -1,0 +1,143 @@
+"""任务描述符注册表。
+
+本模块只覆盖任务元数据（名称、默认定时、超时、重试），不含执行实现、队列或 worker。
+具体任务在 ``jobs/tasks/*.py`` 里 ``register``；本模块禁止 import domain / db / jobs.tasks。
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+
+from meridian.core.errors import UnknownJobError
+from meridian.core.settings_registry import OnChange, SettingDescriptor, SettingType
+
+_NAME_RE = re.compile(r"^[a-z][a-z0-9]*(?:[._][a-z][a-z0-9]*)*$")
+
+_CRON_TIME_NOTES = (
+    "时刻按 scheduler.tzid 解释；改 hour/minute 后 --apply 才重排本进程 APScheduler。"
+    "多 worker 时 reschedule 只作用于本进程。"
+)
+
+
+class JobRegistryError(RuntimeError):
+    """描述符登记本身出错：重复 name、非法 name 形状。导入期就该炸。"""
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class JobDescriptor:
+    name: str
+    title: str
+    description: str
+    default_cron: str | None = None
+    timeout_seconds: int = 3600
+    max_attempts: int = 3
+    backoff_seconds: tuple[int, ...] = (30, 120, 600)
+    concurrency_key: str | None = None
+    resumable: bool = False
+    hidden: bool = False
+    settings_prefix: str | None = None
+
+
+def _flat_job_name(name: str) -> str:
+    return name.replace(".", "_")
+
+
+class JobRegistry:
+    """可构造独立实例，便于单元测试不污染进程单例。"""
+
+    def __init__(self) -> None:
+        self._descriptors: dict[str, JobDescriptor] = {}
+
+    def register(self, descriptor: JobDescriptor) -> None:
+        if _NAME_RE.fullmatch(descriptor.name) is None:
+            raise JobRegistryError(
+                f"非法任务名 {descriptor.name!r}：必须匹配 "
+                r"^[a-z][a-z0-9]*(?:[._][a-z][a-z0-9]*)*$"
+            )
+        if descriptor.name in self._descriptors:
+            raise JobRegistryError(f"重复登记任务 {descriptor.name}")
+        if descriptor.timeout_seconds < 1:
+            raise JobRegistryError(f"{descriptor.name} 的 timeout_seconds 必须 ≥ 1")
+        if descriptor.max_attempts < 1:
+            raise JobRegistryError(f"{descriptor.name} 的 max_attempts 必须 ≥ 1")
+        if any(delay < 1 for delay in descriptor.backoff_seconds):
+            raise JobRegistryError(f"{descriptor.name} 的 backoff_seconds 每项必须 ≥ 1")
+        if descriptor.default_cron is not None and not descriptor.default_cron.strip():
+            raise JobRegistryError(f"{descriptor.name} 的 default_cron 为空字符串，请用 None")
+        self._descriptors[descriptor.name] = descriptor
+
+    def get(self, name: str) -> JobDescriptor:
+        descriptor = self._descriptors.get(name)
+        if descriptor is None:
+            raise UnknownJobError(f"未知任务 {name}")
+        return descriptor
+
+    def descriptors(self) -> tuple[JobDescriptor, ...]:
+        return tuple(self._descriptors[name] for name in sorted(self._descriptors))
+
+    def scheduled(self) -> tuple[JobDescriptor, ...]:
+        return tuple(item for item in self.descriptors() if item.default_cron is not None)
+
+
+JOBS = JobRegistry()
+
+
+def register(descriptor: JobDescriptor) -> None:
+    JOBS.register(descriptor)
+
+
+def cron_job_descriptors(
+    name: str,
+    *,
+    hour: int,
+    minute: int,
+    max_attempts: int = 3,
+    enabled: bool = True,
+) -> tuple[SettingDescriptor, ...]:
+    """生成 ``jobs.<flat>_enabled`` / ``_hour`` / ``_minute`` / ``_max_attempts``。
+
+    ``flat`` 把任务名里的 ``.`` 换成 ``_``。hour / minute 的 ``on_change`` 为
+    ``RESCHEDULE_JOBS``；enabled / max_attempts 为 ``NONE``。
+    """
+    if _NAME_RE.fullmatch(name) is None:
+        raise JobRegistryError(f"非法任务名 {name!r}")
+    prefix = f"jobs.{_flat_job_name(name)}"
+    return (
+        SettingDescriptor(
+            key=f"{prefix}_enabled",
+            type=SettingType.BOOL,
+            default=enabled,
+            description=f"{name} 是否启用定时入队",
+            on_change=OnChange.NONE,
+        ),
+        SettingDescriptor(
+            key=f"{prefix}_hour",
+            type=SettingType.INT,
+            default=hour,
+            minimum=0,
+            maximum=23,
+            on_change=OnChange.RESCHEDULE_JOBS,
+            description=f"{name} 定时入队的小时（调度器时区）",
+            notes=_CRON_TIME_NOTES,
+        ),
+        SettingDescriptor(
+            key=f"{prefix}_minute",
+            type=SettingType.INT,
+            default=minute,
+            minimum=0,
+            maximum=59,
+            on_change=OnChange.RESCHEDULE_JOBS,
+            description=f"{name} 定时入队的分钟（调度器时区）",
+            notes=_CRON_TIME_NOTES,
+        ),
+        SettingDescriptor(
+            key=f"{prefix}_max_attempts",
+            type=SettingType.INT,
+            default=max_attempts,
+            minimum=1,
+            maximum=20,
+            on_change=OnChange.NONE,
+            description=f"{name} 的最大尝试次数",
+        ),
+    )

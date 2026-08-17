@@ -1,0 +1,254 @@
+# 10 · 后台任务
+
+- 日期：2026-08-17
+- 描述符：各任务在 `src/meridian/jobs/tasks/*.py` 里 `register(JobDescriptor(...))`；
+  汇总在 `JOBS`（`core/job_registry.py`）。注册表模块禁止 import domain / db / 具体任务。
+
+定时、手动、配置 `--apply`、提交后钩子走**同一条执行路径**。
+队列就是 PostgreSQL 表，不另起 Redis / Celery。决策见
+[ADR 0006](adr/0006-jobs-platform.md)；重启策略见
+[ADR 0007](adr/0007-hot-reload-and-restart.md)。旋钮清单见
+[09-settings.md](09-settings.md)。
+
+HTTP `/api/v1/admin/jobs` 与 `/admin/jobs` 留给 [Phase 9](plan/phase-09-admin-web-ui.md)。
+现在运维走 CLI。
+
+## 1. 一条执行路径
+
+```text
+cron tick / meridian jobs run / config set --apply / queue_after_commit
+        │
+        ▼ 只入队
+   job_queue（pending）
+        │
+        ▼  worker：FOR UPDATE SKIP LOCKED 领取
+   job_runs（running → succeeded / failed / …）
+```
+
+APScheduler 的 cron tick **只负责入队**，不再直接跑 `occurrence_window` /
+`cleanup`。真正执行统一由进程内 worker 领取。失败按描述符 `backoff_seconds`
+把同一队列项改回 `pending` 并推迟 `run_after`；超过 `max_attempts` 变 `failed`。
+
+## 2. 进程内 worker
+
+第一版单容器、**单个 uvicorn worker**，调度器与执行循环都在同一进程。
+`job_queue` 的设计不阻碍以后拆成独立 `meridian worker`，本轮不做。
+
+- 领取：`JobService.claim` 用 `FOR UPDATE SKIP LOCKED`，按 `run_after`、
+  `priority DESC`、`id`。
+- 轮询间隔 / 并发 / 心跳超时 / 停机宽限走注册表 `jobs.worker_*` 等键
+  （见第 6 节）。不必 `--apply`，下一拍 poll 即用新值。
+- cron tick 仍抢 PostgreSQL advisory lock（`jobs/lock.py`），避免多进程
+  **重复入队**；领取本身靠 SKIP LOCKED，不是靠这把锁执行任务。
+- 进程旗标 `SCHEDULER_ENABLED`（bootstrap，不进 `.env.example`）可让某个
+  worker 拒绝挂调度器，测试用。产品开关是 `scheduler.enabled`。
+
+不要引入 Redis、Celery、独立消息队列。
+
+## 3. 表
+
+迁移 `0011_jobs`。列以迁移为准，不要在文档里加字段。
+
+### job_queue
+
+| 状态 | 含义 |
+|---|---|
+| `pending` | 等到 `run_after` 即可被领取 |
+| `running` | 已被某个 worker 锁住 |
+| `done` | 成功结束 |
+| `failed` | 超过 `max_attempts`，不再回队 |
+| `cancelled` | 被取消（pending 立即；running 协作落地后） |
+
+`dedupe_key` 在 `pending` / `running` 上有部分唯一索引
+（`uq_job_queue_dedupe_active`）。`NULL` 不参与 unique。同一业务键不会排两趟：
+后一次入队拿到已有那一行（幂等）。cron 用 `cron:<name>`；CLI 手动跑默认
+`manual:<name>`。
+
+领取索引：`ix_job_queue_claim`（`state = pending`）。
+
+### job_runs
+
+一次领取写一行。`queue_id` 指向队列项，队列行删除时 `ON DELETE SET NULL`。
+
+| `trigger` | 谁入的队 |
+|---|---|
+| `cron` | APScheduler tick |
+| `manual` | `meridian jobs run` / `meridian restart` |
+| `on_change` | `config set --apply`（如 `reindex_occurrences` / `run_cleanup`） |
+| `hook` | 提交后钩子 |
+| `retry` | 预留 |
+| `startup` | 预留 |
+
+| `status` | 含义 |
+|---|---|
+| `running` | 正在跑；心跳写 `heartbeat_at` |
+| `succeeded` | 正常结束 |
+| `failed` | 本次尝试失败（队列项可能已回队） |
+| `interrupted` | 心跳超时或停机被收割 |
+| `cancelled` | 协作取消落地 |
+| `skipped` | 预留 |
+
+进度、断点、统计在 `progress` / `checkpoint` / `stats`（JSONB）。
+`actor_id` 可空，指向 `users`。
+
+保留：`job_runs` **可以**按时间清，本阶段 **没有**自动清理
+（`cleanup` 任务还不删这两张表）。`job_queue` 终态行可留作历史，或日后另清。
+
+## 4. JobDescriptor
+
+```text
+JobDescriptor(
+    name, title, description,
+    default_cron=None,          # 有则 APScheduler 按注册表 hour/minute 入队
+    timeout_seconds=3600,
+    max_attempts=3,
+    backoff_seconds=(30, 120, 600),
+    concurrency_key=None,       # 缺省 = name；Phase 6 按外部源区分
+    resumable=False,
+    hidden=False,
+    settings_prefix=None,
+)
+```
+
+`name` 允许 `cleanup` 与 `system.restart`（分段 `[a-z][a-z0-9_.]*`）。
+未知 name → `UnknownJobError`（`code=unknown_job`）。
+
+**不要在 `job_registry` 里登记具体任务。** 各文件在 import 时
+`register` + `register_handler`。handler 签名：`async def run(ctx: JobContext)`。
+描述符与可执行体分开：`core/job_registry.py` vs `jobs/handlers.py`。
+
+定时任务的产品旋钮由 `cron_job_descriptors(name, hour=, minute=, ...)`
+生成四键：`jobs.<flat>_enabled` / `_hour` / `_minute` / `_max_attempts`。
+`flat` 把 name 里的 `.` 换成 `_`，满足「每个 key 恰好两段」。
+只有 `_hour` / `_minute` 的 `on_change` 是 `reschedule_jobs`。
+
+## 5. 内置任务
+
+都在 `jobs/tasks/`，import `meridian.jobs.tasks` 即登记。
+
+| name | cron（调度器时区） | 可续跑 | 做什么 |
+|---|---|---|---|
+| `occurrence_window` | 每天 03:17 | 否 | 按当前窗口重建重复事件投影 |
+| `cleanup` | 每天 04:17 | 否 | 清同步日志、tombstone、可选历史版本、审计日志 |
+| `system.restart` | 无（只手动） | 否 | 见第 9 节 |
+| `system.reindex` | 无（只手动） | 是 | 从 `raw_data` 重建投影；payload 可带 `collection_id` 或 `slug` |
+
+`jobs.<name>_enabled=false` 时 cron **不入队**；已在队列里的项不受影响。
+Highlights 对账、外部同步本体分别是 Phase 4B / Phase 6，本阶段不登记。
+
+`meridian reindex` **仍是同步命令**，当场重建投影。异步路径是
+`meridian jobs run system.reindex`。
+
+## 6. 配置旋钮
+
+完整表见 [09-settings.md](09-settings.md)。与任务平台直接相关的：
+
+| 键 | 默认 | 作用 |
+|---|---|---|
+| `jobs.<name>_enabled` | `true` | 是否定时入队 |
+| `jobs.<name>_hour` / `_minute` | 见上表 | cron 入队时刻（`scheduler.tzid`） |
+| `jobs.<name>_max_attempts` | `3` | 写入队列项的尝试上限 |
+| `jobs.worker_poll_seconds` | `2` | 领取循环休眠 |
+| `jobs.worker_concurrency` | `1` | 本进程同时执行的任务数 |
+| `jobs.heartbeat_stale_seconds` | `60` | 超过此时长未心跳视为僵尸 |
+| `jobs.shutdown_grace_seconds` | `30` | 停机等待在飞任务的宽限 |
+
+`on_change=reschedule_jobs` **只**挂在 `_hour` / `_minute`。改了并 `--apply`
+才重排**本进程** APScheduler；不 `--apply` 则下一拍快照已是新时刻，cron
+仍按旧时刻触发。`_enabled` / `_max_attempts` 与 worker 四键都是 `none`：
+下一拍即用；已在队列里的项仍用入队时写进 `job_queue.max_attempts` 的值。
+
+`scheduler.enabled` / `scheduler.tzid` 走 `rebuild_scheduler`，不是
+`reschedule_jobs`。
+
+## 7. 续跑
+
+`JobContext.checkpoint({...})` 用**独立短事务**写 `job_runs.checkpoint`。
+主工作 session 回滚也丢不掉断点。`report(done, total, msg)` 同样独立写进度。
+
+心跳超时：`reap_stale` 把仍 `running` 的 run 标 `interrupted`。
+`attempts < max_attempts` 则队列项改回 `pending` 并按退避推迟；若该 run
+有 checkpoint，把 `_resume` 拷进新一轮的 `payload`。handler 从
+`ctx.resume_from` 读（`payload["_resume"]`）。
+
+`system.reindex` 按资源 id 断点（`after_id`）。`occurrence_window` /
+`cleanup` / `system.restart` 标了 `resumable=False`，被打断也是整趟重来。
+
+`runtime` 每次访问都重新取 `RuntimeSettings` 快照，长任务能看到配置变更，
+不要在 handler 入口闭包一份。
+
+## 8. 取消
+
+`meridian jobs cancel ID` 的 ID 是**队列项** id。
+
+- `pending`：立即标 `cancelled`，不会被领取。
+- `running`：只打 `cancel_requested_at`。handler 必须在 checkpoint 处
+  `await ctx.should_cancel()`；为真则退出，worker 把 run 与队列项都标
+  `cancelled`。不在 checkpoint 合作的长任务，取消要等到它自己结束或被收割。
+- 已是终态：原样返回。
+
+## 9. 重启
+
+`meridian restart` **入队** `system.restart`（`dedupe_key=system.restart`），
+不在 CLI 进程里杀服务。
+
+handler 必须先把本次 run 标 `succeeded` 并 **commit**，再按启动期
+`RESTART_STRATEGY` 动作：
+
+| 策略 | 行为 |
+|---|---|
+| `exit`（默认） | 对本进程 SIGTERM，让 uvicorn lifespan 跑完（停 worker / 调度器、dispose 引擎） |
+| `touch` | 碰包目录下 `.reload`，给 `meridian serve --reload` 用；只读镜像写不进去 |
+| `disabled` | 只打日志，不发信号 |
+
+compose 用 `restart: unless-stopped` 拉起新进程。应用**不**挂 `docker.sock`，
+也不 `os._exit`。详见 [ADR 0007](adr/0007-hot-reload-and-restart.md)。
+
+`exit` 且当前不像受托管进程时，CLI 会警告：入队后服务端 SIGTERM，可能无人拉起。
+
+Phase 9 的管理页重启按钮走同一条任务（HTTP 入队，不是再发明一套）。
+
+## 10. CLI
+
+```text
+uv run meridian jobs list [--state STATE] [--job NAME]
+uv run meridian jobs runs [--job NAME] [--limit N]
+uv run meridian jobs show ID
+uv run meridian jobs run NAME [--payload JSON] [--dedupe-key KEY]
+uv run meridian jobs cancel ID
+uv run meridian jobs retry ID
+uv run meridian status
+uv run meridian restart
+```
+
+- `list`：队列项（新的在前），不是描述符目录
+- `runs`：`job_runs` 历史
+- `show`：先当 run id；没有再当队列项 id
+- `run`：入队，打印 `queue_id`；默认 `dedupe_key=manual:<name>`
+- `cancel` / `retry`：队列项 id。`retry` 把 `failed` / `cancelled` / `done`
+  重置为 `pending`；仍在 pending/running 则报错
+- `status`：版本、`base_url`、数据库、`pending_restart`、`restart_strategy`、
+  是否像受托管、调度器进程旗标、队列 pending/running 深度
+- `restart`：入队 `system.restart`
+
+`meridian reindex` 保持同步，不经队列。
+
+## 11. HTTP 与探针
+
+`GET /api/v1/admin/jobs` 是 Phase 9，现在不要发明 REST 任务路由。
+
+`GET /ready` 数据库可达时 200，JSON 含：
+
+```json
+{
+  "status": "ok",
+  "database": "ok",
+  "base_url": "http://localhost:8000",
+  "pending_restart": [],
+  "restart_strategy": "exit"
+}
+```
+
+`pending_restart` 是当前进程与库不一致的 `restart_required` 键列表
+（没有则为空列表）。改了 `db.pool_size` 这类键之后会出现，直到优雅重启后
+新进程按新指纹建引擎。`/health` 仍只表示进程活着，不含这些字段。

@@ -17,6 +17,7 @@ from meridian.formats.ical.timemodel import TimePoint, TimeType, classify_prop, 
 _UNTIL_RE = re.compile(r"(?:^|;)UNTIL=([^;]+)", re.IGNORECASE)
 _COUNT_RE = re.compile(r"(?:^|;)COUNT=(\d+)", re.IGNORECASE)
 # recurrence_until 用字符串解析 UNTIL/COUNT，避免为索引入界去展开上万次。
+# 与描述符 ``occurrence.max_per_resource`` 默认值相同；调用方应传入 snapshot 值。
 _UNTIL_EXPAND_CAP = 10_000
 
 
@@ -35,6 +36,7 @@ def expand(
     window_start: datetime,
     window_end: datetime,
     default_tzid: str,
+    # 与描述符 ``occurrence.max_per_resource`` 默认值相同；调用方应传入 snapshot 值。
     max_instances: int = 10_000,
 ) -> list[Occurrence]:
     duration = parsed.span.end.utc - parsed.span.start.utc

@@ -23,12 +23,30 @@ from meridian.core.config import Settings
 AFTER_COMMIT_KEY = "meridian_after_commit"
 
 
-def create_engine(settings: Settings) -> AsyncEngine:
+def create_engine(
+    settings: Settings,
+    *,
+    pool_size: int | None = None,
+    max_overflow: int | None = None,
+    echo: bool | None = None,
+) -> AsyncEngine:
+    """创建应用引擎。未传池参数时用描述符默认值 5 / 5 / False（CLI、尚无快照的测试）。"""
     return create_async_engine(
         settings.sqlalchemy_url,
-        pool_size=settings.db_pool_size,
-        max_overflow=settings.db_max_overflow,
-        echo=settings.db_echo,
+        pool_size=5 if pool_size is None else pool_size,
+        max_overflow=5 if max_overflow is None else max_overflow,
+        echo=False if echo is None else echo,
+        pool_pre_ping=True,
+    )
+
+
+def create_bootstrap_engine(settings: Settings) -> AsyncEngine:
+    """启动期短命引擎：只为读 ``app_settings`` 快照，不用连接池。"""
+    from sqlalchemy.pool import NullPool
+
+    return create_async_engine(
+        settings.sqlalchemy_url,
+        poolclass=NullPool,
         pool_pre_ping=True,
     )
 

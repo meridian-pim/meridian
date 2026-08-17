@@ -15,8 +15,8 @@ from lxml import etree
 from meridian.core.errors import InvalidPayloadError
 from meridian.dav.errors import RequestBodyTooLarge
 from meridian.dav.webdav.xml import parse_xml
-
-_DEFAULT_BODY_LIMIT = 10 * 1024 * 1024
+from meridian.domain.app_settings.runtime import RuntimeSettings
+from meridian.domain.app_settings.service import cached_snapshot
 
 F = TypeVar("F", bound=Callable[..., Any])
 
@@ -58,11 +58,13 @@ def dav_route(router: APIRouter, path: str, method: str, **kwargs: Any) -> Calla
 
 
 def _body_limit(request: Request) -> int:
-    try:
-        limit = int(request.app.state.settings.dav_max_resource_size)
-    except (AttributeError, TypeError, ValueError):
-        return _DEFAULT_BODY_LIMIT
-    return limit if limit > 0 else _DEFAULT_BODY_LIMIT
+    runtime = getattr(request.state, "runtime", None)
+    if not isinstance(runtime, RuntimeSettings):
+        runtime = cached_snapshot()
+    limit = runtime.dav.max_resource_size
+    if limit <= 0:
+        return RuntimeSettings.defaults().dav.max_resource_size
+    return limit
 
 
 async def read_limited_body(request: Request, max_bytes: int) -> bytes:
@@ -70,8 +72,15 @@ async def read_limited_body(request: Request, max_bytes: int) -> bytes:
 
     ``Content-Length`` is checked before streaming so a declared oversize
     request is not buffered. Chunked / missing-length bodies are still
-    capped while reading.
+    capped while reading. The bytes are cached on the request so a later
+    ``body()`` / ``stream()`` (or a second call) does not see an empty entity.
     """
+    cached = getattr(request, "_body", None)
+    if isinstance(cached, bytes):
+        if len(cached) > max_bytes:
+            raise RequestBodyTooLarge(size=len(cached), limit=max_bytes)
+        return cached
+
     declared = request.headers.get("content-length")
     if declared is not None:
         try:
@@ -91,11 +100,14 @@ async def read_limited_body(request: Request, max_bytes: int) -> bytes:
             raise RequestBodyTooLarge(size=total, limit=max_bytes)
         if chunk:
             chunks.append(chunk)
-    return b"".join(chunks)
+    body = b"".join(chunks)
+    # 缓存供后续 ``body()`` / ``stream()`` 再读（调试中间件会先读一遍）。
+    request._body = body
+    return body
 
 
 async def read_body(request: Request) -> bytes:
-    """Read the request entity, capped by ``dav_max_resource_size``."""
+    """Read the request entity, capped by ``dav.max_resource_size``."""
     return await read_limited_body(request, _body_limit(request))
 
 

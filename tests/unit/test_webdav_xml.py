@@ -11,6 +11,7 @@ from fastapi.testclient import TestClient
 from meridian.core.errors import InvalidPayloadError
 from meridian.dav.errors import RequestBodyTooLarge
 from meridian.dav.methods import dav_route, parse_xml_body, read_limited_body
+from meridian.dav.middleware import dav_logging_middleware
 from meridian.dav.webdav.depth import InfiniteDepthNotAllowed, parse_depth
 from meridian.dav.webdav.multistatus import (
     HrefResponse,
@@ -258,3 +259,59 @@ async def test_read_limited_body_rejects_invalid_content_length() -> None:
     request = _request_with_body(b"<x/>", content_length="nope")
     with pytest.raises(InvalidPayloadError):
         await read_limited_body(request, 64)
+
+
+async def test_read_limited_body_caches_so_handlers_can_reread() -> None:
+    body = b"<propfind/>"
+    request = _request_with_body(body)
+    first = await read_limited_body(request, 64)
+    second = await read_limited_body(request, 64)
+    assert first == second == body
+
+
+def _request_with_app(body: bytes, *, content_length: str | None = None) -> Request:
+    request = _request_with_body(body, content_length=content_length)
+    app = FastAPI()
+    app.state.session_factory = None
+    request.scope["app"] = app
+    return request
+
+
+async def test_dav_debug_log_caps_body_and_returns_413() -> None:
+    from dataclasses import replace
+
+    from meridian.domain.app_settings.runtime import RuntimeSettings
+    from meridian.domain.app_settings.service import prime_snapshot_cache
+
+    runtime = RuntimeSettings.defaults()
+    prime_snapshot_cache(
+        replace(runtime, dav=replace(runtime.dav, debug_log=True, max_resource_size=64))
+    )
+    request = _request_with_app(b"x" * 16, content_length="1000")
+
+    async def call_next(_request: Request) -> Response:
+        raise AssertionError("超限请求不应进入后续处理")
+
+    response = await dav_logging_middleware(request, call_next)
+    assert response.status_code == 413
+
+
+async def test_dav_debug_log_still_allows_handler_to_read_body() -> None:
+    from dataclasses import replace
+
+    from meridian.domain.app_settings.runtime import RuntimeSettings
+    from meridian.domain.app_settings.service import prime_snapshot_cache
+
+    runtime = RuntimeSettings.defaults()
+    prime_snapshot_cache(replace(runtime, dav=replace(runtime.dav, debug_log=True)))
+    body = b"<propfind/>"
+    request = _request_with_app(body)
+    captured: dict[str, bytes] = {}
+
+    async def call_next(req: Request) -> Response:
+        captured["body"] = await req.body()
+        return Response(status_code=204)
+
+    response = await dav_logging_middleware(request, call_next)
+    assert response.status_code == 204
+    assert captured["body"] == body

@@ -13,7 +13,7 @@ from meridian.core.errors import InvalidPayloadError
 from meridian.dav.carddav.address_data import parse_address_data_element, render_address_data
 from meridian.dav.carddav.query import find_matching_resources, parse_filter, parse_limit
 from meridian.dav.compat.profiles import match_profile
-from meridian.dav.deps import dav_compat_of, dav_root_of
+from meridian.dav.deps import current_runtime, dav_compat_of, dav_root_of
 from meridian.dav.errors import number_of_matches_within_limits, supported_report
 from meridian.dav.methods import parse_xml_body
 from meridian.dav.paths import collection_path, resource_path
@@ -26,6 +26,8 @@ from meridian.dav.webdav.multistatus import (
 )
 from meridian.dav.webdav.props import PropContext, ResourceKind, empty_prop, evaluate_props
 from meridian.dav.webdav.xml import NS_CARDDAV, NS_DAV, element, localname, namespace
+from meridian.domain.app_settings.runtime import RuntimeSettings
+from meridian.domain.app_settings.service import cached_snapshot
 from meridian.domain.collections.service import CollectionService
 from meridian.domain.resources.repository import ResourceRepository
 
@@ -35,6 +37,14 @@ _DEFAULT_PROPS: tuple[tuple[str, str], ...] = (
     (NS_CARDDAV, "address-data"),
 )
 _ADDRESS_DATA = (NS_CARDDAV, "address-data")
+
+
+def _runtime_of(request: Request) -> RuntimeSettings:
+    """优先用 current_user 挂到 request.state 的快照，否则读进程缓存。"""
+    runtime = getattr(request.state, "runtime", None)
+    if isinstance(runtime, RuntimeSettings):
+        return runtime
+    return cached_snapshot()
 
 
 async def report_collection(
@@ -102,7 +112,8 @@ async def handle_query(
     requested, address_data_el = requested_props(root)
     filt = parse_filter(root)
     limit = parse_limit(root)
-    matched = await find_matching_resources(session, collection.id, filt)
+    runtime = await current_runtime(session)
+    matched = await find_matching_resources(session, collection.id, filt, runtime=runtime)
     if limit is not None and len(matched) > limit:
         return number_of_matches_within_limits()
     responses = [
@@ -171,6 +182,7 @@ def resource_href_response(
     href = resource_path(path_user, slug, filename, home=_HOME, root=dav_root)
     want_data = _ADDRESS_DATA in requested
     projected = _compat_body(request, resource.raw_data) if want_data else None
+    runtime = _runtime_of(request)
     ctx = PropContext(
         kind=ResourceKind.RESOURCE,
         href=href,
@@ -180,7 +192,8 @@ def resource_href_response(
             collection, collection_path(path_user, slug, home=_HOME, root=dav_root)
         ),
         resource=resource_view(resource, include_data=want_data, address_data=projected),
-        max_resource_size=request.app.state.settings.dav_max_resource_size,
+        max_resource_size=runtime.dav.max_resource_size,
+        default_calendar_color=runtime.collections.default_calendar_color,
     )
     eval_names = [item for item in requested if item != _ADDRESS_DATA]
     propstats = evaluate_props(eval_names, ctx, mode="prop")

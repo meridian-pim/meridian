@@ -18,12 +18,14 @@ from meridian.db.models.calendar_index import CalendarOccurrence
 from meridian.db.models.collection import DavCollection
 from meridian.db.models.resource import DavResource
 from meridian.db.models.sync import CollectionChange
+from meridian.domain.app_settings.runtime import RuntimeSettings
 from meridian.domain.maintenance.service import CleanupService
 from meridian.domain.resources.service import ResourceService
 from meridian.domain.sync_journal.service import SyncJournalService
 from meridian.domain.users.service import UserService
 from meridian.jobs.tasks.occurrence_window import run_occurrence_window
 from meridian.main import create_app
+from tests.conftest import TEST_USER_TZID
 
 pytestmark = pytest.mark.integration
 
@@ -54,11 +56,11 @@ END:VCALENDAR
 
 
 async def _user_and_calendar(
-    session: AsyncSession, settings: Settings
+    session: AsyncSession, runtime: RuntimeSettings
 ) -> tuple[int, DavCollection]:
     name = f"jobs-{uuid.uuid4().hex[:12]}"
     user = await UserService().create_user(
-        session, username=name, password="pw", tzid=settings.default_tzid
+        session, username=name, password="pw", tzid=TEST_USER_TZID, runtime=runtime
     )
     calendar = await session.scalar(
         select(DavCollection).where(
@@ -81,11 +83,11 @@ def _event(uid: str, summary: str = "s") -> bytes:
 
 async def test_cleanup_raises_min_valid_seq_and_deletes_old_changes(
     db_session: AsyncSession,
-    integration_settings: Settings,
+    runtime_settings: RuntimeSettings,
     frozen_clock: FrozenClock,
 ) -> None:
-    _user_id, calendar = await _user_and_calendar(db_session, integration_settings)
-    service = ResourceService(integration_settings, clock=frozen_clock)
+    _user_id, calendar = await _user_and_calendar(db_session, runtime_settings)
+    service = ResourceService(runtime_settings, clock=frozen_clock)
     await service.put(
         db_session,
         collection_id=calendar.id,
@@ -109,6 +111,7 @@ async def test_cleanup_raises_min_valid_seq_and_deletes_old_changes(
         now=frozen_clock.now(),
         journal_days=0,
         tombstone_days=90,
+        audit_log_days=180,
     )
     assert stats.journal_deleted == 1
     assert stats.collections_raised == 1
@@ -130,11 +133,11 @@ async def test_cleanup_raises_min_valid_seq_and_deletes_old_changes(
 
 async def test_cleanup_hard_deletes_old_tombstones_and_keeps_live_rows(
     db_session: AsyncSession,
-    integration_settings: Settings,
+    runtime_settings: RuntimeSettings,
     frozen_clock: FrozenClock,
 ) -> None:
-    _user_id, calendar = await _user_and_calendar(db_session, integration_settings)
-    service = ResourceService(integration_settings, clock=frozen_clock)
+    _user_id, calendar = await _user_and_calendar(db_session, runtime_settings)
+    service = ResourceService(runtime_settings, clock=frozen_clock)
     doomed = await service.put(
         db_session,
         collection_id=calendar.id,
@@ -160,6 +163,7 @@ async def test_cleanup_hard_deletes_old_tombstones_and_keeps_live_rows(
         now=frozen_clock.now(),
         journal_days=90,
         tombstone_days=0,
+        audit_log_days=180,
     )
     assert stats.tombstones_deleted == 1
 
@@ -171,10 +175,11 @@ async def test_cleanup_hard_deletes_old_tombstones_and_keeps_live_rows(
 
 
 async def test_occurrence_window_rebuilds_recurring_put(
-    db_session: AsyncSession, integration_settings: Settings
+    db_session: AsyncSession,
+    runtime_settings: RuntimeSettings,
 ) -> None:
-    _user_id, calendar = await _user_and_calendar(db_session, integration_settings)
-    service = ResourceService(integration_settings)
+    _user_id, calendar = await _user_and_calendar(db_session, runtime_settings)
+    service = ResourceService(runtime_settings)
     created = await service.put(
         db_session,
         collection_id=calendar.id,
@@ -188,7 +193,7 @@ async def test_occurrence_window_rebuilds_recurring_put(
     )
     assert before and before >= 1
 
-    rebuilt = await run_occurrence_window(db_session, integration_settings)
+    rebuilt = await run_occurrence_window(db_session, runtime_settings)
     assert rebuilt >= 1
     after = await db_session.scalar(
         select(func.count())
@@ -206,3 +211,4 @@ def test_create_app_does_not_start_scheduler_when_disabled(
     app = create_app(integration_settings)
     with TestClient(app) as _client:
         assert getattr(app.state, "scheduler", None) is None
+        assert getattr(app.state, "job_worker", None) is None

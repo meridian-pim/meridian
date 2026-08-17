@@ -12,7 +12,7 @@ from starlette.responses import Response
 from meridian.core.errors import InvalidPayloadError
 from meridian.dav.caldav.calendar_data import parse_calendar_data_element, render_calendar_data
 from meridian.dav.caldav.query import find_matching_resources, parse_filter
-from meridian.dav.deps import dav_compat_of, dav_root_of
+from meridian.dav.deps import current_runtime, dav_compat_of, dav_root_of
 from meridian.dav.errors import supported_report
 from meridian.dav.methods import parse_xml_body
 from meridian.dav.paths import collection_path, resource_path
@@ -25,6 +25,8 @@ from meridian.dav.webdav.multistatus import (
 )
 from meridian.dav.webdav.props import PropContext, ResourceKind, empty_prop, evaluate_props
 from meridian.dav.webdav.xml import NS_CALDAV, NS_DAV, element, localname, namespace
+from meridian.domain.app_settings.runtime import RuntimeSettings
+from meridian.domain.app_settings.service import cached_snapshot
 from meridian.domain.collections.service import CollectionService
 from meridian.domain.resources.repository import ResourceRepository
 
@@ -33,6 +35,14 @@ _DEFAULT_PROPS: tuple[tuple[str, str], ...] = (
     (NS_CALDAV, "calendar-data"),
 )
 _CALENDAR_DATA = (NS_CALDAV, "calendar-data")
+
+
+def _runtime_of(request: Request) -> RuntimeSettings:
+    """优先用 current_user 挂到 request.state 的快照，否则读进程缓存。"""
+    runtime = getattr(request.state, "runtime", None)
+    if isinstance(runtime, RuntimeSettings):
+        return runtime
+    return cached_snapshot()
 
 
 async def report_collection(
@@ -88,13 +98,13 @@ async def handle_query(
     collection = await CollectionService().get_by_slug(session, user.id, "calendar", slug)
     requested, calendar_data_el = requested_props(root)
     filters = parse_filter(root)
-    default_tzid = user.default_tzid or "UTC"
-    settings = request.app.state.settings
+    runtime = await current_runtime(session)
+    default_tzid = user.default_tzid or runtime.users.default_tzid
     matched = await find_matching_resources(
         session,
         collection.id,
         filters,
-        settings=settings,
+        runtime=runtime,
         default_tzid=default_tzid,
     )
     responses = [
@@ -161,6 +171,7 @@ def resource_href_response(
     filename = str(resource.href)
     href = resource_path(path_user, slug, filename, home=home, root=dav_root)
     want_data = _CALENDAR_DATA in requested
+    runtime = _runtime_of(request)
     ctx = PropContext(
         kind=ResourceKind.RESOURCE,
         href=href,
@@ -170,13 +181,18 @@ def resource_href_response(
             collection, collection_path(path_user, slug, home=home, root=dav_root)
         ),
         resource=resource_view(resource, include_data=want_data),
-        max_resource_size=request.app.state.settings.dav_max_resource_size,
+        max_resource_size=runtime.dav.max_resource_size,
+        default_calendar_color=runtime.collections.default_calendar_color,
     )
     eval_names = [item for item in requested if item != _CALENDAR_DATA]
     propstats = evaluate_props(eval_names, ctx, mode="prop")
     if want_data:
         data_el = _calendar_data_element(
-            request, resource, calendar_data_el, user.default_tzid or "UTC"
+            request,
+            resource,
+            calendar_data_el,
+            user.default_tzid or runtime.users.default_tzid,
+            runtime,
         )
         if data_el is None:
             propstats.append(Propstat(status=404, props=[empty_prop(*_CALENDAR_DATA)]))
@@ -191,6 +207,7 @@ def _calendar_data_element(
     resource: Any,
     calendar_data_el: etree._Element | None,
     default_tzid: str,
+    runtime: RuntimeSettings,
 ) -> etree._Element | None:
     raw = resource.raw_data
     if raw is None:
@@ -203,7 +220,7 @@ def _calendar_data_element(
                 text,
                 spec,
                 default_tzid=default_tzid,
-                max_instances=request.app.state.settings.occurrence_max_per_resource,
+                max_instances=runtime.occurrence.max_per_resource,
             )
         except InvalidPayloadError:
             return element(NS_CALDAV, "calendar-data", text)

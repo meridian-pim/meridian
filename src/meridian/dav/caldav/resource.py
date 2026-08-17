@@ -12,8 +12,8 @@ from meridian.core.hashing import parse_etag_list
 from meridian.core.ids import is_valid_href
 from meridian.dav.compat.profiles import match_profile
 from meridian.dav.compat.projection import project_calendar
-from meridian.dav.deps import dav_compat_of, dav_root_of
-from meridian.dav.methods import parse_xml_body
+from meridian.dav.deps import current_runtime, dav_compat_of, dav_root_of
+from meridian.dav.methods import parse_xml_body, read_body
 from meridian.dav.paths import collection_path, resource_path
 from meridian.dav.views import collection_view, principal_view, resource_view
 from meridian.dav.webdav.depth import parse_depth
@@ -57,11 +57,12 @@ async def put_resource(
         and "text/calendar" not in content_type.lower()
     ):
         return Response(status_code=415)
-    body = await request.body()
+    body = await read_body(request)
     if not body:
         raise InvalidPayloadError("请求体为空")
     collection = await _calendar_collection(session, user, slug)
-    result = await ResourceService(request.app.state.settings).put(
+    runtime = await current_runtime(session)
+    result = await ResourceService(runtime).put(
         session,
         collection_id=collection.id,
         href=href,
@@ -77,7 +78,8 @@ async def delete_resource(
     request: Request, session: Any, user: Any, path_user: str, slug: str, href: str
 ) -> Response:
     _collection, resource = await _live_resource(session, user, slug, href)
-    await ResourceService(request.app.state.settings).delete(
+    runtime = await current_runtime(session)
+    await ResourceService(runtime).delete(
         session,
         resource_id=resource.id,
         meta=_write_meta(request, user),
@@ -93,6 +95,7 @@ async def propfind_resource(
     root = await parse_xml_body(request)
     mode, names = requested_prop_names(root)
     dav_root = dav_root_of(request)
+    runtime = await current_runtime(session)
     ctx = PropContext(
         kind=ResourceKind.RESOURCE,
         href=resource_path(path_user, slug, href, root=dav_root),
@@ -104,7 +107,8 @@ async def propfind_resource(
             include_data=True,
             calendar_data=_compat_calendar_data(request, resource.raw_data),
         ),
-        max_resource_size=request.app.state.settings.dav_max_resource_size,
+        max_resource_size=runtime.dav.max_resource_size,
+        default_calendar_color=runtime.collections.default_calendar_color,
     )
     propstats = evaluate_props(names if mode == "prop" else None, ctx, mode=mode)
     return multistatus_response([HrefResponse(href=ctx.href, propstats=propstats)])

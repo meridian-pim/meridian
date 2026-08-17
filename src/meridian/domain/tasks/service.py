@@ -22,7 +22,7 @@ class TaskService:
         start: datetime,
         end: datetime,
         *,
-        default_tzid: str = "UTC",
+        default_tzid: str,
     ) -> list[CalendarOccurrence]:
         return await self._events.list_occurrences(
             session,

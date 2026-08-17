@@ -8,9 +8,9 @@ from typing import Any
 
 from lxml import etree
 
-from meridian.core.config import Settings
 from meridian.core.errors import InvalidPayloadError
 from meridian.dav.webdav.xml import NS_CALDAV, localname, namespace
+from meridian.domain.app_settings.runtime import RuntimeSettings
 from meridian.domain.events.service import EventService
 from meridian.domain.resources.repository import ResourceRepository
 from meridian.formats.ical.parse import ParsedCalendarObject
@@ -203,7 +203,7 @@ async def find_matching_resources(
     collection_id: int,
     filters: list[CompFilter],
     *,
-    settings: Settings,
+    runtime: RuntimeSettings,
     default_tzid: str,
 ) -> list[Any]:
     live = await ResourceRepository().list_live(session, collection_id)
@@ -211,7 +211,7 @@ async def find_matching_resources(
     candidates = [row for row in live if not types or row.component_type in types]
     vevent_range = _vevent_time_range(filters)
     if vevent_range is not None and types == {"VEVENT"}:
-        occs = await EventService(settings).list_occurrences(
+        occs = await EventService(runtime).list_occurrences(
             session,
             [collection_id],
             vevent_range.start or _UNBOUNDED_START,
@@ -223,7 +223,7 @@ async def find_matching_resources(
         ids = {occ.resource_id for occ in occs}
         candidates = [row for row in candidates if row.id in ids]
     matched: list[Any] = []
-    max_instances = settings.occurrence_max_per_resource
+    max_instances = runtime.occurrence.max_per_resource
     for resource in candidates:
         try:
             parsed = parse_ical(resource.raw_data, default_tzid=default_tzid)

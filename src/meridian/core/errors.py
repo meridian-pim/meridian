@@ -100,3 +100,27 @@ class ExternalSyncError(MeridianError):
     """外部源同步失败。不应中断其它源的同步。"""
 
     code = "external_sync_failed"
+
+
+class UnknownSettingError(MeridianError):
+    code = "unknown_setting"
+
+
+class InvalidSettingError(MeridianError):
+    code = "invalid_setting"
+
+
+class UnknownJobError(MeridianError):
+    code = "unknown_job"
+
+
+class JobConflictError(MeridianError):
+    """同一 ``dedupe_key`` 已有 pending / running 项。"""
+
+    code = "job_conflict"
+
+
+class InvalidJobError(MeridianError):
+    """任务 payload 不合法。"""
+
+    code = "invalid_job"

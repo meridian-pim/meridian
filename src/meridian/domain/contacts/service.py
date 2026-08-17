@@ -146,14 +146,19 @@ class ContactService:
         return await self._repo.search(session, collection_id, query)
 
     async def match_phone_suffix(
-        self, session: AsyncSession, collection_id: int, phone: str
+        self,
+        session: AsyncSession,
+        collection_id: int,
+        phone: str,
+        *,
+        suffix_digits: int,
     ) -> list[ContactIndex]:
-        """用电话号码的后 8 位数字匹配联系人。
+        """用电话号码的后 N 位数字匹配联系人。
 
         事务边界：调用方持有 session；本方法只查询，不 flush、不 commit。
-        无额外副作用。不足 8 位数字时返回空列表。
+        无额外副作用。不足 ``suffix_digits`` 位数字时返回空列表。
         """
-        suffix = parse_phone_suffix(phone)
+        suffix = parse_phone_suffix(phone, suffix_digits=suffix_digits)
         if suffix is None:
             return []
         return await self._repo.find_by_phone_suffix(session, collection_id, suffix.digits)

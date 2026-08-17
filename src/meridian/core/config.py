@@ -1,6 +1,7 @@
 """应用配置。
 
-全部配置只从环境变量读取。除本模块外，代码中不允许出现 ``os.environ``。
+``.env`` 只留部署不变量；产品行为见 ``app_settings`` 注册表与 ``meridian config``。
+本模块字段只从环境变量读取。除本模块外，代码中不允许出现 ``os.environ``。
 新增配置项时必须同步更新 ``.env.example``。
 """
 
@@ -9,7 +10,7 @@ from __future__ import annotations
 from functools import lru_cache
 from typing import Literal
 
-from pydantic import PostgresDsn, field_validator, model_validator
+from pydantic import PostgresDsn, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -24,53 +25,18 @@ class Settings(BaseSettings):
     # --- 必填 --------------------------------------------------------------
     database_url: PostgresDsn
     app_secret: str
-    base_url: str = "http://localhost:8000"
 
-    # --- DAV ---------------------------------------------------------------
-    dav_base_url: str = ""
-    dav_max_resource_size: int = 10 * 1024 * 1024
-    dav_debug_log: bool = False
-    dav_debug_log_retention_days: int = 7
-
-    # --- MCP ---------------------------------------------------------------
-    mcp_enabled: bool = True
+    # --- MCP 启动期密钥（空 = 强制关闭路由；开关本身在注册表 mcp.enabled） --
     mcp_secret: str = ""
-    mcp_write_enabled: bool = True
 
-    # --- Web UI ------------------------------------------------------------
-    widget_frame_ancestors: str = "'self'"
+    # --- 本进程开关 --------------------------------------------------------
+    auto_migrate: bool = False
+    restart_strategy: Literal["exit", "touch", "disabled"] = "exit"
+    scheduler_enabled: bool = True  # 本进程是否允许挂调度器；与注册表 scheduler.enabled 合取
 
-    # --- 时间与重复日程 -----------------------------------------------------
-    default_tzid: str = "UTC"
-    occurrence_past_window_days: int = 365
-    occurrence_future_window_days: int = 730
-    occurrence_max_per_resource: int = 10_000
-
-    # --- 保留策略 ----------------------------------------------------------
-    sync_journal_retention_days: int = 90
-    tombstone_retention_days: int = 90
-    audit_log_retention_days: int = 180
-    version_retention_count: int = 0
-
-    # --- 后台任务 ----------------------------------------------------------
-    scheduler_enabled: bool = True
-    external_sync_default_interval: int = 3600
-    external_sync_max_failures: int = 10
-
-    # --- 安全 --------------------------------------------------------------
-    login_max_attempts: int = 10
-    login_lockout_seconds: int = 900
-    rate_limit_per_minute: int = 600
-    session_max_age: int = 30 * 24 * 3600
-    require_https: bool = False
-
-    # --- 运行时 ------------------------------------------------------------
+    # --- 启动期日志（连库前就要能打日志；热重载走 logging.*） --------------
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
     log_format: Literal["json", "console"] = "json"
-    auto_migrate: bool = False
-    db_pool_size: int = 5
-    db_max_overflow: int = 5
-    db_echo: bool = False
 
     @field_validator("app_secret")
     @classmethod
@@ -82,34 +48,20 @@ class Settings(BaseSettings):
             raise ValueError(msg)
         return value
 
-    @field_validator("base_url", "dav_base_url")
+    @field_validator("mcp_secret")
     @classmethod
-    def _strip_trailing_slash(cls, value: str) -> str:
-        return value.rstrip("/")
-
-    @model_validator(mode="after")
-    def _resolve_derived(self) -> Settings:
-        if not self.dav_base_url:
-            object.__setattr__(self, "dav_base_url", self.base_url)
-        # MCP 没有令牌就等于没有鉴权，此时必须整体关闭而不是裸奔。
-        if self.mcp_enabled:
-            secret = self.mcp_secret.strip()
-            if not secret:
-                # MCP 没有令牌就等于没有鉴权，此时必须整体关闭而不是裸奔。
-                object.__setattr__(self, "mcp_enabled", False)
-                object.__setattr__(self, "mcp_secret", "")
-            elif len(secret) < 32:
-                msg = (
-                    "MCP_SECRET 必须至少 32 个字符，用 `openssl rand -hex 32` 生成；留空则关闭 MCP"
-                )
-                raise ValueError(msg)
-            else:
-                object.__setattr__(self, "mcp_secret", secret)
-        # tombstone 比同步日志留得短，会出现"客户端还在问、日志已经没了"的空档。
-        if self.tombstone_retention_days < self.sync_journal_retention_days:
-            msg = "TOMBSTONE_RETENTION_DAYS 不得小于 SYNC_JOURNAL_RETENTION_DAYS"
+    def _mcp_secret_strength(cls, value: str) -> str:
+        secret = value.strip()
+        if not secret:
+            return ""
+        if len(secret) < 32:
+            msg = "MCP_SECRET 必须至少 32 个字符，用 `openssl rand -hex 32` 生成；留空则关闭 MCP"
             raise ValueError(msg)
-        return self
+        return secret
+
+    def mcp_secret_configured(self) -> bool:
+        """非空 MCP_SECRET 才视为已配置；空密钥必须关掉 MCP。"""
+        return bool(self.mcp_secret.strip())
 
     @property
     def sqlalchemy_url(self) -> str:

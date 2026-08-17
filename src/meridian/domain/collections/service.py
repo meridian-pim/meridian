@@ -11,7 +11,6 @@ from typing import TYPE_CHECKING
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from meridian.core.clock import get_clock
-from meridian.core.config import Settings
 from meridian.core.errors import (
     ConflictError,
     InvalidPayloadError,
@@ -21,13 +20,11 @@ from meridian.core.errors import (
 from meridian.core.ids import is_valid_slug, slugify
 from meridian.db.models.collection import DavCollection
 from meridian.db.types import CollectionType, SourceType
+from meridian.domain.app_settings.runtime import RuntimeSettings
 from meridian.domain.collections.repository import CollectionRepository
 
 if TYPE_CHECKING:
     from meridian.domain.resources.schemas import WriteMeta
-
-DEFAULT_CALENDAR_SLUG = "calendar"
-DEFAULT_CONTACTS_SLUG = "contacts"
 
 _COLOR_RE = re.compile(r"^#[0-9A-Fa-f]{6}$")
 
@@ -76,10 +73,12 @@ class CollectionService:
             )
 
     async def ensure_defaults(
-        self, session: AsyncSession, user_id: int
+        self, session: AsyncSession, user_id: int, runtime: RuntimeSettings
     ) -> tuple[DavCollection, DavCollection]:
+        calendar_slug = runtime.collections.default_calendar_slug
+        contacts_slug = runtime.collections.default_contacts_slug
         calendar = await self._repo.get_by_slug(
-            session, user_id, CollectionType.CALENDAR, DEFAULT_CALENDAR_SLUG
+            session, user_id, CollectionType.CALENDAR, calendar_slug
         )
         if calendar is None:
             calendar = await self._repo.add(
@@ -87,15 +86,15 @@ class CollectionService:
                 DavCollection(
                     user_id=user_id,
                     type=CollectionType.CALENDAR,
-                    slug=DEFAULT_CALENDAR_SLUG,
-                    name="Calendar",
+                    slug=calendar_slug,
+                    name=runtime.collections.default_calendar_name,
                     source_type=SourceType.LOCAL,
                     supported_components=["VEVENT", "VTODO"],
                     display_order=0,
                 ),
             )
         contacts = await self._repo.get_by_slug(
-            session, user_id, CollectionType.ADDRESSBOOK, DEFAULT_CONTACTS_SLUG
+            session, user_id, CollectionType.ADDRESSBOOK, contacts_slug
         )
         if contacts is None:
             contacts = await self._repo.add(
@@ -103,8 +102,8 @@ class CollectionService:
                 DavCollection(
                     user_id=user_id,
                     type=CollectionType.ADDRESSBOOK,
-                    slug=DEFAULT_CONTACTS_SLUG,
-                    name="Contacts",
+                    slug=contacts_slug,
+                    name=runtime.collections.default_contacts_name,
                     source_type=SourceType.LOCAL,
                     supported_components=["VCARD"],
                     display_order=1,
@@ -263,7 +262,7 @@ class CollectionService:
         session: AsyncSession,
         collection_id: int,
         *,
-        settings: Settings,
+        runtime: RuntimeSettings,
         meta: WriteMeta | None = None,
     ) -> DavCollection:
         """软删除集合及其存活资源。
@@ -280,7 +279,7 @@ class CollectionService:
         self.assert_writable(collection)
 
         live = await ResourceRepository().list_live(session, collection_id)
-        resource_service = ResourceService(settings)
+        resource_service = ResourceService(runtime)
         for resource in live:
             await resource_service.delete(session, resource_id=resource.id, meta=meta)
 

@@ -33,7 +33,6 @@ from meridian.dav.webdav.xml import (
 )
 from meridian.domain.sync_journal.service import SyncJournalService
 
-_DEFAULT_CALENDAR_COLOR = "#3178C6"
 _FULL_PRIVILEGES: tuple[str, ...] = (
     "read",
     "write",
@@ -97,7 +96,8 @@ class PropContext:
     dav_root: str = "/dav"  # no trailing slash
     collection: CollectionView | None = None
     resource: ResourceView | None = None
-    max_resource_size: int = 10 * 1024 * 1024
+    max_resource_size: int = 10 * 1024 * 1024  # 与 dav.max_resource_size 描述符默认值相同
+    default_calendar_color: str = "#3178C6"  # 对应 collections.default_calendar_color
     extra_collections: list[CollectionView] | None = None
 
 
@@ -473,7 +473,7 @@ def _get_calendar_color(ctx: PropContext) -> etree._Element | None:
     coll = _calendar_collection(ctx)
     if coll is None:
         return None
-    color = coll.color if coll.color is not None else _DEFAULT_CALENDAR_COLOR
+    color = coll.color if coll.color is not None else ctx.default_calendar_color
     return element(NS_ICAL, "calendar-color", color)
 
 
