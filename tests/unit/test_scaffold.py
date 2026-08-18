@@ -55,25 +55,12 @@ def test_app_secret_must_be_strong() -> None:
         )
 
 
-def test_mcp_disables_itself_without_a_secret() -> None:
-    settings = Settings(
-        database_url="postgresql+asyncpg://u:p@localhost/db",
-        app_secret="0" * 64,
-        mcp_secret="",
-    )
-    assert settings.mcp_secret_configured() is False
+def test_mcp_follows_registry_enabled_flag() -> None:
     runtime = RuntimeSettings.defaults()
     assert runtime.mcp.enabled is True
-    assert effective_mcp_enabled(settings, runtime) is False
-
-
-def test_mcp_secret_must_be_strong_when_enabled() -> None:
-    with pytest.raises(ValueError, match="MCP_SECRET"):
-        Settings(
-            database_url="postgresql+asyncpg://u:p@localhost/db",
-            app_secret="0" * 64,
-            mcp_secret="abc",
-        )
+    assert effective_mcp_enabled(runtime) is True
+    disabled = replace(runtime, mcp=replace(runtime.mcp, enabled=False))
+    assert effective_mcp_enabled(disabled) is False
 
 
 def test_etag_is_strong_and_derived_from_content() -> None:

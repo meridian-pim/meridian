@@ -26,9 +26,6 @@ class Settings(BaseSettings):
     database_url: PostgresDsn
     app_secret: str
 
-    # --- MCP 启动期密钥（空 = 强制关闭路由；开关本身在注册表 mcp.enabled） --
-    mcp_secret: str = ""
-
     # --- 本进程开关 --------------------------------------------------------
     auto_migrate: bool = False
     restart_strategy: Literal["exit", "touch", "disabled"] = "exit"
@@ -47,21 +44,6 @@ class Settings(BaseSettings):
             msg = "APP_SECRET 必须至少 32 个字符，用 `openssl rand -hex 32` 生成"
             raise ValueError(msg)
         return value
-
-    @field_validator("mcp_secret")
-    @classmethod
-    def _mcp_secret_strength(cls, value: str) -> str:
-        secret = value.strip()
-        if not secret:
-            return ""
-        if len(secret) < 32:
-            msg = "MCP_SECRET 必须至少 32 个字符，用 `openssl rand -hex 32` 生成；留空则关闭 MCP"
-            raise ValueError(msg)
-        return secret
-
-    def mcp_secret_configured(self) -> bool:
-        """非空 MCP_SECRET 才视为已配置；空密钥必须关掉 MCP。"""
-        return bool(self.mcp_secret.strip())
 
     @property
     def sqlalchemy_url(self) -> str:

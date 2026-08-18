@@ -37,4 +37,5 @@
 | [0004](0004-two-tier-settings.md) | 功能性配置进数据库注册表 | 被 0007 补充 |
 | [0005](0005-highlights-yearly-events.md) | Highlights 逐年物化，取代一条 YEARLY RRULE | 已采纳 |
 | [0006](0006-jobs-platform.md) | 统一任务平台：PostgreSQL 队列 + 进程内 worker | 已采纳 |
-| [0007](0007-hot-reload-and-restart.md) | 热重载优先，少数键重启生效 | 已采纳 |
+| [0007](0007-hot-reload-and-restart.md) | 热重载优先，少数键重启生效 | 被 0008 补充 |
+| [0008](0008-mcp-token-auth.md) | MCP 用哈希 token 表鉴权，删除 MCP_SECRET | 已采纳 |
