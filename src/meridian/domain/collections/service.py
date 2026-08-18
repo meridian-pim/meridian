@@ -58,6 +58,15 @@ class CollectionService:
             raise NotFoundError("集合不存在", collection_id=collection_id)
         return collection
 
+    async def get_owned(
+        self, session: AsyncSession, user_id: int, collection_id: int
+    ) -> DavCollection:
+        """按 id 读取当前用户的集合。跨用户返回 not_found。只查询。"""
+        collection = await self.get(session, collection_id)
+        if collection.user_id != user_id:
+            raise NotFoundError("集合不存在", collection_id=collection_id)
+        return collection
+
     async def get_for_update(self, session: AsyncSession, collection_id: int) -> DavCollection:
         collection = await self._repo.get_for_update(session, collection_id)
         if collection is None or collection.deleted_at is not None:

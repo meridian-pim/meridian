@@ -1,0 +1,78 @@
+"""导入导出 REST。"""
+
+from __future__ import annotations
+
+from fastapi import APIRouter, File, Form, Request, UploadFile
+from fastapi.responses import Response
+
+from meridian.api.deps import ApiSession, ApiUser, rest_write_meta
+from meridian.core.errors import InvalidPayloadError
+from meridian.domain.app_settings.runtime import RuntimeSettings
+from meridian.domain.imex.service import ImportExportService
+
+router = APIRouter(tags=["import-export"])
+
+
+@router.post("/import", summary="导入 .ics / .vcf")
+async def import_file(
+    request: Request,
+    session: ApiSession,
+    user: ApiUser,
+    collection_id: int = Form(...),
+    on_conflict: str = Form("skip"),
+    file: UploadFile = File(...),
+) -> dict[str, object]:
+    raw = await file.read()
+    if not raw:
+        raise InvalidPayloadError("空文件")
+    filename = file.filename or "upload.ics"
+    runtime: RuntimeSettings = request.state.runtime
+    stats = await ImportExportService(runtime).import_bytes(
+        session,
+        user.id,
+        collection_id=collection_id,
+        payload=raw,
+        filename=filename,
+        on_conflict=on_conflict,
+        meta=rest_write_meta(request, user, source="import"),
+    )
+    return {
+        "created": stats.created,
+        "skipped": stats.skipped,
+        "overwritten": stats.overwritten,
+        "duplicated": stats.duplicated,
+        "failed": stats.failed,
+        "errors": list(stats.errors),
+    }
+
+
+@router.get("/export/calendars/{collection_id}", summary="导出日历为 ICS")
+async def export_calendar(
+    collection_id: int,
+    request: Request,
+    session: ApiSession,
+    user: ApiUser,
+) -> Response:
+    runtime: RuntimeSettings = request.state.runtime
+    payload = await ImportExportService(runtime).export_calendar(session, user.id, collection_id)
+    return Response(
+        content=payload,
+        media_type="text/calendar",
+        headers={"Content-Disposition": f'attachment; filename="calendar-{collection_id}.ics"'},
+    )
+
+
+@router.get("/export/addressbooks/{collection_id}", summary="导出通讯录为 VCF")
+async def export_addressbook(
+    collection_id: int,
+    request: Request,
+    session: ApiSession,
+    user: ApiUser,
+) -> Response:
+    runtime: RuntimeSettings = request.state.runtime
+    payload = await ImportExportService(runtime).export_addressbook(session, user.id, collection_id)
+    return Response(
+        content=payload,
+        media_type="text/vcard",
+        headers={"Content-Disposition": f'attachment; filename="contacts-{collection_id}.vcf"'},
+    )

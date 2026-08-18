@@ -1,0 +1,95 @@
+"""签名会话 cookie。
+
+REST 用 itsdangerous 签发 ``meridian_session``（HttpOnly / SameSite=Lax）。
+与 DAV Basic、MCP Bearer 互不复用。
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
+from starlette.requests import Request
+from starlette.responses import Response
+
+SESSION_COOKIE = "meridian_session"
+CSRF_COOKIE = "meridian_csrf"
+CSRF_HEADER = "X-CSRF-Token"
+_SALT = "meridian-session"
+
+
+def _serializer(secret: str) -> URLSafeTimedSerializer:
+    return URLSafeTimedSerializer(secret, salt=_SALT)
+
+
+def dump_session(secret: str, user_id: int, *, session_epoch: int = 0) -> str:
+    return _serializer(secret).dumps({"uid": user_id, "sv": session_epoch})
+
+
+def load_session(secret: str, token: str, *, max_age: int) -> tuple[int, int] | None:
+    try:
+        payload: Any = _serializer(secret).loads(token, max_age=max_age)
+    except (BadSignature, SignatureExpired, TypeError, ValueError):
+        return None
+    if not isinstance(payload, dict):
+        return None
+    user_id = payload.get("uid")
+    if not isinstance(user_id, int) or user_id <= 0:
+        return None
+    epoch = payload.get("sv", 0)
+    if not isinstance(epoch, int) or isinstance(epoch, bool) or epoch < 0:
+        return None
+    return user_id, epoch
+
+
+def cookie_secure(request: Request, *, require_https: bool) -> bool:
+    return require_https or request.url.scheme == "https"
+
+
+def set_session_cookie(
+    response: Response,
+    request: Request,
+    token: str,
+    *,
+    max_age: int,
+    require_https: bool,
+) -> None:
+    response.set_cookie(
+        SESSION_COOKIE,
+        token,
+        max_age=max_age,
+        httponly=True,
+        secure=cookie_secure(request, require_https=require_https),
+        samesite="lax",
+        path="/",
+    )
+
+
+def set_csrf_cookie(
+    response: Response,
+    request: Request,
+    token: str,
+    *,
+    max_age: int,
+    require_https: bool,
+) -> None:
+    response.set_cookie(
+        CSRF_COOKIE,
+        token,
+        max_age=max_age,
+        httponly=False,
+        secure=cookie_secure(request, require_https=require_https),
+        samesite="lax",
+        path="/",
+    )
+
+
+def clear_auth_cookies(
+    response: Response,
+    request: Request,
+    *,
+    require_https: bool,
+) -> None:
+    secure = cookie_secure(request, require_https=require_https)
+    response.delete_cookie(SESSION_COOKIE, path="/", secure=secure, httponly=True, samesite="lax")
+    response.delete_cookie(CSRF_COOKIE, path="/", secure=secure, httponly=False, samesite="lax")

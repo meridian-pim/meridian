@@ -44,6 +44,9 @@ class User(TimestampMixin, SoftDeleteMixin, Base):
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("true"))
     default_tzid: Mapped[str] = mapped_column(Text, nullable=False, server_default=text("'UTC'"))
     week_start: Mapped[int] = mapped_column(SmallInteger, nullable=False, server_default=text("1"))
+    session_epoch: Mapped[int] = mapped_column(
+        SmallInteger, nullable=False, server_default=text("0")
+    )
 
     dav_credentials: Mapped[list[DavCredential]] = relationship(back_populates="user")
     collections: Mapped[list[DavCollection]] = relationship(back_populates="user")

@@ -1,0 +1,214 @@
+"""搜索 DTO、权重与查询归一化（无 ORM）。"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from datetime import datetime
+
+from meridian.core.errors import InvalidPayloadError
+from meridian.db.types import SourceType
+from meridian.domain.contacts.schemas import parse_phone_suffix
+from meridian.domain.tags.schemas import normalize_tag_name
+
+KIND_EVENT = "event"
+KIND_TASK = "task"
+KIND_CONTACT = "contact"
+SEARCH_KINDS = frozenset({KIND_EVENT, KIND_TASK, KIND_CONTACT})
+
+# score = w_fts * ts_rank(search_vector, query)
+#       + w_trgm * greatest(trgm_similarity, 0)
+#       + w_recency * recency
+#       + w_type * type_weight
+W_FTS = 1.0
+W_TRGM = 0.8
+W_RECENCY = 0.3
+W_TYPE = 0.1
+TYPE_WEIGHT: dict[str, float] = {
+    KIND_EVENT: 1.0,
+    KIND_TASK: 0.9,
+    KIND_CONTACT: 0.8,
+}
+RECENCY_HALFLIFE_DAYS = 30.0
+CONTACT_RECENCY = 0.5
+UNDATED_RECENCY = 0.5
+
+_SOURCE_VALUES = frozenset(item.value for item in SourceType)
+
+
+@dataclass(frozen=True, slots=True)
+class SearchHit:
+    kind: str
+    resource_id: int
+    collection_id: int
+    uid: str | None
+    summary: str | None
+    snippet: str | None
+    score: float
+    instance_start: datetime | None
+    extra: dict[str, object] = field(default_factory=dict)
+
+
+@dataclass(frozen=True, slots=True)
+class SearchResult:
+    events: list[SearchHit]
+    tasks: list[SearchHit]
+    contacts: list[SearchHit]
+    next_cursor: dict[str, object] | None
+    items: list[SearchHit] = field(default_factory=list)
+
+    def by_kind(self) -> dict[str, list[SearchHit]]:
+        return {KIND_EVENT: self.events, KIND_TASK: self.tasks, KIND_CONTACT: self.contacts}
+
+
+@dataclass(frozen=True, slots=True)
+class SearchQuery:
+    user_id: int
+    query: str | None
+    kinds: frozenset[str]
+    start: datetime | None
+    end: datetime | None
+    calendars: tuple[int, ...] | None
+    addressbooks: tuple[int, ...] | None
+    tags_any: tuple[str, ...]
+    tags_all: tuple[str, ...]
+    tags_not: tuple[str, ...]
+    status: str | None
+    priority: int | None
+    source: str | None
+    limit: int
+    cursor_score: float | None
+    cursor_id: int | None
+    now: datetime
+    phone_suffix: str | None
+
+    @property
+    def has_time_range(self) -> bool:
+        return self.start is not None or self.end is not None
+
+    @property
+    def has_keyword(self) -> bool:
+        return self.query is not None
+
+
+def like_contains(value: str) -> str:
+    escaped = value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+    return f"%{escaped}%"
+
+
+def resolve_kinds(kinds: set[str] | None) -> frozenset[str]:
+    if kinds is None or len(kinds) == 0:
+        return SEARCH_KINDS
+    unknown = kinds - SEARCH_KINDS
+    if unknown:
+        raise InvalidPayloadError("非法 kinds", kinds=sorted(unknown))
+    return frozenset(kinds)
+
+
+def parse_search_cursor(cursor: dict[str, object] | None) -> tuple[float, int] | None:
+    if cursor is None:
+        return None
+    score = cursor.get("score")
+    resource_id = cursor.get("resource_id")
+    if isinstance(score, bool) or not isinstance(score, (int, float)):
+        raise InvalidPayloadError("非法 cursor")
+    if isinstance(resource_id, bool) or not isinstance(resource_id, int):
+        raise InvalidPayloadError("非法 cursor")
+    return float(score), resource_id
+
+
+def cursor_payload(hit: SearchHit) -> dict[str, object]:
+    return {"score": hit.score, "resource_id": hit.resource_id}
+
+
+def normalize_query_text(query: str | None) -> str | None:
+    if query is None:
+        return None
+    stripped = query.strip()
+    return stripped or None
+
+
+def normalize_tag_names(names: list[str] | None) -> tuple[str, ...]:
+    if not names:
+        return ()
+    seen: list[str] = []
+    for raw in names:
+        name = normalize_tag_name(raw)
+        if not name or name in seen:
+            continue
+        seen.append(name)
+    return tuple(seen)
+
+
+def phone_suffix_from_query(query: str | None, *, suffix_digits: int) -> str | None:
+    if query is None:
+        return None
+    parsed = parse_phone_suffix(query, suffix_digits=suffix_digits)
+    if parsed is None:
+        return None
+    return parsed.digits
+
+
+def _aware(name: str, value: datetime | None) -> datetime | None:
+    if value is None:
+        return None
+    if value.tzinfo is None:
+        raise InvalidPayloadError(f"{name} 必须是 aware datetime", field=name)
+    return value
+
+
+def build_search_query(
+    *,
+    user_id: int,
+    query: str | None,
+    kinds: set[str] | None,
+    start: datetime | None,
+    end: datetime | None,
+    calendars: list[int] | None,
+    addressbooks: list[int] | None,
+    tags_any: list[str] | None,
+    tags_all: list[str] | None,
+    tags_not: list[str] | None,
+    status: str | None,
+    priority: int | None,
+    source: str | None,
+    limit: int,
+    cursor: dict[str, object] | None,
+    now: datetime,
+    phone_suffix_digits: int,
+) -> SearchQuery:
+    if limit < 1:
+        raise InvalidPayloadError("limit 必须为正整数", limit=limit)
+    start_at = _aware("start", start)
+    end_at = _aware("end", end)
+    if start_at is not None and end_at is not None and start_at >= end_at:
+        raise InvalidPayloadError("start 必须早于 end")
+    source_value = source.strip() if source is not None else None
+    if source_value == "":
+        source_value = None
+    if source_value is not None and source_value not in _SOURCE_VALUES:
+        raise InvalidPayloadError("非法 source", source=source)
+    text = normalize_query_text(query)
+    parsed_cursor = parse_search_cursor(cursor)
+    status_value = status.strip() if status is not None else None
+    if status_value == "":
+        status_value = None
+    return SearchQuery(
+        user_id=user_id,
+        query=text,
+        kinds=resolve_kinds(kinds),
+        start=start_at,
+        end=end_at,
+        calendars=tuple(calendars) if calendars is not None else None,
+        addressbooks=tuple(addressbooks) if addressbooks is not None else None,
+        tags_any=normalize_tag_names(tags_any),
+        tags_all=normalize_tag_names(tags_all),
+        tags_not=normalize_tag_names(tags_not),
+        status=status_value,
+        priority=priority,
+        source=source_value,
+        limit=limit,
+        cursor_score=None if parsed_cursor is None else parsed_cursor[0],
+        cursor_id=None if parsed_cursor is None else parsed_cursor[1],
+        now=now,
+        phone_suffix=phone_suffix_from_query(text, suffix_digits=phone_suffix_digits),
+    )

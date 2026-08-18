@@ -6,6 +6,8 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from meridian.core.errors import NotFoundError
+from meridian.db.models.collection import DavCollection
+from meridian.db.models.resource import DavResource
 from meridian.db.models.version import ResourceVersion
 
 
@@ -58,6 +60,17 @@ class HistoryService:
         )
         return list((await session.scalars(stmt)).all())
 
+    async def list_for_user(
+        self, session: AsyncSession, user_id: int, resource_id: int
+    ) -> list[ResourceVersion]:
+        """当前用户拥有的资源的版本列表。跨用户返回 not_found，避免泄露存在性。
+
+        事务边界：调用方持有 session；只查询，不 flush。
+        通过 dav_resources ⋈ dav_collections.user_id 校验归属（含已软删资源）。
+        """
+        await self._assert_owned(session, user_id, resource_id)
+        return await self.list_versions(session, resource_id)
+
     async def get_version(
         self, session: AsyncSession, resource_id: int, version_no: int
     ) -> ResourceVersion:
@@ -84,3 +97,13 @@ class HistoryService:
         if version is None or version.raw_data is None:
             raise NotFoundError("没有可恢复的内容", resource_id=resource_id)
         return version
+
+    async def _assert_owned(self, session: AsyncSession, user_id: int, resource_id: int) -> None:
+        stmt = (
+            select(DavResource.id)
+            .join(DavCollection, DavCollection.id == DavResource.collection_id)
+            .where(DavResource.id == resource_id, DavCollection.user_id == user_id)
+        )
+        found = await session.scalar(stmt)
+        if found is None:
+            raise NotFoundError("资源不存在", resource_id=resource_id)

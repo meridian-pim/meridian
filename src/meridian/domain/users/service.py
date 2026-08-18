@@ -97,6 +97,39 @@ class UserService:
             raise NotFoundError("用户不存在", username=username)
         return user
 
+    async def authenticate_password(
+        self, session: AsyncSession, *, username: str, password: str
+    ) -> User | None:
+        """用登录密码校验用户（REST 会话，不是 DAV 应用密码）。
+
+        按用户名大小写不敏感加载用户；不存在、已停用、已软删除或密码不匹配时
+        返回 None，不区分失败原因。不提交事务。
+        """
+        try:
+            user = await self.get_by_username_ci(session, username)
+        except NotFoundError:
+            return None
+        if await asyncio.to_thread(verify_password, password, user.password_hash):
+            return user
+        return None
+
+    async def get_active(self, session: AsyncSession, user_id: int) -> User:
+        """按 id 加载存活且启用的用户。不存在或已停用时抛 NotFoundError。"""
+        stmt = select(User).where(
+            User.id == user_id,
+            User.deleted_at.is_(None),
+            User.is_active.is_(True),
+        )
+        user = await session.scalar(stmt)
+        if user is None:
+            raise NotFoundError("用户不存在", user_id=user_id)
+        return user
+
+    async def bump_session_epoch(self, session: AsyncSession, user: User) -> None:
+        """递增 REST 会话世代，使已签发的会话 cookie 全部失效。只 flush。"""
+        user.session_epoch = int(user.session_epoch) + 1
+        await session.flush()
+
     async def authenticate_dav(
         self, session: AsyncSession, *, username: str, password: str
     ) -> tuple[User, DavCredential] | None:

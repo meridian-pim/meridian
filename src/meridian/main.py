@@ -116,7 +116,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     app = FastAPI(
         title="Meridian",
-        description="自托管 CalDAV / CardDAV 个人信息管理服务器",
+        description=(
+            "自托管 CalDAV / CardDAV 个人信息管理服务器。"
+            " REST 错误体统一为"
+            ' `{"error": {"code", "message", "detail"}}`。'
+        ),
         version=__version__,
         lifespan=lifespan,
         docs_url="/api/docs",
@@ -130,6 +134,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     _register_exception_handlers(app)
     _register_system_routes(app, settings)
     app.include_router(dav_router)
+    from meridian.api.v1 import api_v1_router
+
+    app.include_router(api_v1_router)
 
     return app
 
@@ -164,6 +171,15 @@ def _register_middleware(app: FastAPI) -> None:
         if _is_dav_path(request.url.path):
             return await dav_logging_middleware(request, call_next)
         return await call_next(request)
+
+    @app.middleware("http")
+    async def rest_rate_limit(
+        request: Request,
+        call_next: Callable[[Request], Awaitable[Response]],
+    ) -> Response:
+        from meridian.api.middleware import rest_rate_limit_middleware
+
+        return await rest_rate_limit_middleware(request, call_next)
 
     @app.middleware("http")
     async def request_context(

@@ -65,6 +65,15 @@ class VCard:
         want = name.upper()
         self.props = [prop for prop in self.props if prop.name != want]
 
+    def replace_photo(self, value: str, params: tuple[tuple[str, str], ...] = ()) -> None:
+        """替换任意 PHOTO（含带 group 的），不碰其它属性。"""
+        replacement = VCardProp(None, "PHOTO", params, value)
+        for index, prop in enumerate(self.props):
+            if prop.name == "PHOTO":
+                self.props[index] = replacement
+                return
+        self.props.append(replacement)
+
 
 def unescape(value: str) -> str:
     out: list[str] = []
@@ -81,7 +90,14 @@ def unescape(value: str) -> str:
 
 
 def escape(value: str) -> str:
-    return value.replace("\\", "\\\\").replace(";", "\\;").replace(",", "\\,").replace("\n", "\\n")
+    return (
+        value.replace("\\", "\\\\")
+        .replace(";", "\\;")
+        .replace(",", "\\,")
+        .replace("\r\n", "\\n")
+        .replace("\n", "\\n")
+        .replace("\r", "\\n")
+    )
 
 
 def split_semicolons(value: str) -> list[str]:

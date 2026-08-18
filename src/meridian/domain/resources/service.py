@@ -157,6 +157,53 @@ class ResourceService:
         user = self._user_cache[user_id]
         return user.default_tzid if user else self._runtime.users.default_tzid
 
+    async def get_owned(
+        self,
+        session: AsyncSession,
+        user_id: int,
+        resource_id: int,
+        *,
+        include_deleted: bool = False,
+    ) -> DavResource:
+        """按 id 读取当前用户拥有的资源。跨用户时返回 not_found，避免泄露存在性。
+
+        事务边界：调用方持有 session；只查询，不 flush。
+        """
+        resource = await self._repo.get(session, resource_id)
+        if resource is None:
+            raise NotFoundError("资源不存在", resource_id=resource_id)
+        if not include_deleted and resource.deleted_at is not None:
+            raise NotFoundError("资源不存在", resource_id=resource_id)
+        collection = await self.collections.get(session, resource.collection_id)
+        if collection.user_id != user_id:
+            raise NotFoundError("资源不存在", resource_id=resource_id)
+        return resource
+
+    async def get_owned_by_uid(
+        self,
+        session: AsyncSession,
+        user_id: int,
+        uid: str,
+        *,
+        include_deleted: bool = False,
+    ) -> DavResource:
+        """按 UID 读取当前用户拥有的资源。多集合命中同一 UID 时 ConflictError。
+
+        事务边界：调用方持有 session；只查询，不 flush。
+        """
+        matches = await self._repo.get_live_by_uid_for_user(
+            session, user_id, uid, include_deleted=include_deleted
+        )
+        if not matches:
+            raise NotFoundError("资源不存在", uid=uid)
+        if len(matches) > 1:
+            raise ConflictError(
+                "多个集合含有相同 UID，请改用数字 id",
+                uid=uid,
+                resource_ids=[row.id for row in matches],
+            )
+        return matches[0]
+
     async def put(
         self,
         session: AsyncSession,
