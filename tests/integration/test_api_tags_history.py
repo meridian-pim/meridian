@@ -25,10 +25,12 @@ EVENT_REF = quote(f"uid:{EVENT_UID}", safe="")
 
 def _calendar_id(client: TestClient) -> int:
     calendars = client.get("/api/v1/calendars").json()["items"]
-    return next(item["id"] for item in calendars if item["slug"] == "calendar")
+    return int(next(item["id"] for item in calendars if item["slug"] == "calendar"))
 
 
-def _import_ics(client: TestClient, headers: dict[str, str], payload: bytes, *, on_conflict: str) -> dict:
+def _import_ics(
+    client: TestClient, headers: dict[str, str], payload: bytes, *, on_conflict: str
+) -> dict[str, object]:
     calendar_id = _calendar_id(client)
     response = client.post(
         "/api/v1/import",
@@ -37,7 +39,9 @@ def _import_ics(client: TestClient, headers: dict[str, str], payload: bytes, *, 
         headers=headers,
     )
     assert response.status_code == 200, response.text
-    return response.json()
+    body = response.json()
+    assert isinstance(body, dict)
+    return body
 
 
 def test_tags_rename_delete_and_history(

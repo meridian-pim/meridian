@@ -22,7 +22,7 @@ _TINY_JPEG = base64.b64decode(
 def _contacts_id(client: TestClient) -> int:
     listed = client.get("/api/v1/addressbooks")
     assert listed.status_code == 200, listed.text
-    return next(item["id"] for item in listed.json()["items"] if item["slug"] == "contacts")
+    return int(next(item["id"] for item in listed.json()["items"] if item["slug"] == "contacts"))
 
 
 def test_create_list_get_by_id_and_uid(

@@ -11,6 +11,7 @@ from meridian.api.v1.auth import router as auth_router
 from meridian.api.v1.calendars import router as calendars_router
 from meridian.api.v1.contacts import router as contacts_router
 from meridian.api.v1.events import router as events_router
+from meridian.api.v1.external_sources import router as external_sources_router
 from meridian.api.v1.highlights import router as highlights_router
 from meridian.api.v1.history import router as history_router
 from meridian.api.v1.imex import router as imex_router
@@ -33,6 +34,7 @@ _routers = (
     search_router,
     history_router,
     trash_router,
+    external_sources_router,
     admin_router,
 )
 for _router in _routers:

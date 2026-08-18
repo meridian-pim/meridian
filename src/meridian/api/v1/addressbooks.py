@@ -15,7 +15,8 @@ router = APIRouter(prefix="/addressbooks", tags=["addressbooks"])
 
 
 def _runtime(request: Request) -> RuntimeSettings:
-    return request.state.runtime
+    runtime: RuntimeSettings = request.state.runtime
+    return runtime
 
 
 @router.get("", summary="列出通讯录", response_model=PageOut)
@@ -47,9 +48,7 @@ async def create_addressbook(
 
 
 @router.get("/{collection_id}", summary="通讯录详情", response_model=CollectionOut)
-async def get_addressbook(
-    collection_id: int, session: ApiSession, user: ApiUser
-) -> CollectionOut:
+async def get_addressbook(collection_id: int, session: ApiSession, user: ApiUser) -> CollectionOut:
     row = await CollectionService().get_owned(session, user.id, collection_id)
     if row.type != "addressbook":
         raise NotFoundError("集合不存在", collection_id=collection_id)

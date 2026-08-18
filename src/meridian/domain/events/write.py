@@ -27,7 +27,7 @@ from meridian.domain.events.schemas import (
 from meridian.domain.events.service import user_tzid
 from meridian.domain.resources.schemas import PutResult, WriteMeta
 from meridian.domain.resources.service import ResourceService
-from meridian.formats.ical.from_fields import from_event_fields
+from meridian.formats.ical.from_fields import format_utc_dtstamp, from_event_fields
 from meridian.formats.ical.parse import parse
 from meridian.formats.ical.recurrence import format_recurrence_id
 from meridian.formats.ical.recurrence_edit import (
@@ -37,6 +37,8 @@ from meridian.formats.ical.recurrence_edit import (
     update_all,
     update_this,
 )
+from meridian.formats.ical.serialize import serialize
+from meridian.formats.ical.structure import CalComponent
 
 
 class EventWriteService:
@@ -154,6 +156,41 @@ class EventWriteService:
         )
         return await self._put_existing(session, collection, resource, updated, meta)
 
+    async def copy_to_calendar(
+        self,
+        session: AsyncSession,
+        user_id: int,
+        resource_id: int,
+        dest_collection_id: int,
+        meta: WriteMeta,
+    ) -> PutResult:
+        """把已有 VEVENT 复制到本地可写日历，分配新 UID。源资源不变。
+
+        事务边界：调用方持有 session；只 flush，不 commit。
+        副作用：ResourceService.put 写入目标集合（不含 external_*）。
+        """
+        resource = await self._resources.get_owned(
+            session, user_id, resource_id, include_deleted=False
+        )
+        if resource.component_type != ComponentType.VEVENT:
+            raise InvalidPayloadError("不是 VEVENT", resource_id=resource_id)
+        dest = await self._writable_calendar(
+            session, user_id, dest_collection_id, ComponentType.VEVENT
+        )
+        tzid = await user_tzid(session, user_id, self._runtime.users.default_tzid)
+        parsed = parse(resource.raw_data, default_tzid=tzid)
+        uid = new_uid()
+        _replace_uids(parsed.tree, uid)
+        parsed.master.replace("DTSTAMP", format_utc_dtstamp(self._clock.now()))
+        raw = serialize(parsed.tree)
+        return await self._resources.put(
+            session,
+            collection_id=dest.id,
+            href=new_rest_href(),
+            raw_data=raw,
+            meta=meta,
+        )
+
     async def _put_existing(
         self,
         session: AsyncSession,
@@ -219,3 +256,10 @@ def _validate_scope(scope: RecurrenceScope, recurrence_id: str | None) -> None:
         raise InvalidPayloadError("非法编辑范围", scope=scope)
     if scope in {"this", "this_and_future"} and not recurrence_id:
         raise InvalidPayloadError("重复编辑需要 recurrence_id", scope=scope)
+
+
+def _replace_uids(component: CalComponent, uid: str) -> None:
+    if component.get("UID") is not None:
+        component.replace("UID", uid)
+    for child in component.components:
+        _replace_uids(child, uid)

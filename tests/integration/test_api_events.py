@@ -142,3 +142,58 @@ def test_recurring_occurrences_and_this_scope(
     assert "RECURRENCE-ID" in body["raw_data"]
     still = api_client.get(f"/api/v1/events/{resource_id}/occurrences", params=_OCC_WINDOW)
     assert len(still.json()["items"]) >= 4
+
+
+def test_copy_event_to_another_calendar(
+    api_client: TestClient, api_account: tuple[str, str]
+) -> None:
+    headers = login(api_client, api_account)
+    calendar_id = _calendar_id(api_client)
+    created = api_client.post(
+        "/api/v1/events",
+        json={
+            "calendar_id": calendar_id,
+            "summary": "Original to copy",
+            "dtstart": "2026-09-07T09:00:00+08:00",
+            "dtend": "2026-09-07T10:00:00+08:00",
+            "time_type": "zoned",
+            "tzid": "Asia/Shanghai",
+        },
+        headers=headers,
+    )
+    assert created.status_code == 201, created.text
+    source = created.json()
+    resource_id = source["id"]
+    uid = source["uid"]
+    assert uid
+
+    dest = api_client.post(
+        "/api/v1/calendars",
+        json={"name": "Copy dest"},
+        headers=headers,
+    )
+    assert dest.status_code == 201, dest.text
+    dest_id = dest.json()["id"]
+
+    copied = api_client.post(
+        f"/api/v1/events/{resource_id}/copy",
+        params={"to": dest_id},
+        headers=headers,
+    )
+    assert copied.status_code == 201, copied.text
+    clone = copied.json()
+    assert clone["uid"]
+    assert clone["uid"] != uid
+    assert clone["id"] != resource_id
+    assert clone["collection_id"] == dest_id
+
+    original = api_client.get(f"/api/v1/events/{resource_id}")
+    assert original.status_code == 200, original.text
+    assert original.json()["uid"] == uid
+    assert original.json()["summary"] == "Original to copy"
+
+    copied_detail = api_client.get(f"/api/v1/events/{clone['id']}")
+    assert copied_detail.status_code == 200, copied_detail.text
+    assert copied_detail.json()["uid"] == clone["uid"]
+    assert copied_detail.json()["summary"] == "Original to copy"
+    assert copied_detail.json()["collection_id"] == dest_id

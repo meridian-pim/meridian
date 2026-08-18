@@ -15,7 +15,8 @@ router = APIRouter(prefix="/calendars", tags=["calendars"])
 
 
 def _runtime(request: Request) -> RuntimeSettings:
-    return request.state.runtime
+    runtime: RuntimeSettings = request.state.runtime
+    return runtime
 
 
 @router.get("", summary="列出日历", response_model=PageOut)
@@ -48,9 +49,7 @@ async def create_calendar(
 
 
 @router.get("/{collection_id}", summary="日历详情", response_model=CollectionOut)
-async def get_calendar(
-    collection_id: int, session: ApiSession, user: ApiUser
-) -> CollectionOut:
+async def get_calendar(collection_id: int, session: ApiSession, user: ApiUser) -> CollectionOut:
     row = await CollectionService().get_owned(session, user.id, collection_id)
     if row.type != "calendar":
         raise NotFoundError("集合不存在", collection_id=collection_id)

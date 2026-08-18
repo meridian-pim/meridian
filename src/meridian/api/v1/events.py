@@ -562,6 +562,26 @@ async def delete_event(
     return delete_write_response(result, resource.collection_id)
 
 
+@router.post("/{resource_id}/copy", summary="复制到我的日历", status_code=201)
+async def copy_event(
+    resource_id: str,
+    request: Request,
+    session: ApiSession,
+    user: ApiUser,
+    to: int = Query(..., description="目标日历 id"),
+) -> dict[str, Any]:
+    resource = await load_typed_resource(session, request, user, "event", resource_id)
+    runtime: RuntimeSettings = request.state.runtime
+    result = await EventWriteService(runtime).copy_to_calendar(
+        session,
+        user.id,
+        resource.id,
+        to,
+        rest_write_meta(request, user),
+    )
+    return put_result_body(result, to)
+
+
 def today_window(tzid: str) -> tuple[datetime, datetime]:
     start = get_clock().now_in(tzid).replace(hour=0, minute=0, second=0, microsecond=0)
     return start, start + timedelta(days=1)

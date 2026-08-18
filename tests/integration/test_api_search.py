@@ -36,12 +36,12 @@ PHONE_VCARD = SAMPLE_VCARD.replace(b"+15550100", b"+155512345678").replace(
 
 def _calendar_id(client: TestClient) -> int:
     calendars = client.get("/api/v1/calendars").json()["items"]
-    return next(item["id"] for item in calendars if item["slug"] == "calendar")
+    return int(next(item["id"] for item in calendars if item["slug"] == "calendar"))
 
 
 def _addressbook_id(client: TestClient) -> int:
     books = client.get("/api/v1/addressbooks").json()["items"]
-    return next(item["id"] for item in books if item["slug"] == "contacts")
+    return int(next(item["id"] for item in books if item["slug"] == "contacts"))
 
 
 def _import(
@@ -61,6 +61,7 @@ def _import(
     )
     assert response.status_code == 200, response.text
     body = response.json()
+    assert isinstance(body, dict)
     assert body["failed"] == 0, body
     assert body["created"] >= 1, body
     return body
@@ -111,9 +112,7 @@ def test_search_requires_auth(api_client: TestClient) -> None:
     assert api_client.get("/api/v1/search", params={"q": "考试"}).status_code == 401
 
 
-def test_search_keyword_and_tag(
-    api_client: TestClient, api_account: tuple[str, str]
-) -> None:
+def test_search_keyword_and_tag(api_client: TestClient, api_account: tuple[str, str]) -> None:
     headers = login(api_client, api_account)
     _import(
         api_client,
@@ -174,9 +173,7 @@ def test_search_hides_other_users(
     assert body["items"] == []
 
 
-def test_search_phone_suffix(
-    api_client: TestClient, api_account: tuple[str, str]
-) -> None:
+def test_search_phone_suffix(api_client: TestClient, api_account: tuple[str, str]) -> None:
     headers = login(api_client, api_account)
     _import(
         api_client,
