@@ -27,7 +27,6 @@ from meridian.jobs.lock import job_lock
 log = get_logger(__name__)
 
 DEFAULT_SHUTDOWN_TIMEOUT = 30.0
-_TRIGGER_KEY = "_trigger"
 
 
 class JobScheduler:
@@ -256,7 +255,6 @@ def _make_tick(
                     await JobService().enqueue(
                         session,
                         name,
-                        payload={_TRIGGER_KEY: JobTrigger.CRON},
                         trigger=JobTrigger.CRON,
                         dedupe_key=f"cron:{name}",
                         max_attempts=max_attempts,

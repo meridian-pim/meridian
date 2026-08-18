@@ -4,6 +4,7 @@
 副作用：抬高 ``dav_collections.min_valid_seq``、物理删除超期 tombstone
 （``resource_versions`` 有 ON DELETE CASCADE）、按 ``version_retention_count``
 丢掉更旧的历史版本。不写 collection_changes。
+purge 末尾写一条 ``jobs.cleanup`` 审计（在删旧审计之后，以免同趟被清掉）。
 """
 
 from __future__ import annotations
@@ -20,6 +21,7 @@ from meridian.db.models.collection import DavCollection
 from meridian.db.models.resource import DavResource
 from meridian.db.models.sync import CollectionChange
 from meridian.db.models.version import ResourceVersion
+from meridian.db.types import ActorType
 
 
 @dataclass(frozen=True)
@@ -62,6 +64,23 @@ class CleanupService:
         audit_cutoff = instant - timedelta(days=audit_log_days)
         audit_deleted = await self._purge_audit_logs(session, audit_cutoff)
 
+        session.add(
+            AuditLog(
+                user_id=None,
+                actor_type=ActorType.SYSTEM,
+                action="jobs.cleanup",
+                target_type="maintenance",
+                source="job",
+                detail={
+                    "journal_deleted": int(journal_deleted),
+                    "collections_raised": int(collections_raised),
+                    "tombstones_deleted": int(tombstones_deleted),
+                    "versions_trimmed": int(versions_trimmed),
+                    "audit_deleted": int(audit_deleted),
+                },
+                created_at=instant,
+            )
+        )
         session.expire_all()
         return CleanupStats(
             journal_deleted=journal_deleted,

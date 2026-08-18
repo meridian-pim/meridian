@@ -29,7 +29,6 @@ async def dispatch_on_change(
             await JobService().enqueue(
                 session,
                 "occurrence_window",
-                payload={"_trigger": JobTrigger.ON_CHANGE},
                 trigger=JobTrigger.ON_CHANGE,
                 dedupe_key="on_change:occurrence_window",
                 max_attempts=runtime.jobs.occurrence_window_max_attempts,
@@ -39,7 +38,6 @@ async def dispatch_on_change(
         await JobService().enqueue(
             session,
             "cleanup",
-            payload={"_trigger": JobTrigger.ON_CHANGE},
             trigger=JobTrigger.ON_CHANGE,
             dedupe_key="on_change:cleanup",
             max_attempts=runtime.jobs.cleanup_max_attempts,
@@ -54,7 +52,6 @@ async def dispatch_on_change(
         await JobService().enqueue(
             session,
             "highlights",
-            payload={"_trigger": JobTrigger.ON_CHANGE},
             trigger=JobTrigger.ON_CHANGE,
             dedupe_key="on_change:highlights",
             max_attempts=runtime.jobs.highlights_max_attempts,

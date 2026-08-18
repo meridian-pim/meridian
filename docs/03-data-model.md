@@ -534,8 +534,9 @@ CREATE TABLE app_settings (
 ## 12. 后台任务
 
 队列就是这两张表，不另起 broker。cron / CLI / `on_change` 只入队；worker 用
-`FOR UPDATE SKIP LOCKED` 领取。说明见 [10-jobs.md](10-jobs.md)，列以迁移
-`0011_jobs` 为准。
+`FOR UPDATE SKIP LOCKED` 领取。说明见 [10-jobs.md](10-jobs.md)。迁移
+`0011_jobs` 建表；`0012_job_claim_index` 把领取索引改成
+`(state, priority DESC, run_after, id) WHERE state = 'pending'`。
 
 ```sql
 CREATE TABLE job_queue (
@@ -565,7 +566,7 @@ CREATE UNIQUE INDEX uq_job_queue_dedupe_active
     WHERE dedupe_key IS NOT NULL AND state IN ('pending', 'running');
 
 CREATE INDEX ix_job_queue_claim
-    ON job_queue (state, run_after, priority DESC, id)
+    ON job_queue (state, priority DESC, run_after, id)
     WHERE state = 'pending';
 
 CREATE TABLE job_runs (
@@ -596,6 +597,9 @@ CREATE INDEX ix_job_runs_running ON job_runs (status) WHERE status = 'running';
 ```
 
 `state` / `trigger` / `status` 用 TEXT + CHECK，不用 PostgreSQL ENUM，避免改枚举要重写类型。
+
+`job_runs.status = skipped`：执行期 `concurrency_key` 未抢到 advisory lock，
+不消耗 `attempts`，队列项回 `pending`。
 
 ## 13. 需要的 PostgreSQL 扩展
 

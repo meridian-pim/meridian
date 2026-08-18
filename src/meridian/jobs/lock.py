@@ -1,7 +1,9 @@
-"""PostgreSQL session-level advisory lock，避免多 worker 重复跑同一 tick。
+"""PostgreSQL session-level advisory lock。
 
-``pg_try_advisory_lock`` 绑在连接上，连接回池之前必须 ``pg_advisory_unlock``，
-否则下一次从池里拿到这根连接的请求会误以为自己还持有锁（或一直占着锁）。
+调度 tick 与 worker 执行期共用。``pg_try_advisory_lock`` 绑在连接上，
+必须在同一根连接上持有整段临界区（执行期即整个 handler），回池前
+``pg_advisory_unlock``。否则下一次从池里拿到这根连接的请求会误以为
+自己还持有锁（或一直占着锁）。
 """
 
 from __future__ import annotations

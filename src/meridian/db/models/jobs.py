@@ -39,8 +39,8 @@ class JobQueueItem(TimestampMixin, Base):
         Index(
             "ix_job_queue_claim",
             "state",
-            "run_after",
             text("priority DESC"),
+            "run_after",
             "id",
             postgresql_where=text("state = 'pending'"),
         ),

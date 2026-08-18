@@ -117,6 +117,7 @@ def build_parser() -> argparse.ArgumentParser:
     jobs_list = jobs_sub.add_parser("list", help="列出队列项")
     jobs_list.add_argument("--state", help="按状态过滤：pending/running/done/failed/cancelled")
     jobs_list.add_argument("--job", dest="job_name", help="按任务名过滤")
+    jobs_list.add_argument("--all", action="store_true", help="包含 hidden 任务的队列项")
 
     jobs_runs = jobs_sub.add_parser("runs", help="列出运行历史")
     jobs_runs.add_argument("--job", dest="job_name", help="按任务名过滤")
@@ -125,9 +126,26 @@ def build_parser() -> argparse.ArgumentParser:
     jobs_show = jobs_sub.add_parser("show", help="查看一条 run 或队列项")
     jobs_show.add_argument("id", type=int, metavar="ID")
 
-    jobs_run = jobs_sub.add_parser("run", help="手动入队一个任务")
+    jobs_run = jobs_sub.add_parser(
+        "run",
+        help="手动入队一个任务",
+        description=(
+            "手动入队一个任务。--payload 须为 JSON 对象。"
+            "system.reindex：collection_id（int）指定单个集合；"
+            "slug 重建该 slug 下所有用户的活集合；"
+            "slug + user_id 限定该用户；都不给则全部活资源；单独 user_id 非法。"
+        ),
+    )
     jobs_run.add_argument("name")
-    jobs_run.add_argument("--payload", type=_parse_payload_arg, help="JSON 对象")
+    jobs_run.add_argument(
+        "--payload",
+        type=_parse_payload_arg,
+        help=(
+            "JSON 对象。system.reindex：collection_id（int）指定单个集合；"
+            "slug 重建该 slug 下所有用户的活集合；slug + user_id 限定该用户；"
+            "都不给则全部活资源；单独 user_id 非法"
+        ),
+    )
     jobs_run.add_argument("--dedupe-key", dest="dedupe_key", metavar="KEY")
 
     jobs_cancel = jobs_sub.add_parser("cancel", help="取消队列项")
@@ -217,7 +235,7 @@ async def _session_run(handler: Handler) -> int:
 
 
 def _ensure_job_tasks() -> None:
-    """import 即登记描述符（cleanup / occurrence_window，以及日后的 system.*）。"""
+    """import 即登记描述符与 handler。"""
     import meridian.jobs.tasks  # noqa: F401
 
 
@@ -383,19 +401,33 @@ async def _reindex(slug: str | None, *, highlights: bool = False) -> int:
         from meridian.domain.app_settings.service import AppSettingsService
         from meridian.domain.resources.service import ResourceService
 
-        collection_id = None
+        collection_ids: list[int] | None = None
         if slug:
-            collection_id = await session.scalar(
-                select(DavCollection.id).where(
-                    DavCollection.slug == slug, DavCollection.deleted_at.is_(None)
-                )
-            )
-            if collection_id is None:
+            found = [
+                int(item)
+                for item in (
+                    await session.scalars(
+                        select(DavCollection.id)
+                        .where(
+                            DavCollection.slug == slug,
+                            DavCollection.deleted_at.is_(None),
+                        )
+                        .order_by(DavCollection.id)
+                    )
+                ).all()
+            ]
+            if not found:
                 sys.stderr.write(f"集合不存在: {slug}\n")
                 return 1
+            collection_ids = found
         runtime = await AppSettingsService().get_snapshot(session)
         service = ResourceService(runtime)
-        count = await service.reindex(session, collection_id=collection_id)
+        if collection_ids is None:
+            count = await service.reindex(session, collection_id=None)
+        else:
+            count = 0
+            for collection_id in collection_ids:
+                count += await service.reindex(session, collection_id=collection_id)
         sys.stdout.write(f"reindex {count} resources\n")
         if highlights:
             from meridian.domain.highlights.service import HighlightsService
@@ -506,7 +538,8 @@ async def _jobs_dispatch(args: argparse.Namespace) -> int:
     async def _run(session: AsyncSession, settings: Settings) -> int:
         del settings
         _ensure_job_tasks()
-        from meridian.core.errors import NotFoundError
+        from meridian.core.errors import NotFoundError, UnknownJobError
+        from meridian.core.job_registry import JOBS
         from meridian.db.types import JobTrigger
         from meridian.domain.jobs.service import JobService
 
@@ -519,6 +552,12 @@ async def _jobs_dispatch(args: argparse.Namespace) -> int:
                 limit=1000,
             )
             for item in items:
+                if not args.all:
+                    try:
+                        if JOBS.get(item.job_name).hidden:
+                            continue
+                    except UnknownJobError:
+                        pass
                 _write_queue_list_line(item)
             return 0
         if command == "runs":
@@ -570,9 +609,11 @@ async def _jobs_dispatch(args: argparse.Namespace) -> int:
 async def _status() -> int:
     async def _run(session: AsyncSession, settings: Settings) -> int:
         _ensure_job_tasks()
-        from sqlalchemy import text
+        from sqlalchemy import select, text
 
         from meridian.core.urls import join_public_url
+        from meridian.db.models.jobs import JobRun
+        from meridian.db.types import JobRunStatus
         from meridian.domain.app_settings.service import AppSettingsService
 
         try:
@@ -611,6 +652,15 @@ async def _status() -> int:
         sys.stdout.write(f"scheduler_enabled={settings.scheduler_enabled}\n")
         sys.stdout.write(f"queue_pending={pending}\n")
         sys.stdout.write(f"queue_running={running}\n")
+        running_runs = (
+            await session.scalars(
+                select(JobRun)
+                .where(JobRun.status == JobRunStatus.RUNNING)
+                .order_by(JobRun.started_at.desc(), JobRun.id.desc())
+            )
+        ).all()
+        for run in running_runs:
+            sys.stdout.write(f"running job={run.job_name} run_id={run.id}\n")
         return 0
 
     return int(await _session_run(_run))

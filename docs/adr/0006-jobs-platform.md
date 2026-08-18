@@ -5,6 +5,8 @@
 
 ## 背景
 
+背景描述的是采纳前的状态；落地后 tick 只入队。
+
 后台任务今天挂在进程内 APScheduler 上：cron tick **直接执行**
 `occurrence_window` / `cleanup`，靠 `pg_try_advisory_lock` 互斥。没有队列表、
 没有运行历史、没有重试、没有心跳。手动触发、配置 `on_change`、启动补跑
@@ -71,3 +73,24 @@ Worker **留在本进程**（单 uvicorn worker / 同一个 compose 服务）。
   仍只改本进程 APScheduler。
 - 长任务必须在 checkpoint 处看 `should_cancel`、写心跳，否则僵尸回收与
   取消都不成立。
+
+## 补充：执行期互斥与周期 reaper
+
+- 日期：2026-08-18
+
+领取顺序是 `priority DESC, run_after, id`。迁移 `0012_job_claim_index` 把
+`ix_job_queue_claim` 改成 `(state, priority DESC, run_after, id) WHERE state = 'pending'`，
+与 ORDER BY 对齐。
+
+Worker 启动时 reap 一次，之后按 `jobs.reaper_interval_seconds` 周期 reap。
+传入 `exclude_worker_id` 时回收所有 `worker_id` 为空或不等于本进程的 running，
+**不看心跳**：SIGKILL 后立刻拉起的新进程即使心跳还新鲜，也要把他进程的僵尸
+收掉；本 worker 自己的在飞 run 不会被回收。
+
+执行期对 `concurrency_key`（缺省 = 任务名）拿 session 级 `pg_try_advisory_lock`。
+未抢到则本次 run 记 `skipped`、队列项回 pending，`attempts` 不消耗，按
+`jobs.lock_retry_seconds` 推迟。原先挂在 tick 上的互斥挪到真正执行的那段；
+Phase 6 外部同步按源设不同 `concurrency_key`，同一源就不会并发。
+
+回队写 `payload._resume` 只发生在描述符 `resumable=True` 且 run 有 checkpoint
+时；非可恢复任务会清掉残留的 `_resume`。

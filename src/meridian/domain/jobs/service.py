@@ -1,4 +1,4 @@
-"""任务队列：入队、领取、心跳、完成、失败、取消、僵尸回收。
+"""任务队列：入队、领取、心跳、完成、失败、跳过忙碌、取消、僵尸回收。
 
 事务边界：方法接收 session，只 flush，不 commit。``claim`` / ``complete`` /
 ``fail`` 预期在 ``session_scope``（会 commit）里调用。
@@ -7,9 +7,10 @@
 
 from __future__ import annotations
 
+import math
 from datetime import datetime, timedelta
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -25,6 +26,7 @@ _MAX_DURATION_MS = 2_147_483_647
 _TRIGGER_KEY = "_trigger"
 _ACTOR_KEY = "_actor_id"
 _RESUME_KEY = "_resume"
+_RESERVED_PAYLOAD_KEYS = frozenset({_TRIGGER_KEY, _ACTOR_KEY, _RESUME_KEY})
 
 
 def _duration_ms(started: datetime, finished: datetime) -> int:
@@ -69,6 +71,48 @@ def _descriptor_or_default(name: str, *, max_attempts: int) -> JobDescriptor:
         )
 
 
+def _is_json_friendly(value: object) -> bool:
+    if value is None or isinstance(value, (bool, str)):
+        return True
+    if isinstance(value, int):
+        return True
+    if isinstance(value, float):
+        return math.isfinite(value)
+    if isinstance(value, list):
+        return all(_is_json_friendly(item) for item in value)
+    if isinstance(value, dict):
+        return all(isinstance(key, str) and _is_json_friendly(item) for key, item in value.items())
+    return False
+
+
+def _validate_enqueue_payload(name: str, payload: dict[str, object]) -> None:
+    reserved = sorted(
+        key for key in payload if isinstance(key, str) and key in _RESERVED_PAYLOAD_KEYS
+    )
+    if reserved:
+        raise InvalidJobError(
+            f"payload 不能包含保留键 {', '.join(reserved)}",
+            job_name=name,
+        )
+    if not _is_json_friendly(payload):
+        raise InvalidJobError(
+            "payload 的键必须是字符串，值必须是 JSON 可序列化类型"
+            "（None / bool / int / 有限 float / str / list / dict）",
+            job_name=name,
+        )
+
+
+def _carry_resume(item: JobQueueItem, run: JobRun, descriptor: JobDescriptor) -> None:
+    """可恢复任务把 checkpoint 写入 payload._resume；否则去掉残留键。"""
+    if descriptor.resumable and run.checkpoint:
+        item.payload = {**dict(item.payload), _RESUME_KEY: dict(run.checkpoint)}
+        return
+    if not descriptor.resumable and _RESUME_KEY in item.payload:
+        payload = dict(item.payload)
+        payload.pop(_RESUME_KEY, None)
+        item.payload = payload
+
+
 class JobService:
     async def enqueue(
         self,
@@ -86,10 +130,13 @@ class JobService:
     ) -> JobQueueItem:
         """插入 pending 队列项。同一 ``dedupe_key`` 已有 pending/running 则返回该行（幂等，不抛）。
 
+        调用方 payload 不得含 ``_trigger`` / ``_actor_id`` / ``_resume``，值须 JSON 可序列化。
         只 flush。并发下撞部分唯一索引时回滚嵌套 savepoint 再 SELECT 已有行。
         """
         descriptor = JOBS.get(name)
         trigger_value = _as_trigger(trigger)
+        if payload is not None:
+            _validate_enqueue_payload(name, payload)
         body: dict[str, object] = dict(payload) if payload is not None else {}
         body[_TRIGGER_KEY] = trigger_value
         if actor_id is not None:
@@ -135,7 +182,7 @@ class JobService:
     ) -> tuple[JobQueueItem, JobRun] | None:
         """``FOR UPDATE SKIP LOCKED`` 领一条到期 pending。没有则 None。只 flush。
 
-        预期在 ``session_scope`` 里调用，以便领取对其他 worker 可见。
+        顺序：``priority DESC``, ``run_after``, ``id``。预期在 ``session_scope`` 里调用。
         """
         now = get_clock().now()
         stmt = (
@@ -144,7 +191,11 @@ class JobService:
                 JobQueueItem.state == JobState.PENDING,
                 JobQueueItem.run_after <= now,
             )
-            .order_by(JobQueueItem.priority.desc(), JobQueueItem.id)
+            .order_by(
+                JobQueueItem.priority.desc(),
+                JobQueueItem.run_after,
+                JobQueueItem.id,
+            )
             .with_for_update(skip_locked=True)
             .limit(1)
         )
@@ -243,7 +294,8 @@ class JobService:
     ) -> None:
         """标本次失败；未超 ``max_attempts`` 则按退避回队。只 flush。
 
-        ``attempts`` 已在 claim 时加一。预期在 ``session_scope`` 里调用。
+        ``attempts`` 已在 claim 时加一。可恢复任务回队时带上 ``_resume``。
+        预期在 ``session_scope`` 里调用。
         """
         if run.status != JobRunStatus.RUNNING:
             return
@@ -260,7 +312,29 @@ class JobService:
         else:
             item.state = JobState.PENDING
             item.run_after = now + timedelta(seconds=_backoff_seconds(descriptor, item.attempts))
+            _carry_resume(item, run, descriptor)
             _clear_lock(item)
+        await session.flush()
+
+    async def skip_busy(
+        self, session: AsyncSession, item: JobQueueItem, run: JobRun, *, delay_seconds: int
+    ) -> None:
+        """concurrency_key 未抢到，记 skipped 并回队，不消耗 attempts。只 flush。
+
+        仅当 run 仍为 running 时生效。claim 已把 attempts +1，这里减回以免烧掉一次重试。
+        """
+        if run.status != JobRunStatus.RUNNING:
+            return
+        now = get_clock().now()
+        run.status = JobRunStatus.SKIPPED
+        run.finished_at = now
+        run.duration_ms = _duration_ms(run.started_at, now)
+        run.error = "busy"
+        item.state = JobState.PENDING
+        item.attempts = max(item.attempts - 1, 0)
+        item.run_after = now + timedelta(seconds=delay_seconds)
+        _clear_lock(item)
+        item.updated_at = now
         await session.flush()
 
     async def request_cancel(self, session: AsyncSession, queue_id: int) -> JobQueueItem:
@@ -292,15 +366,30 @@ class JobService:
         item.updated_at = now
         await session.flush()
 
-    async def reap_stale(self, session: AsyncSession, *, stale_before: datetime) -> int:
-        """心跳过期的 running run 标 interrupted；对应队列项按 attempts 回队或 failed。
+    async def reap_stale(
+        self,
+        session: AsyncSession,
+        *,
+        stale_before: datetime,
+        exclude_worker_id: str | None = None,
+    ) -> int:
+        """回收 running 的僵尸 run：标 interrupted，队列项按 attempts 回队或 failed。
 
-        有 checkpoint 时把 ``_resume`` 写回 payload。返回打断的 run 数。只 flush。
+        ``exclude_worker_id`` 为 None：只回收 ``heartbeat_at < stale_before`` 的 running（原行为）。
+        传入时：回收所有 ``worker_id`` 为空或不等于该值的 running，不看心跳；
+        本 worker 自己的在飞 run 不会被回收。``stale_before`` 在此分支不参与筛选。
+        可恢复任务才把 checkpoint 写入 ``_resume``。返回打断的 run 数。只 flush。
         """
-        stmt = select(JobRun).where(
-            JobRun.status == JobRunStatus.RUNNING,
-            JobRun.heartbeat_at < stale_before,
-        )
+        if exclude_worker_id is None:
+            stmt = select(JobRun).where(
+                JobRun.status == JobRunStatus.RUNNING,
+                JobRun.heartbeat_at < stale_before,
+            )
+        else:
+            stmt = select(JobRun).where(
+                JobRun.status == JobRunStatus.RUNNING,
+                or_(JobRun.worker_id.is_(None), JobRun.worker_id != exclude_worker_id),
+            )
         runs = list((await session.scalars(stmt)).all())
         now = get_clock().now()
         for run in runs:
@@ -426,8 +515,7 @@ class JobService:
         if item.attempts < item.max_attempts:
             item.state = JobState.PENDING
             item.run_after = now + timedelta(seconds=_backoff_seconds(descriptor, item.attempts))
-            if run.checkpoint:
-                item.payload = {**dict(item.payload), _RESUME_KEY: dict(run.checkpoint)}
+            _carry_resume(item, run, descriptor)
             _clear_lock(item)
         else:
             item.state = JobState.FAILED

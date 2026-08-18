@@ -21,7 +21,7 @@ async def enqueue_contact_reconcile(
     await JobService().enqueue(
         session,
         "highlights",
-        payload={"contact_resource_id": resource_id, "_trigger": JobTrigger.HOOK},
+        payload={"contact_resource_id": resource_id},
         trigger=JobTrigger.HOOK,
         dedupe_key=f"hook:highlights:contact:{resource_id}",
         max_attempts=runtime.jobs.highlights_max_attempts,

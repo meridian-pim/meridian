@@ -1,7 +1,7 @@
 """每日清理：同步日志、tombstone、可选历史版本、审计日志。
 
 事务边界：调用方持有 session；本任务只 flush，不 commit。
-``run`` 走任务平台：自开 ``session_scope`` 并提交。
+``run`` 走任务平台：取消则立即返回；purge 前后各 ``report`` 一次。
 """
 
 from __future__ import annotations
@@ -38,8 +38,12 @@ async def run_cleanup(session: AsyncSession, runtime: RuntimeSettings) -> None:
 
 
 async def run(ctx: JobContext) -> None:
+    if await ctx.should_cancel():
+        return
+    await ctx.report(0, 1, "starting")
     async with session_scope(ctx.factory) as session:
         await run_cleanup(session, ctx.runtime)
+    await ctx.report(1, 1, "done")
 
 
 register(

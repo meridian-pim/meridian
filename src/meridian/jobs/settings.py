@@ -65,6 +65,26 @@ WORKER_DESCRIPTORS: tuple[SettingDescriptor, ...] = (
         description="停机时等待在飞任务结束的宽限（秒）",
         notes="下次 stop() 读快照；不必 --apply。",
     ),
+    SettingDescriptor(
+        key="jobs.reaper_interval_seconds",
+        type=SettingType.INT,
+        default=30,
+        minimum=1,
+        maximum=3600,
+        on_change=OnChange.NONE,
+        description="周期回收他进程僵尸 run 的间隔（秒）",
+        notes="下一拍 reaper 即按新值休眠；启动时也会 reap。不必 --apply。",
+    ),
+    SettingDescriptor(
+        key="jobs.lock_retry_seconds",
+        type=SettingType.INT,
+        default=5,
+        minimum=1,
+        maximum=600,
+        on_change=OnChange.NONE,
+        description="concurrency_key 未抢到时回队的延迟（秒）",
+        notes="执行期 advisory lock 未抢到则 run 记 skipped、attempts 不消耗。不必 --apply。",
+    ),
 )
 
 JOB_DESCRIPTORS: tuple[SettingDescriptor, ...] = (
@@ -125,6 +145,8 @@ class JobSettings:
     worker_concurrency: int
     heartbeat_stale_seconds: int
     shutdown_grace_seconds: int
+    reaper_interval_seconds: int
+    lock_retry_seconds: int
 
     @classmethod
     def from_values(cls, values: SettingValues) -> JobSettings:
@@ -145,6 +167,8 @@ class JobSettings:
             worker_concurrency=values.integer("jobs.worker_concurrency"),
             heartbeat_stale_seconds=values.integer("jobs.heartbeat_stale_seconds"),
             shutdown_grace_seconds=values.integer("jobs.shutdown_grace_seconds"),
+            reaper_interval_seconds=values.integer("jobs.reaper_interval_seconds"),
+            lock_retry_seconds=values.integer("jobs.lock_retry_seconds"),
         )
 
 

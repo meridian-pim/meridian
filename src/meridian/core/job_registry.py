@@ -13,6 +13,7 @@ from meridian.core.errors import UnknownJobError
 from meridian.core.settings_registry import OnChange, SettingDescriptor, SettingType
 
 _NAME_RE = re.compile(r"^[a-z][a-z0-9]*(?:[._][a-z][a-z0-9]*)*$")
+_SETTINGS_PREFIX_RE = re.compile(r"^[a-z][a-z0-9_]*$")
 
 _CRON_TIME_NOTES = (
     "时刻按 scheduler.tzid 解释；改 hour/minute 后 --apply 才重排本进程 APScheduler。"
@@ -21,7 +22,7 @@ _CRON_TIME_NOTES = (
 
 
 class JobRegistryError(RuntimeError):
-    """描述符登记本身出错：重复 name、非法 name 形状。导入期就该炸。"""
+    """描述符登记本身出错：重复 name、非法 name / settings_prefix 形状。导入期就该炸。"""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -73,11 +74,18 @@ class JobRegistry:
             raise UnknownJobError(f"未知任务 {name}")
         return descriptor
 
-    def descriptors(self) -> tuple[JobDescriptor, ...]:
-        return tuple(self._descriptors[name] for name in sorted(self._descriptors))
+    def descriptors(self, *, include_hidden: bool = False) -> tuple[JobDescriptor, ...]:
+        """按 name 排序返回已登记任务。默认排除 ``hidden=True``。"""
+        items = (self._descriptors[name] for name in sorted(self._descriptors))
+        if include_hidden:
+            return tuple(items)
+        return tuple(item for item in items if not item.hidden)
 
     def scheduled(self) -> tuple[JobDescriptor, ...]:
-        return tuple(item for item in self.descriptors() if item.default_cron is not None)
+        """有 ``default_cron`` 的任务，含 hidden。hidden 定时任务仍接收 cron tick。"""
+        return tuple(
+            item for item in self.descriptors(include_hidden=True) if item.default_cron is not None
+        )
 
 
 JOBS = JobRegistry()
@@ -94,15 +102,22 @@ def cron_job_descriptors(
     minute: int,
     max_attempts: int = 3,
     enabled: bool = True,
+    settings_prefix: str = "jobs",
 ) -> tuple[SettingDescriptor, ...]:
-    """生成 ``jobs.<flat>_enabled`` / ``_hour`` / ``_minute`` / ``_max_attempts``。
+    """生成 ``<settings_prefix>.<flat>_enabled`` / ``_hour`` / ``_minute`` / ``_max_attempts``。
 
-    ``flat`` 把任务名里的 ``.`` 换成 ``_``。hour / minute 的 ``on_change`` 为
-    ``RESCHEDULE_JOBS``；enabled / max_attempts 为 ``NONE``。
+    ``settings_prefix`` 默认 ``jobs``，须为单个 group 段（``^[a-z][a-z0-9_]*$``，不含点），
+    以便键恰好 ``group.name``。``flat`` 把任务名里的 ``.`` 换成 ``_``。hour / minute 的
+    ``on_change`` 为 ``RESCHEDULE_JOBS``；enabled / max_attempts 为 ``NONE``。
     """
     if _NAME_RE.fullmatch(name) is None:
         raise JobRegistryError(f"非法任务名 {name!r}")
-    prefix = f"jobs.{_flat_job_name(name)}"
+    if _SETTINGS_PREFIX_RE.fullmatch(settings_prefix) is None:
+        raise JobRegistryError(
+            f"非法 settings_prefix {settings_prefix!r}：必须匹配 "
+            r"^[a-z][a-z0-9_]*$（单个 group 段，不含点）"
+        )
+    prefix = f"{settings_prefix}.{_flat_job_name(name)}"
     return (
         SettingDescriptor(
             key=f"{prefix}_enabled",

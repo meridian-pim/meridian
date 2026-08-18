@@ -89,7 +89,7 @@ uv run meridian config unset KEY [--apply]
 
 布尔接受 `true`/`false`、`1`/`0`、`yes`/`no`、`on`/`off`（大小写不敏感）。
 
-## 5. 注册表（56 项）
+## 5. 注册表（58 项）
 
 「说明」来自描述符 `description`；「改了会怎样」来自 `notes`，并补上生效方式。
 范围约束写在说明里，供 Phase 9 做输入校验。
@@ -132,6 +132,8 @@ uv run meridian config unset KEY [--apply]
 | `jobs.worker_concurrency` | int | `1` | none | false | 是 | 本进程同时执行的任务数上限（1–16） | 下一拍 poll 即按新值领取；不必 `--apply` |
 | `jobs.heartbeat_stale_seconds` | int | `60` | none | false | 是 | 超过此时长未心跳的 running 视为僵尸（5–3600） | 启动 reaper 与心跳间隔都读此键；下一拍即生效 |
 | `jobs.shutdown_grace_seconds` | int | `30` | none | false | 是 | 停机时等待在飞任务结束的宽限（秒）（1–600） | 下次 `stop()` 读快照；不必 `--apply` |
+| `jobs.reaper_interval_seconds` | int | `30` | none | false | 是 | 周期回收他进程僵尸 run 的间隔（秒）（1–3600） | 下一拍 reaper 即按新值休眠；启动时也会 reap。不必 `--apply` |
+| `jobs.lock_retry_seconds` | int | `5` | none | false | 是 | concurrency_key 未抢到时回队的延迟（秒）（1–600） | 执行期 advisory lock 未抢到则 run 记 skipped、attempts 不消耗。不必 `--apply` |
 | `collections.default_calendar_slug` | str | `calendar` | none | false | 是 | 新用户默认日历集合的 URL slug | slug/name 只影响**新**用户 |
 | `collections.default_calendar_name` | str | `Calendar` | none | false | 是 | 新用户默认日历集合的显示名 | 同上 |
 | `collections.default_contacts_slug` | str | `contacts` | none | false | 是 | 新用户默认联系人集合的 URL slug | 同上 |
