@@ -13,6 +13,7 @@ from meridian.db.models.contact_index import (
 )
 from meridian.db.models.external import ExternalCollection, ExternalSource
 from meridian.db.models.jobs import JobQueueItem, JobRun
+from meridian.db.models.mcp_token import McpToken
 from meridian.db.models.resource import DavResource
 from meridian.db.models.sync import CollectionChange
 from meridian.db.models.tag import ResourceTag, Tag
@@ -37,6 +38,7 @@ __all__ = [
     "ExternalSource",
     "JobQueueItem",
     "JobRun",
+    "McpToken",
     "ResourceTag",
     "ResourceVersion",
     "Tag",
