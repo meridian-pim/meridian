@@ -126,8 +126,15 @@ class ResourceService:
             and meta.source == ChangeSource.JOB
         )
 
+    def _is_external_sync(self, collection: _CollectionSnap, meta: WriteMeta) -> bool:
+        return (
+            collection.source_type == SourceType.EXTERNAL
+            and meta.actor_type == ActorType.EXTERNAL
+            and meta.source == ChangeSource.SYNC
+        )
+
     def _assert_write_allowed(self, collection: _CollectionSnap, meta: WriteMeta) -> None:
-        if self._is_system_generated(collection, meta):
+        if self._is_system_generated(collection, meta) or self._is_external_sync(collection, meta):
             return
         if collection.source_type != SourceType.LOCAL:
             raise ReadOnlyCollectionError(
@@ -157,6 +164,53 @@ class ResourceService:
         user = self._user_cache[user_id]
         return user.default_tzid if user else self._runtime.users.default_tzid
 
+    async def get_owned(
+        self,
+        session: AsyncSession,
+        user_id: int,
+        resource_id: int,
+        *,
+        include_deleted: bool = False,
+    ) -> DavResource:
+        """按 id 读取当前用户拥有的资源。跨用户时返回 not_found，避免泄露存在性。
+
+        事务边界：调用方持有 session；只查询，不 flush。
+        """
+        resource = await self._repo.get(session, resource_id)
+        if resource is None:
+            raise NotFoundError("资源不存在", resource_id=resource_id)
+        if not include_deleted and resource.deleted_at is not None:
+            raise NotFoundError("资源不存在", resource_id=resource_id)
+        collection = await self.collections.get(session, resource.collection_id)
+        if collection.user_id != user_id:
+            raise NotFoundError("资源不存在", resource_id=resource_id)
+        return resource
+
+    async def get_owned_by_uid(
+        self,
+        session: AsyncSession,
+        user_id: int,
+        uid: str,
+        *,
+        include_deleted: bool = False,
+    ) -> DavResource:
+        """按 UID 读取当前用户拥有的资源。多集合命中同一 UID 时 ConflictError。
+
+        事务边界：调用方持有 session；只查询，不 flush。
+        """
+        matches = await self._repo.get_live_by_uid_for_user(
+            session, user_id, uid, include_deleted=include_deleted
+        )
+        if not matches:
+            raise NotFoundError("资源不存在", uid=uid)
+        if len(matches) > 1:
+            raise ConflictError(
+                "多个集合含有相同 UID，请改用数字 id",
+                uid=uid,
+                resource_ids=[row.id for row in matches],
+            )
+        return matches[0]
+
     async def put(
         self,
         session: AsyncSession,
@@ -167,6 +221,9 @@ class ResourceService:
         content_type: str | None = None,
         generated_from_id: int | None = None,
         generated_kind: str | None = None,
+        external_source_id: int | None = None,
+        external_href: str | None = None,
+        external_etag: str | None = None,
         meta: WriteMeta | None = None,
         loaded: DavResource | None = None,
         skip_lookup: bool = False,
@@ -174,9 +231,16 @@ class ResourceService:
         """写入或覆盖集合内的一个资源。
 
         事务边界：调用方持有 session；只 flush，不 commit。
-        副作用：插入或更新 dav_resources，重建投影，通常追加
-        resource_versions 与 collection_changes（generated 集合上的系统通道
-        跳过 resource_versions）。事务提交后执行 after-commit hooks。
+        副作用：插入或更新 dav_resources（含 generated_* / external_*），重建投影，
+        通常追加 resource_versions 与 collection_changes（generated 集合上的系统
+        通道跳过 resource_versions；external 同步通道不跳过）。事务提交后执行
+        after-commit hooks。
+
+        同步引擎须使用
+        ``WriteMeta(actor_type=ActorType.EXTERNAL, actor_id=source_id, source=ChangeSource.SYNC)``，
+        才能写入 ``source_type='external'`` 集合并持久化 ``external_source_id`` /
+        ``external_href`` / ``external_etag``。幂等短路同时比较这三列，仅远端
+        ETag 变化时仍会落库。
 
         ``skip_lookup=True`` 时使用 ``loaded``（可为 ``None`` 表示确定不存在），
         跳过按 href 的 SELECT FOR UPDATE，供同一事务内已加载目标集的系统对账。
@@ -228,6 +292,9 @@ class ResourceService:
             and existing.content_hash == parsed.digest
             and existing.generated_from_id == generated_from_id
             and existing.generated_kind == generated_kind
+            and existing.external_source_id == external_source_id
+            and existing.external_href == external_href
+            and existing.external_etag == external_etag
         ):
             return PutResult(
                 resource_id=existing.id,
@@ -266,6 +333,9 @@ class ResourceService:
                 source_type=collection.source_type,
                 generated_from_id=generated_from_id,
                 generated_kind=generated_kind,
+                external_source_id=external_source_id,
+                external_href=external_href,
+                external_etag=external_etag,
             )
             await self._repo.add(session, resource)
         else:
@@ -281,6 +351,9 @@ class ResourceService:
             resource.updated_at = now
             resource.generated_from_id = generated_from_id
             resource.generated_kind = generated_kind
+            resource.external_source_id = external_source_id
+            resource.external_href = external_href
+            resource.external_etag = external_etag
             await session.flush()
 
         await self._rebuild(

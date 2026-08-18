@@ -110,11 +110,13 @@ APScheduler 的 cron tick **只负责入队**，不再直接跑 `occurrence_wind
 ```text
 JobDescriptor(
     name, title, description,
-    default_cron=None,          # 有则 APScheduler 按注册表 hour/minute 入队
+    default_cron=None,                 # 有则 APScheduler 按注册表 hour/minute 入队
+    default_interval_seconds=None,     # 有则按间隔入队；不能与 default_cron 同时设
     timeout_seconds=3600,
     max_attempts=3,
     backoff_seconds=(30, 120, 600),
-    concurrency_key=None,       # 缺省 = name；Phase 6 按外部源区分
+    concurrency_key=None,              # 缺省 = name
+    concurrency_key_payload_fields=(), # 与 payload 字段拼成 per-source 锁
     resumable=False,
     hidden=False,
     settings_prefix=None,
@@ -125,7 +127,10 @@ JobDescriptor(
 未知 name → `UnknownJobError`（`code=unknown_job`）。
 
 `JOBS.descriptors()` 默认排除 `hidden=True`；`JOBS.scheduled()` 仍包含 hidden 的
-cron 任务（hidden 定时任务照样接收 cron tick）。
+cron 任务。`JOBS.interval_scheduled()` 列出有 `default_interval_seconds` 的任务。
+执行期锁名由 `resolve_concurrency_key(descriptor, payload)` 计算：基底是
+`concurrency_key` 或 `name`，再按 `concurrency_key_payload_fields` 把 payload
+值用 `:` 接上（例如 `external_sync:42`）。tick 入队仍只锁描述符上的静态 key。
 
 **不要在 `job_registry` 里登记具体任务。** 各文件在 import 时
 `register` + `register_handler`。handler 签名：`async def run(ctx: JobContext)`。
@@ -133,18 +138,23 @@ cron 任务（hidden 定时任务照样接收 cron tick）。
 
 定时任务的产品旋钮由 `cron_job_descriptors(name, hour=, minute=, ..., settings_prefix="jobs")`
 生成四键：`<prefix>.<flat>_enabled` / `_hour` / `_minute` / `_max_attempts`。
+间隔任务由 `interval_job_descriptors(name, interval_seconds=, ...)` 生成三键：
+`<prefix>.<flat>_enabled` / `_interval_seconds` / `_max_attempts`。
 `settings_prefix` 默认 `jobs`。`flat` 把 name 里的 `.` 换成 `_`，满足「每个 key 恰好两段」。
-只有 `_hour` / `_minute` 的 `on_change` 是 `reschedule_jobs`。
+cron 的 `_hour` / `_minute` 与间隔任务的 `_interval_seconds` 的 `on_change` 是
+`reschedule_jobs`。
 
 ## 5. 内置任务
 
 都在 `jobs/tasks/`，import `meridian.jobs.tasks` 即登记。
 
-| name | cron（调度器时区） | 可续跑 | 做什么 |
+| name | 调度 | 可续跑 | 做什么 |
 |---|---|---|---|
 | `occurrence_window` | 每天 03:17 | 是 | 按当前窗口重建重复事件投影；按资源 `after_id` 续跑 |
 | `cleanup` | 每天 04:17 | 否 | 清同步日志、tombstone、可选历史版本、审计日志 |
 | `highlights` | 每天 02:17 | 否 | 按窗口重算联系人派生的 Highlights 事件；payload 可带 `contact_resource_id` 只重算一人 |
+| `external_sync.dispatch` | 每 60 秒 | 否 | 列出到期的外部源，按源入队 `external_sync`（`dedupe_key=external_sync:{id}`）；从未同步过的源按 `source_id % sync.startup_stagger_seconds` 错开 |
+| `external_sync` | 无（由 dispatch / REST / CLI 入队） | 否 | 对单个 `source_id` 跑 `SyncEngine.sync_source`；`concurrency_key` 拼 payload；`more_pending` 时立即再入队。远端错误记 `last_error`，不让 job 失败 |
 | `system.restart` | 无（只手动） | 否 | 见第 9 节 |
 | `system.reindex` | 无（只手动） | 是 | 从 `raw_data` 重建投影；断点 `{collection_id, after_id, done}` |
 
@@ -156,8 +166,10 @@ cleanup purge 在删掉过期审计行之后写一条 `AuditLog`（`action=jobs.
 `user_id` 非法。同步 CLI `meridian reindex --collection slug` 同样重建该 slug
 下每一份活集合。
 
-`jobs.<name>_enabled=false` 时 cron **不入队**；已在队列里的项不受影响。
-外部同步本体是 Phase 6，本阶段不登记。
+`jobs.<name>_enabled=false` 时 cron / interval tick **不入队**；已在队列里的项不受影响。
+
+手动跑单个外部源：`meridian jobs run external_sync --payload '{"source_id": 1}'`，
+或 `POST /api/v1/external-sources/{id}/sync`。凭证轮换：`meridian external rekey --old-secret`。
 
 `meridian reindex` **仍是同步命令**，当场重建投影。异步路径是
 `meridian jobs run system.reindex`。
@@ -173,6 +185,7 @@ cleanup purge 在删掉过期审计行之后写一条 `AuditLog`（`action=jobs.
 |---|---|---|
 | `jobs.<name>_enabled` | `true` | 是否定时入队 |
 | `jobs.<name>_hour` / `_minute` | 见上表 | cron 入队时刻（`scheduler.tzid`） |
+| `jobs.<name>_interval_seconds` | 见上表 | 间隔任务的入队周期 |
 | `jobs.<name>_max_attempts` | `3` | 写入队列项的尝试上限 |
 | `jobs.worker_poll_seconds` | `2` | 领取循环休眠 |
 | `jobs.worker_concurrency` | `1` | 本进程同时执行的任务数 |
@@ -181,10 +194,11 @@ cleanup purge 在删掉过期审计行之后写一条 `AuditLog`（`action=jobs.
 | `jobs.reaper_interval_seconds` | `30` | 周期 reaper 间隔 |
 | `jobs.lock_retry_seconds` | `5` | 执行期锁未抢到时回队延迟 |
 
-`on_change=reschedule_jobs` **只**挂在 `_hour` / `_minute`。改了并 `--apply`
-才重排**本进程** APScheduler；不 `--apply` 则下一拍快照已是新时刻，cron
-仍按旧时刻触发。`_enabled` / `_max_attempts` 与 worker 六键都是 `none`：
-下一拍即用；已在队列里的项仍用入队时写进 `job_queue.max_attempts` 的值。
+`on_change=reschedule_jobs` 挂在 cron 的 `_hour` / `_minute` **以及**间隔任务的
+`_interval_seconds`。改了并 `--apply` 才重排**本进程** APScheduler；不 `--apply`
+则下一拍快照已是新时刻，tick 仍按旧周期触发。`_enabled` / `_max_attempts` 与
+worker 六键都是 `none`：下一拍即用；已在队列里的项仍用入队时写进
+`job_queue.max_attempts` 的值。
 
 `scheduler.enabled` / `scheduler.tzid` 走 `rebuild_scheduler`，不是
 `reschedule_jobs`。

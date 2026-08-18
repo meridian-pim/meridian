@@ -1,0 +1,41 @@
+"""``/api/v1`` 路由装配。"""
+
+from __future__ import annotations
+
+from fastapi import APIRouter
+
+from meridian.api.schemas import COMMON_ERROR_RESPONSES
+from meridian.api.v1.addressbooks import router as addressbooks_router
+from meridian.api.v1.admin import router as admin_router
+from meridian.api.v1.auth import router as auth_router
+from meridian.api.v1.calendars import router as calendars_router
+from meridian.api.v1.contacts import router as contacts_router
+from meridian.api.v1.events import router as events_router
+from meridian.api.v1.external_sources import router as external_sources_router
+from meridian.api.v1.highlights import router as highlights_router
+from meridian.api.v1.history import router as history_router
+from meridian.api.v1.imex import router as imex_router
+from meridian.api.v1.search import router as search_router
+from meridian.api.v1.tags import router as tags_router
+from meridian.api.v1.tasks import router as tasks_router
+from meridian.api.v1.trash import router as trash_router
+
+api_v1_router = APIRouter(prefix="/api/v1")
+_routers = (
+    auth_router,
+    calendars_router,
+    events_router,
+    tasks_router,
+    addressbooks_router,
+    contacts_router,
+    highlights_router,
+    imex_router,
+    tags_router,
+    search_router,
+    history_router,
+    trash_router,
+    external_sources_router,
+    admin_router,
+)
+for _router in _routers:
+    api_v1_router.include_router(_router, responses=COMMON_ERROR_RESPONSES)

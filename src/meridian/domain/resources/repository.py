@@ -2,15 +2,37 @@
 
 from __future__ import annotations
 
+from datetime import datetime
 from typing import cast
 
-from sqlalchemy import select
+from sqlalchemy import and_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from meridian.db.models.collection import DavCollection
 from meridian.db.models.resource import DavResource
 
 
 class ResourceRepository:
+    async def get(self, session: AsyncSession, resource_id: int) -> DavResource | None:
+        return cast(DavResource | None, await session.get(DavResource, resource_id))
+
+    async def get_live_by_uid_for_user(
+        self, session: AsyncSession, user_id: int, uid: str, *, include_deleted: bool = False
+    ) -> list[DavResource]:
+        stmt = (
+            select(DavResource)
+            .join(DavCollection, DavCollection.id == DavResource.collection_id)
+            .where(
+                DavCollection.user_id == user_id,
+                DavCollection.deleted_at.is_(None),
+                DavResource.uid == uid,
+            )
+        )
+        if not include_deleted:
+            stmt = stmt.where(DavResource.deleted_at.is_(None))
+        stmt = stmt.order_by(DavResource.id)
+        return list((await session.scalars(stmt)).all())
+
     async def get_by_href(
         self, session: AsyncSession, collection_id: int, href: str
     ) -> DavResource | None:
@@ -43,6 +65,16 @@ class ResourceRepository:
         )
         return cast(DavResource | None, await session.scalar(stmt))
 
+    async def get_by_external_href(
+        self, session: AsyncSession, collection_id: int, external_href: str
+    ) -> DavResource | None:
+        stmt = select(DavResource).where(
+            DavResource.collection_id == collection_id,
+            DavResource.external_href == external_href,
+            DavResource.deleted_at.is_(None),
+        )
+        return cast(DavResource | None, await session.scalar(stmt))
+
     async def list_live(
         self, session: AsyncSession, collection_id: int | None = None
     ) -> list[DavResource]:
@@ -56,3 +88,37 @@ class ResourceRepository:
         session.add(resource)
         await session.flush()
         return resource
+
+    async def list_deleted_for_user(
+        self,
+        session: AsyncSession,
+        user_id: int,
+        *,
+        component_type: str | None = None,
+        limit: int,
+        before_deleted_at: datetime | None = None,
+        before_id: int | None = None,
+    ) -> list[DavResource]:
+        stmt = (
+            select(DavResource)
+            .join(DavCollection, DavCollection.id == DavResource.collection_id)
+            .where(
+                DavCollection.user_id == user_id,
+                DavCollection.deleted_at.is_(None),
+                DavResource.deleted_at.is_not(None),
+            )
+        )
+        if component_type is not None:
+            stmt = stmt.where(DavResource.component_type == component_type)
+        if before_deleted_at is not None and before_id is not None:
+            stmt = stmt.where(
+                or_(
+                    DavResource.deleted_at < before_deleted_at,
+                    and_(
+                        DavResource.deleted_at == before_deleted_at,
+                        DavResource.id < before_id,
+                    ),
+                )
+            )
+        stmt = stmt.order_by(DavResource.deleted_at.desc(), DavResource.id.desc()).limit(limit)
+        return list((await session.scalars(stmt)).all())

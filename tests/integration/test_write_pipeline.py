@@ -24,6 +24,7 @@ from meridian.core.ids import new_href
 from meridian.db.models.calendar_index import CalendarIndex, CalendarOccurrence
 from meridian.db.models.collection import DavCollection
 from meridian.db.models.contact_index import ContactIndex
+from meridian.db.models.external import ExternalSource
 from meridian.db.models.resource import DavResource
 from meridian.db.models.sync import CollectionChange
 from meridian.db.session import create_engine, create_session_factory, session_scope
@@ -125,6 +126,10 @@ def _system_meta() -> WriteMeta:
     return WriteMeta(actor_type=ActorType.SYSTEM, source=ChangeSource.JOB)
 
 
+def _sync_meta(source_id: int) -> WriteMeta:
+    return WriteMeta(actor_type=ActorType.EXTERNAL, actor_id=source_id, source=ChangeSource.SYNC)
+
+
 async def _generated_calendar(session: AsyncSession, user_id: int) -> DavCollection:
     return await CollectionService().create_with_slug(
         session,
@@ -133,6 +138,30 @@ async def _generated_calendar(session: AsyncSession, user_id: int) -> DavCollect
         slug=f"hl-{uuid.uuid4().hex[:8]}",
         name="Highlights",
         source_type=SourceType.GENERATED,
+        supported_components=["VEVENT", "VTODO"],
+    )
+
+
+async def _external_source(session: AsyncSession, user_id: int) -> ExternalSource:
+    source = ExternalSource(
+        user_id=user_id,
+        name="remote",
+        kind="caldav",
+        base_url="https://cal.example.test/",
+    )
+    session.add(source)
+    await session.flush()
+    return source
+
+
+async def _external_calendar(session: AsyncSession, user_id: int) -> DavCollection:
+    return await CollectionService().create_with_slug(
+        session,
+        user_id=user_id,
+        collection_type="calendar",
+        slug=f"ext-{uuid.uuid4().hex[:8]}",
+        name="External",
+        source_type=SourceType.EXTERNAL,
         supported_components=["VEVENT", "VTODO"],
     )
 
@@ -651,3 +680,172 @@ async def test_user_hard_delete_on_local_rejected(
     resource = await db_session.get(DavResource, created.resource_id)
     assert resource is not None
     assert resource.deleted_at is None
+
+
+async def test_external_sync_put_persists_and_writes_history(
+    db_session: AsyncSession, runtime_settings: RuntimeSettings
+) -> None:
+    user_id, _calendar = await _user_and_calendar(db_session, runtime_settings)
+    source = await _external_source(db_session, user_id)
+    external = await _external_calendar(db_session, user_id)
+    service = ResourceService(runtime_settings)
+    href = new_href()
+    created = await service.put(
+        db_session,
+        collection_id=external.id,
+        href=href,
+        raw_data=SAMPLE,
+        external_source_id=source.id,
+        external_href="https://cal.example.test/events/1.ics",
+        external_etag='"v1"',
+        meta=_sync_meta(source.id),
+    )
+    resource = await db_session.get(DavResource, created.resource_id)
+    assert resource is not None
+    assert resource.source_type == SourceType.EXTERNAL
+    assert resource.external_source_id == source.id
+    assert resource.external_href == "https://cal.example.test/events/1.ics"
+    assert resource.external_etag == '"v1"'
+    versions = await service.history.list_versions(db_session, created.resource_id)
+    assert len(versions) == 1
+    assert versions[0].actor_type == ActorType.EXTERNAL
+    assert versions[0].source == ChangeSource.SYNC
+
+
+async def test_external_collection_rejects_user_put(
+    db_session: AsyncSession, runtime_settings: RuntimeSettings
+) -> None:
+    user_id, _calendar = await _user_and_calendar(db_session, runtime_settings)
+    external = await _external_calendar(db_session, user_id)
+    service = ResourceService(runtime_settings)
+    with pytest.raises(ReadOnlyCollectionError):
+        await service.put(
+            db_session,
+            collection_id=external.id,
+            href=new_href(),
+            raw_data=SAMPLE,
+        )
+
+
+async def test_external_sync_put_idempotent_when_external_fields_match(
+    db_session: AsyncSession, runtime_settings: RuntimeSettings
+) -> None:
+    user_id, _calendar = await _user_and_calendar(db_session, runtime_settings)
+    source = await _external_source(db_session, user_id)
+    external = await _external_calendar(db_session, user_id)
+    service = ResourceService(runtime_settings)
+    href = new_href()
+    meta = _sync_meta(source.id)
+    first = await service.put(
+        db_session,
+        collection_id=external.id,
+        href=href,
+        raw_data=SAMPLE,
+        external_source_id=source.id,
+        external_href="https://cal.example.test/events/1.ics",
+        external_etag='"v1"',
+        meta=meta,
+    )
+    await db_session.refresh(external)
+    seq_after_first = external.sync_seq
+    second = await service.put(
+        db_session,
+        collection_id=external.id,
+        href=href,
+        raw_data=SAMPLE,
+        external_source_id=source.id,
+        external_href="https://cal.example.test/events/1.ics",
+        external_etag='"v1"',
+        meta=meta,
+    )
+    assert second.idempotent is True
+    assert second.sync_seq is None
+    await db_session.refresh(external)
+    assert external.sync_seq == seq_after_first
+    versions = await service.history.list_versions(db_session, first.resource_id)
+    assert len(versions) == 1
+
+
+async def test_external_sync_put_persists_etag_only_change(
+    db_session: AsyncSession, runtime_settings: RuntimeSettings
+) -> None:
+    user_id, _calendar = await _user_and_calendar(db_session, runtime_settings)
+    source = await _external_source(db_session, user_id)
+    external = await _external_calendar(db_session, user_id)
+    service = ResourceService(runtime_settings)
+    href = new_href()
+    first = await service.put(
+        db_session,
+        collection_id=external.id,
+        href=href,
+        raw_data=SAMPLE,
+        external_source_id=source.id,
+        external_href="https://cal.example.test/events/1.ics",
+        external_etag='"v1"',
+        meta=_sync_meta(source.id),
+    )
+    await db_session.refresh(external)
+    seq_after_first = external.sync_seq
+    second = await service.put(
+        db_session,
+        collection_id=external.id,
+        href=href,
+        raw_data=SAMPLE,
+        external_source_id=source.id,
+        external_href="https://cal.example.test/events/1.ics",
+        external_etag='"v2"',
+        meta=_sync_meta(source.id),
+    )
+    assert second.idempotent is False
+    assert second.sync_seq == seq_after_first + 1
+    resource = await db_session.get(DavResource, first.resource_id)
+    assert resource is not None
+    assert resource.external_etag == '"v2"'
+    versions = await service.history.list_versions(db_session, first.resource_id)
+    assert len(versions) == 2
+
+
+async def test_external_sync_delete_soft_only(
+    db_session: AsyncSession, runtime_settings: RuntimeSettings
+) -> None:
+    user_id, _calendar = await _user_and_calendar(db_session, runtime_settings)
+    source = await _external_source(db_session, user_id)
+    external = await _external_calendar(db_session, user_id)
+    service = ResourceService(runtime_settings)
+    meta = _sync_meta(source.id)
+    created = await service.put(
+        db_session,
+        collection_id=external.id,
+        href=new_href(),
+        raw_data=SAMPLE,
+        external_source_id=source.id,
+        external_href="https://cal.example.test/events/1.ics",
+        external_etag='"v1"',
+        meta=meta,
+    )
+    with pytest.raises(PermissionDeniedError):
+        await service.delete(db_session, resource_id=created.resource_id, meta=meta, hard=True)
+    still_live = await db_session.get(DavResource, created.resource_id)
+    assert still_live is not None
+    assert still_live.deleted_at is None
+
+    await service.delete(db_session, resource_id=created.resource_id, meta=meta)
+    resource = await db_session.get(DavResource, created.resource_id)
+    assert resource is not None
+    assert resource.deleted_at is not None
+
+
+async def test_external_collection_rejects_dav_put(
+    db_session: AsyncSession, runtime_settings: RuntimeSettings
+) -> None:
+    user_id, _calendar = await _user_and_calendar(db_session, runtime_settings)
+    external = await _external_calendar(db_session, user_id)
+    service = ResourceService(runtime_settings)
+    with pytest.raises(ReadOnlyCollectionError):
+        await service.put(
+            db_session,
+            collection_id=external.id,
+            href=new_href(),
+            raw_data=SAMPLE,
+            meta=WriteMeta(actor_type=ActorType.USER, source=ChangeSource.DAV),
+        )

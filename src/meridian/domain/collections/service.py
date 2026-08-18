@@ -19,7 +19,7 @@ from meridian.core.errors import (
 )
 from meridian.core.ids import is_valid_slug, slugify
 from meridian.db.models.collection import DavCollection
-from meridian.db.types import CollectionType, SourceType
+from meridian.db.types import ActorType, ChangeSource, CollectionType, SourceType
 from meridian.domain.app_settings.runtime import RuntimeSettings
 from meridian.domain.collections.repository import CollectionRepository
 
@@ -55,6 +55,15 @@ class CollectionService:
     async def get(self, session: AsyncSession, collection_id: int) -> DavCollection:
         collection = await self._repo.get(session, collection_id)
         if collection is None or collection.deleted_at is not None:
+            raise NotFoundError("集合不存在", collection_id=collection_id)
+        return collection
+
+    async def get_owned(
+        self, session: AsyncSession, user_id: int, collection_id: int
+    ) -> DavCollection:
+        """按 id 读取当前用户的集合。跨用户返回 not_found。只查询。"""
+        collection = await self.get(session, collection_id)
+        if collection.user_id != user_id:
             raise NotFoundError("集合不存在", collection_id=collection_id)
         return collection
 
@@ -297,16 +306,17 @@ class CollectionService:
 
         事务边界：调用方持有 session；本方法只 flush，不 commit。
         副作用：仅写入 name / description / color / display_order /
-        calendar_timezone。generated 集合只允许 color / display_order。
+        calendar_timezone。generated 与 external 集合只允许 color /
+        display_order；name / description / calendar_timezone 仍拒绝。
         不递增 sync_seq，不写入 collection_changes。
         """
         collection = await self.get_for_update(session, collection_id)
-        if collection.source_type == SourceType.GENERATED:
+        if collection.source_type in (SourceType.GENERATED, SourceType.EXTERNAL):
             if any(
                 not isinstance(field, _Unset) for field in (name, description, calendar_timezone)
             ):
                 raise ReadOnlyCollectionError(
-                    "generated 集合只允许修改颜色与排序",
+                    "只读集合只允许修改颜色与排序",
                     collection_id=collection.id,
                     source_type=collection.source_type,
                 )
@@ -344,17 +354,30 @@ class CollectionService:
         副作用：对每个存活资源调用 ResourceService.delete（历史版本 +
         collection_changes 删除记录），然后将集合自身标记 deleted_at 墓碑。
         不为集合单独写入 collection_changes。
+        external 集合允许整集退订（跳过 assert_writable）；子资源走
+        sync 通道软删除。generated 集合仍拒绝。
         """
         from meridian.domain.resources.repository import ResourceRepository
+        from meridian.domain.resources.schemas import WriteMeta
         from meridian.domain.resources.service import ResourceService
 
         collection = await self.get_for_update(session, collection_id)
-        self.assert_writable(collection)
+        if collection.source_type != SourceType.EXTERNAL:
+            self.assert_writable(collection)
 
         live = await ResourceRepository().list_live(session, collection_id)
         resource_service = ResourceService(runtime)
+        child_meta = (
+            WriteMeta(
+                actor_type=ActorType.EXTERNAL,
+                source=ChangeSource.SYNC,
+                actor_id=meta.actor_id if meta else None,
+            )
+            if collection.source_type == SourceType.EXTERNAL
+            else meta
+        )
         for resource in live:
-            await resource_service.delete(session, resource_id=resource.id, meta=meta)
+            await resource_service.delete(session, resource_id=resource.id, meta=child_meta)
 
         await session.refresh(collection)
         collection.deleted_at = get_clock().now()

@@ -9,103 +9,36 @@ from __future__ import annotations
 
 import base64
 import binascii
-from datetime import datetime, timedelta
 from typing import Any
 
 from starlette.requests import Request
 
-from meridian.core.clock import get_clock
-from meridian.core.errors import AuthenticationError, RateLimitedError
+from meridian.core.errors import AuthenticationError
+from meridian.core.rate_limit import AuthRateLimiter, reset_limiter
+from meridian.core.rate_limit import get_limiter as get_shared_limiter
 from meridian.domain.app_settings.runtime import RuntimeSettings
 from meridian.domain.users.service import UserService
 
-
-class AuthRateLimiter:
-    """Process-local sliding windows for one uvicorn worker (asyncio).
-
-    Keys are ``f"{username.lower()}|{ip}"``. Timestamps come from
-    ``get_clock().now()`` (aware UTC) so tests can freeze time.
-    """
-
-    def __init__(
-        self,
-        *,
-        max_per_minute: int,
-        max_failures: int,
-        lockout_seconds: int,
-    ) -> None:
-        self._max_per_minute = max_per_minute
-        self._max_failures = max_failures
-        self._lockout_seconds = lockout_seconds
-        self._attempts: dict[str, list[datetime]] = {}
-        self._failures: dict[str, list[datetime]] = {}
-        self._locked_until: dict[str, datetime] = {}
-
-    def check(self, key: str) -> None:
-        now = get_clock().now()
-        locked_until = self._locked_until.get(key)
-        if locked_until is not None:
-            if now < locked_until:
-                raise RateLimitedError("请求过于频繁")
-            del self._locked_until[key]
-        attempts = _prune(self._attempts.get(key, []), now, timedelta(seconds=60))
-        if len(attempts) >= self._max_per_minute:
-            raise RateLimitedError("请求过于频繁")
-        attempts.append(now)
-        self._attempts[key] = attempts
-
-    def record_failure(self, key: str) -> None:
-        now = get_clock().now()
-        window = timedelta(seconds=self._lockout_seconds)
-        failures = _prune(self._failures.get(key, []), now, window)
-        failures.append(now)
-        self._failures[key] = failures
-        if len(failures) >= self._max_failures:
-            self._locked_until[key] = now + window
-
-    def record_success(self, key: str) -> None:
-        self._failures.pop(key, None)
-        self._locked_until.pop(key, None)
-
-    def reconfigure(self, *, max_per_minute: int, max_failures: int, lockout_seconds: int) -> None:
-        """Update thresholds in place; does not clear attempt or lockout state."""
-        self._max_per_minute = max_per_minute
-        self._max_failures = max_failures
-        self._lockout_seconds = lockout_seconds
-
-
-_limiter: AuthRateLimiter | None = None
+__all__ = [
+    "AuthRateLimiter",
+    "authenticate_request",
+    "get_limiter",
+    "reset_limiter",
+]
 
 
 def get_limiter(runtime: RuntimeSettings) -> AuthRateLimiter:
-    """Lazy process-wide singleton. Tests may call ``reset_limiter()``.
+    """Process-wide singleton shared with REST. Tests may call ``reset_limiter()``.
 
     Changing ``auth.rate_limit_per_minute`` (and the other auth thresholds)
     is picked up on the next request without ``--apply``. ``reset_limiter()``
     still clears lock state.
     """
-    global _limiter
-    max_per_minute = runtime.auth.rate_limit_per_minute
-    max_failures = runtime.auth.login_max_attempts
-    lockout_seconds = runtime.auth.login_lockout_seconds
-    if _limiter is None:
-        _limiter = AuthRateLimiter(
-            max_per_minute=max_per_minute,
-            max_failures=max_failures,
-            lockout_seconds=lockout_seconds,
-        )
-    else:
-        _limiter.reconfigure(
-            max_per_minute=max_per_minute,
-            max_failures=max_failures,
-            lockout_seconds=lockout_seconds,
-        )
-    return _limiter
-
-
-def reset_limiter() -> None:
-    global _limiter
-    _limiter = None
+    return get_shared_limiter(
+        max_per_minute=runtime.auth.rate_limit_per_minute,
+        max_failures=runtime.auth.login_max_attempts,
+        lockout_seconds=runtime.auth.login_lockout_seconds,
+    )
 
 
 async def authenticate_request(request: Request, session: Any, runtime: RuntimeSettings) -> Any:
@@ -158,8 +91,3 @@ def _parse_basic(request: Request) -> tuple[str, str]:
 def _decode_basic_token(token: str) -> bytes:
     padded = token + "=" * (-len(token) % 4)
     return base64.b64decode(padded, validate=True)
-
-
-def _prune(stamps: list[datetime], now: datetime, window: timedelta) -> list[datetime]:
-    cutoff = now - window
-    return [stamp for stamp in stamps if stamp > cutoff]

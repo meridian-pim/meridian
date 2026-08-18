@@ -6,24 +6,25 @@
 
 ## 当前进度
 
-**Phase 4A / 4B / 4C 代码已完成。** CalDAV / CardDAV 可同步日历与通讯录；Highlights 派生日历已落地（真机待人工）。1.6 / 3.7 真机联调与 2.8 观察一周仍待人工。前端脚手架在 `frontend/`，业务页仍是占位。
+**Phase 0–6 代码已完成。** CalDAV / CardDAV / REST / 外部 CalDAV 单向同步已落地。1.6 / 3.7 / 4B 真机、2.8 观察一周、学校日历联调仍待人工。前端脚手架在 `frontend/`，业务页仍是占位。
 
 现在能用的：
 
 | 能力 | 说明 |
 |---|---|
-| 数据库迁移 | Alembic `0001`–`0011`，`make migrate` |
+| 数据库迁移 | Alembic `0001`–`0014`，`make migrate` |
 | HTTP | `GET /health`、`GET /ready`（数据库 + `pending_restart` / `restart_strategy` / `base_url`） |
 | CalDAV | `/.well-known/caldav` → `/dav/`；另有 `/compat/`。PROPFIND / PUT / DELETE / REPORT（含 sync-collection） |
 | CardDAV | `/.well-known/carddav` → `/dav/`。`/dav/addressbooks/{user}/` 与 `/compat/addressbooks/`。PUT `.vcf` 时头像可能很大，`dav.max_resource_size` 默认 10 MiB，不要设太小 |
-| 后台任务 | cron / CLI / `on_change` 入队 `job_queue`；进程内 worker 领取执行。见 [`docs/10-jobs.md`](docs/10-jobs.md) |
+| REST | `/api/v1/`：日历 / 事件 / 待办 / 联系人 / 标签 / 搜索 / 导入导出 / 外部源 |
+| 外部同步 | CalDAV 单向拉取；凭证 AES-GCM 加密；`POST /api/v1/external-sources` |
 | 备份 / 导入 | `make backup`；`uv run python scripts/import_ics.py --username USER --collection calendar file.ics` |
-| CLI | `serve` / `migrate` / `reindex` / `create-user` / `create-dav-password` / `config` / `jobs` / `status` / `restart` |
+| CLI | `serve` / `migrate` / `reindex` / `create-user` / `create-dav-password` / `config` / `jobs` / `external rekey` / `status` / `restart` |
 | 写入管线 | 创建用户与默认集合、PUT 资源、历史版本、删除/恢复、从 `raw_data` 重建投影 |
 | 演示数据 | `make seed` |
 | 测试 | 单元 + 集成 + `tests/dav`（需要 PostgreSQL） |
 
-下一步是 [Phase 5 REST + Search](docs/plan/phase-05-rest-search.md)，或 [Phase 1.6 / 3.7 真机联调](docs/plan/phase-03-carddav.md) 与 4B 真机。阶段总览见 [`docs/08-roadmap.md`](docs/08-roadmap.md)。
+下一步是 [Phase 7 MCP](docs/plan/phase-07-mcp.md) 或 [Phase 8 用户 Web UI](docs/plan/phase-08-user-web-ui.md)，以及 [Phase 1.6 / 3.7 真机联调](docs/plan/phase-03-carddav.md) 与学校日历联调。阶段总览见 [`docs/08-roadmap.md`](docs/08-roadmap.md)。
 
 ## 前置
 

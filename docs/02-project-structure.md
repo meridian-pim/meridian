@@ -32,7 +32,7 @@ Meridian/
 src/meridian/
 ├── __init__.py
 ├── __main__.py                python -m meridian
-├── cli.py                     serve / migrate / reindex / create-user / create-dav-password / config / jobs / status / restart
+├── cli.py                     serve / migrate / reindex / create-user / create-dav-password / config / jobs / external rekey / status / restart
 ├── main.py                    create_app()：装配路由、中间件、生命周期
 │
 ├── core/                      横切关注点（不依赖其它层）
@@ -64,7 +64,7 @@ src/meridian/
 │   │   ├── app_settings.py    运行时配置覆盖（Phase 4A）
 │   │   └── jobs.py            job_queue / job_runs（Phase 4C）
 │   └── migrations/            Alembic（env.py 为 async 版本）
-│       └── versions/          含 0011_jobs 等
+│       └── versions/          含 0014_external_sync 等
 │
 ├── formats/                   纯函数解析层：bytes ⇄ 领域对象，零 IO
 │   ├── ical/
@@ -92,6 +92,7 @@ src/meridian/
 │   ├── history/               版本列表与回滚
 │   ├── search/                统一 Search Service（Web UI 与 MCP 共用）
 │   ├── highlights/            系统派生日历（生日 / 纪念日等）
+│   ├── external_sources/      外部 CalDAV 源 CRUD、退避、集合对账
 │   ├── app_settings/          运行时配置读写与 on_change
 │   ├── jobs/                  JobService（入队 / 领取 / 心跳 / 取消）
 │   └── sync_journal/          collection_changes 与 sync-token 编解码
@@ -117,20 +118,22 @@ src/meridian/
 │   └── tools/                 calendar / todo / contact / search / history / highlights
 │
 ├── sync/
-│   ├── client.py              最小 CalDAV/CardDAV 客户端（httpx）
+│   ├── client.py              最小 CalDAV 客户端（httpx）
+│   ├── multistatus.py         207 Multi-Status 解析
 │   ├── discovery.py           远端 principal / home-set 发现
 │   ├── engine.py              sync-token 增量 + ETag fallback
-│   └── credentials.py         外部凭证加解密
+│   ├── credentials.py         外部凭证加解密（HKDF + AES-GCM）
+│   └── settings.py            sync.* 描述符
 │
 ├── jobs/
-│   ├── scheduler.py           APScheduler cron 只入队
+│   ├── scheduler.py           APScheduler cron / interval 只入队
 │   ├── runtime.py             进程内 worker（SKIP LOCKED 领取）
 │   ├── context.py             JobContext
 │   ├── handlers.py            可执行体登记（与 JobDescriptor 分开）
-│   ├── lock.py                cron tick 的 advisory lock（防重复入队）
+│   ├── lock.py                cron / interval tick 的 advisory lock（防重复入队）
 │   ├── restart.py             RESTART_STRATEGY：SIGTERM / touch / disabled
 │   ├── settings.py            jobs.* / scheduler.* 描述符
-│   └── tasks/                 cleanup、occurrence_window、highlights、restart、reindex
+│   └── tasks/                 cleanup、occurrence_window、highlights、restart、reindex、external_sync
 │
 └── web/
     ├── static.py              Vue 构建产物挂载与 SPA fallback

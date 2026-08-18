@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from meridian.core.errors import InvalidSettingError
-from meridian.core.job_registry import cron_job_descriptors
+from meridian.core.job_registry import cron_job_descriptors, interval_job_descriptors
 from meridian.core.settings_registry import (
     OnChange,
     SettingDescriptor,
@@ -23,6 +23,7 @@ from meridian.core.settings_registry import (
 OCCURRENCE_CRON = cron_job_descriptors("occurrence_window", hour=3, minute=17)
 CLEANUP_CRON = cron_job_descriptors("cleanup", hour=4, minute=17)
 HIGHLIGHTS_CRON = cron_job_descriptors("highlights", hour=2, minute=17)
+EXTERNAL_SYNC_DISPATCH = interval_job_descriptors("external_sync.dispatch", interval_seconds=60)
 
 WORKER_DESCRIPTORS: tuple[SettingDescriptor, ...] = (
     SettingDescriptor(
@@ -91,6 +92,7 @@ JOB_DESCRIPTORS: tuple[SettingDescriptor, ...] = (
     *OCCURRENCE_CRON,
     *CLEANUP_CRON,
     *HIGHLIGHTS_CRON,
+    *EXTERNAL_SYNC_DISPATCH,
     *WORKER_DESCRIPTORS,
 )
 
@@ -141,6 +143,9 @@ class JobSettings:
     highlights_hour: int
     highlights_minute: int
     highlights_max_attempts: int
+    external_sync_dispatch_enabled: bool
+    external_sync_dispatch_interval_seconds: int
+    external_sync_dispatch_max_attempts: int
     worker_poll_seconds: int
     worker_concurrency: int
     heartbeat_stale_seconds: int
@@ -163,6 +168,13 @@ class JobSettings:
             highlights_hour=values.integer("jobs.highlights_hour"),
             highlights_minute=values.integer("jobs.highlights_minute"),
             highlights_max_attempts=values.integer("jobs.highlights_max_attempts"),
+            external_sync_dispatch_enabled=values.boolean("jobs.external_sync_dispatch_enabled"),
+            external_sync_dispatch_interval_seconds=values.integer(
+                "jobs.external_sync_dispatch_interval_seconds"
+            ),
+            external_sync_dispatch_max_attempts=values.integer(
+                "jobs.external_sync_dispatch_max_attempts"
+            ),
             worker_poll_seconds=values.integer("jobs.worker_poll_seconds"),
             worker_concurrency=values.integer("jobs.worker_concurrency"),
             heartbeat_stale_seconds=values.integer("jobs.heartbeat_stale_seconds"),

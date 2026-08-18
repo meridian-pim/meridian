@@ -13,14 +13,17 @@ from meridian.core.ids import new_href
 from meridian.db.models.collection import DavCollection
 from meridian.db.models.resource import DavResource
 from meridian.db.models.sync import CollectionChange
-from meridian.db.types import CollectionType, JournalChangeType, SourceType
+from meridian.db.types import ActorType, ChangeSource, CollectionType, JournalChangeType, SourceType
 from meridian.domain.app_settings.runtime import RuntimeSettings
 from meridian.domain.collections.service import CollectionService
+from meridian.domain.resources.schemas import WriteMeta
 from meridian.domain.resources.service import ResourceService
 from meridian.domain.users.service import UserService
 from tests.conftest import TEST_USER_TZID
 
 pytestmark = pytest.mark.integration
+
+SYNC_META = WriteMeta(actor_type=ActorType.EXTERNAL, actor_id=1, source=ChangeSource.SYNC)
 
 
 def _event(uid: str, summary: str = "s") -> bytes:
@@ -123,11 +126,27 @@ async def test_update_external_collection_rejected(
     )
     with pytest.raises(ReadOnlyCollectionError):
         await CollectionService().update(db_session, external.id, name="Nope")
-    with pytest.raises(ReadOnlyCollectionError):
-        await CollectionService().update(db_session, external.id, color="#112233")
     await db_session.refresh(external)
     assert external.name == "external-cal"
     assert external.color is None
+
+
+async def test_update_external_collection_allows_color_and_order(
+    db_session: AsyncSession, runtime_settings: RuntimeSettings
+) -> None:
+    user_id, _calendar = await _user_and_calendar(db_session, runtime_settings)
+    external = await _add_collection(
+        db_session, user_id=user_id, slug="external-cal", source_type=SourceType.EXTERNAL
+    )
+    service = CollectionService()
+    colored = await service.update(db_session, external.id, color="#112233")
+    assert colored.color == "#112233"
+    ordered = await service.update(db_session, external.id, display_order=4)
+    assert ordered.display_order == 4
+    await db_session.refresh(external)
+    assert external.name == "external-cal"
+    assert external.color == "#112233"
+    assert external.display_order == 4
 
 
 async def test_soft_delete_local_calendar_deletes_resources_and_journals(
@@ -176,18 +195,43 @@ async def test_soft_delete_readonly_collection_rejected(
     db_session: AsyncSession, runtime_settings: RuntimeSettings
 ) -> None:
     user_id, _calendar = await _user_and_calendar(db_session, runtime_settings)
-    service = CollectionService()
-    for source_type, slug in (
-        (SourceType.EXTERNAL, "ext-cal"),
-        (SourceType.GENERATED, "gen-cal"),
-    ):
-        collection = await _add_collection(
-            db_session, user_id=user_id, slug=slug, source_type=source_type
+    collection = await _add_collection(
+        db_session, user_id=user_id, slug="gen-cal", source_type=SourceType.GENERATED
+    )
+    with pytest.raises(ReadOnlyCollectionError):
+        await CollectionService().soft_delete(db_session, collection.id, runtime=runtime_settings)
+    await db_session.refresh(collection)
+    assert collection.deleted_at is None
+
+
+async def test_soft_delete_external_collection_unsubscribes_children(
+    db_session: AsyncSession, runtime_settings: RuntimeSettings
+) -> None:
+    user_id, _calendar = await _user_and_calendar(db_session, runtime_settings)
+    external = await _add_collection(
+        db_session, user_id=user_id, slug="ext-cal", source_type=SourceType.EXTERNAL
+    )
+    resources = ResourceService(runtime_settings)
+    created = []
+    for index in range(2):
+        created.append(
+            await resources.put(
+                db_session,
+                collection_id=external.id,
+                href=new_href(),
+                raw_data=_event(f"ext-{index}-{uuid.uuid4().hex}@meridian.test", f"e{index}"),
+                meta=SYNC_META,
+            )
         )
-        with pytest.raises(ReadOnlyCollectionError):
-            await service.soft_delete(db_session, collection.id, runtime=runtime_settings)
-        await db_session.refresh(collection)
-        assert collection.deleted_at is None
+    resource_ids = [row.resource_id for row in created]
+
+    await CollectionService().soft_delete(db_session, external.id, runtime=runtime_settings)
+    await db_session.refresh(external)
+    assert external.deleted_at is not None
+    for resource_id in resource_ids:
+        resource = await db_session.get(DavResource, resource_id)
+        assert resource is not None
+        assert resource.deleted_at is not None
 
 
 async def test_create_user_creates_highlights_collection(

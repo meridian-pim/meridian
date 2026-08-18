@@ -116,6 +116,7 @@ URL 布局必须在 Phase 0 一次定好。DAV 客户端会把发现到的 URL �
 /api/v1/events                  GET POST            列表支持 start/end/tags/q/calendars
 /api/v1/events/{id}             GET PATCH DELETE
 /api/v1/events/{id}/occurrences GET
+/api/v1/events/{id}/copy        POST    ?to={calendar_id}  复制到本地日历（新 UID）
 /api/v1/tasks                   GET POST
 /api/v1/tasks/{id}              GET PATCH DELETE
 /api/v1/tasks/{id}/complete     POST
@@ -138,9 +139,11 @@ URL 布局必须在 Phase 0 一次定好。DAV 客户端会把发现到的 URL �
 /api/v1/trash/{type}/{id}/restore POST
 
 /api/v1/external-sources        GET POST
+/api/v1/external-sources/test-connection POST      先验证再保存
 /api/v1/external-sources/{id}   GET PATCH DELETE
-/api/v1/external-sources/{id}/sync        POST      手动触发
+/api/v1/external-sources/{id}/sync        POST      手动触发入队
 /api/v1/external-sources/{id}/collections GET
+/api/v1/external-sources/{id}/collections/{cid} PATCH  单集合开关
 
 /api/v1/import                  POST                上传 .ics / .vcf
 /api/v1/export/calendars/{id}   GET                 导出 ICS

@@ -50,7 +50,7 @@ class ExternalSource(TimestampMixin, SoftDeleteMixin, Base):
     collections: Mapped[list[ExternalCollection]] = relationship(back_populates="source")
 
 
-class ExternalCollection(Base):
+class ExternalCollection(TimestampMixin, Base):
     __tablename__ = "external_collections"
     __table_args__ = (Index("uq_external_collections", "source_id", "remote_href", unique=True),)
 
