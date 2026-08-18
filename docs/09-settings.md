@@ -104,7 +104,7 @@ uv run meridian config unset KEY [--apply]
 | `auth.login_lockout_seconds` | int | `900` | reset_rate_limiter | false | 否 | 登录锁定持续秒数（1–86400） | 同上 |
 | `auth.rate_limit_per_minute` | int | `600` | reset_rate_limiter | false | 否 | 每个会话每分钟请求上限（1–100000） | 同上 |
 | `auth.session_max_age` | int | `2592000` | none | false | 是 | 会话最长有效秒数（60–31536000） | 新签发的会话用新寿命；已签发的仍按其原过期时间失效 |
-| `mcp.write_enabled` | bool | `true` | none | false | 是 | 是否允许 MCP 工具写入 | 下一请求即开关。总开关是 `mcp.enabled`；`MCP_SECRET` 留空仍强制关 MCP（Tier 0） |
+| `mcp.write_enabled` | bool | `true` | none | false | 是 | 是否允许 MCP 工具写入 | 下一请求即开关。总开关是 `mcp.enabled` |
 | `users.default_tzid` | str | `UTC` | none | false | 是 | 新建用户的默认 IANA 时区 | 只是**新建用户**的缺省值；当前使用者自己的时区仍读 `users.default_tzid` 列 |
 | `occurrence.past_window_days` | int | `365` | reindex_occurrences | false | 否 | 展开过去多少天的 occurrence（0–36500） | 下一拍读到新窗口。已有资源的投影要 `--apply` 才立刻重建，否则等每日 occurrence 窗口任务 |
 | `occurrence.future_window_days` | int | `730` | reindex_occurrences | false | 否 | 展开未来多少天的 occurrence（1–36500） | 同上 |
@@ -163,7 +163,12 @@ uv run meridian config unset KEY [--apply]
 | `server.dav_base_url` | str | `""` | none | false | 是 | DAV 对外基址 | 空则与 `server.base_url` 相同。仅当 DAV 走独立域名或反代前缀时才需要单独设置。下一请求即用 |
 | `security.require_https` | bool | `false` | none | false | 是 | 是否要求 HTTPS | 下一请求即开关（进程内缓存最多 5 秒）：cookie 加 Secure，且拒绝明文回退。是否 HTTPS 看 ASGI 的 scheme，不直接信客户端的 `X-Forwarded-Proto`；uvicorn 只对 `FORWARDED_ALLOW_IPS` 内的来源改写转发头。生产必须为 true。compose 把 8000 只绑本机，由宿主反代终止 TLS |
 | `widget.frame_ancestors` | str | `'self'` | none | false | 是 | `/widget` 允许被哪些来源 iframe 嵌入（CSP `frame-ancestors`） | 下一请求的 CSP 即按新值 |
-| `mcp.enabled` | bool | `true` | none | false | 是 | 是否启用 MCP | 下一请求即开关（关则 `/mcp` 返回 404，而非 403）。`MCP_SECRET` 留空仍强制关闭（Tier 0，空密钥必须关路由）。非空密钥至少 32 个字符 |
+| `mcp.enabled` | bool | `true` | none | false | 是 | 是否启用 MCP | 下一请求即开关（关则 `/mcp` 返回 404，而非 403）。鉴权走 `mcp_tokens`，见 [ADR 0008](adr/0008-mcp-token-auth.md) |
+| `mcp.default_limit` | int | `50` | none | false | 是 | MCP 工具默认返回条数（1–1000） | 未传 `limit` 时使用。必须 ≤ `mcp.max_limit` |
+| `mcp.max_limit` | int | `200` | none | false | 是 | MCP 工具单次返回条数上限（1–1000） | 超过则钳制到本值。必须 ≥ `mcp.default_limit` |
+| `mcp.rate_limit_per_minute` | int | `300` | reset_rate_limiter | false | 否 | 每个 MCP token / IP 每分钟请求上限（1–100000） | 下一请求读到新阈值。`--apply` 会重置本进程限流器 |
+| `mcp.allowed_hosts` | str | `""` | none | false | 是 | MCP Streamable HTTP 允许的 Host 头（逗号分隔） | 空则关闭 DNS rebinding 校验（反代场景）。下一请求即用 |
+| `mcp.allowed_origins` | str | `""` | none | false | 是 | MCP Streamable HTTP 允许的 Origin 头（逗号分隔） | 空则关闭 Origin 校验。下一请求即用 |
 
 任务平台说明见 [10-jobs.md](10-jobs.md)。
 
@@ -177,7 +182,7 @@ argon2id 参数、sync-token 前缀。改这些等于改协议行为，不是产
 
 下列变量留在 `.env.example`，经 bootstrap `Settings` 加载，改完重启。完整注释见该文件。
 
-`DATABASE_URL`、`APP_SECRET`、`MCP_SECRET`、`AUTO_MIGRATE`、`RESTART_STRATEGY`
+`DATABASE_URL`、`APP_SECRET`、`AUTO_MIGRATE`、`RESTART_STRATEGY`
 （`exit` | `touch` | `disabled`，默认 `exit`）。
 
 可选的 `LOG_LEVEL` / `LOG_FORMAT` 只覆盖**连上数据库之前**的启动期日志，
@@ -185,7 +190,8 @@ argon2id 参数、sync-token 前缀。改这些等于改协议行为，不是产
 `logging.format`。不要把它们写进 `.env.example` 的必填清单。
 
 `APP_SECRET` 缺失或短于 32 个字符时应用拒绝启动，不提供默认值。
-`MCP_SECRET` 留空仍强制关闭 MCP。
+MCP 鉴权走 `mcp_tokens` 表与 `meridian mcp-token`，不再使用环境变量密钥
+（[ADR 0008](adr/0008-mcp-token-auth.md)）。
 
 进程旗标 `SCHEDULER_ENABLED` 可以出现在测试环境里，不进 `.env.example`，
 也不是 `meridian config` 能改的键。

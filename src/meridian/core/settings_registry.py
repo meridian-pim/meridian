@@ -31,7 +31,6 @@ TIER1_KEYS: frozenset[str] = frozenset(
     {
         "database_url",
         "app_secret",
-        "mcp_secret",
         "auto_migrate",
         "restart_strategy",
         "scheduler_enabled",

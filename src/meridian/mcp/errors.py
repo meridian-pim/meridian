@@ -1,0 +1,51 @@
+"""把领域异常翻译成 MCP ``ToolError``（自然语言 + 稳定 code）。"""
+
+from __future__ import annotations
+
+from typing import NoReturn
+
+from mcp.server.mcpserver.exceptions import ToolError
+from mcp_types import CallToolResult, TextContent
+
+from meridian.core.errors import MeridianError, ReadOnlyCollectionError
+
+WRITE_DISABLED_MESSAGE = (
+    "MCP 写操作已关闭，请改用只读工具，或请管理员打开 mcp.write_enabled [mcp_write_disabled]"
+)
+READ_ONLY_HINT = (
+    "这个集合是只读的（external 或 generated），"
+    "请改用 calendar_list 里 writable=true 的日历（source_type=local）"
+)
+
+
+def format_mcp_error(message: str, code: str) -> str:
+    if f"[{code}]" in message:
+        return message
+    return f"{message} [{code}]"
+
+
+def raise_tool_error(message: str, code: str) -> NoReturn:
+    raise ToolError(format_mcp_error(message, code))
+
+
+def tool_error_result(message: str, code: str) -> CallToolResult:
+    """给 ServerMiddleware 用：在 ``tools/call`` 里返回 isError，而不是 JSON-RPC -32603。"""
+    return CallToolResult(
+        content=[TextContent(type="text", text=format_mcp_error(message, code))],
+        is_error=True,
+    )
+
+
+def raise_from_domain(exc: MeridianError) -> NoReturn:
+    if isinstance(exc, ReadOnlyCollectionError):
+        raise ToolError(format_mcp_error(f"{exc.message}。{READ_ONLY_HINT}", exc.code)) from exc
+    raise ToolError(format_mcp_error(exc.message, exc.code)) from exc
+
+
+def wrap_domain(exc: BaseException) -> NoReturn:
+    """领域异常转 ToolError；其它异常原样冒泡。永不返回。"""
+    if isinstance(exc, MeridianError):
+        raise_from_domain(exc)
+    if isinstance(exc, ToolError):
+        raise exc
+    raise exc

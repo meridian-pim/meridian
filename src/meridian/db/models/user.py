@@ -22,6 +22,7 @@ from meridian.db.base import Base, SoftDeleteMixin, TimestampMixin
 
 if TYPE_CHECKING:
     from meridian.db.models.collection import DavCollection
+    from meridian.db.models.mcp_token import McpToken
 
 
 class User(TimestampMixin, SoftDeleteMixin, Base):
@@ -50,6 +51,7 @@ class User(TimestampMixin, SoftDeleteMixin, Base):
 
     dav_credentials: Mapped[list[DavCredential]] = relationship(back_populates="user")
     collections: Mapped[list[DavCollection]] = relationship(back_populates="user")
+    mcp_tokens: Mapped[list[McpToken]] = relationship(back_populates="user")
 
 
 class DavCredential(Base):
@@ -69,3 +71,6 @@ class DavCredential(Base):
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     user: Mapped[User] = relationship(back_populates="dav_credentials")
+
+
+import meridian.db.models.mcp_token as _mcp_token_model  # noqa: E402, F401

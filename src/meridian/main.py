@@ -80,7 +80,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         "meridian.startup",
         version=__version__,
         scheduler_enabled=settings.scheduler_enabled,
-        mcp_enabled=effective_mcp_enabled(settings, runtime),
+        mcp_enabled=effective_mcp_enabled(runtime),
     )
     bind_scheduler_deps(settings, app.state.session_factory)
     app.state.scheduler = None
@@ -96,7 +96,12 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         await started_worker.start()
         app.state.job_worker = started_worker
     try:
-        yield
+        mcp_http = getattr(app.state, "mcp_http_app", None)
+        if mcp_http is not None:
+            async with mcp_http.router.lifespan_context(mcp_http):
+                yield
+        else:
+            yield
     finally:
         stopping_worker = getattr(app.state, "job_worker", None)
         if stopping_worker is not None:
@@ -137,6 +142,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     from meridian.api.v1 import api_v1_router
 
     app.include_router(api_v1_router)
+    from meridian.mcp.server import mount_mcp
+
+    mount_mcp(app)
 
     return app
 

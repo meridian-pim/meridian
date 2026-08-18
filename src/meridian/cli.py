@@ -5,6 +5,9 @@ meridian migrate
 meridian reindex
 meridian create-user
 meridian create-dav-password
+meridian mcp-token issue
+meridian mcp-token list
+meridian mcp-token revoke
 meridian config
 meridian jobs
 meridian status
@@ -87,6 +90,17 @@ def build_parser() -> argparse.ArgumentParser:
     dav_password = sub.add_parser("create-dav-password", help="为用户签发 DAV 应用密码")
     dav_password.add_argument("--username", required=True)
     dav_password.add_argument("--label", required=True, help='用途标签，如 "iPhone"')
+
+    mcp_token = sub.add_parser("mcp-token", help="签发 / 列出 / 吊销 MCP Bearer token")
+    mcp_token_sub = mcp_token.add_subparsers(dest="mcp_token_command", required=True)
+    mcp_issue = mcp_token_sub.add_parser("issue", help="签发 MCP token（明文只显示一次）")
+    mcp_issue.add_argument("--username", required=True)
+    mcp_issue.add_argument("--label", required=True, help='用途标签，如 "Hermes"')
+    mcp_list = mcp_token_sub.add_parser("list", help="列出该用户的 MCP token（含已吊销）")
+    mcp_list.add_argument("--username", required=True)
+    mcp_revoke = mcp_token_sub.add_parser("revoke", help="吊销指定 MCP token")
+    mcp_revoke.add_argument("--username", required=True)
+    mcp_revoke.add_argument("--id", type=int, required=True, dest="token_id", metavar="ID")
 
     config = sub.add_parser(
         "config",
@@ -205,6 +219,9 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     if args.command == "create-dav-password":
         return asyncio.run(_create_dav_password(args.username, args.label))
+
+    if args.command == "mcp-token":
+        return asyncio.run(_mcp_token_dispatch(args))
 
     if args.command == "config":
         return asyncio.run(_config_dispatch(args))
@@ -487,6 +504,40 @@ async def _create_dav_password(username: str, label: str) -> int:
         created = await UserService().create_dav_password(session, username=username, label=label)
         sys.stdout.write(f"DAV password for {username} ({created.label}): {created.password}\n")
         return 0
+
+    return int(await _session_run(_run))
+
+
+async def _mcp_token_dispatch(args: argparse.Namespace) -> int:
+    command = args.mcp_token_command
+
+    async def _run(session: AsyncSession, settings: Settings) -> int:
+        del settings
+        from meridian.domain.mcp_tokens.service import McpTokenService
+
+        service = McpTokenService()
+        if command == "issue":
+            issued = await service.issue(session, username=args.username, label=args.label)
+            sys.stdout.write(f"MCP token for {args.username} ({issued.label}): {issued.token}\n")
+            sys.stdout.write("This token will not be shown again.\n")
+            return 0
+        if command == "list":
+            tokens = await service.list_for_user(session, username=args.username)
+            for item in tokens:
+                revoked = "yes" if item.revoked_at is not None else "no"
+                sys.stdout.write(
+                    f"id={item.token_id}  label={item.label}  "
+                    f"created_at={_cli_ts(item.created_at)}  "
+                    f"last_used_at={_cli_ts(item.last_used_at)}  "
+                    f"revoked={revoked}\n"
+                )
+            return 0
+        if command == "revoke":
+            await service.revoke(session, username=args.username, token_id=args.token_id)
+            sys.stdout.write(f"revoked id={args.token_id} user={args.username}\n")
+            return 0
+        sys.stderr.write(f"未知 mcp-token 子命令 {command!r}\n")
+        return 1
 
     return int(await _session_run(_run))
 

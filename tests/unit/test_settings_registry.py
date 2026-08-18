@@ -142,13 +142,17 @@ def test_validate_accepts_equal_tombstone_and_journal() -> None:
     )
 
 
+def test_mcp_default_limit_cannot_exceed_max() -> None:
+    with pytest.raises(InvalidSettingError):
+        REGISTRY.validate({**REGISTRY.defaults(), "mcp.default_limit": 200, "mcp.max_limit": 50})
+
+
 def test_tier1_keys_are_bootstrap_only() -> None:
     assert (
         frozenset(
             {
                 "database_url",
                 "app_secret",
-                "mcp_secret",
                 "auto_migrate",
                 "restart_strategy",
                 "scheduler_enabled",
@@ -165,7 +169,7 @@ def test_tier1_keys_are_bootstrap_only() -> None:
 def test_runtime_settings_defaults_mirror_all_descriptors() -> None:
     runtime = RuntimeSettings.defaults()
     descriptors = REGISTRY.descriptors()
-    assert len(descriptors) == 67
+    assert len(descriptors) == 72
     for descriptor in descriptors:
         group, name = descriptor.key.split(".")
         actual = getattr(getattr(runtime, group), name)

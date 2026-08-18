@@ -57,16 +57,16 @@ openssl rand -hex 32   # 填进 APP_SECRET，至少 32 个字符
 | `APP_SECRET` | `openssl rand -hex 32` 的输出 | 会话签名与凭证加密的派生源；过短会拒绝启动 |
 
 对外地址现在是注册表键 `server.base_url`（默认 `http://localhost:8000`），
-不是 `.env`。本地建议再改两项，日志更好读、MCP 路由尚未实现：
+不是 `.env`。本地建议把启动期日志改成 console，更好读：
 
 ```env
 LOG_FORMAT=console
-MCP_SECRET=
 ```
 
 `LOG_FORMAT` / `LOG_LEVEL` 只覆盖**连库之前**的启动期日志；运行时用
-`meridian config set logging.format console`。`MCP_SECRET` 留空会关闭 MCP
-（即使注册表 `mcp.enabled=true`）。非空时必须至少 32 个字符。
+`meridian config set logging.format console`。MCP 鉴权走
+`meridian mcp-token issue`（哈希 token 表），用注册表 `mcp.enabled`
+开关路由；不再使用环境变量 `MCP_SECRET`。
 
 开发库账号与 `docker-compose.dev.yml` 一致：用户 / 密码 / 库名都是 `meridian`。端口只绑 `127.0.0.1:5432`。
 

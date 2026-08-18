@@ -176,8 +176,10 @@ REST 任务路由。
 /mcp        Streamable HTTP transport（POST + SSE）
 ```
 
-- 单一端点，鉴权用 `Authorization: Bearer <MCP_SECRET>`（或独立 token 表，Phase 7 决定）。
-- 注册表 `mcp.enabled=false`（或 `MCP_SECRET` 留空）时该路由完全不注册，不是返回 403。
+- 单一端点，鉴权用 `Authorization: Bearer <token>`，token 来自
+  `mcp_tokens` 表（`meridian mcp-token issue`，见 [ADR 0008](adr/0008-mcp-token-auth.md)）。
+- 注册表 `mcp.enabled=false` 时该路由仍挂载，守卫返回与未注册一致的 404，
+  不是 403。这样 `mcp.enabled` 可以热重载。
 - 不允许公网匿名访问；建议只绑内网或经反向代理加 IP 白名单。
 
 工具命名 `<域>_<动作>`，完整列表见[产品定义](00-product.md)第二十二节。
