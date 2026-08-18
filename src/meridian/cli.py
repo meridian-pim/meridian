@@ -9,6 +9,7 @@ meridian config
 meridian jobs
 meridian status
 meridian restart
+meridian external rekey
 """
 
 from __future__ import annotations
@@ -157,6 +158,11 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_parser("status", help="进程、探针与队列深度")
     sub.add_parser("restart", help="入队 system.restart，由服务端按策略退出")
 
+    external = sub.add_parser("external", help="外部 CalDAV 源运维")
+    external_sub = external.add_subparsers(dest="external_command", required=True)
+    rekey = external_sub.add_parser("rekey", help="用当前 APP_SECRET 重新加密所有外部源凭证")
+    rekey.add_argument("--old-secret", required=True, help="轮换前的 APP_SECRET")
+
     return parser
 
 
@@ -211,6 +217,9 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     if args.command == "restart":
         return asyncio.run(_restart())
+
+    if args.command == "external":
+        return asyncio.run(_external_dispatch(args))
 
     sys.stderr.write(f"未知命令 {args.command!r}\n")
     return 1
@@ -664,6 +673,52 @@ async def _status() -> int:
         return 0
 
     return int(await _session_run(_run))
+
+
+async def _external_dispatch(args: argparse.Namespace) -> int:
+    command = args.external_command
+
+    async def _run(session: AsyncSession, settings: Settings) -> int:
+        if command == "rekey":
+            return await _external_rekey(session, settings, old_secret=args.old_secret)
+        sys.stderr.write(f"未知 external 子命令 {command!r}\n")
+        return 1
+
+    return int(await _session_run(_run))
+
+
+async def _external_rekey(session: AsyncSession, settings: Settings, *, old_secret: str) -> int:
+    from sqlalchemy import select
+
+    from meridian.core.errors import InvalidPayloadError
+    from meridian.core.logging import get_logger
+    from meridian.db.models.external import ExternalSource
+    from meridian.sync.credentials import reencrypt_secret
+
+    log = get_logger(__name__)
+    sources = (
+        await session.scalars(
+            select(ExternalSource).where(ExternalSource.encrypted_credentials.is_not(None))
+        )
+    ).all()
+    rekeyed = 0
+    failed = 0
+    for source in sources:
+        blob = source.encrypted_credentials
+        if blob is None:
+            continue
+        try:
+            source.encrypted_credentials = reencrypt_secret(
+                blob, old_secret=old_secret, new_secret=settings.app_secret
+            )
+            await session.flush()
+        except InvalidPayloadError:
+            failed += 1
+            log.error("无法解密外部源凭证", source_id=source.id)
+            continue
+        rekeyed += 1
+    sys.stdout.write(f"rekeyed={rekeyed} failed={failed}\n")
+    return 1 if failed else 0
 
 
 async def _restart() -> int:
