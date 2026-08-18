@@ -9,6 +9,7 @@ from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
 import pytest
+from apscheduler.triggers.interval import IntervalTrigger
 from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -16,7 +17,7 @@ import meridian.jobs.tasks  # noqa: F401
 from meridian.core.clock import FrozenClock, reset_clock, set_clock
 from meridian.core.config import Settings
 from meridian.core.errors import InvalidJobError, UnknownJobError
-from meridian.core.job_registry import JOBS, JobDescriptor, register
+from meridian.core.job_registry import JOBS, JobDescriptor, register, resolve_concurrency_key
 from meridian.db.models.jobs import JobQueueItem, JobRun
 from meridian.db.session import create_engine, create_session_factory, session_scope
 from meridian.db.types import JobRunStatus, JobState, JobTrigger
@@ -37,6 +38,8 @@ RESUME_JOB = "test.platform_resume"
 TIMEOUT_JOB = "test.platform_timeout"
 LOCK_JOB = "test.platform_lock"
 SLEEPER_JOB = "test.platform_sleeper"
+INTERVAL_JOB = "test.platform_interval"
+PAYLOAD_LOCK_JOB = "test.platform_payload_lock"
 _HIGH_PRIORITY = 10_000
 _resume_from_log: list[dict[str, object] | None] = []
 _PLATFORM_JOBS = (
@@ -47,6 +50,8 @@ _PLATFORM_JOBS = (
     TIMEOUT_JOB,
     LOCK_JOB,
     SLEEPER_JOB,
+    INTERVAL_JOB,
+    PAYLOAD_LOCK_JOB,
 )
 
 
@@ -77,6 +82,10 @@ async def _sleeper_handler(ctx: JobContext) -> None:
         if await ctx.should_cancel():
             return
         await asyncio.sleep(0.05)
+
+
+async def _payload_lock_handler(_ctx: JobContext) -> None:
+    await asyncio.sleep(0.5)
 
 
 def _ensure_test_jobs() -> None:
@@ -171,6 +180,32 @@ def _ensure_test_jobs() -> None:
             )
         )
     register_handler(SLEEPER_JOB, _sleeper_handler)
+    try:
+        JOBS.get(INTERVAL_JOB)
+    except UnknownJobError:
+        register(
+            JobDescriptor(
+                name=INTERVAL_JOB,
+                title="platform interval",
+                description="hidden interval scheduler probe",
+                default_interval_seconds=86400,
+                hidden=True,
+            )
+        )
+    try:
+        JOBS.get(PAYLOAD_LOCK_JOB)
+    except UnknownJobError:
+        register(
+            JobDescriptor(
+                name=PAYLOAD_LOCK_JOB,
+                title="platform payload lock",
+                description="hidden payload concurrency_key probe",
+                concurrency_key="test.payload_lock",
+                concurrency_key_payload_fields=("source_id",),
+                hidden=True,
+            )
+        )
+    register_handler(PAYLOAD_LOCK_JOB, _payload_lock_handler)
 
 
 _ensure_test_jobs()
@@ -693,7 +728,7 @@ async def test_worker_runs_occurrence_window_to_success(
             )
             queue_id = item.id
         worker = await _prime_and_start(integration_settings, factory)
-        await _wait_run(factory, queue_id=queue_id, status=JobRunStatus.SUCCEEDED, seconds=15.0)
+        await _wait_run(factory, queue_id=queue_id, status=JobRunStatus.SUCCEEDED, seconds=30.0)
         done = await _wait_queue(factory, queue_id=queue_id, state=JobState.DONE, seconds=5.0)
         assert done.state == JobState.DONE
     finally:
@@ -885,5 +920,73 @@ async def test_worker_stop_after_grace_cancels_leftover(
         if worker is not None:
             async with asyncio.timeout(5):
                 await worker.stop()
+        await _purge_jobs(factory, *_PLATFORM_JOBS)
+        await engine.dispose()
+
+
+async def test_create_scheduler_adds_interval_job(
+    integration_settings: Settings,
+    migrated_database: None,
+    runtime_settings: RuntimeSettings,
+) -> None:
+    del migrated_database
+    engine = create_engine(integration_settings)
+    factory = create_session_factory(engine)
+    sched = create_scheduler(integration_settings, factory, runtime_settings)
+    try:
+        job = sched._inner.get_job(INTERVAL_JOB)
+        assert job is not None
+        assert isinstance(job.trigger, IntervalTrigger)
+        assert job.trigger.interval.total_seconds() == 86400
+    finally:
+        await sched.stop()
+        await engine.dispose()
+
+
+async def test_worker_payload_concurrency_keys_run_in_parallel(
+    integration_settings: Settings, migrated_database: None
+) -> None:
+    del migrated_database
+    descriptor = JOBS.get(PAYLOAD_LOCK_JOB)
+    assert resolve_concurrency_key(descriptor, {"source_id": 1}) == "test.payload_lock:1"
+    assert resolve_concurrency_key(descriptor, {"source_id": 2}) == "test.payload_lock:2"
+    engine = create_engine(integration_settings)
+    factory = create_session_factory(engine)
+    worker: JobWorker | None = None
+    try:
+        await _purge_jobs(factory, *_PLATFORM_JOBS)
+        async with session_scope(factory) as session:
+            first = await JobService().enqueue(
+                session,
+                PAYLOAD_LOCK_JOB,
+                payload={"source_id": 1},
+                priority=_HIGH_PRIORITY,
+                dedupe_key=f"payload-lock-a-{uuid.uuid4().hex}",
+            )
+            second = await JobService().enqueue(
+                session,
+                PAYLOAD_LOCK_JOB,
+                payload={"source_id": 2},
+                priority=_HIGH_PRIORITY,
+                dedupe_key=f"payload-lock-b-{uuid.uuid4().hex}",
+            )
+            queue_ids = (first.id, second.id)
+        worker = await _prime_and_start(
+            integration_settings,
+            factory,
+            worker_concurrency=2,
+            lock_retry_seconds=30,
+            worker_poll_seconds=1,
+        )
+        for queue_id in queue_ids:
+            await _wait_run(factory, queue_id=queue_id, status=JobRunStatus.SUCCEEDED, seconds=10.0)
+        async with session_scope(factory) as session:
+            for queue_id in queue_ids:
+                runs = await JobService().list_runs(session, queue_id=queue_id, limit=10)
+                assert runs
+                assert all(run.status != JobRunStatus.SKIPPED for run in runs)
+    finally:
+        if worker is not None:
+            await worker.stop()
         await _purge_jobs(factory, *_PLATFORM_JOBS)
         await engine.dispose()

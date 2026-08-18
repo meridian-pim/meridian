@@ -14,6 +14,7 @@ from zoneinfo import ZoneInfo
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from apscheduler.schedulers.base import STATE_RUNNING
 from apscheduler.triggers.cron import CronTrigger
+from apscheduler.triggers.interval import IntervalTrigger
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from meridian.core.config import Settings
@@ -95,7 +96,7 @@ class JobScheduler:
         return self._in_flight
 
 
-# 本进程当前调度器；reschedule_from_runtime 改 cron 只作用于它。
+# 本进程当前调度器；reschedule_from_runtime 改 cron / interval 只作用于它。
 _active: JobScheduler | None = None
 _factory: async_sessionmaker[AsyncSession] | None = None
 _boot_settings: Settings | None = None
@@ -126,6 +127,17 @@ def _cron_hour_minute(runtime: RuntimeSettings, name: str) -> tuple[int, int]:
     return hour, minute
 
 
+def _interval_seconds(runtime: RuntimeSettings, descriptor: JobDescriptor) -> int:
+    flat = _flat_job_name(descriptor.name)
+    raw = getattr(runtime.jobs, f"{flat}_interval_seconds", None)
+    if isinstance(raw, int) and not isinstance(raw, bool):
+        return raw
+    seconds = descriptor.default_interval_seconds
+    if seconds is None:
+        raise TypeError(f"{descriptor.name} 没有 default_interval_seconds")
+    return seconds
+
+
 def create_scheduler(
     settings: Settings,
     session_factory: async_sessionmaker[AsyncSession],
@@ -145,6 +157,18 @@ def create_scheduler(
             hour=hour,
             minute=minute,
             second=0,
+            id=descriptor.name,
+            name=descriptor.name,
+            replace_existing=True,
+            max_instances=1,
+            coalesce=True,
+            misfire_grace_time=3600,
+        )
+    for descriptor in JOBS.interval_scheduled():
+        seconds = _interval_seconds(snapshot, descriptor)
+        scheduler.add_job(
+            _make_tick(session_factory, descriptor),
+            IntervalTrigger(seconds=seconds, timezone=scheduler.timezone),
             id=descriptor.name,
             name=descriptor.name,
             replace_existing=True,
@@ -193,7 +217,7 @@ async def rebuild_from_bound_deps(runtime: RuntimeSettings) -> JobScheduler | No
 
 
 def reschedule_from_runtime(runtime: RuntimeSettings) -> None:
-    """按 snapshot 的 hour/minute 重排本进程 APScheduler。无活动调度器则 warning 并返回。
+    """按 snapshot 的 hour/minute / interval_seconds 重排本进程 APScheduler。无活动调度器则 warning 并返回。
     时区变更走 ``rebuild_scheduler``，本函数不改 timezone。"""
     import meridian.jobs.tasks  # noqa: F401
 
@@ -216,6 +240,16 @@ def reschedule_from_runtime(runtime: RuntimeSettings) -> None:
                 second=0,
                 timezone=inner.timezone,
             ),
+        )
+    for descriptor in JOBS.interval_scheduled():
+        job_id = descriptor.name
+        if inner.get_job(job_id) is None:
+            log.warning("meridian.jobs.scheduler.job_missing", job=job_id)
+            continue
+        seconds = _interval_seconds(runtime, descriptor)
+        inner.reschedule_job(
+            job_id,
+            trigger=IntervalTrigger(seconds=seconds, timezone=inner.timezone),
         )
 
 

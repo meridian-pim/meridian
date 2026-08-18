@@ -18,7 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from meridian.core.clock import get_clock
 from meridian.core.config import Settings
 from meridian.core.errors import NotFoundError, UnknownJobError
-from meridian.core.job_registry import JOBS, JobDescriptor
+from meridian.core.job_registry import JOBS, JobDescriptor, resolve_concurrency_key
 from meridian.core.logging import get_logger
 from meridian.db.session import session_scope
 from meridian.domain.app_settings.service import AppSettingsService, cached_snapshot
@@ -252,7 +252,7 @@ class JobWorker:
             )
             handler = get_handler(job_name)
             # advisory lock 绑在连接上：占用 lock_session 直到 handler 结束。
-            key = job_desc.concurrency_key or job_name
+            key = resolve_concurrency_key(job_desc, payload)
             async with (
                 session_scope(self._factory) as lock_session,
                 job_lock(lock_session, key) as acquired,

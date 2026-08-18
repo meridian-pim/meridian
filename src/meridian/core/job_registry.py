@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Mapping
 from dataclasses import dataclass
 
 from meridian.core.errors import UnknownJobError
@@ -14,9 +15,14 @@ from meridian.core.settings_registry import OnChange, SettingDescriptor, Setting
 
 _NAME_RE = re.compile(r"^[a-z][a-z0-9]*(?:[._][a-z][a-z0-9]*)*$")
 _SETTINGS_PREFIX_RE = re.compile(r"^[a-z][a-z0-9_]*$")
+_RESERVED_PAYLOAD_KEYS = frozenset({"_trigger", "_actor_id", "_resume"})
 
 _CRON_TIME_NOTES = (
     "时刻按 scheduler.tzid 解释；改 hour/minute 后 --apply 才重排本进程 APScheduler。"
+    "多 worker 时 reschedule 只作用于本进程。"
+)
+_INTERVAL_NOTES = (
+    "改 interval_seconds 后 --apply 才重排本进程 APScheduler。"
     "多 worker 时 reschedule 只作用于本进程。"
 )
 
@@ -31,10 +37,12 @@ class JobDescriptor:
     title: str
     description: str
     default_cron: str | None = None
+    default_interval_seconds: int | None = None
     timeout_seconds: int = 3600
     max_attempts: int = 3
     backoff_seconds: tuple[int, ...] = (30, 120, 600)
     concurrency_key: str | None = None
+    concurrency_key_payload_fields: tuple[str, ...] = ()
     resumable: bool = False
     hidden: bool = False
     settings_prefix: str | None = None
@@ -66,6 +74,15 @@ class JobRegistry:
             raise JobRegistryError(f"{descriptor.name} 的 backoff_seconds 每项必须 ≥ 1")
         if descriptor.default_cron is not None and not descriptor.default_cron.strip():
             raise JobRegistryError(f"{descriptor.name} 的 default_cron 为空字符串，请用 None")
+        if descriptor.default_cron is not None and descriptor.default_interval_seconds is not None:
+            raise JobRegistryError(
+                f"{descriptor.name} 不能同时设置 default_cron 与 default_interval_seconds"
+            )
+        if (
+            descriptor.default_interval_seconds is not None
+            and descriptor.default_interval_seconds < 1
+        ):
+            raise JobRegistryError(f"{descriptor.name} 的 default_interval_seconds 必须 ≥ 1")
         self._descriptors[descriptor.name] = descriptor
 
     def get(self, name: str) -> JobDescriptor:
@@ -87,12 +104,44 @@ class JobRegistry:
             item for item in self.descriptors(include_hidden=True) if item.default_cron is not None
         )
 
+    def interval_scheduled(self) -> tuple[JobDescriptor, ...]:
+        """有 ``default_interval_seconds`` 的任务，含 hidden。hidden 间隔任务仍接收 interval tick。"""
+        return tuple(
+            item
+            for item in self.descriptors(include_hidden=True)
+            if item.default_interval_seconds is not None
+        )
+
 
 JOBS = JobRegistry()
 
 
 def register(descriptor: JobDescriptor) -> None:
     JOBS.register(descriptor)
+
+
+def resolve_concurrency_key(
+    descriptor: JobDescriptor,
+    payload: Mapping[str, object] | None = None,
+) -> str:
+    """由描述符与 payload 字段拼出 advisory lock 键。
+
+    基底为 ``concurrency_key`` 或 ``name``。``concurrency_key_payload_fields``
+    为空则只返回基底；否则按字段顺序把值用 ``:`` 拼在后面，缺失或 None 记为空段。
+    保留键（``_trigger`` / ``_actor_id`` / ``_resume``）即使出现在字段列表里也视为缺失。
+    """
+    base = descriptor.concurrency_key or descriptor.name
+    fields = descriptor.concurrency_key_payload_fields
+    if not fields:
+        return base
+    parts = [base]
+    for field in fields:
+        if field in _RESERVED_PAYLOAD_KEYS or payload is None:
+            parts.append("")
+            continue
+        value = payload.get(field)
+        parts.append("" if value is None else str(value))
+    return ":".join(parts)
 
 
 def cron_job_descriptors(
@@ -145,6 +194,58 @@ def cron_job_descriptors(
             on_change=OnChange.RESCHEDULE_JOBS,
             description=f"{name} 定时入队的分钟（调度器时区）",
             notes=_CRON_TIME_NOTES,
+        ),
+        SettingDescriptor(
+            key=f"{prefix}_max_attempts",
+            type=SettingType.INT,
+            default=max_attempts,
+            minimum=1,
+            maximum=20,
+            on_change=OnChange.NONE,
+            description=f"{name} 的最大尝试次数",
+        ),
+    )
+
+
+def interval_job_descriptors(
+    name: str,
+    *,
+    interval_seconds: int,
+    max_attempts: int = 3,
+    enabled: bool = True,
+    settings_prefix: str = "jobs",
+) -> tuple[SettingDescriptor, ...]:
+    """生成 ``<settings_prefix>.<flat>_enabled`` / ``_interval_seconds`` / ``_max_attempts``。
+
+    ``settings_prefix`` 默认 ``jobs``，须为单个 group 段（``^[a-z][a-z0-9_]*$``，不含点），
+    以便键恰好 ``group.name``。``flat`` 把任务名里的 ``.`` 换成 ``_``。
+    ``interval_seconds`` 的 ``on_change`` 为 ``RESCHEDULE_JOBS``；enabled / max_attempts 为 ``NONE``。
+    """
+    if _NAME_RE.fullmatch(name) is None:
+        raise JobRegistryError(f"非法任务名 {name!r}")
+    if _SETTINGS_PREFIX_RE.fullmatch(settings_prefix) is None:
+        raise JobRegistryError(
+            f"非法 settings_prefix {settings_prefix!r}：必须匹配 "
+            r"^[a-z][a-z0-9_]*$（单个 group 段，不含点）"
+        )
+    prefix = f"{settings_prefix}.{_flat_job_name(name)}"
+    return (
+        SettingDescriptor(
+            key=f"{prefix}_enabled",
+            type=SettingType.BOOL,
+            default=enabled,
+            description=f"{name} 是否启用定时入队",
+            on_change=OnChange.NONE,
+        ),
+        SettingDescriptor(
+            key=f"{prefix}_interval_seconds",
+            type=SettingType.INT,
+            default=interval_seconds,
+            minimum=1,
+            maximum=86400,
+            on_change=OnChange.RESCHEDULE_JOBS,
+            description=f"{name} 定时入队的间隔（秒）",
+            notes=_INTERVAL_NOTES,
         ),
         SettingDescriptor(
             key=f"{prefix}_max_attempts",
