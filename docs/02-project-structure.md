@@ -62,9 +62,11 @@ src/meridian/
 │   │   ├── external.py        external_sources / external_collections
 │   │   ├── audit.py           audit_log
 │   │   ├── app_settings.py    运行时配置覆盖（Phase 4A）
-│   │   └── jobs.py            job_queue / job_runs（Phase 4C）
+│   │   ├── jobs.py            job_queue / job_runs（Phase 4C）
+│   │   ├── mcp_token.py       mcp_tokens（Phase 7）
+│   │   └── idempotency.py     idempotency_keys（Phase 7）
 │   └── migrations/            Alembic（env.py 为 async 版本）
-│       └── versions/          含 0014_external_sync 等
+│       └── versions/          含 0016_idempotency_keys 等
 │
 ├── formats/                   纯函数解析层：bytes ⇄ 领域对象，零 IO
 │   ├── ical/
@@ -95,6 +97,8 @@ src/meridian/
 │   ├── external_sources/      外部 CalDAV 源 CRUD、退避、集合对账
 │   ├── app_settings/          运行时配置读写与 on_change
 │   ├── jobs/                  JobService（入队 / 领取 / 心跳 / 取消）
+│   ├── mcp_tokens/            MCP Bearer token 签发 / 校验 / 吊销
+│   ├── idempotency/           client_token 幂等认领
 │   └── sync_journal/          collection_changes 与 sync-token 编解码
 │
 ├── dav/
@@ -113,9 +117,20 @@ src/meridian/
 │                              search / history / external_sources / import_export / system
 │
 ├── mcp/
-│   ├── server.py              MCP server 装配与挂载
-│   ├── auth.py                MCP 独立鉴权（不允许公网匿名）
-│   └── tools/                 calendar / todo / contact / search / history / highlights
+│   ├── server.py              MCPServer + Streamable HTTP，挂到 /mcp
+│   ├── auth.py                Bearer 守卫、限速、写闸、审计
+│   ├── context.py             principal ContextVar 与 session
+│   ├── errors.py              领域异常 → ToolError
+│   ├── timeparse.py           today / ISO → 带时区绝对区间
+│   ├── serialize.py           摘要 / detail 两档输出
+│   ├── limits.py              default_limit / max_limit 钳制
+│   ├── settings.py            mcp.* 注册表键
+│   └── tools/
+│       ├── calendars.py       calendar_list
+│       ├── events.py          event_*（search / get / create / update / delete / restore / history）
+│       ├── todos.py           todo_*（含 complete）
+│       ├── contacts.py        contact_*
+│       └── misc.py            highlights / search / tag_list
 │
 ├── sync/
 │   ├── client.py              最小 CalDAV 客户端（httpx）

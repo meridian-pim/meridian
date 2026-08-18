@@ -15,7 +15,7 @@
 | Phase 4C | 统一任务平台 | M | 完成 | [phase-04c-jobs-platform.md](plan/phase-04c-jobs-platform.md) |
 | Phase 5 | REST + Search | L | 代码完成，真机联调与旧系统 Import 迁移待人工 | [phase-05-rest-search.md](plan/phase-05-rest-search.md) |
 | Phase 6 | External CalDAV Sync | M | 代码完成，真机/联调待人工 | [phase-06-external-sync.md](plan/phase-06-external-sync.md) |
-| Phase 7 | MCP | M | 未开始 | [phase-07-mcp.md](plan/phase-07-mcp.md) |
+| Phase 7 | MCP | M | 代码完成，真实 Hermes 联调待人工 | [phase-07-mcp.md](plan/phase-07-mcp.md) |
 | Phase 8 | 用户 Web UI | XL | 脚手架已提前落地，功能未开始 | [phase-08-user-web-ui.md](plan/phase-08-user-web-ui.md) |
 | Phase 9 | 管理 Web UI | M | 未开始 | [phase-09-admin-web-ui.md](plan/phase-09-admin-web-ui.md) |
 | Phase 10 | Widget | S | 布局壳已有，功能未开始 | [phase-10-widget.md](plan/phase-10-widget.md) |
@@ -85,6 +85,8 @@ graph LR
 
 **判据**：Hermes 能通过 MCP 完成"查今天日程 / 查近期待办 / 创建日程 / 修改待办 /
 搜索联系人 / 查询生日 / 查看历史版本"。
+
+代码侧已就绪（进程内 MCP 场景测试覆盖上述流程），真实 Hermes 联调待人工。
 
 ### M4 — 脱离原生客户端（Phase 10 结束）
 
