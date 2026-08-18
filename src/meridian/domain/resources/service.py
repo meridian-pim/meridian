@@ -126,8 +126,15 @@ class ResourceService:
             and meta.source == ChangeSource.JOB
         )
 
+    def _is_external_sync(self, collection: _CollectionSnap, meta: WriteMeta) -> bool:
+        return (
+            collection.source_type == SourceType.EXTERNAL
+            and meta.actor_type == ActorType.EXTERNAL
+            and meta.source == ChangeSource.SYNC
+        )
+
     def _assert_write_allowed(self, collection: _CollectionSnap, meta: WriteMeta) -> None:
-        if self._is_system_generated(collection, meta):
+        if self._is_system_generated(collection, meta) or self._is_external_sync(collection, meta):
             return
         if collection.source_type != SourceType.LOCAL:
             raise ReadOnlyCollectionError(
@@ -214,6 +221,9 @@ class ResourceService:
         content_type: str | None = None,
         generated_from_id: int | None = None,
         generated_kind: str | None = None,
+        external_source_id: int | None = None,
+        external_href: str | None = None,
+        external_etag: str | None = None,
         meta: WriteMeta | None = None,
         loaded: DavResource | None = None,
         skip_lookup: bool = False,
@@ -221,9 +231,16 @@ class ResourceService:
         """写入或覆盖集合内的一个资源。
 
         事务边界：调用方持有 session；只 flush，不 commit。
-        副作用：插入或更新 dav_resources，重建投影，通常追加
-        resource_versions 与 collection_changes（generated 集合上的系统通道
-        跳过 resource_versions）。事务提交后执行 after-commit hooks。
+        副作用：插入或更新 dav_resources（含 generated_* / external_*），重建投影，
+        通常追加 resource_versions 与 collection_changes（generated 集合上的系统
+        通道跳过 resource_versions；external 同步通道不跳过）。事务提交后执行
+        after-commit hooks。
+
+        同步引擎须使用
+        ``WriteMeta(actor_type=ActorType.EXTERNAL, actor_id=source_id, source=ChangeSource.SYNC)``，
+        才能写入 ``source_type='external'`` 集合并持久化 ``external_source_id`` /
+        ``external_href`` / ``external_etag``。幂等短路同时比较这三列，仅远端
+        ETag 变化时仍会落库。
 
         ``skip_lookup=True`` 时使用 ``loaded``（可为 ``None`` 表示确定不存在），
         跳过按 href 的 SELECT FOR UPDATE，供同一事务内已加载目标集的系统对账。
@@ -275,6 +292,9 @@ class ResourceService:
             and existing.content_hash == parsed.digest
             and existing.generated_from_id == generated_from_id
             and existing.generated_kind == generated_kind
+            and existing.external_source_id == external_source_id
+            and existing.external_href == external_href
+            and existing.external_etag == external_etag
         ):
             return PutResult(
                 resource_id=existing.id,
@@ -313,6 +333,9 @@ class ResourceService:
                 source_type=collection.source_type,
                 generated_from_id=generated_from_id,
                 generated_kind=generated_kind,
+                external_source_id=external_source_id,
+                external_href=external_href,
+                external_etag=external_etag,
             )
             await self._repo.add(session, resource)
         else:
@@ -328,6 +351,9 @@ class ResourceService:
             resource.updated_at = now
             resource.generated_from_id = generated_from_id
             resource.generated_kind = generated_kind
+            resource.external_source_id = external_source_id
+            resource.external_href = external_href
+            resource.external_etag = external_etag
             await session.flush()
 
         await self._rebuild(

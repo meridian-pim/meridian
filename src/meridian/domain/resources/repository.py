@@ -65,6 +65,16 @@ class ResourceRepository:
         )
         return cast(DavResource | None, await session.scalar(stmt))
 
+    async def get_by_external_href(
+        self, session: AsyncSession, collection_id: int, external_href: str
+    ) -> DavResource | None:
+        stmt = select(DavResource).where(
+            DavResource.collection_id == collection_id,
+            DavResource.external_href == external_href,
+            DavResource.deleted_at.is_(None),
+        )
+        return cast(DavResource | None, await session.scalar(stmt))
+
     async def list_live(
         self, session: AsyncSession, collection_id: int | None = None
     ) -> list[DavResource]:
