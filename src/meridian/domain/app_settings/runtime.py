@@ -19,6 +19,7 @@ from meridian.domain.app_settings.platform import (
 from meridian.domain.collections.settings import CollectionSettings
 from meridian.domain.contacts.settings import ContactSettings
 from meridian.domain.events.settings import OccurrenceSettings
+from meridian.domain.highlights.settings import HighlightsSettings
 from meridian.domain.maintenance.settings import RetentionSettings
 from meridian.domain.users.settings import UserSettings
 from meridian.jobs.settings import JobSettings, SchedulerSettings
@@ -38,6 +39,7 @@ class RuntimeSettings:
     contacts: ContactSettings
     dav: DavSettings
     db: DbSettings
+    highlights: HighlightsSettings
     jobs: JobSettings
     logging: LoggingSettings
     mcp: McpSettings
@@ -58,6 +60,7 @@ class RuntimeSettings:
             contacts=ContactSettings.from_values(values),
             dav=DavSettings.from_values(values),
             db=DbSettings.from_values(values),
+            highlights=HighlightsSettings.from_values(values),
             jobs=JobSettings.from_values(values),
             logging=LoggingSettings.from_values(values),
             mcp=McpSettings.from_values(values),

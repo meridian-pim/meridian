@@ -89,7 +89,6 @@ class SyncJournalService:
                 changed_at=self._clock.now(),
             )
         )
-        await session.flush()
         return seq
 
     async def list_since(

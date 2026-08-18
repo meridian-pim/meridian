@@ -185,6 +185,20 @@ def test_external_collection_privileges_are_read_only() -> None:
     assert "write" not in names
 
 
+def test_generated_collection_privileges_are_read_and_write_properties() -> None:
+    ctx = _collection_ctx(source_type="generated")
+    propstats = evaluate_props([(NS_DAV, "current-user-privilege-set")], ctx)
+    privset = _find(_ok_props(propstats), NS_DAV, "current-user-privilege-set")
+    assert privset is not None
+    names = _privilege_names(privset)
+    assert "read" in names
+    assert "write-properties" in names
+    assert "write" not in names
+    assert "write-content" not in names
+    assert "bind" not in names
+    assert "unbind" not in names
+
+
 def test_resource_dead_properties_and_gmt_lastmodified() -> None:
     ctx = _resource_ctx()
     propstats = evaluate_props(

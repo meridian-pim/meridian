@@ -11,7 +11,7 @@
 | Phase 2 | CalDAV 完整同步能力 | XL | 代码完成，2.8 观察周待人工 | [phase-02-caldav-sync.md](plan/phase-02-caldav-sync.md) |
 | Phase 3 | CardDAV | M | 3.1–3.6 代码完成，3.7 真机待人工 | [phase-03-carddav.md](plan/phase-03-carddav.md) |
 | Phase 4A | 配置注册表 | M | 完成 | [phase-04a-settings-registry.md](plan/phase-04a-settings-registry.md) |
-| Phase 4B | Highlights 派生日历 | S | 未开始 | [phase-04b-highlights.md](plan/phase-04b-highlights.md) |
+| Phase 4B | Highlights 派生日历 | S | 代码完成，真机待人工 | [phase-04b-highlights.md](plan/phase-04b-highlights.md) |
 | Phase 4C | 统一任务平台 | M | 完成 | [phase-04c-jobs-platform.md](plan/phase-04c-jobs-platform.md) |
 | Phase 5 | REST + Search | L | 未开始 | [phase-05-rest-search.md](plan/phase-05-rest-search.md) |
 | Phase 6 | External CalDAV Sync | M | 未开始 | [phase-06-external-sync.md](plan/phase-06-external-sync.md) |
@@ -78,6 +78,8 @@ graph LR
 
 **判据**：Apple Contacts 能添加账户，联系人增删改查正常，自定义未知 vCard 字段不被洗掉，
 生日与纪念日自动出现在只读的 Highlights 日历里。
+
+代码侧已就绪，真机待人工。
 
 ### M3 — Agent 可用（Phase 7 结束）
 

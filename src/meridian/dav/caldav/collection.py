@@ -261,6 +261,7 @@ async def mkcalendar(
         description=description,
         color=color,
         display_order=display_order,
+        runtime=await current_runtime(session),
     )
     location = collection_path(path_user, slug, root=dav_root_of(request))
     return Response(status_code=201, headers={"Location": location})

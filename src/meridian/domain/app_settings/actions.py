@@ -10,11 +10,8 @@ from typing import assert_never
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from meridian.core.logging import get_logger
 from meridian.core.settings_registry import OnChange
 from meridian.domain.app_settings.runtime import RuntimeSettings
-
-log = get_logger(__name__)
 
 
 async def dispatch_on_change(
@@ -24,7 +21,7 @@ async def dispatch_on_change(
     if action is OnChange.NONE:
         return
     if action is OnChange.REINDEX_OCCURRENCES or action is OnChange.RUN_CLEANUP:
-        import meridian.jobs.tasks  # noqa: F401
+        import meridian.jobs.tasks
         from meridian.db.types import JobTrigger
         from meridian.domain.jobs.service import JobService
 
@@ -46,6 +43,21 @@ async def dispatch_on_change(
             trigger=JobTrigger.ON_CHANGE,
             dedupe_key="on_change:cleanup",
             max_attempts=runtime.jobs.cleanup_max_attempts,
+            enqueued_by="on_change",
+        )
+        return
+    if action is OnChange.REGENERATE_HIGHLIGHTS:
+        import meridian.jobs.tasks  # noqa: F401
+        from meridian.db.types import JobTrigger
+        from meridian.domain.jobs.service import JobService
+
+        await JobService().enqueue(
+            session,
+            "highlights",
+            payload={"_trigger": JobTrigger.ON_CHANGE},
+            trigger=JobTrigger.ON_CHANGE,
+            dedupe_key="on_change:highlights",
+            max_attempts=runtime.jobs.highlights_max_attempts,
             enqueued_by="on_change",
         )
         return
@@ -91,9 +103,5 @@ async def dispatch_on_change(
             await rebuild_from_bound_deps(runtime)
 
         queue_after_commit(session, _rebuild_scheduler_hook)
-        return
-    if action is OnChange.REGENERATE_HIGHLIGHTS:
-        # 4B 尚未落地。
-        log.warning("meridian.settings.on_change.not_wired", action=action)
         return
     assert_never(action)

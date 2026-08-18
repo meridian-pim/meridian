@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from typing import cast
 
 from sqlalchemy import delete, select
@@ -21,12 +22,33 @@ class TagRepository:
         return tag
 
     async def replace_resource_tags(
-        self, session: AsyncSession, resource_id: int, tag_ids: list[int]
+        self,
+        session: AsyncSession,
+        resource_id: int,
+        tag_ids: list[int],
+        *,
+        clear: bool = True,
     ) -> None:
-        await session.execute(delete(ResourceTag).where(ResourceTag.resource_id == resource_id))
+        if clear:
+            await session.execute(delete(ResourceTag).where(ResourceTag.resource_id == resource_id))
         for tag_id in tag_ids:
             session.add(ResourceTag(resource_id=resource_id, tag_id=tag_id))
-        await session.flush()
+
+    async def list_for_resources(
+        self, session: AsyncSession, resource_ids: Sequence[int]
+    ) -> dict[int, list[Tag]]:
+        grouped: dict[int, list[Tag]] = {int(resource_id): [] for resource_id in resource_ids}
+        if not resource_ids:
+            return grouped
+        stmt = (
+            select(ResourceTag.resource_id, Tag)
+            .join(Tag, Tag.id == ResourceTag.tag_id)
+            .where(ResourceTag.resource_id.in_(resource_ids))
+            .order_by(ResourceTag.resource_id, Tag.name)
+        )
+        for resource_id, tag in (await session.execute(stmt)).all():
+            grouped[int(resource_id)].append(tag)
+        return grouped
 
     async def list_for_resource(self, session: AsyncSession, resource_id: int) -> list[Tag]:
         stmt = (

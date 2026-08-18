@@ -26,11 +26,9 @@ Meridian 是一套自托管的个人信息管理服务器（Personal Information
 
 ## 项目状态
 
-当前处于 **Phase 3 代码已完成**（CardDAV：发现、集合、`.vcf` CRUD、REPORT、vCard 方言、Compat）。
-3.7 真机联调、Phase 2.8 观察一周与 Phase 1.6 真机仍待人工。
-[Phase 4A 配置注册表](plan/phase-04a-settings-registry.md) 与
-[Phase 4C 统一任务平台](plan/phase-04c-jobs-platform.md) 已落地；下一步
-[Phase 4B Highlights](plan/phase-04b-highlights.md)，或 1.6 / 3.7 真机。
+**Phase 4A / 4B / 4C 代码完成**（配置注册表、Highlights 派生日历、统一任务平台）；
+4B 真机待人工。3.7 真机联调、Phase 2.8 观察一周与 Phase 1.6 真机仍待人工。
+下一步是 [Phase 5 REST + Search](plan/phase-05-rest-search.md)，或 1.6 / 3.7 / 4B 真机。
 
 Phase 8 的 Vue 脚手架（`/app` `/admin` `/widget` 三布局与 REST 客户端底座）已提前落地，业务页面仍是占位。
 

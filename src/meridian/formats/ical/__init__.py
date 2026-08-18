@@ -1,5 +1,6 @@
 """iCalendar 纯函数层。"""
 
+from meridian.formats.ical.build import build_highlight_calendar, canonical_without_dtstamp
 from meridian.formats.ical.canonical import canonical_bytes
 from meridian.formats.ical.merge import compat_project, merge
 from meridian.formats.ical.parse import ParsedCalendarObject, parse
@@ -13,7 +14,9 @@ __all__ = [
     "TimePoint",
     "TimeSpan",
     "TimeType",
+    "build_highlight_calendar",
     "canonical_bytes",
+    "canonical_without_dtstamp",
     "compat_project",
     "expand",
     "merge",

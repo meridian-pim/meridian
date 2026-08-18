@@ -22,6 +22,7 @@ from meridian.core.settings_registry import (
 
 OCCURRENCE_CRON = cron_job_descriptors("occurrence_window", hour=3, minute=17)
 CLEANUP_CRON = cron_job_descriptors("cleanup", hour=4, minute=17)
+HIGHLIGHTS_CRON = cron_job_descriptors("highlights", hour=2, minute=17)
 
 WORKER_DESCRIPTORS: tuple[SettingDescriptor, ...] = (
     SettingDescriptor(
@@ -69,6 +70,7 @@ WORKER_DESCRIPTORS: tuple[SettingDescriptor, ...] = (
 JOB_DESCRIPTORS: tuple[SettingDescriptor, ...] = (
     *OCCURRENCE_CRON,
     *CLEANUP_CRON,
+    *HIGHLIGHTS_CRON,
     *WORKER_DESCRIPTORS,
 )
 
@@ -115,6 +117,10 @@ class JobSettings:
     cleanup_hour: int
     cleanup_minute: int
     cleanup_max_attempts: int
+    highlights_enabled: bool
+    highlights_hour: int
+    highlights_minute: int
+    highlights_max_attempts: int
     worker_poll_seconds: int
     worker_concurrency: int
     heartbeat_stale_seconds: int
@@ -131,6 +137,10 @@ class JobSettings:
             cleanup_hour=values.integer("jobs.cleanup_hour"),
             cleanup_minute=values.integer("jobs.cleanup_minute"),
             cleanup_max_attempts=values.integer("jobs.cleanup_max_attempts"),
+            highlights_enabled=values.boolean("jobs.highlights_enabled"),
+            highlights_hour=values.integer("jobs.highlights_hour"),
+            highlights_minute=values.integer("jobs.highlights_minute"),
+            highlights_max_attempts=values.integer("jobs.highlights_max_attempts"),
             worker_poll_seconds=values.integer("jobs.worker_poll_seconds"),
             worker_concurrency=values.integer("jobs.worker_concurrency"),
             heartbeat_stale_seconds=values.integer("jobs.heartbeat_stale_seconds"),

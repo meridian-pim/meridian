@@ -64,9 +64,15 @@ def build_parser() -> argparse.ArgumentParser:
     reindex = sub.add_parser("reindex", help="从 raw_data 重建投影表")
     reindex.add_argument("--collection", help="只重建指定集合（slug）")
     reindex.add_argument(
-        "--important-dates",
+        "--highlights",
         action="store_true",
-        help="同时重算 Important Dates 派生日历",
+        help="同时重算 Highlights 派生日历",
+    )
+    reindex.add_argument(
+        "--important-dates",
+        dest="highlights",
+        action="store_true",
+        help="--highlights 的旧名",
     )
 
     create_user = sub.add_parser("create-user", help="创建用户")
@@ -158,7 +164,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 0
 
     if args.command == "reindex":
-        return asyncio.run(_reindex(args.collection))
+        return asyncio.run(_reindex(args.collection, highlights=args.highlights))
 
     if args.command == "create-user":
         password = args.password or getpass.getpass("Password: ")
@@ -368,7 +374,7 @@ async def _queue_depth(session: AsyncSession) -> tuple[int, int]:
     return int(pending or 0), int(running or 0)
 
 
-async def _reindex(slug: str | None) -> int:
+async def _reindex(slug: str | None, *, highlights: bool = False) -> int:
     async def _run(session: AsyncSession, settings: Settings) -> int:
         del settings
         from sqlalchemy import select
@@ -391,6 +397,11 @@ async def _reindex(slug: str | None) -> int:
         service = ResourceService(runtime)
         count = await service.reindex(session, collection_id=collection_id)
         sys.stdout.write(f"reindex {count} resources\n")
+        if highlights:
+            from meridian.domain.highlights.service import HighlightsService
+
+            await HighlightsService(runtime).reconcile_all(session)
+            sys.stdout.write("highlights reconciled\n")
         return 0
 
     return int(await _session_run(_run))

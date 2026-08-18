@@ -15,6 +15,7 @@ from meridian.core.clock import get_clock
 from meridian.core.config import Settings
 from meridian.core.errors import (
     ConflictError,
+    PermissionDeniedError,
     PreconditionFailedError,
     ReadOnlyCollectionError,
     ResourceTooLargeError,
@@ -26,8 +27,16 @@ from meridian.db.models.contact_index import ContactIndex
 from meridian.db.models.resource import DavResource
 from meridian.db.models.sync import CollectionChange
 from meridian.db.session import create_engine, create_session_factory, session_scope
-from meridian.db.types import ComponentType, SourceType
+from meridian.db.types import (
+    ActorType,
+    ChangeSource,
+    ComponentType,
+    GeneratedKind,
+    JournalChangeType,
+    SourceType,
+)
 from meridian.domain.app_settings.runtime import RuntimeSettings
+from meridian.domain.collections.service import CollectionService
 from meridian.domain.resources.schemas import WriteMeta
 from meridian.domain.resources.service import ResourceService, run_after_commit_hooks
 from meridian.domain.tasks.service import TaskService
@@ -82,6 +91,17 @@ END:VTODO
 END:VCALENDAR
 """.encode()
 
+SAMPLE_HIGHLIGHT = """BEGIN:VCALENDAR
+VERSION:2.0
+BEGIN:VEVENT
+UID:hl-1@meridian.test
+DTSTART;VALUE=DATE:20260817
+DTEND;VALUE=DATE:20260818
+SUMMARY:test
+END:VEVENT
+END:VCALENDAR
+"""
+
 
 async def _user_and_calendar(
     session: AsyncSession, runtime: RuntimeSettings
@@ -99,6 +119,22 @@ async def _user_and_calendar(
     )
     assert calendar is not None
     return user.id, calendar
+
+
+def _system_meta() -> WriteMeta:
+    return WriteMeta(actor_type=ActorType.SYSTEM, source=ChangeSource.JOB)
+
+
+async def _generated_calendar(session: AsyncSession, user_id: int) -> DavCollection:
+    return await CollectionService().create_with_slug(
+        session,
+        user_id=user_id,
+        collection_type="calendar",
+        slug=f"hl-{uuid.uuid4().hex[:8]}",
+        name="Highlights",
+        source_type=SourceType.GENERATED,
+        supported_components=["VEVENT", "VTODO"],
+    )
 
 
 def _event(uid: str, summary: str = "s") -> bytes:
@@ -506,3 +542,112 @@ async def test_session_scope_runs_after_commit_hooks(
 
     assert fired == [1]
     await engine.dispose()
+
+
+async def test_generated_collection_rejects_user_put(
+    db_session: AsyncSession, runtime_settings: RuntimeSettings
+) -> None:
+    user_id, _calendar = await _user_and_calendar(db_session, runtime_settings)
+    generated = await _generated_calendar(db_session, user_id)
+    service = ResourceService(runtime_settings)
+    with pytest.raises(ReadOnlyCollectionError):
+        await service.put(
+            db_session,
+            collection_id=generated.id,
+            href=new_href(),
+            raw_data=SAMPLE_HIGHLIGHT,
+        )
+
+
+async def test_system_put_on_generated_skips_history(
+    db_session: AsyncSession, runtime_settings: RuntimeSettings
+) -> None:
+    user_id, calendar = await _user_and_calendar(db_session, runtime_settings)
+    generated = await _generated_calendar(db_session, user_id)
+    service = ResourceService(runtime_settings)
+    source = await service.put(
+        db_session, collection_id=calendar.id, href=new_href(), raw_data=SAMPLE
+    )
+    href = new_href()
+    created = await service.put(
+        db_session,
+        collection_id=generated.id,
+        href=href,
+        raw_data=SAMPLE_HIGHLIGHT,
+        generated_from_id=source.resource_id,
+        generated_kind=GeneratedKind.BIRTHDAY,
+        meta=_system_meta(),
+    )
+    resource = await db_session.get(DavResource, created.resource_id)
+    assert resource is not None
+    assert resource.generated_from_id == source.resource_id
+    assert resource.generated_kind == GeneratedKind.BIRTHDAY
+    versions = await service.history.list_versions(db_session, created.resource_id)
+    assert versions == []
+
+    await service.put(
+        db_session,
+        collection_id=generated.id,
+        href=href,
+        raw_data=SAMPLE_HIGHLIGHT,
+        generated_from_id=source.resource_id,
+        generated_kind=GeneratedKind.ANNIVERSARY,
+        meta=_system_meta(),
+    )
+    await db_session.refresh(resource)
+    assert resource.generated_kind == GeneratedKind.ANNIVERSARY
+    versions = await service.history.list_versions(db_session, created.resource_id)
+    assert versions == []
+
+
+async def test_system_hard_delete_on_generated(
+    db_session: AsyncSession, runtime_settings: RuntimeSettings
+) -> None:
+    user_id, calendar = await _user_and_calendar(db_session, runtime_settings)
+    generated = await _generated_calendar(db_session, user_id)
+    service = ResourceService(runtime_settings)
+    source = await service.put(
+        db_session, collection_id=calendar.id, href=new_href(), raw_data=SAMPLE
+    )
+    href = new_href()
+    created = await service.put(
+        db_session,
+        collection_id=generated.id,
+        href=href,
+        raw_data=SAMPLE_HIGHLIGHT,
+        generated_from_id=source.resource_id,
+        generated_kind=GeneratedKind.BIRTHDAY,
+        meta=_system_meta(),
+    )
+    await db_session.refresh(generated)
+    seq_before = generated.sync_seq
+
+    await service.delete(
+        db_session, resource_id=created.resource_id, meta=_system_meta(), hard=True
+    )
+    assert await db_session.get(DavResource, created.resource_id) is None
+    await db_session.refresh(generated)
+    assert generated.sync_seq == seq_before + 1
+    change = await db_session.scalar(
+        select(CollectionChange).where(
+            CollectionChange.collection_id == generated.id,
+            CollectionChange.change_type == JournalChangeType.DELETE,
+            CollectionChange.href == href,
+        )
+    )
+    assert change is not None
+
+
+async def test_user_hard_delete_on_local_rejected(
+    db_session: AsyncSession, runtime_settings: RuntimeSettings
+) -> None:
+    _user_id, calendar = await _user_and_calendar(db_session, runtime_settings)
+    service = ResourceService(runtime_settings)
+    created = await service.put(
+        db_session, collection_id=calendar.id, href=new_href(), raw_data=SAMPLE
+    )
+    with pytest.raises(PermissionDeniedError):
+        await service.delete(db_session, resource_id=created.resource_id, hard=True)
+    resource = await db_session.get(DavResource, created.resource_id)
+    assert resource is not None
+    assert resource.deleted_at is None

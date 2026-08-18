@@ -63,7 +63,9 @@ async def seed() -> int:
                     runtime=runtime,
                 )
             collections = CollectionService()
-            calendar, _contacts = await collections.ensure_defaults(session, user.id, runtime)
+            calendar, _contacts, _highlights = await collections.ensure_defaults(
+                session, user.id, runtime
+            )
             if calendar.slug != runtime.collections.default_calendar_slug:
                 sys.stderr.write("seed: 默认日历 slug 不正确\n")
                 return 1

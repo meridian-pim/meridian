@@ -67,6 +67,22 @@ DESCRIPTORS: tuple[SettingDescriptor, ...] = (
         validator=_validate_display_name,
     ),
     SettingDescriptor(
+        key="collections.default_highlights_slug",
+        type=SettingType.STR,
+        default="highlights",
+        description="新用户 Highlights 集合的 URL slug",
+        notes="slug/name 只影响**新**用户；存量用户由每日对账 / reindex --highlights 补建",
+        validator=_validate_slug,
+    ),
+    SettingDescriptor(
+        key="collections.default_highlights_name",
+        type=SettingType.STR,
+        default="Highlights",
+        description="新用户 Highlights 集合的显示名",
+        notes="slug/name 只影响**新**用户",
+        validator=_validate_display_name,
+    ),
+    SettingDescriptor(
         key="collections.default_calendar_color",
         type=SettingType.STR,
         default="#3178C6",
@@ -83,6 +99,8 @@ class CollectionSettings:
     default_calendar_name: str
     default_contacts_slug: str
     default_contacts_name: str
+    default_highlights_slug: str
+    default_highlights_name: str
     default_calendar_color: str
 
     @classmethod
@@ -92,6 +110,8 @@ class CollectionSettings:
             default_calendar_name=values.text("collections.default_calendar_name"),
             default_contacts_slug=values.text("collections.default_contacts_slug"),
             default_contacts_name=values.text("collections.default_contacts_name"),
+            default_highlights_slug=values.text("collections.default_highlights_slug"),
+            default_highlights_name=values.text("collections.default_highlights_name"),
             default_calendar_color=values.text("collections.default_calendar_color"),
         )
 

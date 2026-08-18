@@ -41,6 +41,10 @@ _FULL_PRIVILEGES: tuple[str, ...] = (
     "bind",
     "unbind",
 )
+_GENERATED_PRIVILEGES: tuple[str, ...] = (
+    "read",
+    "write-properties",
+)
 _READ_PRIVILEGES: tuple[str, ...] = ("read",)
 
 
@@ -256,6 +260,14 @@ def _allows_write(ctx: PropContext) -> bool:
     return ctx.collection is None or ctx.collection.source_type == "local"
 
 
+def _privilege_names(ctx: PropContext) -> tuple[str, ...]:
+    if _allows_write(ctx):
+        return _FULL_PRIVILEGES
+    if ctx.collection is not None and ctx.collection.source_type == "generated":
+        return _GENERATED_PRIVILEGES
+    return _READ_PRIVILEGES
+
+
 def _privilege_set(names: Sequence[str]) -> etree._Element:
     el = element(NS_DAV, "current-user-privilege-set")
     for name in names:
@@ -303,8 +315,7 @@ def _get_owner(ctx: PropContext) -> etree._Element:
 
 
 def _get_current_user_privilege_set(ctx: PropContext) -> etree._Element:
-    names = _FULL_PRIVILEGES if _allows_write(ctx) else _READ_PRIVILEGES
-    return _privilege_set(names)
+    return _privilege_set(_privilege_names(ctx))
 
 
 def _get_getetag(ctx: PropContext) -> etree._Element | None:

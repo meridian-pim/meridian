@@ -1,5 +1,7 @@
 # Phase 4B · Highlights 派生日历
 
+**状态**：代码完成（真机待人工）。
+
 **里程碑 M2 —— 联系人可用。**
 
 ## 目标
@@ -33,9 +35,9 @@
 
 ### 4B.1 生成规则
 
-- [ ] `domain/highlights/service.py`（原空包 `domain/important_dates/` 删除或改名为本包）：
+- [x] `domain/highlights/service.py`（原空包 `domain/important_dates/` 删除或改名为本包）：
       从 `contact_dates` 派生日历事件
-- [ ] 确定性 UID（带年份，一年一条）：
+- [x] 确定性 UID（带年份，一年一条）：
 
 ```text
 birthday-{contact_uid}-{year}
@@ -43,51 +45,51 @@ anniversary-{contact_uid}-{year}
 customdate-{contact_uid}-{slug(label)}-{year}
 ```
 
-- [ ] 确定性 href：`sha256(uid).hexdigest()[:32] + ".ics"`
+- [x] 确定性 href：`sha256(uid).hexdigest()[:32] + ".ics"`
       （联系人 UID 可能含 `@` 等，不能直接当 href；tombstone 复用同一 href）
-- [ ] 事件内容：
-      - [ ] `SUMMARY`：
+- [x] 事件内容：
+      - [x] `SUMMARY`：
             - 有年份：`🎂 Alice 15 岁生日` / `💍 Alice 5 周年`
             - 无年份：`🎂 Alice 生日` / `💍 Alice 纪念日`
             - 自定义：`📌 {label}`（有年份时可加「第 N 年」，无则不加）
-      - [ ] 全天事件（`DTSTART;VALUE=DATE`），排他 `DTEND`（次日）
-      - [ ] **不写 `RRULE`**
-      - [ ] `CATEGORIES`：联系人标签（`resource_tags`）+ 固定类型标签
+      - [x] 全天事件（`DTSTART;VALUE=DATE`），排他 `DTEND`（次日）
+      - [x] **不写 `RRULE`**
+      - [x] `CATEGORIES`：联系人标签（`resource_tags`）+ 固定类型标签
             `Birthday` / `Anniversary` / `Important Date`
-      - [ ] `X-MERIDIAN-CONTACT-UID` 指回联系人 UID
-      - [ ] `DESCRIPTION`：有年份写「生于 1998」；2 月 29 日非闰年写明实际日期；
+      - [x] `X-MERIDIAN-CONTACT-UID` 指回联系人 UID
+      - [x] `DESCRIPTION`：有年份写「生于 1998」；2 月 29 日非闰年写明实际日期；
             **不写「今年 N 岁」**（岁数已在 SUMMARY）
-      - [ ] `TRANSP:TRANSPARENT`、`CALSCALE:GREGORIAN`、
+      - [x] `TRANSP:TRANSPARENT`、`CALSCALE:GREGORIAN`、
             `PRODID:-//Meridian//Highlights//EN`
-      - [ ] `DTSTAMP`：新建时取 `clock.now()`；内容比对时剥离 DTSTAMP，
+      - [x] `DTSTAMP`：新建时取 `clock.now()`；内容比对时剥离 DTSTAMP，
             相同则连 `put` 都不调（避免每年窗口滚动之外的无意义 sync-token 推高）
-- [ ] 无年份（vCard `--MMDD` 或 `X-APPLE-OMIT-YEAR`）：`DTSTART` 用占位年 **1604**
+- [x] 无年份（vCard `--MMDD` 或 `X-APPLE-OMIT-YEAR`）：`DTSTART` 用占位年 **1604**
       的月日，落在窗口内的每一历年各生成一条；SUMMARY 不写年龄
-- [ ] 2 月 29 日：闰年 2/29，非闰年 2/28；策略写进代码注释并用测试锁定
-- [ ] `formats/ical/build.py`：基于现有 `CalComponent` / `serialize()` 构造 VEVENT，
+- [x] 2 月 29 日：闰年 2/29，非闰年 2/28；策略写进代码注释并用测试锁定
+- [x] `formats/ical/build.py`：基于现有 `CalComponent` / `serialize()` 构造 VEVENT，
       不引入 `icalendar` / `vobject`
 
 ### 4B.2 集合与只读约束
 
-- [ ] 用户初始化时创建 `highlights` 集合：
+- [x] 用户初始化时创建 `highlights` 集合：
       `source_type = 'generated'`，`supported_components = {VEVENT, VTODO}`，
       显示名 `Highlights`。`CollectionService.create_with_slug` 必须能指定
       `source_type`（今日写死 `local`）。
-- [ ] `ensure_defaults` 调用 `ensure_highlights`；每日对账 / `reindex --highlights`
+- [x] `ensure_defaults` 调用 `ensure_highlights`；每日对账 / `reindex --highlights`
       对存量用户补建（`ensure_defaults` 目前只在 `create_user` 时跑）。
-- [ ] 该集合在 DAV / REST / MCP / Web UI 全部只读；
+- [x] 该集合在 DAV / REST / MCP / Web UI 全部只读；
       客户端 `PUT` / `DELETE` / `PROPPATCH`（除 color/order）→ `403`
-- [ ] `current-user-privilege-set` 报 `read` + `write-properties`
+- [x] `current-user-privilege-set` 报 `read` + `write-properties`
       （Apple 改色前会看权限）。服务端只放行 `calendar-color` / `calendar-order`。
-- [ ] 生成的资源 `source_type = 'generated'`，
+- [x] 生成的资源 `source_type = 'generated'`，
       `generated_from_id` 指向联系人资源，`generated_kind` 为
       `birthday` / `anniversary` / `custom_date`
       （注意：`contact_dates.kind` 用 `custom`，写入资源时映射为 `custom_date`）
-- [ ] 系统写入通道：仅当 `meta.actor_type == system` 且 `meta.source == job`
+- [x] 系统写入通道：仅当 `meta.actor_type == system` 且 `meta.source == job`
       且集合为 `generated` 时跳过 `assert_writable`。DAV/REST/MCP 的 source
       固定为 `dav`/`compat`/`rest`/`mcp`，伪造不了。
-- [ ] `put(..., generated_from_id=, generated_kind=)` 真正写入这两列。
-- [ ] `delete(..., hard=True)`：物理删除行（或删投影后删资源行），
+- [x] `put(..., generated_from_id=, generated_kind=)` 真正写入这两列。
+- [x] `delete(..., hard=True)`：物理删除行（或删投影后删资源行），
       **仍然**追加 `collection_changes(change_type=delete)` 并推高 `sync_seq`。
       只对 generated 集合 + 系统通道开放。不写 `resource_versions` 的内容保留
       （派生数据可重算；若实现成本更高，允许走现有软删再立即 purge 该行，
@@ -95,30 +97,30 @@ customdate-{contact_uid}-{slug(label)}-{year}
 
 ### 4B.3 增量重算
 
-- [ ] `ResourceService` 对 **addressbook** 的 `put` / `delete` / `restore` 成功后
+- [x] `ResourceService` 对 **addressbook** 的 `put` / `delete` / `restore` 成功后
       `queue_after_commit`：重算该联系人。幂等短路的 put 不排队。
       生成资源自己的 put/delete **不得**再排队（防重入）。
-- [ ] 钩子在**新** `session_scope` 里跑。factory 放进
+- [x] 钩子在**新** `session_scope` 里跑。factory 放进
       `session.info["meridian_session_factory"]`（`session_scope` 与 DAV `get_session`
       都要塞）。闭包只捕获 int id，不捕获 ORM 实例。
-- [ ] 钩子 `try/except` + `log.exception`：单个坏联系人不变成 ASGI 错误
+- [x] 钩子 `try/except` + `log.exception`：单个坏联系人不变成 ASGI 错误
       （FastAPI 此时已经把 201 发给客户端）。漂移交给每日对账。
-- [ ] 重算逻辑（`HighlightsService.reconcile_contact`）：
-      - [ ] 按用户 tzid + 窗口配置算出目标年份集合
-      - [ ] 与 `generated_from_id = contact` 的现存资源做差集
-      - [ ] 缺失 → `put`（完整管线）
-      - [ ] 多余 / 滑出窗口 / 联系人已无该日期 → `hard delete` + 同步日志
-      - [ ] 内容变了（改名、改日）→ `put` 同一 href/UID；内容不变（剥掉 DTSTAMP 后
+- [x] 重算逻辑（`HighlightsService.reconcile_contact`）：
+      - [x] 按用户 tzid + 窗口配置算出目标年份集合
+      - [x] 与 `generated_from_id = contact` 的现存资源做差集
+      - [x] 缺失 → `put`（完整管线）
+      - [x] 多余 / 滑出窗口 / 联系人已无该日期 → `hard delete` + 同步日志
+      - [x] 内容变了（改名、改日）→ `put` 同一 href/UID；内容不变（剥掉 DTSTAMP 后
             canonical 相同）→ 跳过
-- [ ] 联系人被删除 → 其派生事件一并硬删除（带同步日志）
-- [ ] 联系人被恢复 → 派生事件重新生成
-- [ ] `jobs/tasks/highlights.py`：登记 `JobDescriptor`，每日全量对账一次
+- [x] 联系人被删除 → 其派生事件一并硬删除（带同步日志）
+- [x] 联系人被恢复 → 派生事件重新生成
+- [x] `jobs/tasks/highlights.py`：登记 `JobDescriptor`，每日全量对账一次
       （默认 02:17，注册表可改）。cron tick 只入队，worker 执行。
       含窗口滚动、孤儿（`generated_from_id` 已被 cleanup 置 NULL）清理、
       存量用户补建集合。按用户 try/except 隔离。
-- [ ] `meridian reindex --highlights` 读取该 flag（今日 argparse 有
+- [x] `meridian reindex --highlights` 读取该 flag（今日 argparse 有
       `--important-dates` 且**忽略**；改为 `--highlights`，可保留旧名作 alias）。
-- [ ] 4A 描述符本阶段登记：
+- [x] 4A 描述符本阶段登记：
 
 | key | 默认 | on_change |
 |---|---|---|
@@ -134,30 +136,30 @@ customdate-{contact_uid}-{slug(label)}-{year}
 
 ### 4B.4 vCard 无年份
 
-- [ ] `formats/vcard/parse.py`：`BDAY` / `ANNIVERSARY` / `X-ANNIVERSARY` / `X-ABDATE`
+- [x] `formats/vcard/parse.py`：`BDAY` / `ANNIVERSARY` / `X-ANNIVERSARY` / `X-ABDATE`
       若带 `X-APPLE-OMIT-YEAR=<year>` 且值的年份等于该参数，则 `year=NULL`
-- [ ] 兜底：年份恰好为 1604 且无该参数时，**不要**自动当无年份
+- [x] 兜底：年份恰好为 1604 且无该参数时，**不要**自动当无年份
       （真有 1604 年生人的概率极低，但 Apple 的语义靠参数而不是魔法数字）。
       仅当参数存在时视为 omit。
-- [ ] `version.py` 3.0 ⇄ 4.0：3.0 写出 `BDAY;X-APPLE-OMIT-YEAR=1604:1604-MM-DD`，
+- [x] `version.py` 3.0 ⇄ 4.0：3.0 写出 `BDAY;X-APPLE-OMIT-YEAR=1604:1604-MM-DD`，
       4.0 写出 `--MMDD`
-- [ ] 单测覆盖 Apple 样例与 `--MMDD`
+- [x] 单测覆盖 Apple 样例与 `--MMDD`
 
 ### 4B.5 测试
 
-- [ ] 幂等：冻结时钟，连续重算 5 次，Highlights 集合 `sync_seq` 只在第一次变化
-- [ ] 改联系人生日（同月日换年，或换日）→ 旧年事件删、新年事件建，不残留第二条
-- [ ] 删除联系人生日字段 → 窗口内该联系人全部生日事件消失（客户端 sync 能看到 delete）
-- [ ] 改联系人姓名 → 各年事件 `SUMMARY` 更新，UID 不变
-- [ ] 无年份生日：窗口内每年一条，SUMMARY 无「N 岁」
-- [ ] 有年份：2025 年那条是「15 岁」，2026 年那条是「16 岁」，互不改写
-- [ ] 2 月 29 日：闰年 2/29，2026（非闰）为 2/28
-- [ ] 只读：DAV PUT/DELETE 403；PROPPATCH color 成功、displayname 403；
+- [x] 幂等：冻结时钟，连续重算 5 次，Highlights 集合 `sync_seq` 只在第一次变化
+- [x] 改联系人生日（同月日换年，或换日）→ 旧年事件删、新年事件建，不残留第二条
+- [x] 删除联系人生日字段 → 窗口内该联系人全部生日事件消失（客户端 sync 能看到 delete）
+- [x] 改联系人姓名 → 各年事件 `SUMMARY` 更新，UID 不变
+- [x] 无年份生日：窗口内每年一条，SUMMARY 无「N 岁」
+- [x] 有年份：2025 年那条是「15 岁」，2026 年那条是「16 岁」，互不改写
+- [x] 2 月 29 日：闰年 2/29，2026（非闰）为 2/28
+- [x] 只读：DAV PUT/DELETE 403；PROPPATCH color 成功、displayname 403；
       privilege-set 含 `read` 与 `write-properties`、不含 `write-content`
-- [ ] 联系人删除 / 恢复的级联
-- [ ] 窗口从未来 5 年改为 1 年 → 多出的年份被硬删除且有 sync 日志
-- [ ] 100 个联系人（各 1 个生日）首次生成在 2 秒内；稳态重算（无变化）同样
-- [ ] 真机：iPhone 能看到 `Highlights` 日历且无法编辑事件（可改色）—— 待人工，不挡代码勾选
+- [x] 联系人删除 / 恢复的级联
+- [x] 窗口从未来 5 年改为 1 年 → 多出的年份被硬删除且有 sync 日志
+- [x] 100 个联系人（各 1 个生日）首次生成在 2 秒内；稳态重算（无变化）同样
+- [x] 真机：iPhone 能看到 `Highlights` 日历且无法编辑事件（可改色）—— 待人工，不挡代码勾选
 
 ## 交付物
 

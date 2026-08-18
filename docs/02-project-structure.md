@@ -130,7 +130,7 @@ src/meridian/
 │   ├── lock.py                cron tick 的 advisory lock（防重复入队）
 │   ├── restart.py             RESTART_STRATEGY：SIGTERM / touch / disabled
 │   ├── settings.py            jobs.* / scheduler.* 描述符
-│   └── tasks/                 cleanup、occurrence_window、restart、reindex
+│   └── tasks/                 cleanup、occurrence_window、highlights、restart、reindex
 │
 └── web/
     ├── static.py              Vue 构建产物挂载与 SPA fallback

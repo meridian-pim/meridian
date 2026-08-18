@@ -6,7 +6,7 @@
 
 ## 当前进度
 
-**Phase 3 代码已完成**（CardDAV）。`/dav/` 与 `/compat/` 可同步日历与通讯录：发现、增删改查、`sync-collection`、`calendar-query` / `addressbook-query`。1.6 / 3.7 真机联调与 2.8 观察一周仍待人工。前端脚手架在 `frontend/`，业务页仍是占位。[Phase 4A](docs/plan/phase-04a-settings-registry.md) 配置注册表与 [Phase 4C](docs/plan/phase-04c-jobs-platform.md) 任务平台已落地。
+**Phase 4A / 4B / 4C 代码已完成。** CalDAV / CardDAV 可同步日历与通讯录；Highlights 派生日历已落地（真机待人工）。1.6 / 3.7 真机联调与 2.8 观察一周仍待人工。前端脚手架在 `frontend/`，业务页仍是占位。
 
 现在能用的：
 
@@ -23,7 +23,7 @@
 | 演示数据 | `make seed` |
 | 测试 | 单元 + 集成 + `tests/dav`（需要 PostgreSQL） |
 
-下一步是 [Phase 1.6 / 3.7 真机联调](docs/plan/phase-03-carddav.md)、把日历与联系人迁过来自用，或 [Phase 4B Highlights](docs/plan/phase-04b-highlights.md)。阶段总览见 [`docs/08-roadmap.md`](docs/08-roadmap.md)。
+下一步是 [Phase 5 REST + Search](docs/plan/phase-05-rest-search.md)，或 [Phase 1.6 / 3.7 真机联调](docs/plan/phase-03-carddav.md) 与 4B 真机。阶段总览见 [`docs/08-roadmap.md`](docs/08-roadmap.md)。
 
 ## 前置
 

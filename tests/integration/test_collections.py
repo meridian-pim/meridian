@@ -8,7 +8,7 @@ import pytest
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from meridian.core.errors import InvalidPayloadError, ReadOnlyCollectionError
+from meridian.core.errors import ConflictError, InvalidPayloadError, ReadOnlyCollectionError
 from meridian.core.ids import new_href
 from meridian.db.models.collection import DavCollection
 from meridian.db.models.resource import DavResource
@@ -123,8 +123,11 @@ async def test_update_external_collection_rejected(
     )
     with pytest.raises(ReadOnlyCollectionError):
         await CollectionService().update(db_session, external.id, name="Nope")
+    with pytest.raises(ReadOnlyCollectionError):
+        await CollectionService().update(db_session, external.id, color="#112233")
     await db_session.refresh(external)
     assert external.name == "external-cal"
+    assert external.color is None
 
 
 async def test_soft_delete_local_calendar_deletes_resources_and_journals(
@@ -185,3 +188,83 @@ async def test_soft_delete_readonly_collection_rejected(
             await service.soft_delete(db_session, collection.id, runtime=runtime_settings)
         await db_session.refresh(collection)
         assert collection.deleted_at is None
+
+
+async def test_create_user_creates_highlights_collection(
+    db_session: AsyncSession, runtime_settings: RuntimeSettings
+) -> None:
+    user_id, _calendar = await _user_and_calendar(db_session, runtime_settings)
+    highlights = await db_session.scalar(
+        select(DavCollection).where(
+            DavCollection.user_id == user_id,
+            DavCollection.slug == runtime_settings.collections.default_highlights_slug,
+            DavCollection.deleted_at.is_(None),
+        )
+    )
+    assert highlights is not None
+    assert highlights.source_type == SourceType.GENERATED
+    assert highlights.type == CollectionType.CALENDAR
+    assert highlights.supported_components == ["VEVENT", "VTODO"]
+
+
+async def test_ensure_highlights_is_idempotent(
+    db_session: AsyncSession, runtime_settings: RuntimeSettings
+) -> None:
+    user_id, _calendar = await _user_and_calendar(db_session, runtime_settings)
+    service = CollectionService()
+    first = await service.ensure_highlights(db_session, user_id, runtime_settings)
+    second = await service.ensure_highlights(db_session, user_id, runtime_settings)
+    assert first.id == second.id
+
+
+async def test_ensure_highlights_relocates_local_slug_occupant(
+    db_session: AsyncSession, runtime_settings: RuntimeSettings
+) -> None:
+    user_id, _calendar = await _user_and_calendar(db_session, runtime_settings)
+    service = CollectionService()
+    occupant = await service.ensure_highlights(db_session, user_id, runtime_settings)
+    occupant.source_type = SourceType.LOCAL
+    occupant.name = "My Highlights"
+    await db_session.flush()
+
+    highlights = await service.ensure_highlights(db_session, user_id, runtime_settings)
+    assert highlights.source_type == SourceType.GENERATED
+    assert highlights.slug == runtime_settings.collections.default_highlights_slug
+    assert highlights.id != occupant.id
+    await db_session.refresh(occupant)
+    assert occupant.slug != highlights.slug
+    assert occupant.source_type == SourceType.LOCAL
+
+
+async def test_create_with_slug_rejects_reserved_highlights_slug(
+    db_session: AsyncSession, runtime_settings: RuntimeSettings
+) -> None:
+    user_id, _calendar = await _user_and_calendar(db_session, runtime_settings)
+    with pytest.raises(ConflictError, match="Highlights"):
+        await CollectionService().create_with_slug(
+            db_session,
+            user_id=user_id,
+            collection_type=CollectionType.CALENDAR,
+            slug=runtime_settings.collections.default_highlights_slug,
+            name="Nope",
+            runtime=runtime_settings,
+        )
+
+
+async def test_update_generated_allows_color_and_display_order(
+    db_session: AsyncSession, runtime_settings: RuntimeSettings
+) -> None:
+    user_id, _calendar = await _user_and_calendar(db_session, runtime_settings)
+    service = CollectionService()
+    highlights = await service.ensure_highlights(db_session, user_id, runtime_settings)
+
+    colored = await service.update(db_session, highlights.id, color="#112233")
+    assert colored.color == "#112233"
+
+    with pytest.raises(ReadOnlyCollectionError):
+        await service.update(db_session, highlights.id, name="Nope")
+    await db_session.refresh(highlights)
+    assert highlights.name == runtime_settings.collections.default_highlights_name
+
+    ordered = await service.update(db_session, highlights.id, display_order=9)
+    assert ordered.display_order == 9

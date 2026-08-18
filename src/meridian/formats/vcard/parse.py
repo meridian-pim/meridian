@@ -10,6 +10,7 @@ from meridian.core.errors import InvalidPayloadError
 from meridian.formats.fold import as_bytes
 from meridian.formats.vcard.structure import (
     VCard,
+    VCardProp,
     parse_card,
     split_semicolons,
     unescape,
@@ -160,6 +161,15 @@ def parse_partial_date(value: str) -> tuple[int | None, int, int]:
     return year, int(match.group(2)), int(match.group(3))
 
 
+def parse_contact_date(prop: VCardProp) -> tuple[int | None, int, int]:
+    """解析联系人日期；X-APPLE-OMIT-YEAR 与值年份一致时去掉年。"""
+    year, month, day = parse_partial_date(prop.value)
+    omit = prop.param("X-APPLE-OMIT-YEAR")
+    if omit is not None and year is not None and str(year) == omit.strip():
+        return None, month, day
+    return year, month, day
+
+
 def _fields(card: VCard, name: str) -> list[ContactField]:
     result: list[ContactField] = []
     for position, prop in enumerate(card.get_all(name)):
@@ -212,12 +222,12 @@ def _dates(card: VCard) -> list[ContactDate]:
     position = 0
     bday = card.get("BDAY")
     if bday is not None:
-        year, month, day = parse_partial_date(bday.value)
+        year, month, day = parse_contact_date(bday)
         result.append(ContactDate("birthday", None, year, month, day, position, bday.group))
         position += 1
     anniversary = card.get("ANNIVERSARY")
     if anniversary is not None:
-        year, month, day = parse_partial_date(anniversary.value)
+        year, month, day = parse_contact_date(anniversary)
         result.append(
             ContactDate("anniversary", None, year, month, day, position, anniversary.group)
         )
@@ -225,14 +235,14 @@ def _dates(card: VCard) -> list[ContactDate]:
     else:
         x_anniversary = card.get("X-ANNIVERSARY")
         if x_anniversary is not None:
-            year, month, day = parse_partial_date(x_anniversary.value)
+            year, month, day = parse_contact_date(x_anniversary)
             result.append(
                 ContactDate("anniversary", None, year, month, day, position, x_anniversary.group)
             )
             position += 1
     for prop in card.get_all("X-ABDATE"):
         try:
-            year, month, day = parse_partial_date(prop.value)
+            year, month, day = parse_contact_date(prop)
         except InvalidPayloadError:
             continue
         result.append(ContactDate("custom", None, year, month, day, position, prop.group))

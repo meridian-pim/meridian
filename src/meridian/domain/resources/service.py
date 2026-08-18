@@ -17,17 +17,26 @@ from meridian.core.errors import (
     ConflictError,
     InvalidPayloadError,
     NotFoundError,
+    PermissionDeniedError,
     PreconditionFailedError,
+    ReadOnlyCollectionError,
     ResourceTooLargeError,
     UnsupportedComponentError,
 )
 from meridian.core.hashing import content_hash, etag_for, parse_etag_list
 from meridian.core.ids import is_valid_href
-from meridian.db.models.collection import DavCollection
 from meridian.db.models.resource import DavResource
 from meridian.db.models.user import User
 from meridian.db.session import AFTER_COMMIT_KEY
-from meridian.db.types import CollectionType, ComponentType, JournalChangeType, VersionChangeType
+from meridian.db.types import (
+    ActorType,
+    ChangeSource,
+    CollectionType,
+    ComponentType,
+    JournalChangeType,
+    SourceType,
+    VersionChangeType,
+)
 from meridian.domain.app_settings.runtime import RuntimeSettings
 from meridian.domain.collections.service import CollectionService
 from meridian.domain.contacts.service import ContactService
@@ -67,6 +76,15 @@ async def run_after_commit_hooks(session: AsyncSession) -> None:
         await hook()
 
 
+@dataclass(frozen=True, slots=True)
+class _CollectionSnap:
+    id: int
+    user_id: int
+    type: str
+    source_type: str
+    supported_components: tuple[str, ...]
+
+
 @dataclass
 class _ParsedWrite:
     uid: str
@@ -91,6 +109,8 @@ class ResourceService:
         self.history = HistoryService()
         self.sync = SyncJournalService(self._clock)
         self._after_commit: list[AfterCommitHook] = []
+        self._collection_snaps: dict[int, _CollectionSnap] = {}
+        self._user_cache: dict[int, User | None] = {}
 
     def register_after_commit(self, hook: AfterCommitHook) -> None:
         self._after_commit.append(hook)
@@ -98,6 +118,44 @@ class ResourceService:
     def _queue_registered_hooks(self, session: AsyncSession) -> None:
         for hook in self._after_commit:
             queue_after_commit(session, hook)
+
+    def _is_system_generated(self, collection: _CollectionSnap, meta: WriteMeta) -> bool:
+        return (
+            collection.source_type == SourceType.GENERATED
+            and meta.actor_type == ActorType.SYSTEM
+            and meta.source == ChangeSource.JOB
+        )
+
+    def _assert_write_allowed(self, collection: _CollectionSnap, meta: WriteMeta) -> None:
+        if self._is_system_generated(collection, meta):
+            return
+        if collection.source_type != SourceType.LOCAL:
+            raise ReadOnlyCollectionError(
+                "只读集合不允许写入",
+                collection_id=collection.id,
+                source_type=collection.source_type,
+            )
+
+    async def _snap_collection(self, session: AsyncSession, collection_id: int) -> _CollectionSnap:
+        cached = self._collection_snaps.get(collection_id)
+        if cached is not None:
+            return cached
+        collection = await self.collections.get_for_update(session, collection_id)
+        snap = _CollectionSnap(
+            id=collection.id,
+            user_id=collection.user_id,
+            type=collection.type,
+            source_type=collection.source_type,
+            supported_components=tuple(collection.supported_components),
+        )
+        self._collection_snaps[collection_id] = snap
+        return snap
+
+    async def _default_tzid(self, session: AsyncSession, user_id: int) -> str:
+        if user_id not in self._user_cache:
+            self._user_cache[user_id] = await session.get(User, user_id)
+        user = self._user_cache[user_id]
+        return user.default_tzid if user else self._runtime.users.default_tzid
 
     async def put(
         self,
@@ -107,16 +165,29 @@ class ResourceService:
         href: str,
         raw_data: str | bytes,
         content_type: str | None = None,
+        generated_from_id: int | None = None,
+        generated_kind: str | None = None,
         meta: WriteMeta | None = None,
+        loaded: DavResource | None = None,
+        skip_lookup: bool = False,
     ) -> PutResult:
+        """写入或覆盖集合内的一个资源。
+
+        事务边界：调用方持有 session；只 flush，不 commit。
+        副作用：插入或更新 dav_resources，重建投影，通常追加
+        resource_versions 与 collection_changes（generated 集合上的系统通道
+        跳过 resource_versions）。事务提交后执行 after-commit hooks。
+
+        ``skip_lookup=True`` 时使用 ``loaded``（可为 ``None`` 表示确定不存在），
+        跳过按 href 的 SELECT FOR UPDATE，供同一事务内已加载目标集的系统对账。
+        """
         meta = meta or WriteMeta()
         if not is_valid_href(href):
             raise InvalidPayloadError("非法 href", href=href)
 
-        collection = await self.collections.get_for_update(session, collection_id)
-        self.collections.assert_writable(collection)
-        user = await session.get(User, collection.user_id)
-        default_tzid = user.default_tzid if user else self._runtime.users.default_tzid
+        collection = await self._snap_collection(session, collection_id)
+        self._assert_write_allowed(collection, meta)
+        default_tzid = await self._default_tzid(session, collection.user_id)
 
         payload = as_bytes(raw_data)
         if len(payload) > self._runtime.dav.max_resource_size:
@@ -126,7 +197,12 @@ class ResourceService:
                 limit=self._runtime.dav.max_resource_size,
             )
 
-        existing = await self._repo.get_by_href_for_update(session, collection_id, href)
+        if skip_lookup:
+            existing = loaded
+        elif self._is_system_generated(collection, meta):
+            existing = await self._repo.get_by_href(session, collection_id, href)
+        else:
+            existing = await self._repo.get_by_href_for_update(session, collection_id, href)
         live = existing is not None and existing.deleted_at is None
         _check_put_preconditions(
             live=live,
@@ -146,7 +222,13 @@ class ResourceService:
                 collection_type=collection.type,
             )
 
-        if live and existing is not None and existing.content_hash == parsed.digest:
+        if (
+            live
+            and existing is not None
+            and existing.content_hash == parsed.digest
+            and existing.generated_from_id == generated_from_id
+            and existing.generated_kind == generated_kind
+        ):
             return PutResult(
                 resource_id=existing.id,
                 href=existing.href,
@@ -158,13 +240,18 @@ class ResourceService:
                 component_type=existing.component_type,
             )
 
-        if parsed.uid:
+        if (
+            parsed.uid
+            and not (live and existing is not None and existing.uid == parsed.uid)
+            and not (existing is None and self._is_system_generated(collection, meta))
+        ):
             twin = await self._repo.get_live_by_uid(session, collection_id, parsed.uid)
             if twin is not None and (existing is None or twin.id != existing.id):
                 raise ConflictError("集合内 UID 已存在", uid=parsed.uid)
 
         now = self._clock.now()
         created = existing is None or existing.deleted_at is not None
+        brand_new = existing is None
         if existing is None:
             resource = DavResource(
                 collection_id=collection_id,
@@ -177,6 +264,8 @@ class ResourceService:
                 content_hash=parsed.digest,
                 size_bytes=len(parsed.stored.encode("utf-8")),
                 source_type=collection.source_type,
+                generated_from_id=generated_from_id,
+                generated_kind=generated_kind,
             )
             await self._repo.add(session, resource)
         else:
@@ -190,22 +279,32 @@ class ResourceService:
             resource.size_bytes = len(parsed.stored.encode("utf-8"))
             resource.deleted_at = None
             resource.updated_at = now
+            resource.generated_from_id = generated_from_id
+            resource.generated_kind = generated_kind
             await session.flush()
 
-        await self._rebuild(session, collection, resource, parsed, default_tzid)
-        change_type = VersionChangeType.CREATE if created else VersionChangeType.UPDATE
-        await self.history.append(
+        await self._rebuild(
             session,
-            resource_id=resource.id,
-            raw_data=resource.raw_data,
-            etag=resource.etag,
-            content_hash=resource.content_hash,
-            change_type=change_type,
-            actor_type=meta.actor_type,
-            actor_id=meta.actor_id,
-            source=meta.source,
-            client_info=meta.client_info,
+            collection,
+            resource,
+            parsed,
+            default_tzid,
+            clear=not brand_new,
         )
+        if not self._is_system_generated(collection, meta):
+            change_type = VersionChangeType.CREATE if created else VersionChangeType.UPDATE
+            await self.history.append(
+                session,
+                resource_id=resource.id,
+                raw_data=resource.raw_data,
+                etag=resource.etag,
+                content_hash=resource.content_hash,
+                change_type=change_type,
+                actor_type=meta.actor_type,
+                actor_id=meta.actor_id,
+                source=meta.source,
+                client_info=meta.client_info,
+            )
         journal_type = JournalChangeType.CREATE if created else JournalChangeType.UPDATE
         seq = await self.sync.append(
             session,
@@ -215,6 +314,7 @@ class ResourceService:
             change_type=journal_type,
             etag=resource.etag,
         )
+        await self._maybe_enqueue_highlights(session, collection, resource.id, meta)
         self._queue_registered_hooks(session)
         return PutResult(
             resource_id=resource.id,
@@ -233,14 +333,43 @@ class ResourceService:
         *,
         resource_id: int,
         meta: WriteMeta | None = None,
+        hard: bool = False,
     ) -> int:
+        """删除资源。默认软删除；``hard=True`` 仅系统通道可物理删除。
+
+        事务边界：调用方持有 session；只 flush，不 commit。
+        副作用：软删写入 deleted_at、清空投影、追加历史与 collection_changes；
+        硬删清空投影、追加 collection_changes 后物理删除行（不写
+        resource_versions）。事务提交后执行 after-commit hooks。
+        """
         meta = meta or WriteMeta()
         resource = await self._repo.get_for_update(session, resource_id)
         if resource is None or resource.deleted_at is not None:
             raise NotFoundError("资源不存在", resource_id=resource_id)
-        collection = await self.collections.get_for_update(session, resource.collection_id)
-        self.collections.assert_writable(collection)
+        collection = await self._snap_collection(session, resource.collection_id)
+        self._assert_write_allowed(collection, meta)
+        if hard and not self._is_system_generated(collection, meta):
+            raise PermissionDeniedError("仅系统通道允许硬删除", resource_id=resource_id)
         _check_match(resource.etag, meta.if_match)
+
+        if hard:
+            href = resource.href
+            etag = resource.etag
+            deleted_id = resource.id
+            await self._clear_projections(session, collection, resource)
+            seq = await self.sync.append(
+                session,
+                collection_id=collection.id,
+                resource_id=deleted_id,
+                href=href,
+                change_type=JournalChangeType.DELETE,
+                etag=etag,
+            )
+            await session.delete(resource)
+            await session.flush()
+            await self._maybe_enqueue_highlights(session, collection, deleted_id, meta)
+            self._queue_registered_hooks(session)
+            return seq
 
         now = self._clock.now()
         resource.deleted_at = now
@@ -266,6 +395,7 @@ class ResourceService:
             change_type=JournalChangeType.DELETE,
             etag=resource.etag,
         )
+        await self._maybe_enqueue_highlights(session, collection, resource.id, meta)
         self._queue_registered_hooks(session)
         return seq
 
@@ -281,10 +411,9 @@ class ResourceService:
         resource = await self._repo.get_for_update(session, resource_id)
         if resource is None:
             raise NotFoundError("资源不存在", resource_id=resource_id)
-        collection = await self.collections.get_for_update(session, resource.collection_id)
-        self.collections.assert_writable(collection)
-        user = await session.get(User, collection.user_id)
-        default_tzid = user.default_tzid if user else self._runtime.users.default_tzid
+        collection = await self._snap_collection(session, resource.collection_id)
+        self._assert_write_allowed(collection, meta)
+        default_tzid = await self._default_tzid(session, collection.user_id)
 
         if version_no is None:
             source_version = await self.history.last_content(session, resource.id)
@@ -328,6 +457,7 @@ class ResourceService:
             change_type=JournalChangeType.CREATE,
             etag=resource.etag,
         )
+        await self._maybe_enqueue_highlights(session, collection, resource.id, meta)
         self._queue_registered_hooks(session)
         return PutResult(
             resource_id=resource.id,
@@ -342,9 +472,8 @@ class ResourceService:
 
     async def reindex_one(self, session: AsyncSession, resource: DavResource) -> None:
         """从 raw_data 重建单条资源的投影。调用方持有 session；只 flush，不 commit。"""
-        collection = await self.collections.get(session, resource.collection_id)
-        user = await session.get(User, collection.user_id)
-        default_tzid = user.default_tzid if user else self._runtime.users.default_tzid
+        collection = await self._snap_collection(session, resource.collection_id)
+        default_tzid = await self._default_tzid(session, collection.user_id)
         parsed = _parse_write(collection, resource.raw_data.encode("utf-8"), default_tzid)
         await self._rebuild(session, collection, resource, parsed, default_tzid)
 
@@ -357,35 +486,58 @@ class ResourceService:
             count += 1
         return count
 
+    async def _maybe_enqueue_highlights(
+        self,
+        session: AsyncSession,
+        collection: _CollectionSnap,
+        resource_id: int,
+        meta: WriteMeta,
+    ) -> None:
+        if meta.source == ChangeSource.JOB:
+            return
+        if collection.type != CollectionType.ADDRESSBOOK:
+            return
+        if collection.source_type != SourceType.LOCAL:
+            return
+        from meridian.domain.highlights.hooks import enqueue_contact_reconcile
+
+        await enqueue_contact_reconcile(session, resource_id=resource_id, runtime=self._runtime)
+
     async def _rebuild(
         self,
         session: AsyncSession,
-        collection: DavCollection,
+        collection: _CollectionSnap,
         resource: DavResource,
         parsed: _ParsedWrite,
         default_tzid: str,
+        *,
+        clear: bool = True,
     ) -> None:
         if collection.type == CollectionType.CALENDAR:
             if parsed.ical is None:
                 raise InvalidPayloadError("日历资源解析结果缺失")
-            await self.contacts.clear_projection(session, resource.id)
             await self.events.rebuild_projection(
-                session, resource, parsed.ical, default_tzid=default_tzid
+                session,
+                resource,
+                parsed.ical,
+                default_tzid=default_tzid,
+                clear=clear,
             )
         else:
             if parsed.vcard is None:
                 raise InvalidPayloadError("联系人资源解析结果缺失")
-            await self.events.clear_projection(session, resource.id)
             await self.contacts.rebuild_projection(session, resource, parsed.vcard)
-        await self.tags.sync_categories(
-            session,
-            user_id=collection.user_id,
-            resource_id=resource.id,
-            categories=parsed.categories,
-        )
+        if parsed.categories or clear:
+            await self.tags.sync_categories(
+                session,
+                user_id=collection.user_id,
+                resource_id=resource.id,
+                categories=parsed.categories,
+                clear=clear,
+            )
 
     async def _clear_projections(
-        self, session: AsyncSession, collection: DavCollection, resource: DavResource
+        self, session: AsyncSession, collection: _CollectionSnap, resource: DavResource
     ) -> None:
         await self.events.clear_projection(session, resource.id)
         await self.contacts.clear_projection(session, resource.id)
@@ -394,24 +546,25 @@ class ResourceService:
         )
 
 
-def _content_type(collection: DavCollection) -> str:
+def _content_type(collection: _CollectionSnap) -> str:
     if collection.type == CollectionType.CALENDAR:
         return "text/calendar"
     return "text/vcard"
 
 
-def _compat_merge(collection: DavCollection, old: bytes, new: bytes) -> bytes:
+def _compat_merge(collection: _CollectionSnap, old: bytes, new: bytes) -> bytes:
     if collection.type == CollectionType.CALENDAR:
         return merge_ical(old, new)
     return merge_vcard(old, new)
 
 
-def _parse_write(collection: DavCollection, payload: bytes, default_tzid: str) -> _ParsedWrite:
-    stored = canonical_bytes(payload).decode("utf-8")
-    digest = content_hash(canonical_bytes(payload))
+def _parse_write(collection: _CollectionSnap, payload: bytes, default_tzid: str) -> _ParsedWrite:
+    canonical = canonical_bytes(payload)
+    stored = canonical.decode("utf-8")
+    digest = content_hash(canonical)
     etag = etag_for(digest)
     if collection.type == CollectionType.CALENDAR:
-        parsed = parse_ical(payload, default_tzid=default_tzid)
+        parsed = parse_ical(canonical, default_tzid=default_tzid)
         return _ParsedWrite(
             uid=parsed.uid,
             component_type=parsed.component_type,
@@ -422,7 +575,7 @@ def _parse_write(collection: DavCollection, payload: bytes, default_tzid: str) -
             ical=parsed,
             vcard=None,
         )
-    parsed_c = parse_vcard(payload)
+    parsed_c = parse_vcard(canonical)
     return _ParsedWrite(
         uid=parsed_c.uid,
         component_type=ComponentType.VCARD,

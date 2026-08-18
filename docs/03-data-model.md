@@ -190,6 +190,12 @@ CREATE INDEX ix_dav_resources_generated_from
 离线客户端重新上线时仍能通过 `sync-collection` 得知它已被删除；
 同一个 href 被重新创建时复用该行，历史版本链因此连续。
 
+Highlights / `source_type=generated` 窗口滑出或来源消失时走**硬删除**（物理删
+`dav_resources` 行）并仍写 `collection_changes(change_type=delete)`。
+`collection_changes.resource_id` 无 FK，journal 行靠 `href` 让客户端看到 delete。
+派生数据可重算，不写 `resource_versions`，也不留 tombstone。
+`uq_dav_resources_href` 包含墓碑，所以必须物理删才能释放同一 UID 的 href。
+
 ## 4. 日历投影
 
 ```sql
@@ -362,6 +368,9 @@ CREATE INDEX ix_contact_dates_md ON contact_dates (month, day);
 ```
 
 `(month, day)` 索引让"未来 30 天有哪些生日"成为一次索引扫描，不需要按年份逐条计算。
+
+Highlights 写入派生资源时：`contact_dates.kind = custom` 映射为
+`dav_resources.generated_kind = custom_date`（`birthday` / `anniversary` 同名直通）。
 
 ## 6. 标签
 
@@ -614,6 +623,7 @@ CREATE EXTENSION IF NOT EXISTS btree_gin;  -- GIN 复合索引中混用标量列
 | `resource_versions` | 永久保留（个人数据量不大）；可选按资源保留最近 N 个 + 全部 delete 记录 | 这是"能回滚"的核心资产 |
 | `collection_changes` | 保留最近 90 天；清理后把 collection 的 `min_valid_seq` 抬高，旧 token 返回 `403 valid-sync-token` 迫使客户端全量重同步 | 无限增长没有意义 |
 | `dav_resources` tombstone | 保留 90 天后物理删除（连带历史） | 与同步日志窗口保持一致，否则会出现"有历史没日志"的空档 |
+| generated Highlights 行 | **例外**：不走 90 天 tombstone；对账时立即硬删 | 派生数据可重算；须物理删才能释放同一 UID 的 href（见第 3 节） |
 | `audit_log` | 保留 180 天 | 安全审计 |
 | `app_settings` | 永久保留（行数 = 被改过的键） | 未改过的键不占行；删行即恢复默认 |
 | `job_runs` | 可按时间清；**本阶段未做自动清理** | 运行历史给 CLI / 日后管理页看；量不大 |

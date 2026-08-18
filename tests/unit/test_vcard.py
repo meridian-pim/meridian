@@ -62,6 +62,10 @@ def test_version_3_to_4_bday_and_kind(vcf_fixture: Callable[[str], bytes]) -> No
     back = parse(to_version(converted, "3.0"))
     assert back.version == "3.0"
     assert back.card.get("KIND") is None
+    back_bday = back.card.get("BDAY")
+    assert back_bday is not None
+    assert back_bday.value == "1604-08-17"
+    assert back_bday.param("X-APPLE-OMIT-YEAR") == "1604"
 
 
 def test_compat_merge_keeps_x_abuid(vcf_fixture: Callable[[str], bytes]) -> None:
@@ -319,3 +323,68 @@ def test_generated_large_photo_roundtrip() -> None:
     assert parsed.has_photo is True
     assert parsed.photo_hash is not None
     assert serialize(parsed.card) == canonical_bytes(raw)
+
+
+def test_apple_omit_year_parse(vcf_fixture: Callable[[str], bytes]) -> None:
+    parsed = parse(vcf_fixture("apple-contact-omit-year.vcf"))
+    bday = next(item for item in parsed.dates if item.kind == "birthday")
+    assert bday.year is None
+    assert bday.month == 6
+    assert bday.day == 20
+
+
+def test_bare_1604_bday_keeps_year() -> None:
+    parsed = parse(b"BEGIN:VCARD\nVERSION:3.0\nUID:y@x\nFN:Y\nBDAY:1604-06-20\nEND:VCARD\n")
+    bday = next(item for item in parsed.dates if item.kind == "birthday")
+    assert bday.year == 1604
+    assert bday.month == 6
+    assert bday.day == 20
+
+
+def test_omit_year_mismatch_keeps_value_year() -> None:
+    parsed = parse(
+        b"BEGIN:VCARD\nVERSION:3.0\nUID:y@x\nFN:Y\n"
+        b"BDAY;X-APPLE-OMIT-YEAR=1604:1990-06-20\nEND:VCARD\n"
+    )
+    bday = next(item for item in parsed.dates if item.kind == "birthday")
+    assert bday.year == 1990
+
+
+def test_v4_native_bday_without_year() -> None:
+    parsed = parse(b"BEGIN:VCARD\nVERSION:4.0\nUID:n@x\nFN:N\nBDAY:--0620\nEND:VCARD\n")
+    bday = next(item for item in parsed.dates if item.kind == "birthday")
+    assert bday.year is None
+    assert bday.month == 6
+    assert bday.day == 20
+
+
+def test_omit_year_3_to_4_drops_param(vcf_fixture: Callable[[str], bytes]) -> None:
+    as_four = parse(to_version(vcf_fixture("apple-contact-omit-year.vcf"), "4.0"))
+    bday = as_four.card.get("BDAY")
+    assert bday is not None
+    assert bday.value == "--0620"
+    assert bday.param("X-APPLE-OMIT-YEAR") is None
+    parsed = next(item for item in as_four.dates if item.kind == "birthday")
+    assert parsed.year is None
+
+
+def test_v4_no_year_bday_to_3_omit_year() -> None:
+    three = parse(
+        to_version(b"BEGIN:VCARD\nVERSION:4.0\nUID:n@x\nFN:N\nBDAY:--0817\nEND:VCARD\n", "3.0")
+    )
+    bday = three.card.get("BDAY")
+    assert bday is not None
+    assert bday.value == "1604-08-17"
+    assert bday.param("X-APPLE-OMIT-YEAR") == "1604"
+
+
+def test_x_abdate_omit_year_is_yearless() -> None:
+    parsed = parse(
+        b"BEGIN:VCARD\nVERSION:3.0\nUID:c@x\nFN:C\n"
+        b"item1.X-ABDATE;X-APPLE-OMIT-YEAR=1604:1604-03-15\n"
+        b"item1.X-ABLABEL:Custom\nEND:VCARD\n"
+    )
+    custom = next(item for item in parsed.dates if item.kind == "custom")
+    assert custom.year is None
+    assert custom.month == 3
+    assert custom.day == 15

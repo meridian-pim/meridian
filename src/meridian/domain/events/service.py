@@ -34,11 +34,15 @@ class EventService:
         parsed: ParsedCalendarObject,
         *,
         default_tzid: str,
+        clear: bool = True,
     ) -> None:
-        await session.execute(
-            delete(CalendarOccurrence).where(CalendarOccurrence.resource_id == resource.id)
-        )
-        await session.execute(delete(CalendarIndex).where(CalendarIndex.resource_id == resource.id))
+        if clear:
+            await session.execute(
+                delete(CalendarOccurrence).where(CalendarOccurrence.resource_id == resource.id)
+            )
+            await session.execute(
+                delete(CalendarIndex).where(CalendarIndex.resource_id == resource.id)
+            )
         span = parsed.span
         until = None
         if parsed.is_recurring:
@@ -97,7 +101,6 @@ class EventService:
                     is_cancelled=item.is_cancelled,
                 )
             )
-        await session.flush()
 
     async def clear_projection(self, session: AsyncSession, resource_id: int) -> None:
         await session.execute(

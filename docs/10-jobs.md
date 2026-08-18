@@ -1,6 +1,6 @@
 # 10 · 后台任务
 
-- 日期：2026-08-17
+- 日期：2026-08-18
 - 描述符：各任务在 `src/meridian/jobs/tasks/*.py` 里 `register(JobDescriptor(...))`；
   汇总在 `JOBS`（`core/job_registry.py`）。注册表模块禁止 import domain / db / 具体任务。
 
@@ -26,7 +26,7 @@ cron tick / meridian jobs run / config set --apply / queue_after_commit
 ```
 
 APScheduler 的 cron tick **只负责入队**，不再直接跑 `occurrence_window` /
-`cleanup`。真正执行统一由进程内 worker 领取。失败按描述符 `backoff_seconds`
+`cleanup` / `highlights`。真正执行统一由进程内 worker 领取。失败按描述符 `backoff_seconds`
 把同一队列项改回 `pending` 并推迟 `run_after`；超过 `max_attempts` 变 `failed`。
 
 ## 2. 进程内 worker
@@ -74,7 +74,7 @@ APScheduler 的 cron tick **只负责入队**，不再直接跑 `occurrence_wind
 |---|---|
 | `cron` | APScheduler tick |
 | `manual` | `meridian jobs run` / `meridian restart` |
-| `on_change` | `config set --apply`（如 `reindex_occurrences` / `run_cleanup`） |
+| `on_change` | `config set --apply`（如 `reindex_occurrences` / `run_cleanup` / `regenerate_highlights`） |
 | `hook` | 提交后钩子 |
 | `retry` | 预留 |
 | `startup` | 预留 |
@@ -130,14 +130,18 @@ JobDescriptor(
 |---|---|---|---|
 | `occurrence_window` | 每天 03:17 | 否 | 按当前窗口重建重复事件投影 |
 | `cleanup` | 每天 04:17 | 否 | 清同步日志、tombstone、可选历史版本、审计日志 |
+| `highlights` | 每天 02:17 | 否 | 按窗口重算联系人派生的 Highlights 事件；payload 可带 `contact_resource_id` 只重算一人 |
 | `system.restart` | 无（只手动） | 否 | 见第 9 节 |
 | `system.reindex` | 无（只手动） | 是 | 从 `raw_data` 重建投影；payload 可带 `collection_id` 或 `slug` |
 
 `jobs.<name>_enabled=false` 时 cron **不入队**；已在队列里的项不受影响。
-Highlights 对账、外部同步本体分别是 Phase 4B / Phase 6，本阶段不登记。
+外部同步本体是 Phase 6，本阶段不登记。
 
 `meridian reindex` **仍是同步命令**，当场重建投影。异步路径是
 `meridian jobs run system.reindex`。
+`meridian reindex --highlights`（旧名 `--important-dates` 仍是 alias）在同一 CLI
+会话里跑 `reconcile_all`，当场对账，不经队列；与 `meridian jobs run highlights`
+（入队、由 worker 执行）不是同一条路径。
 
 ## 6. 配置旋钮
 
@@ -172,7 +176,7 @@ Highlights 对账、外部同步本体分别是 Phase 4B / Phase 6，本阶段�
 `ctx.resume_from` 读（`payload["_resume"]`）。
 
 `system.reindex` 按资源 id 断点（`after_id`）。`occurrence_window` /
-`cleanup` / `system.restart` 标了 `resumable=False`，被打断也是整趟重来。
+`cleanup` / `highlights` / `system.restart` 标了 `resumable=False`，被打断也是整趟重来。
 
 `runtime` 每次访问都重新取 `RuntimeSettings` 快照，长任务能看到配置变更，
 不要在 handler 入口闭包一份。

@@ -74,7 +74,12 @@ class CollectionService:
 
     async def ensure_defaults(
         self, session: AsyncSession, user_id: int, runtime: RuntimeSettings
-    ) -> tuple[DavCollection, DavCollection]:
+    ) -> tuple[DavCollection, DavCollection, DavCollection]:
+        """确保用户拥有默认日历、联系人与 Highlights 集合。
+
+        事务边界：调用方持有 session；只 flush，不 commit。
+        副作用：可能插入最多三条 dav_collections。
+        """
         calendar_slug = runtime.collections.default_calendar_slug
         contacts_slug = runtime.collections.default_contacts_slug
         calendar = await self._repo.get_by_slug(
@@ -109,7 +114,41 @@ class CollectionService:
                     display_order=1,
                 ),
             )
-        return calendar, contacts
+        highlights = await self.ensure_highlights(session, user_id, runtime)
+        return calendar, contacts, highlights
+
+    async def ensure_highlights(
+        self, session: AsyncSession, user_id: int, runtime: RuntimeSettings
+    ) -> DavCollection:
+        """确保用户有 Highlights 集合。
+
+        事务边界：调用方持有 session；只 flush，不 commit。
+        副作用：可能插入一条 dav_collections。
+        """
+        slug = runtime.collections.default_highlights_slug
+        existing = await self._repo.get_by_slug(session, user_id, CollectionType.CALENDAR, slug)
+        if existing is not None:
+            if existing.source_type == SourceType.GENERATED:
+                return existing
+            existing.slug = await self.allocate_slug(
+                session,
+                user_id,
+                CollectionType.CALENDAR,
+                existing.name or slug,
+                reserved={slug},
+            )
+            await session.flush()
+        return await self.create_with_slug(
+            session,
+            user_id=user_id,
+            collection_type=CollectionType.CALENDAR,
+            slug=slug,
+            name=runtime.collections.default_highlights_name,
+            supported_components=["VEVENT", "VTODO"],
+            display_order=2,
+            source_type=SourceType.GENERATED,
+            runtime=runtime,
+        )
 
     async def create(
         self,
@@ -174,13 +213,27 @@ class CollectionService:
         description: str | None = None,
         color: str | None = None,
         display_order: int = 0,
+        source_type: str = SourceType.LOCAL,
+        runtime: RuntimeSettings | None = None,
     ) -> DavCollection:
         """按 URL slug 创建集合。slug 已存在则 ConflictError（DAV 映射为 405）。
 
         事务边界：调用方持有 session；只 flush，不 commit。
+        用户创建的日历不能占用 Highlights 保留 slug。
         """
         if not is_valid_slug(slug):
             raise InvalidPayloadError("非法 slug", slug=slug)
+        try:
+            source_type = SourceType(source_type)
+        except ValueError:
+            raise InvalidPayloadError("非法 source_type", source_type=source_type) from None
+        if (
+            runtime is not None
+            and collection_type == CollectionType.CALENDAR
+            and source_type != SourceType.GENERATED
+            and slug == runtime.collections.default_highlights_slug
+        ):
+            raise ConflictError("slug 由系统 Highlights 集合保留", slug=slug)
         existing = await self._repo.get_by_slug(session, user_id, collection_type, slug)
         if existing is not None:
             raise ConflictError("集合已存在", slug=slug)
@@ -202,20 +255,29 @@ class CollectionService:
                 description=description,
                 color=normalized_color,
                 display_order=display_order,
-                source_type=SourceType.LOCAL,
+                source_type=source_type,
                 supported_components=components,
             ),
         )
 
     async def allocate_slug(
-        self, session: AsyncSession, user_id: int, collection_type: str, name: str
+        self,
+        session: AsyncSession,
+        user_id: int,
+        collection_type: str,
+        name: str,
+        *,
+        reserved: set[str] | None = None,
     ) -> str:
         base = slugify(name)
         if not is_valid_slug(base):
             base = "collection"
+        blocked = reserved or set()
         candidate = base
         suffix = 2
-        while await self._repo.get_by_slug(session, user_id, collection_type, candidate):
+        while candidate in blocked or await self._repo.get_by_slug(
+            session, user_id, collection_type, candidate
+        ):
             candidate = f"{base}-{suffix}"
             suffix += 1
         return candidate
@@ -235,10 +297,21 @@ class CollectionService:
 
         事务边界：调用方持有 session；本方法只 flush，不 commit。
         副作用：仅写入 name / description / color / display_order /
-        calendar_timezone。不递增 sync_seq，不写入 collection_changes。
+        calendar_timezone。generated 集合只允许 color / display_order。
+        不递增 sync_seq，不写入 collection_changes。
         """
         collection = await self.get_for_update(session, collection_id)
-        self.assert_writable(collection)
+        if collection.source_type == SourceType.GENERATED:
+            if any(
+                not isinstance(field, _Unset) for field in (name, description, calendar_timezone)
+            ):
+                raise ReadOnlyCollectionError(
+                    "generated 集合只允许修改颜色与排序",
+                    collection_id=collection.id,
+                    source_type=collection.source_type,
+                )
+        else:
+            self.assert_writable(collection)
 
         if not isinstance(name, _Unset):
             stripped = name.strip()

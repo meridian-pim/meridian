@@ -1,6 +1,6 @@
 # 09 · 运行时配置清单
 
-- 日期：2026-08-17
+- 日期：2026-08-18
 - 描述符：各模块 `src/meridian/**/settings.py` 的 `DESCRIPTORS`；导入后汇总在 `REGISTRY`
 
 本表供 [Phase 9 管理界面](plan/phase-09-admin-web-ui.md) 对照实现，
@@ -58,13 +58,13 @@ handler 先把本次 run 标成功并提交，再按 `RESTART_STRATEGY` 对本�
 | `none` | 是（若亦非 `restart_required`） | 没有额外动作，下一请求 / 下一 tick 即用新值 |
 | `reindex_occurrences` | 否 | 等每日 `occurrence_window` 入队并由 worker 跑完 |
 | `run_cleanup` | 否 | 等每日 `cleanup` 入队并由 worker 跑完 |
+| `regenerate_highlights` | 否 | 等每日 `highlights` 入队并由 worker 跑完 |
 | `reschedule_jobs` | 否 | 本进程 APScheduler 仍按旧时刻触发 |
 | `reset_rate_limiter` | 否 | 新阈值下一请求会读到；已有失败计数与锁定要 `--apply` 才清 |
 | `reconfigure_logging` | 否 | 本进程 structlog 仍按旧 level/format 输出 |
 | `rebuild_scheduler` | 否 | 本进程 APScheduler 仍按旧 `tzid` / `enabled` 跑 |
 
-`regenerate_highlights` 已登记动作名，处理函数由 [Phase 4B](plan/phase-04b-highlights.md) 挂上。
-本阶段没有 Highlights 键；4B 未落地时对它 `--apply` 只记 warning 并跳过。
+`regenerate_highlights`：`--apply` 入队 `highlights`（`dedupe_key=on_change:highlights`）。
 
 多 worker 时 `reschedule_jobs` / `rebuild_scheduler` / `reconfigure_logging`
 只改**本进程**。第一版单 worker。调度器时区是注册表的 `scheduler.tzid`
@@ -89,7 +89,7 @@ uv run meridian config unset KEY [--apply]
 
 布尔接受 `true`/`false`、`1`/`0`、`yes`/`no`、`on`/`off`（大小写不敏感）。
 
-## 5. 注册表（48 项）
+## 5. 注册表（56 项）
 
 「说明」来自描述符 `description`；「改了会怎样」来自 `notes`，并补上生效方式。
 范围约束写在说明里，供 Phase 9 做输入校验。
@@ -108,6 +108,8 @@ uv run meridian config unset KEY [--apply]
 | `occurrence.past_window_days` | int | `365` | reindex_occurrences | false | 否 | 展开过去多少天的 occurrence（0–36500） | 下一拍读到新窗口。已有资源的投影要 `--apply` 才立刻重建，否则等每日 occurrence 窗口任务 |
 | `occurrence.future_window_days` | int | `730` | reindex_occurrences | false | 否 | 展开未来多少天的 occurrence（1–36500） | 同上 |
 | `occurrence.max_per_resource` | int | `10000` | reindex_occurrences | false | 否 | 单个资源最多展开多少条 occurrence（1–1000000） | 同上 |
+| `highlights.past_window_years` | int | `1` | regenerate_highlights | false | 否 | 生成过去多少年（0–50） | `--apply` 立即入队全量对账，否则下一轮每日对账 |
+| `highlights.future_window_years` | int | `5` | regenerate_highlights | false | 否 | 生成未来多少年（0–50） | 同上 |
 | `retention.sync_journal_days` | int | `90` | run_cleanup | false | 否 | 同步日志保留天数（1–36500） | 下一拍读到新窗口。真正删行要 `--apply` 或等每日 cleanup |
 | `retention.tombstone_days` | int | `90` | run_cleanup | false | 否 | 墓碑记录保留天数（1–36500） | 同上。必须 ≥ `sync_journal_days`，否则会出现「客户端还在问、日志已经没了」的空档 |
 | `retention.audit_log_days` | int | `180` | run_cleanup | false | 否 | 审计日志保留天数（1–36500） | 同上 |
@@ -122,6 +124,10 @@ uv run meridian config unset KEY [--apply]
 | `jobs.cleanup_hour` | int | `4` | reschedule_jobs | false | 否 | 清理任务的小时（0–23，调度器时区） | 同 `jobs.occurrence_window_hour` |
 | `jobs.cleanup_minute` | int | `17` | reschedule_jobs | false | 否 | 清理任务的分钟（0–59，调度器时区） | 同上 |
 | `jobs.cleanup_max_attempts` | int | `3` | none | false | 是 | cleanup 的最大尝试次数（1–20） | 下一趟入队用新上限；已在队列里的项仍用入队时写进 `job_queue.max_attempts` 的值 |
+| `jobs.highlights_enabled` | bool | `true` | none | false | 是 | highlights 是否启用定时入队 | 下一拍 cron 即按新值决定是否入队；不必 `--apply`。已在队列里的项不受影响 |
+| `jobs.highlights_hour` | int | `2` | reschedule_jobs | false | 否 | Highlights 对账任务的小时（0–23，调度器时区） | 同 `jobs.occurrence_window_hour` |
+| `jobs.highlights_minute` | int | `17` | reschedule_jobs | false | 否 | Highlights 对账任务的分钟（0–59，调度器时区） | 同上 |
+| `jobs.highlights_max_attempts` | int | `3` | none | false | 是 | highlights 的最大尝试次数（1–20） | 下一趟入队用新上限；已在队列里的项仍用入队时写进 `job_queue.max_attempts` 的值 |
 | `jobs.worker_poll_seconds` | int | `2` | none | false | 是 | worker 领取循环的轮询间隔（秒）（1–60） | 下一拍 poll 即按新值休眠；不必 `--apply` |
 | `jobs.worker_concurrency` | int | `1` | none | false | 是 | 本进程同时执行的任务数上限（1–16） | 下一拍 poll 即按新值领取；不必 `--apply` |
 | `jobs.heartbeat_stale_seconds` | int | `60` | none | false | 是 | 超过此时长未心跳的 running 视为僵尸（5–3600） | 启动 reaper 与心跳间隔都读此键；下一拍即生效 |
@@ -130,6 +136,8 @@ uv run meridian config unset KEY [--apply]
 | `collections.default_calendar_name` | str | `Calendar` | none | false | 是 | 新用户默认日历集合的显示名 | 同上 |
 | `collections.default_contacts_slug` | str | `contacts` | none | false | 是 | 新用户默认联系人集合的 URL slug | 同上 |
 | `collections.default_contacts_name` | str | `Contacts` | none | false | 是 | 新用户默认联系人集合的显示名 | 同上 |
+| `collections.default_highlights_slug` | str | `highlights` | none | false | 是 | 新用户 Highlights URL slug | 只影响**新**用户；存量由每日对账 / `meridian reindex --highlights` 补建 |
+| `collections.default_highlights_name` | str | `Highlights` | none | false | 是 | 新用户 Highlights 集合的显示名 | 同上 |
 | `collections.default_calendar_color` | str | `#3178C6` | none | false | 是 | 日历集合缺省颜色（`#RRGGBB`） | 只影响 `color` 为 NULL 的展示 |
 | `contacts.phone_suffix_digits` | int | `8` | none | false | 是 | 电话号码后缀匹配使用的位数（4–20） | 新写入按新位数切；已有索引不会因改此项自动重建 |
 | `db.pool_size` | int | `5` | none | true | 否 | SQLAlchemy 连接池大小（1–100） | 写库后当前进程仍用启动时的池。`GET /ready` 的 `pending_restart` 会列出本键；优雅重启后新进程才按新值建引擎。飞行中换池做不到 |
@@ -145,7 +153,6 @@ uv run meridian config unset KEY [--apply]
 | `widget.frame_ancestors` | str | `'self'` | none | false | 是 | `/widget` 允许被哪些来源 iframe 嵌入（CSP `frame-ancestors`） | 下一请求的 CSP 即按新值 |
 | `mcp.enabled` | bool | `true` | none | false | 是 | 是否启用 MCP | 下一请求即开关（关则 `/mcp` 返回 404，而非 403）。`MCP_SECRET` 留空仍强制关闭（Tier 0，空密钥必须关路由）。非空密钥至少 32 个字符 |
 
-Highlights 专用键（生成窗口、对账时刻、默认集合名）由 Phase 4B 登记，不在本表。
 任务平台说明见 [10-jobs.md](10-jobs.md)。
 
 ## 6. 不进注册表的常量
