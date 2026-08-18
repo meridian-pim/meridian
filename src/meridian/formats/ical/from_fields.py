@@ -290,7 +290,7 @@ def format_temporal(
     if kind is TimeType.ZONED:
         if not tzid:
             raise InvalidPayloadError("zoned time_type 需要 tzid")
-        if any(char in tzid for char in "\r\n;:\""):
+        if any(char in tzid for char in '\r\n;:"'):
             raise InvalidPayloadError("非法 tzid", tzid=tzid)
         if moment.tzinfo is not None:
             moment = moment.astimezone(ZoneInfo(tzid)).replace(tzinfo=None)

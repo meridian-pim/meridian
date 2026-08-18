@@ -116,7 +116,9 @@ class ImportExportService:
             errors=tuple(errors),
         )
 
-    async def export_calendar(self, session: AsyncSession, user_id: int, collection_id: int) -> bytes:
+    async def export_calendar(
+        self, session: AsyncSession, user_id: int, collection_id: int
+    ) -> bytes:
         """拼接集合内全部存活 ICS。只查询。"""
         collection = await self._collections.get_owned(session, user_id, collection_id)
         if collection.type != CollectionType.CALENDAR:

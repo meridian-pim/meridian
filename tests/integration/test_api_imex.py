@@ -11,9 +11,7 @@ from tests.integration.test_write_pipeline import SAMPLE
 pytestmark = pytest.mark.integration
 
 
-def test_import_ics_and_export(
-    api_client: TestClient, api_account: tuple[str, str]
-) -> None:
+def test_import_ics_and_export(api_client: TestClient, api_account: tuple[str, str]) -> None:
     headers = login(api_client, api_account)
     calendars = api_client.get("/api/v1/calendars").json()["items"]
     calendar_id = next(item["id"] for item in calendars if item["slug"] == "calendar")

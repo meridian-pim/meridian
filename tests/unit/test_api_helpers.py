@@ -98,7 +98,9 @@ def test_cookie_helpers_set_flags() -> None:
     response = Response()
     set_session_cookie(response, request, "sess", max_age=60, require_https=False)
     set_csrf_cookie(response, request, "csrf", max_age=60, require_https=False)
-    headers = {k.decode(): v.decode() for k, v in response.raw_headers if k.lower() == b"set-cookie"}
+    headers = {
+        k.decode(): v.decode() for k, v in response.raw_headers if k.lower() == b"set-cookie"
+    }
     combined = " ".join(response.headers.getlist("set-cookie"))
     assert "HttpOnly" in combined
     assert "meridian_csrf=" in combined

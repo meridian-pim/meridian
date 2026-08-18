@@ -40,9 +40,7 @@ def test_list_and_create_calendar(api_client: TestClient, api_account: tuple[str
     assert again.status_code == 404
 
 
-def test_addressbooks_and_highlights(
-    api_client: TestClient, api_account: tuple[str, str]
-) -> None:
+def test_addressbooks_and_highlights(api_client: TestClient, api_account: tuple[str, str]) -> None:
     headers = login(api_client, api_account)
     books = api_client.get("/api/v1/addressbooks")
     assert books.status_code == 200

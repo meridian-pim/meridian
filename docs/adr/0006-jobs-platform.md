@@ -94,3 +94,18 @@ Phase 6 外部同步按源设不同 `concurrency_key`，同一源就不会并发
 
 回队写 `payload._resume` 只发生在描述符 `resumable=True` 且 run 有 checkpoint
 时；非可恢复任务会清掉残留的 `_resume`。
+
+## 补充：间隔调度与按 payload 派生互斥键
+
+- 日期：2026-08-18
+
+Phase 6 外部同步需要分钟级到期检查，而不是每天一次的 cron。平台因此增加
+`JobDescriptor.default_interval_seconds`：`JOBS.interval_scheduled()` 的任务由
+APScheduler `IntervalTrigger` 入队，旋钮由 `interval_job_descriptors` 生成
+`enabled` / `interval_seconds` / `max_attempts`。cron 与 interval 不能写在同一
+描述符上。tick 仍然**只入队**，不跑同步本体。
+
+同一外部源不能并发。`concurrency_key` 仍是描述符上的静态前缀；执行期锁名改为
+`resolve_concurrency_key(descriptor, payload)`，按
+`concurrency_key_payload_fields`（Phase 6 为 `source_id`）拼成
+`external_sync:{id}`。tick 没有 per-source payload，继续锁静态 key。

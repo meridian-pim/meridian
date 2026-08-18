@@ -34,8 +34,9 @@
 
 每个 key 恰好两段 `group.name`（中间一个点，两端都是 `[a-z][a-z0-9_]*`）。
 计划文档里的 `jobs.occurrence_window.hour` 已拍成 `jobs.occurrence_window_hour`，
-`jobs.cleanup.hour` 同理，避免三段键。`on_change=reschedule_jobs` **只**挂在
-`*_hour` / `*_minute`；`*_enabled` / `*_max_attempts` 与 worker 旋钮都是 `none`。
+`jobs.cleanup.hour` 同理，避免三段键。`on_change=reschedule_jobs` 挂在
+`*_hour` / `*_minute` 与间隔任务的 `*_interval_seconds`；`*_enabled` /
+`*_max_attempts` 与 worker 旋钮都是 `none`。
 
 大小写不敏感；查找时会 lower-case，并把 `-` 换成 `_`。
 
@@ -116,6 +117,12 @@ uv run meridian config unset KEY [--apply]
 | `retention.version_count` | int | `0` | run_cleanup | false | 否 | 每个资源保留的历史版本数（0–1000000） | `0` = 不限。改后需跑清理才会真正删行 |
 | `sync.default_interval_seconds` | int | `3600` | none | false | 是 | 新建外部源的默认同步间隔（秒）（60–604800） | 只影响**新**建外部源；已有源看 `external_sources.sync_interval_seconds` |
 | `sync.max_failures` | int | `10` | none | false | 是 | 外部源连续失败多少次后停止同步（1–1000） | 已停的源不会因改此项自动恢复 |
+| `sync.request_timeout_seconds` | int | `30` | none | false | 是 | 远端 CalDAV 请求超时（秒）（1–300） | 下一轮同步即用 |
+| `sync.multiget_batch_size` | int | `50` | none | false | 是 | calendar-multiget 每批 href 数（1–500） | 下一轮同步即用 |
+| `sync.max_resources_per_run` | int | `500` | none | false | 是 | 单轮同步最多处理的资源数（1–100000） | 超限则本轮 `more_pending`，立即再入队；不推进 sync-token |
+| `sync.max_bytes_per_run` | int | `10485760` | none | false | 是 | 单轮同步最多拉取的字节数（1024–1073741824） | 同上 |
+| `sync.backoff_max_seconds` | int | `86400` | none | false | 是 | 连续失败后同步间隔上限（秒）（60–604800） | `min(interval * 2**failures, 本键)`；已停的源不会因改此项自动恢复 |
+| `sync.startup_stagger_seconds` | int | `300` | none | false | 是 | 启动后错开首次入队的最大秒数（0–3600） | 从未同步过的源按 `source_id % 本键` 推迟；0 表示不错开 |
 | `jobs.occurrence_window_enabled` | bool | `true` | none | false | 是 | occurrence_window 是否启用定时入队 | 下一拍 cron 即按新值决定是否入队；不必 `--apply`。已在队列里的项不受影响 |
 | `jobs.occurrence_window_hour` | int | `3` | reschedule_jobs | false | 否 | occurrence 窗口滚动任务的小时（0–23，调度器时区） | 快照下一拍已是新时刻；本进程 cron 要 `--apply` 才重排，否则仍按旧时刻触发。时刻按 `scheduler.tzid` 解释（改时区走该键的 `rebuild_scheduler`）。多 worker 时 reschedule 只作用于本进程 |
 | `jobs.occurrence_window_minute` | int | `17` | reschedule_jobs | false | 否 | occurrence 窗口滚动任务的分钟（0–59，调度器时区） | 同上 |
@@ -128,6 +135,9 @@ uv run meridian config unset KEY [--apply]
 | `jobs.highlights_hour` | int | `2` | reschedule_jobs | false | 否 | Highlights 对账任务的小时（0–23，调度器时区） | 同 `jobs.occurrence_window_hour` |
 | `jobs.highlights_minute` | int | `17` | reschedule_jobs | false | 否 | Highlights 对账任务的分钟（0–59，调度器时区） | 同上 |
 | `jobs.highlights_max_attempts` | int | `3` | none | false | 是 | highlights 的最大尝试次数（1–20） | 下一趟入队用新上限；已在队列里的项仍用入队时写进 `job_queue.max_attempts` 的值 |
+| `jobs.external_sync_dispatch_enabled` | bool | `true` | none | false | 是 | external_sync.dispatch 是否启用间隔入队 | 下一拍 interval tick 即按新值决定是否入队；不必 `--apply` |
+| `jobs.external_sync_dispatch_interval_seconds` | int | `60` | reschedule_jobs | false | 否 | external_sync.dispatch 的入队间隔（秒）（1–86400） | `--apply` 才重排本进程 APScheduler；多 worker 时只改本进程 |
+| `jobs.external_sync_dispatch_max_attempts` | int | `3` | none | false | 是 | external_sync.dispatch 的最大尝试次数（1–20） | 下一趟入队用新上限；已在队列里的项仍用入队时写进 `job_queue.max_attempts` 的值 |
 | `jobs.worker_poll_seconds` | int | `2` | none | false | 是 | worker 领取循环的轮询间隔（秒）（1–60） | 下一拍 poll 即按新值休眠；不必 `--apply` |
 | `jobs.worker_concurrency` | int | `1` | none | false | 是 | 本进程同时执行的任务数上限（1–16） | 下一拍 poll 即按新值领取；不必 `--apply` |
 | `jobs.heartbeat_stale_seconds` | int | `60` | none | false | 是 | 超过此时长未心跳的 running 视为僵尸（5–3600） | 启动 reaper 与心跳间隔都读此键；下一拍即生效 |

@@ -13,25 +13,25 @@ Phase 2 完成。可与 Phase 3/4/5 并行。
 
 ### 6.1 最小 CalDAV 客户端
 
-- [ ] `sync/client.py`：基于 httpx 的 DAV 客户端
+- [x] `sync/client.py`：基于 httpx 的 DAV 客户端
       （`OPTIONS` / `PROPFIND` / `REPORT` / `GET`），支持 Basic 与 Digest 认证
-- [ ] 超时、重试（指数退避）、`User-Agent` 标识
-- [ ] 响应 XML 解析复用 `dav/webdav/xml.py` 的命名空间处理
-- [ ] `sync/discovery.py`：`/.well-known/caldav` → principal →
+- [x] 超时、重试（指数退避）、`User-Agent` 标识
+- [x] 响应 XML 解析复用 `dav/webdav/xml.py` 的命名空间处理
+- [x] `sync/discovery.py`：`/.well-known/caldav` → principal →
       `calendar-home-set` → 枚举 collection（含 `displayname`、
       `supported-calendar-component-set`、`getctag`、`sync-token` 能力探测）
-- [ ] 对不规范的远端（缺 `.well-known`、直接给 collection URL）做容错
+- [x] 对不规范的远端（缺 `.well-known`、直接给 collection URL）做容错
 
 ### 6.2 凭证管理
 
-- [ ] `sync/credentials.py`：用 `APP_SECRET` 派生密钥（HKDF）+ AES-GCM 加密存储
-- [ ] 密钥轮换路径明确（重新加密而非明文落盘）
-- [ ] 凭证永不出现在日志、API 响应、错误信息里
-- [ ] `external_sources` 的 API 响应只返回 `username`，不返回密码字段
+- [x] `sync/credentials.py`：用 `APP_SECRET` 派生密钥（HKDF）+ AES-GCM 加密存储
+- [x] 密钥轮换路径明确（重新加密而非明文落盘）
+- [x] 凭证永不出现在日志、API 响应、错误信息里
+- [x] `external_sources` 的 API 响应只返回 `username`，不返回密码字段
 
 ### 6.3 同步引擎
 
-- [ ] `sync/engine.py` 主流程：
+- [x] `sync/engine.py` 主流程：
 
 ```text
 1. 加载 external_source（enabled 且到期）
@@ -47,20 +47,20 @@ Phase 2 完成。可与 Phase 3/4/5 并行。
 5. 更新 remote_sync_token / remote_ctag / last_sync_at / last_success_at
 ```
 
-- [ ] 首次全量同步与后续增量走同一段代码（token 为空即全量）
-- [ ] 远端返回 `valid-sync-token` 错误 → 自动降级为全量
-- [ ] 单次同步的资源数与总字节数上限，超限则分批跨轮次完成
-- [ ] 失败处理：记录 `last_error` + `consecutive_failures`；
+- [x] 首次全量同步与后续增量走同一段代码（token 为空即全量）
+- [x] 远端返回 `valid-sync-token` 错误 → 自动降级为全量
+- [x] 单次同步的资源数与总字节数上限，超限则分批跨轮次完成
+- [x] 失败处理：记录 `last_error` + `consecutive_failures`；
       连续失败按退避延长 `sync_interval`；达到阈值后停用并告警（日志 + 管理页）
-- [ ] 整个同步过程不阻塞事件循环中的 HTTP 请求（分批提交，不开长事务）
+- [x] 整个同步过程不阻塞事件循环中的 HTTP 请求（分批提交，不开长事务）
 
 ### 6.4 只读约束
 
-- [ ] `source_type = 'external'` 的 collection 与 resource 在
+- [x] `source_type = 'external'` 的 collection 与 resource 在
       DAV / Compat / REST / MCP / Web UI 全部只读
-- [ ] "复制到我的日历"：`POST /api/v1/events/{id}/copy?to={calendar_id}`
+- [x] "复制到我的日历"：`POST /api/v1/events/{id}/copy?to={calendar_id}`
       → 生成**新的本地 UID**，与远端资源彻底解耦
-- [ ] 用户可以删除整个外部 collection（等于取消订阅），
+- [x] 用户可以删除整个外部 collection（等于取消订阅），
       但不能删除其中单条资源
 
 ### 6.5 调度
@@ -69,30 +69,30 @@ Phase 2 完成。可与 Phase 3/4/5 并行。
 `concurrency_key` 与 advisory lock 都在任务平台里（见 [10-jobs.md](../10-jobs.md)、
 [ADR 0006](../adr/0006-jobs-platform.md)）。本阶段不要再写一套领取或互斥。
 
-- [ ] 为每个外部源入队一条任务，`concurrency_key` 按源区分（同一源不并发）；
+- [x] 为每个外部源入队一条任务，`concurrency_key` 按源区分（同一源不并发）；
       worker 执行 `jobs/tasks/external_sync.py`
-- [ ] 按 `sync_interval_seconds` 到期后入队，不要让 APScheduler 直接跑同步
-- [ ] 手动触发：`POST /api/v1/external-sources/{id}/sync` 入队；返回 queue / run id
+- [x] 按 `sync_interval_seconds` 到期后入队，不要让 APScheduler 直接跑同步
+- [x] 手动触发：`POST /api/v1/external-sources/{id}/sync` 入队；返回 queue / run id
       留给 Phase 9 管理 API。现在运维可走 `meridian jobs run`
-- [ ] 应用启动时不立即同步全部源，错开首次入队时间
+- [x] 应用启动时不立即同步全部源，错开首次入队时间
 
 ### 6.6 管理接口
 
-- [ ] `external_sources` 的 CRUD API
-- [ ] `GET /api/v1/external-sources/{id}/collections`：远端集合列表 + 是否启用
-- [ ] 单个远端集合可单独开关（不必整源同步）
-- [ ] 连接测试端点：填完 URL 与凭证后先验证再保存
+- [x] `external_sources` 的 CRUD API
+- [x] `GET /api/v1/external-sources/{id}/collections`：远端集合列表 + 是否启用
+- [x] 单个远端集合可单独开关（不必整源同步）
+- [x] 连接测试端点：填完 URL 与凭证后先验证再保存
 
 ### 6.7 测试
 
-- [ ] 用 `respx` mock 远端 DAV 响应，覆盖：
-      - [ ] 支持 sync-collection 的远端（增量路径）
-      - [ ] 不支持 sync-collection 的远端（ETag fallback 路径）
-      - [ ] 远端返回 `valid-sync-token` → 降级全量
-      - [ ] 远端资源被删除 → 本地软删除
-      - [ ] 远端 401 / 500 / 超时 → 记录错误不破坏已有数据
-      - [ ] 远端返回畸形 iCalendar → 跳过该条并记录，不中断整源同步
-- [ ] 集成测试：本系统的 `/dav/` 作为"远端"自我同步（端到端闭环验证）
+- [x] 用 `respx` mock 远端 DAV 响应，覆盖：
+      - [x] 支持 sync-collection 的远端（增量路径）
+      - [x] 不支持 sync-collection 的远端（ETag fallback 路径）
+      - [x] 远端返回 `valid-sync-token` → 降级全量
+      - [x] 远端资源被删除 → 本地软删除
+      - [x] 远端 401 / 500 / 超时 → 记录错误不破坏已有数据
+      - [x] 远端返回畸形 iCalendar → 跳过该条并记录，不中断整源同步
+- [x] 集成测试：本系统的 `/dav/` 作为"远端"自我同步（端到端闭环验证）
 - [ ] 真实外部源（学校日历）联调
 
 ## 交付物
@@ -116,6 +116,9 @@ tests/integration/test_external_sync.py
 6. 远端凭证在数据库中是加密的，且不出现在任何日志或 API 响应里。
 7. 远端不可用时，本地已同步数据不受影响，错误在管理页可见。
 8. "复制到我的日历"后得到一个可编辑的本地事件，UID 与远端不同。
+
+代码可验证的 1、2、3、6、7、8 已完成。4（iPhone 只读）、5（Web UI 叠加）、
+学校日历联调待人工（同 Phase 1.6 / 2.8 / 3.7 先例）。
 
 ## 不做
 

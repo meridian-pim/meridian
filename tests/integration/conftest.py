@@ -40,9 +40,7 @@ def api_client(api_app: FastAPI) -> Iterator[TestClient]:
 
 
 @pytest.fixture
-async def api_account(
-    integration_settings: Settings, migrated_database: None
-) -> tuple[str, str]:
+async def api_account(integration_settings: Settings, migrated_database: None) -> tuple[str, str]:
     del migrated_database
     engine = create_engine(integration_settings)
     factory = create_session_factory(engine)
@@ -70,8 +68,6 @@ def csrf_headers(client: TestClient) -> dict[str, str]:
 
 def login(client: TestClient, account: tuple[str, str]) -> dict[str, str]:
     username, password = account
-    response = client.post(
-        "/api/v1/auth/login", json={"username": username, "password": password}
-    )
+    response = client.post("/api/v1/auth/login", json={"username": username, "password": password})
     assert response.status_code == 200, response.text
     return csrf_headers(client)

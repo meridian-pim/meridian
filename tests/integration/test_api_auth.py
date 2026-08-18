@@ -44,9 +44,7 @@ def test_logout_revokes_copied_session_cookie(
     assert api_client.get("/api/v1/auth/me").status_code == 401
 
 
-def test_login_wrong_password_is_401(
-    api_client: TestClient, api_account: tuple[str, str]
-) -> None:
+def test_login_wrong_password_is_401(api_client: TestClient, api_account: tuple[str, str]) -> None:
     username, _password = api_account
     response = api_client.post(
         "/api/v1/auth/login", json={"username": username, "password": "nope"}
@@ -55,9 +53,7 @@ def test_login_wrong_password_is_401(
     assert response.json()["error"]["code"] == "authentication_failed"
 
 
-def test_mutating_without_csrf_is_403(
-    api_client: TestClient, api_account: tuple[str, str]
-) -> None:
+def test_mutating_without_csrf_is_403(api_client: TestClient, api_account: tuple[str, str]) -> None:
     username, password = api_account
     assert (
         api_client.post(
