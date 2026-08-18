@@ -12,6 +12,7 @@ from meridian.db.models.contact_index import (
     ContactPhone,
 )
 from meridian.db.models.external import ExternalCollection, ExternalSource
+from meridian.db.models.idempotency import IdempotencyKey
 from meridian.db.models.jobs import JobQueueItem, JobRun
 from meridian.db.models.mcp_token import McpToken
 from meridian.db.models.resource import DavResource
@@ -36,6 +37,7 @@ __all__ = [
     "DavResource",
     "ExternalCollection",
     "ExternalSource",
+    "IdempotencyKey",
     "JobQueueItem",
     "JobRun",
     "McpToken",
