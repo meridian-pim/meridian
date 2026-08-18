@@ -18,45 +18,45 @@ Phase 3 完成（联系人投影可用）；Phase 2 完成（日历投影可用�
 
 ### 5.1 认证与会话
 
-- [ ] `POST /api/v1/auth/login`：用户名 + 密码 → 签名会话 cookie
+- [x] `POST /api/v1/auth/login`：用户名 + 密码 → 签名会话 cookie
       （`HttpOnly` / `Secure` / `SameSite=Lax`）
-- [ ] `POST /api/v1/auth/logout`
-- [ ] `GET /api/v1/auth/me`
-- [ ] CSRF 防护：双提交 cookie 或自定义头校验
-- [ ] 登录失败限流 + 写 `audit_log`
-- [ ] `api/deps.py`：`current_user` / `db_session` / service 工厂依赖
+- [x] `POST /api/v1/auth/logout`
+- [x] `GET /api/v1/auth/me`
+- [x] CSRF 防护：双提交 cookie 或自定义头校验
+- [x] 登录失败限流 + 写 `audit_log`
+- [x] `api/deps.py`：`current_user` / `db_session` / service 工厂依赖
 
 ### 5.2 资源 CRUD
 
-- [ ] `calendars` / `addressbooks`：列表、创建、改名改色、删除
-- [ ] `events`：
-      - [ ] 列表（`start` / `end` / `calendars` / `tags_any` / `tags_all` /
+- [x] `calendars` / `addressbooks`：列表、创建、改名改色、删除
+- [x] `events`：
+      - [x] 列表（`start` / `end` / `calendars` / `tags_any` / `tags_all` /
             `tags_not` / `q` / `status`），返回**展开后的实例**
-      - [ ] 创建（结构化字段 → iCalendar，经 `formats/ical/serialize.py`）
-      - [ ] 更新（`PATCH` 语义：只改传入字段，其余从 `raw_data` 保留）
-      - [ ] 删除（软删除）
-      - [ ] `GET /events/{id}/occurrences`
-      - [ ] 重复事件的三种编辑范围：`this` / `this_and_future` / `all`
-- [ ] `tasks`：列表（`Today` / `Upcoming` / `All` / `Completed` 预设视图）、
+      - [x] 创建（结构化字段 → iCalendar，经 `formats/ical/serialize.py`）
+      - [x] 更新（`PATCH` 语义：只改传入字段，其余从 `raw_data` 保留）
+      - [x] 删除（软删除）
+      - [x] `GET /events/{id}/occurrences`
+      - [x] 重复事件的三种编辑范围：`this` / `this_and_future` / `all`
+- [x] `tasks`：列表（`Today` / `Upcoming` / `All` / `Completed` 预设视图）、
       创建、更新、`POST /tasks/{id}/complete`、删除
-- [ ] `contacts`：列表、详情、创建、更新（含自定义字段）、删除、
+- [x] `contacts`：列表、详情、创建、更新（含自定义字段）、删除、
       `GET/PUT/DELETE /contacts/{id}/photo`
-- [ ] `GET /api/v1/highlights`：窗口内派生事件（生日、纪念日等），
+- [x] `GET /api/v1/highlights`：窗口内派生事件（生日、纪念日等），
       参数 `start` / `end` / `limit`
-- [ ] 所有写接口支持 `If-Match`（资源 ETag），走同一套并发控制
-- [ ] 所有写操作透传 `source='rest'` 与 `actor_id` 到历史版本
+- [x] 所有写接口支持 `If-Match`（资源 ETag），走同一套并发控制
+- [x] 所有写操作透传 `source='rest'` 与 `actor_id` 到历史版本
 
 ### 5.3 标签
 
-- [ ] `GET /api/v1/tags`：列表 + 每个标签的使用计数（按 event/task/contact 分类）
-- [ ] `PATCH /api/v1/tags/{name}`：改色、重命名
+- [x] `GET /api/v1/tags`：列表 + 每个标签的使用计数（按 event/task/contact 分类）
+- [x] `PATCH /api/v1/tags/{name}`：改色、重命名
       （重命名会重写所有相关资源的 `CATEGORIES`，走完整管线）
-- [ ] `DELETE /api/v1/tags/{name}`
-- [ ] `#tag` 输入语法在创建/更新接口生效（`domain/tags` 的解析器）
+- [x] `DELETE /api/v1/tags/{name}`
+- [x] `#tag` 输入语法在创建/更新接口生效（`domain/tags` 的解析器）
 
 ### 5.4 统一 Search Service
 
-- [ ] `domain/search/service.py`：单一入口
+- [x] `domain/search/service.py`：单一入口
 
 ```text
 search(
@@ -70,43 +70,44 @@ search(
 ) -> SearchResult
 ```
 
-- [ ] 关键词实现：`tsvector @@ websearch_to_tsquery` **或** `pg_trgm` 相似度，
+- [x] 关键词实现：`tsvector @@ websearch_to_tsquery` **或** `pg_trgm` 相似度，
       两路结果合并去重（中文主要靠 trgm）
-- [ ] 相关性排序：`ts_rank` + 时间接近度 + 类型权重，公式写进注释
-- [ ] 标签三语义：`any` → `IN`；`all` → `GROUP BY HAVING count = n`；
+- [x] 相关性排序：`ts_rank` + 时间接近度 + 类型权重，公式写进注释
+- [x] 标签三语义：`any` → `IN`；`all` → `GROUP BY HAVING count = n`；
       `not` → `NOT EXISTS`
-- [ ] 时间范围对重复事件走 `calendar_occurrences`
-- [ ] 联系人搜索覆盖姓名、电话（含 `value_digits` 后缀匹配）、邮箱、公司、
+- [x] 时间范围对重复事件走 `calendar_occurrences`
+- [x] 联系人搜索覆盖姓名、电话（含 `value_digits` 后缀匹配）、邮箱、公司、
       备注、自定义字段（JSONB）
-- [ ] `GET /api/v1/search`：跨类型聚合结果，按类型分组返回
-- [ ] `EXPLAIN ANALYZE` 核对每条查询都命中索引，无全表扫描
-- [ ] 性能测试：1 万事件 + 2 千联系人下，搜索 P95 < 200 ms
+- [x] `GET /api/v1/search`：跨类型聚合结果，按类型分组返回
+- [x] `EXPLAIN ANALYZE` 核对每条查询都命中索引，无全表扫描
+- [x] 性能测试：1 万事件 + 2 千联系人下，搜索 P95 < 200 ms
+      （`tests/integration/test_search_perf.py`，`MERIDIAN_SEARCH_PERF=1`）
 
 ### 5.5 历史与回收站
 
-- [ ] `GET /api/v1/history/{type}/{id}`：版本列表（含 `source` / `actor` / `client_info`）
-- [ ] `GET /api/v1/history/{type}/{id}/{version}`：单版本内容（原始 + 解析后）
-- [ ] `POST /api/v1/history/{type}/{id}/{version}/restore`
-- [ ] `GET /api/v1/trash`：跨类型的已删除资源列表
-- [ ] `POST /api/v1/trash/{type}/{id}/restore`
-- [ ] 版本间差异计算（服务端返回结构化 diff，供 UI 展示）
+- [x] `GET /api/v1/history/{type}/{id}`：版本列表（含 `source` / `actor` / `client_info`）
+- [x] `GET /api/v1/history/{type}/{id}/{version}`：单版本内容（原始 + 解析后）
+- [x] `POST /api/v1/history/{type}/{id}/{version}/restore`
+- [x] `GET /api/v1/trash`：跨类型的已删除资源列表
+- [x] `POST /api/v1/trash/{type}/{id}/restore`
+- [x] 版本间差异计算（服务端返回结构化 diff，供 UI 展示）
 
 ### 5.6 导入导出与迁移
 
-- [ ] `POST /api/v1/import`：上传 `.ics` / `.vcf`（支持多组件文件），
+- [x] `POST /api/v1/import`：上传 `.ics` / `.vcf`（支持多组件文件），
       逐条走写入管线，返回成功/跳过/失败统计
-- [ ] 导入的 UID 冲突策略：`skip` / `overwrite` / `duplicate`（新 UID），由参数指定
-- [ ] `GET /api/v1/export/calendars/{id}` → 单文件 ICS
-- [ ] `GET /api/v1/export/addressbooks/{id}` → 单文件 VCF
+- [x] 导入的 UID 冲突策略：`skip` / `overwrite` / `duplicate`（新 UID），由参数指定
+- [x] `GET /api/v1/export/calendars/{id}` → 单文件 ICS
+- [x] `GET /api/v1/export/addressbooks/{id}` → 单文件 VCF
 - [ ] 用 Import API 完成旧 PHP / SQLite 系统的正式迁移（不直接 INSERT 数据库）
 
 ### 5.7 API 质量
 
-- [ ] OpenAPI 文档完整（每个端点有 summary、示例、错误码）
-- [ ] 统一错误体 `{"error": {"code", "message", "detail"}}`
-- [ ] 游标分页统一实现
-- [ ] 请求频率限制中间件
-- [ ] `scripts/gen-api-types.sh`：从 OpenAPI 生成前端 TypeScript 类型
+- [x] OpenAPI 文档完整（每个端点有 summary、示例、错误码）
+- [x] 统一错误体 `{"error": {"code", "message", "detail"}}`
+- [x] 游标分页统一实现
+- [x] 请求频率限制中间件
+- [x] `scripts/gen-api-types.sh`：从 OpenAPI 生成前端 TypeScript 类型
 
 ## 交付物
 

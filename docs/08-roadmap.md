@@ -13,7 +13,7 @@
 | Phase 4A | 配置注册表 | M | 完成 | [phase-04a-settings-registry.md](plan/phase-04a-settings-registry.md) |
 | Phase 4B | Highlights 派生日历 | S | 代码完成，真机待人工 | [phase-04b-highlights.md](plan/phase-04b-highlights.md) |
 | Phase 4C | 统一任务平台 | M | 完成 | [phase-04c-jobs-platform.md](plan/phase-04c-jobs-platform.md) |
-| Phase 5 | REST + Search | L | 未开始 | [phase-05-rest-search.md](plan/phase-05-rest-search.md) |
+| Phase 5 | REST + Search | L | 代码完成，真机联调与旧系统 Import 迁移待人工 | [phase-05-rest-search.md](plan/phase-05-rest-search.md) |
 | Phase 6 | External CalDAV Sync | M | 未开始 | [phase-06-external-sync.md](plan/phase-06-external-sync.md) |
 | Phase 7 | MCP | M | 未开始 | [phase-07-mcp.md](plan/phase-07-mcp.md) |
 | Phase 8 | 用户 Web UI | XL | 脚手架已提前落地，功能未开始 | [phase-08-user-web-ui.md](plan/phase-08-user-web-ui.md) |
