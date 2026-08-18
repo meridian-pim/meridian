@@ -140,7 +140,6 @@ branch = true
 omit = [
     "src/meridian/db/migrations/*",
     "src/meridian/api/*",
-    "src/meridian/mcp/*",
     "src/meridian/sync/*",
     "src/meridian/jobs/*",
     "src/meridian/web/*",
