@@ -1,20 +1,56 @@
 <script setup lang="ts">
-import PlaceholderView from '@/components/ui/PlaceholderView.vue'
+import { computed, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
+import { useQuery } from '@tanstack/vue-query'
+import { useRouter } from 'vue-router'
+
+import { fetchAdminSettings, isDavDebugEnabled } from '@/api/admin'
+import { queryKeys } from '@/api/queryKeys'
+import AdminPage from '@/components/admin/AdminPage.vue'
+import DavRequestLogPanel from '@/components/admin/DavRequestLogPanel.vue'
+import EmptyState from '@/components/common/EmptyState.vue'
+
+const { t } = useI18n()
+const router = useRouter()
+
+const settingsQuery = useQuery({
+  queryKey: queryKeys.admin.settings,
+  queryFn: ({ signal }) => fetchAdminSettings(signal),
+})
+
+const settingsEnabled = computed(() => isDavDebugEnabled(settingsQuery.data.value))
+/** 设置仍显示开启，但列表已 403：另一边把开关关了。 */
+const listDisabled = ref(false)
+const enabled = computed(() => settingsEnabled.value && !listDisabled.value)
+
+watch(settingsEnabled, (on) => {
+  if (!on) listDisabled.value = false
+})
 </script>
 
 <template>
-  <PlaceholderView
-    title="DAV 调试"
-    phase="Phase 9"
-    plan-doc="docs/plan/phase-09-admin-web-ui.md"
-    summary="Apple 兼容性问题基本只能靠看真实请求解决。默认关闭（DAV_DEBUG_LOG=false）——
-      请求体含日程与联系人全文，生产环境必须关掉。"
-    :items="[
-      'DAV 请求日志：方法、路径、Depth、状态码、耗时、User-Agent',
-      '完整请求与响应 XML',
-      'REPORT 的解析结果（服务器理解成了什么条件）',
-      '当前 ETag 与 sync-token',
-      '一键导出为 tests/fixtures/dav_requests/ 的回归样本',
-    ]"
-  />
+  <AdminPage :title="t('admin.debug.title')">
+    <div
+      v-if="enabled"
+      class="bg-warning/15 text-content border-border-subtle rounded-lg border px-4 py-3 text-sm"
+      role="status"
+    >
+      {{ t('admin.debug.enabledBanner') }}
+    </div>
+    <template v-if="!enabled">
+      <h2 class="text-content text-base font-medium">{{ t('admin.debug.disabledTitle') }}</h2>
+      <EmptyState
+        :description="t('admin.debug.disabledBody')"
+        :action-label="t('admin.debug.openSettings')"
+        @action="router.push({ name: 'admin-system' })"
+      />
+      <p class="text-content-muted text-xs">{{ t('admin.debug.disabledHint') }}</p>
+    </template>
+    <DavRequestLogPanel
+      v-else
+      :enabled="enabled"
+      class="mt-3"
+      @debug-off="listDisabled = true"
+    />
+  </AdminPage>
 </template>

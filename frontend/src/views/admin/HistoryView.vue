@@ -1,18 +1,31 @@
 <script setup lang="ts">
-import PlaceholderView from '@/components/ui/PlaceholderView.vue'
+import { useI18n } from 'vue-i18n'
+
+import AdminPage from '@/components/admin/AdminPage.vue'
+import AuditPanel from '@/components/admin/AuditPanel.vue'
+import HistoryPanel from '@/components/admin/HistoryPanel.vue'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+
+const { t } = useI18n()
 </script>
 
 <template>
-  <PlaceholderView
-    title="全局历史"
-    phase="Phase 9"
-    plan-doc="docs/plan/phase-09-admin-web-ui.md"
-    summary="所有资源的修改记录，可按来源追溯到底是哪个入口改的：dav / compat / rest / mcp / sync / job。"
-    :items="[
-      '全局修改记录，按来源、类型、时间、操作者筛选',
-      '删除记录（等价于全局回收站）',
-      '从这里恢复任意资源的任意版本',
-      'audit_log：登录、鉴权失败、凭证签发与吊销',
-    ]"
-  />
+  <AdminPage :title="t('admin.history.title')">
+    <Tabs default-value="all">
+      <TabsList>
+        <TabsTrigger value="all">{{ t('admin.history.all') }}</TabsTrigger>
+        <TabsTrigger value="deleted">{{ t('admin.history.deleted') }}</TabsTrigger>
+        <TabsTrigger value="audit">{{ t('admin.history.audit') }}</TabsTrigger>
+      </TabsList>
+      <TabsContent value="all" class="mt-4">
+        <HistoryPanel />
+      </TabsContent>
+      <TabsContent value="deleted" class="mt-4">
+        <HistoryPanel deleted-only />
+      </TabsContent>
+      <TabsContent value="audit" class="mt-4">
+        <AuditPanel />
+      </TabsContent>
+    </Tabs>
+  </AdminPage>
 </template>

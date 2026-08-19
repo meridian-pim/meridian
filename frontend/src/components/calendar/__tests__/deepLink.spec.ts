@@ -1,0 +1,152 @@
+import { describe, expect, it } from 'vitest'
+
+import type { EventOccurrenceOut } from '@/api/events'
+
+import { occurrenceEventId } from '../occurrence'
+import { rangeCoversAnchorDate, resolveEventDeepLink } from '../deepLink'
+
+function occ(overrides: Partial<EventOccurrenceOut> = {}): EventOccurrenceOut {
+  return {
+    id: 42,
+    uid: 'evt-42',
+    collection_id: 8,
+    recurrence_id: null,
+    instance_start: '2026-08-19T09:00:00+00:00',
+    instance_end: '2026-08-19T10:00:00+00:00',
+    summary: 'Standup',
+    status: 'CONFIRMED',
+    tags: [],
+    etag: '"e1"',
+    location: null,
+    time_type: 'zoned',
+    is_all_day: false,
+    tzid: 'UTC',
+    is_recurring: false,
+    has_alarms: false,
+    due: null,
+    priority: null,
+    percent_complete: null,
+    collection_name: 'Work',
+    collection_color: null,
+    ...overrides,
+  }
+}
+
+describe('resolveEventDeepLink', () => {
+  it('unhides the target calendar instead of landing on an empty filtered day', () => {
+    const target = occ({ collection_id: 8 })
+    const result = resolveEventDeepLink({
+      eventId: 42,
+      anchorDate: '2026-08-19',
+      occurrences: [target],
+      isCollectionVisible: (id) => id !== 8,
+    })
+    expect(result).toEqual({
+      status: 'hit',
+      occurrence: target,
+      revealCollection: true,
+    })
+  })
+
+  it('does not ask to reveal a calendar that is already visible', () => {
+    const target = occ()
+    const result = resolveEventDeepLink({
+      eventId: 42,
+      anchorDate: '2026-08-19',
+      occurrences: [target],
+      isCollectionVisible: () => true,
+    })
+    expect(result.status).toBe('hit')
+    if (result.status === 'hit') expect(result.revealCollection).toBe(false)
+  })
+
+  it('falls back to miss when the id is gone or not on the anchor day', () => {
+    expect(
+      resolveEventDeepLink({
+        eventId: 42,
+        anchorDate: '2026-08-19',
+        occurrences: [],
+        isCollectionVisible: () => true,
+      }),
+    ).toEqual({ status: 'miss' })
+
+    expect(
+      resolveEventDeepLink({
+        eventId: 99,
+        anchorDate: '2026-08-19',
+        occurrences: [occ({ id: 42 })],
+        isCollectionVisible: () => true,
+      }),
+    ).toEqual({ status: 'miss' })
+
+    expect(
+      resolveEventDeepLink({
+        eventId: 42,
+        anchorDate: '2026-08-19',
+        occurrences: [occ({ instance_start: '2026-08-20T09:00:00+00:00' })],
+        isCollectionVisible: () => true,
+      }),
+    ).toEqual({ status: 'miss' })
+  })
+
+  it('highlights the occurrence on the anchor day, not every instance of a series', () => {
+    const tuesday = occ({
+      is_recurring: true,
+      recurrence_id: '20260818T090000Z',
+      instance_start: '2026-08-18T09:00:00+00:00',
+      instance_end: '2026-08-18T10:00:00+00:00',
+    })
+    const wednesday = occ({
+      is_recurring: true,
+      recurrence_id: '20260819T090000Z',
+      instance_start: '2026-08-19T09:00:00+00:00',
+      instance_end: '2026-08-19T10:00:00+00:00',
+    })
+    const thursday = occ({
+      is_recurring: true,
+      recurrence_id: '20260820T090000Z',
+      instance_start: '2026-08-20T09:00:00+00:00',
+      instance_end: '2026-08-20T10:00:00+00:00',
+    })
+
+    const result = resolveEventDeepLink({
+      eventId: 42,
+      anchorDate: '2026-08-19',
+      occurrences: [tuesday, wednesday, thursday],
+      isCollectionVisible: () => true,
+    })
+
+    expect(result.status).toBe('hit')
+    if (result.status !== 'hit') return
+    expect(result.occurrence.recurrence_id).toBe('20260819T090000Z')
+    expect(occurrenceEventId(result.occurrence)).toBe('42::20260819T090000Z')
+    expect(occurrenceEventId(result.occurrence)).not.toBe(occurrenceEventId(tuesday))
+    expect(occurrenceEventId(result.occurrence)).not.toBe(occurrenceEventId(thursday))
+  })
+})
+
+describe('rangeCoversAnchorDate', () => {
+  it('treats FullCalendar activeEnd as exclusive so the URL date is the day in view', () => {
+    expect(
+      rangeCoversAnchorDate(
+        { start: '2026-08-19T00:00:00+08:00', end: '2026-08-20T00:00:00+08:00' },
+        '2026-08-19',
+        'Asia/Shanghai',
+      ),
+    ).toBe(true)
+    expect(
+      rangeCoversAnchorDate(
+        { start: '2026-08-17T00:00:00+08:00', end: '2026-08-24T00:00:00+08:00' },
+        '2026-08-19',
+        'Asia/Shanghai',
+      ),
+    ).toBe(true)
+    expect(
+      rangeCoversAnchorDate(
+        { start: '2026-08-10T00:00:00+08:00', end: '2026-08-17T00:00:00+08:00' },
+        '2026-08-19',
+        'Asia/Shanghai',
+      ),
+    ).toBe(false)
+  })
+})

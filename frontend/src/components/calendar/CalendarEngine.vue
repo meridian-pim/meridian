@@ -1,0 +1,416 @@
+<script setup lang="ts">
+import type {
+  CalendarOptions,
+  DateSelectInfo,
+  DatesSetInfo,
+  DayCellInfo,
+  DayHeaderInfo,
+  DayLaneInfo,
+  EventClickInfo,
+  EventDisplayInfo,
+  EventDropInfo,
+  EventInput,
+  EventResizeDoneInfo,
+  MountInfo,
+} from '@fullcalendar/vue3'
+import FullCalendar, { useCalendarController } from '@fullcalendar/vue3'
+import dayGridPlugin from '@fullcalendar/vue3/daygrid'
+import interactionPlugin from '@fullcalendar/vue3/interaction'
+import listPlugin from '@fullcalendar/vue3/list'
+import zhCnLocale from '@fullcalendar/vue3/locales/zh-cn'
+import classicTheme from '@fullcalendar/vue3/themes/classic'
+import timeGridPlugin from '@fullcalendar/vue3/timegrid'
+import { useMutationObserver, useMediaQuery } from '@vueuse/core'
+import { computed, nextTick, ref, watch } from 'vue'
+
+import { weekStartToFirstDay } from '@/lib/datetime'
+import { cn } from '@/lib/utils'
+
+import CalendarEventBar from './CalendarEventBar.vue'
+import { formatYmdInZone, resolveUrlDateFromDatesSet, todayInZone } from './date'
+import { clampEventColor, fallbackEventColor, type ColorScheme } from './eventColor'
+import type {
+  CalendarDatesSet,
+  CalendarEvent,
+  CalendarEventChange,
+  CalendarEventClick,
+  CalendarSelectRange,
+  CalendarViewName,
+} from './types'
+import { fromFcView, toFcView } from './views'
+
+import '@fullcalendar/vue3/skeleton.css'
+import '@fullcalendar/vue3/themes/classic/theme.css'
+import '@/styles/fullcalendar-theme.css'
+
+const PLUGINS = [classicTheme, dayGridPlugin, timeGridPlugin, listPlugin, interactionPlugin]
+
+const props = withDefaults(
+  defineProps<{
+    events?: CalendarEvent[]
+    timeZone: string
+    view?: CalendarViewName
+    date?: string
+    weekStart?: number
+    editable?: boolean
+    selectable?: boolean
+    locale?: string
+  }>(),
+  {
+    events: () => [],
+    view: 'week',
+    weekStart: 1,
+    editable: true,
+    selectable: true,
+    locale: 'zh-cn',
+  },
+)
+
+const emit = defineEmits<{
+  'event-drop': [change: CalendarEventChange]
+  'event-resize': [change: CalendarEventChange]
+  'event-click': [click: CalendarEventClick]
+  select: [range: CalendarSelectRange]
+  'dates-set': [info: CalendarDatesSet]
+  'update:view': [view: CalendarViewName]
+  'update:date': [date: string]
+}>()
+
+const controller = useCalendarController()
+const fcRef = ref<{ getApi: () => { unselect: () => void } } | null>(null)
+const isDark = ref(document.documentElement.classList.contains('dark'))
+const isNarrow = useMediaQuery('(max-width: 767px)')
+let lastView: CalendarViewName | undefined
+let suppressDateEmit = false
+
+function holdDateEmit(): void {
+  suppressDateEmit = true
+  void nextTick(() => {
+    void nextTick(() => {
+      suppressDateEmit = false
+    })
+  })
+}
+
+useMutationObserver(
+  document.documentElement,
+  () => {
+    isDark.value = document.documentElement.classList.contains('dark')
+  },
+  { attributes: true, attributeFilter: ['class'] },
+)
+
+const scheme = computed<ColorScheme>(() => (isDark.value ? 'dark' : 'light'))
+
+const fcEvents = computed<EventInput[]>(() =>
+  props.events.map((event) => {
+    const color = event.color
+      ? clampEventColor(event.color, scheme.value)
+      : fallbackEventColor(event.calendarId ?? event.id, scheme.value)
+    const readOnly = event.readOnly === true
+    return {
+      id: event.id,
+      title: event.title,
+      start: event.start,
+      end: event.end,
+      allDay: event.allDay,
+      color,
+      startEditable: props.editable && !readOnly,
+      durationEditable: props.editable && !readOnly,
+      editable: props.editable && !readOnly,
+      extendedProps: {
+        readOnly,
+        cancelled: event.cancelled === true,
+        hasReminder: event.hasReminder === true,
+        highlighted: event.highlighted === true,
+        calendarColor: color,
+      },
+    }
+  }),
+)
+
+function toChange(info: EventDropInfo | EventResizeDoneInfo): CalendarEventChange {
+  return {
+    id: info.event.id,
+    start: info.event.startStr,
+    end: info.event.endStr || info.event.startStr,
+    allDay: info.event.allDay,
+    revert: info.revert,
+  }
+}
+
+function onEventDrop(info: EventDropInfo): void {
+  if (info.event.extendedProps.readOnly === true) {
+    info.revert()
+    return
+  }
+  emit('event-drop', toChange(info))
+}
+
+function onEventResize(info: EventResizeDoneInfo): void {
+  if (info.event.extendedProps.readOnly === true) {
+    info.revert()
+    return
+  }
+  emit('event-resize', toChange(info))
+}
+
+function onEventClick(info: EventClickInfo): void {
+  info.jsEvent.preventDefault()
+  emit('event-click', { id: info.event.id, el: info.el, jsEvent: info.jsEvent })
+}
+
+function onSelect(info: DateSelectInfo): void {
+  emit('select', {
+    start: info.startStr,
+    end: info.endStr || info.startStr,
+    allDay: info.allDay,
+    jsEvent: info.jsEvent,
+  })
+}
+
+function onDatesSet(info: DatesSetInfo): void {
+  const view = fromFcView(info.view.type)
+  const current = controller.getDate() ?? info.view.currentStart
+  const nextDate = resolveUrlDateFromDatesSet({
+    isInitial: lastView === undefined,
+    previousView: lastView ?? view,
+    nextView: view,
+    urlDate: props.date ?? todayInZone(props.timeZone),
+    fcDate: current,
+    timeZone: props.timeZone,
+  })
+  lastView = view
+  emit('dates-set', {
+    view,
+    date: nextDate,
+    activeStart: info.startStr,
+    activeEnd: info.endStr,
+  })
+  emit('update:view', view)
+  if (suppressDateEmit) return
+  if (nextDate !== props.date) emit('update:date', nextDate)
+}
+
+function eventClass(info: EventDisplayInfo): string {
+  return cn(
+    'meridian-event group',
+    info.view.type.startsWith('dayGrid') && 'meridian-event-month',
+    info.isSelected && 'meridian-event-selected',
+    info.event.extendedProps.cancelled === true && 'meridian-event-cancelled',
+    info.isPast && 'meridian-event-past',
+    info.event.extendedProps.readOnly === true && 'meridian-event-readonly',
+    info.event.extendedProps.highlighted === true && 'meridian-event-highlighted',
+    info.isDragging && !info.isMirror && 'meridian-event-dragging',
+    info.isMirror && 'meridian-event-mirror',
+  )
+}
+
+function onEventKeydown(event: KeyboardEvent): void {
+  if (event.key !== 'Enter' && event.key !== ' ') return
+  event.preventDefault()
+  ;(event.currentTarget as HTMLElement).click()
+}
+
+function eventDidMount(info: MountInfo<EventDisplayInfo>): void {
+  const color = String(info.event.extendedProps.calendarColor || info.color || '')
+  if (color) info.el.style.setProperty('--meridian-event-color', color)
+  info.el.setAttribute('role', 'button')
+  info.el.setAttribute('tabindex', '0')
+  const title = info.event.title || ''
+  if (title) info.el.setAttribute('aria-label', title)
+  if (info.event.extendedProps.highlighted === true) {
+    info.el.setAttribute('aria-current', 'true')
+  }
+  const tag = info.el.tagName
+  if (tag !== 'A' && tag !== 'BUTTON') {
+    info.el.addEventListener('keydown', onEventKeydown)
+  }
+}
+
+function eventWillUnmount(info: MountInfo<EventDisplayInfo>): void {
+  info.el.removeEventListener('keydown', onEventKeydown)
+}
+
+function weekendClass(info: { dow: number }): string {
+  return info.dow === 0 || info.dow === 6 ? 'meridian-weekend' : ''
+}
+
+function applyView(view: CalendarViewName): void {
+  holdDateEmit()
+  const fcView = toFcView(view)
+  if (controller.view && controller.view.type !== fcView) {
+    controller.changeView(fcView)
+  }
+  if (props.date) controller.gotoDate(props.date)
+  emit('update:view', view)
+}
+
+function goToday(): void {
+  holdDateEmit()
+  const today = todayInZone(props.timeZone)
+  emit('update:date', today)
+  controller.today()
+  controller.gotoDate(today)
+}
+
+function goPrev(): void {
+  controller.prev()
+}
+
+function goNext(): void {
+  controller.next()
+}
+
+function unselect(): void {
+  fcRef.value?.getApi().unselect()
+}
+
+watch(
+  () => props.view,
+  (view) => {
+    const fcView = toFcView(view)
+    if (controller.view && controller.view.type !== fcView) {
+      applyView(view)
+    }
+  },
+)
+
+watch(
+  () => props.date,
+  (date) => {
+    if (!date) return
+    const current = controller.getDate()
+    if (!current) return
+    if (formatYmdInZone(current, props.timeZone) === date) return
+    holdDateEmit()
+    controller.gotoDate(date)
+  },
+)
+
+watch(
+  () => props.events.find((event) => event.highlighted)?.id ?? null,
+  (id) => {
+    if (!id) return
+    void nextTick(() => {
+      const node = document.querySelector('.meridian-event-highlighted')
+      if (node instanceof HTMLElement) {
+        node.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'auto' })
+      }
+    })
+  },
+)
+
+const calendarOptions = computed<CalendarOptions>(() => ({
+  controller,
+  plugins: PLUGINS,
+  locales: [zhCnLocale],
+  locale: props.locale,
+  headerToolbar: false,
+  initialView: toFcView(props.view),
+  initialDate: props.date,
+  timeZone: props.timeZone,
+  firstDay: weekStartToFirstDay(props.weekStart),
+  events: fcEvents.value,
+  editable: props.editable,
+  selectable: props.selectable,
+  selectMirror: true,
+  nowIndicator: true,
+  allDaySlot: true,
+  dayMaxEvents: true,
+  expandRows: true,
+  height: '100%',
+  tableHeaderSticky: true,
+  slotDuration: '00:30:00',
+  snapDuration: '00:15:00',
+  eventMinHeight: isNarrow.value ? 32 : 22,
+  ...(isNarrow.value ? { slotMinHeight: 32 } : {}),
+  longPressDelay: 400,
+  eventLongPressDelay: 400,
+  selectLongPressDelay: 400,
+  eventResizableFromStart: true,
+  scrollTime: '08:00:00',
+  eventTimeFormat: { hour: '2-digit', minute: '2-digit', hour12: false },
+  displayEventEnd: false,
+  className: 'meridian-calendar',
+  moreLinkClass: 'meridian-more-link',
+  nowIndicatorLineClass: 'meridian-now-line',
+  nowIndicatorDotClass: 'meridian-now-dot',
+  slotHeaderClass: 'meridian-slot-label',
+  dayLaneClass: (info: DayLaneInfo) => weekendClass(info),
+  dayCellClass: (info: DayCellInfo) => weekendClass(info),
+  dayHeaderClass: (info: DayHeaderInfo) => weekendClass(info),
+  eventClass,
+  eventDidMount,
+  eventWillUnmount,
+  eventDrop: onEventDrop,
+  eventResize: onEventResize,
+  eventClick: onEventClick,
+  select: onSelect,
+  datesSet: onDatesSet,
+}))
+
+defineExpose({
+  controller,
+  applyView,
+  goToday,
+  goPrev,
+  goNext,
+  unselect,
+})
+</script>
+
+<template>
+  <div class="flex h-full min-h-0 flex-col" data-testid="calendar-engine">
+    <slot
+      name="toolbar"
+      :controller="controller"
+      :view="view"
+      :apply-view="applyView"
+      :go-today="goToday"
+      :go-prev="goPrev"
+      :go-next="goNext"
+    />
+    <div class="min-h-0 flex-1">
+      <FullCalendar ref="fcRef" :options="calendarOptions">
+        <template #eventContent="arg">
+          <CalendarEventBar :arg="arg" />
+        </template>
+        <template #dayHeaderContent="arg">
+          <div class="flex flex-col items-center gap-1">
+            <span class="text-content-muted text-xs">{{ arg.weekdayText }}</span>
+            <span :class="arg.isToday ? 'meridian-today-num' : 'tabular-nums'">{{
+              arg.dayNumberText
+            }}</span>
+          </div>
+        </template>
+        <template #dayCellTopContent="arg">
+          <span :class="arg.isToday ? 'meridian-today-num' : 'tabular-nums'">{{
+            arg.dayNumberText
+          }}</span>
+        </template>
+      </FullCalendar>
+    </div>
+  </div>
+</template>
+
+<style>
+/*
+ * 搜索深链高亮。inset 影子避开 .meridian-event 的 overflow:hidden。
+ * 只做透明度入场；位移/缩放由 main.css 的 prefers-reduced-motion 全局压掉。
+ */
+@keyframes meridian-event-highlight-in {
+  from {
+    opacity: 0.7;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.meridian-event.meridian-event-highlighted {
+  box-shadow: inset 0 0 0 2px var(--color-brand) !important;
+  background-color: color-mix(in oklch, var(--meridian-event-color) 22%, transparent) !important;
+  animation: meridian-event-highlight-in 180ms var(--ease-enter);
+}
+</style>

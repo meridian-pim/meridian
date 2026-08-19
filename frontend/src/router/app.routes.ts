@@ -7,48 +7,49 @@ import type { RouteRecordRaw } from 'vue-router'
 export const appRoutes: RouteRecordRaw = {
   path: '/app',
   component: () => import('@/layouts/AppLayout.vue'),
+  meta: { requiresAuth: true },
   children: [
     {
       path: '',
       name: 'app-overview',
       component: () => import('@/views/app/OverviewView.vue'),
-      meta: { title: '今日' },
+      meta: { titleKey: 'app.nav.today' },
     },
     {
       path: 'calendar',
       name: 'app-calendar',
       component: () => import('@/views/app/CalendarView.vue'),
-      meta: { title: '日历' },
+      meta: { titleKey: 'app.nav.calendar' },
     },
     {
       path: 'tasks',
       name: 'app-tasks',
       component: () => import('@/views/app/TasksView.vue'),
-      meta: { title: '待办' },
+      meta: { titleKey: 'app.nav.tasks' },
     },
     {
       path: 'contacts/:id?',
       name: 'app-contacts',
       component: () => import('@/views/app/ContactsView.vue'),
-      meta: { title: '联系人' },
+      meta: { titleKey: 'app.nav.contacts' },
     },
     {
       path: 'search',
       name: 'app-search',
       component: () => import('@/views/app/SearchView.vue'),
-      meta: { title: '搜索' },
+      meta: { titleKey: 'app.nav.search' },
     },
     {
       path: 'trash',
       name: 'app-trash',
       component: () => import('@/views/app/TrashView.vue'),
-      meta: { title: '回收站' },
+      meta: { titleKey: 'app.nav.trash' },
     },
     {
       path: 'settings',
       name: 'app-settings',
       component: () => import('@/views/app/SettingsView.vue'),
-      meta: { title: '设置' },
+      meta: { titleKey: 'app.nav.settings' },
     },
   ],
 }

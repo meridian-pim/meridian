@@ -1,0 +1,173 @@
+import { flushPromises, mount } from '@vue/test-utils'
+import { VueQueryPlugin } from '@tanstack/vue-query'
+import { createPinia, setActivePinia } from 'pinia'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { createMemoryHistory, createRouter } from 'vue-router'
+
+import { fetchCalendars } from '@/api/collections'
+import { fetchTags } from '@/api/tags'
+import { fetchTasks, type TaskOccurrenceOut } from '@/api/tasks'
+import TaskFilters from '@/components/tasks/TaskFilters.vue'
+import TaskList from '@/components/tasks/TaskList.vue'
+import { createQueryClient } from '@/lib/query'
+import { appRoutes } from '@/router/app.routes'
+import TasksView from '@/views/app/TasksView.vue'
+
+vi.mock('@/api/tasks', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/api/tasks')>()
+  return { ...actual, fetchTasks: vi.fn() }
+})
+
+vi.mock('@/api/collections', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/api/collections')>()
+  return { ...actual, fetchCalendars: vi.fn() }
+})
+
+vi.mock('@/api/tags', () => ({
+  fetchTags: vi.fn(),
+}))
+
+const fetchTasksMock = vi.mocked(fetchTasks)
+const fetchCalendarsMock = vi.mocked(fetchCalendars)
+const fetchTagsMock = vi.mocked(fetchTags)
+
+function task(overrides: Partial<TaskOccurrenceOut> = {}): TaskOccurrenceOut {
+  return {
+    id: 1,
+    uid: 'u',
+    collection_id: 1,
+    recurrence_id: null,
+    instance_start: '2026-08-19T00:00:00+00:00',
+    instance_end: '2026-08-20T00:00:00+00:00',
+    summary: 'Item',
+    status: 'NEEDS-ACTION',
+    tags: [],
+    etag: '"e"',
+    location: null,
+    time_type: 'date',
+    is_all_day: true,
+    tzid: null,
+    is_recurring: false,
+    has_alarms: false,
+    due: '2026-08-19T00:00:00+00:00',
+    priority: null,
+    percent_complete: 0,
+    collection_name: 'Cal',
+    collection_color: null,
+    undated: false,
+    ...overrides,
+  }
+}
+
+describe('task priority filter', () => {
+  beforeEach(() => {
+    fetchTasksMock.mockReset()
+    fetchCalendarsMock.mockReset()
+    fetchTagsMock.mockReset()
+    fetchCalendarsMock.mockResolvedValue({ items: [], next_cursor: null })
+    fetchTagsMock.mockResolvedValue({ items: [], next_cursor: null })
+    fetchTasksMock.mockResolvedValue({ items: [], next_cursor: null })
+  })
+
+  it('触发器把「未设置」显示成已选档位，和「全部优先级」不是同一句话', async () => {
+    const pinia = createPinia()
+    setActivePinia(pinia)
+    const queryClient = createQueryClient()
+    queryClient.setDefaultOptions({ queries: { retry: false } })
+
+    const empty = mount(TaskFilters, {
+      props: { view: 'all', calendarIds: [], tags: [], priorities: [], overdue: false },
+      global: { plugins: [pinia, [VueQueryPlugin, { queryClient }]] },
+    })
+    expect(empty.get('[data-priority-filter]').text()).toContain('全部优先级')
+    expect(empty.get('[data-priority-filter]').text()).not.toContain('未设置')
+    expect(empty.text()).not.toContain('清除筛选')
+    empty.unmount()
+
+    const unset = mount(TaskFilters, {
+      props: { view: 'all', calendarIds: [], tags: [], priorities: ['none'], overdue: false },
+      global: { plugins: [pinia, [VueQueryPlugin, { queryClient }]] },
+    })
+    expect(unset.get('[data-priority-filter]').text()).toContain('未设置')
+    expect(unset.get('[data-priority-filter]').text()).not.toContain('全部优先级')
+    expect(unset.get('[data-priority-filter]').text()).not.toContain('无')
+    expect(unset.text()).toContain('清除筛选')
+    unset.unmount()
+  })
+
+  it('筛选到零结果用 filtered 空状态，不是「还没有待办」', () => {
+    const filtered = mount(TaskList, {
+      props: {
+        items: [],
+        view: 'all',
+        pending: false,
+        refreshing: false,
+        errorMessage: null,
+        readonlyIds: new Set<number>(),
+        overdueFilter: false,
+        hasActiveFilters: true,
+        hasMore: false,
+        loadingMore: false,
+      },
+    })
+    expect(filtered.text()).toContain('没有符合筛选条件的待办')
+    expect(filtered.text()).not.toContain('还没有待办')
+    filtered.unmount()
+
+    const none = mount(TaskList, {
+      props: {
+        items: [],
+        view: 'all',
+        pending: false,
+        refreshing: false,
+        errorMessage: null,
+        readonlyIds: new Set<number>(),
+        overdueFilter: false,
+        hasActiveFilters: false,
+        hasMore: false,
+        loadingMore: false,
+      },
+    })
+    expect(none.text()).toContain('还没有待办')
+    expect(none.text()).not.toContain('没有符合筛选条件的待办')
+    none.unmount()
+  })
+
+  it('把档位交给 GET /tasks，不在取回后再按优先级丢掉行', async () => {
+    fetchTasksMock.mockResolvedValue({
+      items: [
+        task({ id: 1, summary: 'High one', priority: 1 }),
+        task({ id: 2, summary: 'Medium still rendered', priority: 5 }),
+      ],
+      next_cursor: null,
+    })
+
+    const pinia = createPinia()
+    setActivePinia(pinia)
+    const router = createRouter({ history: createMemoryHistory(), routes: [appRoutes] })
+    await router.push({
+      name: 'app-tasks',
+      query: { view: 'all', calendar: '3', tag: 'work', priority: ['high', 'none'] },
+    })
+    await router.isReady()
+    const queryClient = createQueryClient()
+    queryClient.setDefaultOptions({ queries: { retry: false } })
+    const wrapper = mount(TasksView, {
+      global: { plugins: [pinia, router, [VueQueryPlugin, { queryClient }]] },
+    })
+    await flushPromises()
+
+    expect(fetchTasksMock).toHaveBeenCalled()
+    const query = fetchTasksMock.mock.calls[0]?.[0]
+    expect(query?.view).toBe('all')
+    expect(query?.priority).toEqual(['high', 'none'])
+    expect(query?.calendars).toEqual([3])
+    expect(query?.tags_any).toEqual(['work'])
+    expect(query).not.toHaveProperty('filter')
+
+    const text = wrapper.text()
+    expect(text).toContain('High one')
+    expect(text).toContain('Medium still rendered')
+    wrapper.unmount()
+  })
+})

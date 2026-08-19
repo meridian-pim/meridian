@@ -1,20 +1,400 @@
 <script setup lang="ts">
-import PlaceholderView from '@/components/ui/PlaceholderView.vue'
+import { computed, ref, watch } from 'vue'
+import { useDebounceFn, useMediaQuery } from '@vueuse/core'
+import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/vue-query'
+import { useI18n } from 'vue-i18n'
+import { useRoute, useRouter } from 'vue-router'
+import { Plus, UserPlus } from '@lucide/vue'
+
+import { fetchAddressbooks, isReadonlyCollection } from '@/api/collections'
+import {
+  deleteContact,
+  fetchContact,
+  fetchContacts,
+  restoreContact,
+  type ContactListItemOut,
+} from '@/api/contacts'
+import { cursorPagination, flattenPages, isApiError } from '@/api/client'
+import { queryKeys } from '@/api/queryKeys'
+import { fetchTags } from '@/api/tags'
+import ContactDetail from '@/components/contacts/ContactDetail.vue'
+import ContactEditor from '@/components/contacts/ContactEditor.vue'
+import ContactsList from '@/components/contacts/ContactsList.vue'
+import EmptyState from '@/components/common/EmptyState.vue'
+import ErrorState from '@/components/common/ErrorState.vue'
+import ListSkeleton from '@/components/common/ListSkeleton.vue'
+import RefreshingFrame from '@/components/common/RefreshingFrame.vue'
+import HistoryDrawer from '@/components/history/HistoryDrawer.vue'
+import ContentToolbar from '@/components/shell/ContentToolbar.vue'
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
+import { useHotkeys } from '@/composables/useHotkeys'
+import { usePoliteAppend } from '@/composables/usePoliteAppend'
+import { useToast } from '@/composables/useToast'
+
+const { t } = useI18n()
+const route = useRoute()
+const router = useRouter()
+const toasts = useToast()
+const queryClient = useQueryClient()
+const isSplit = useMediaQuery('(min-width: 1280px)')
+
+const searchDraft = ref(typeof route.query.q === 'string' ? route.query.q : '')
+const editorOpen = ref(false)
+const editorMode = ref<'create' | 'edit'>('create')
+const historyOpen = ref(false)
+
+const searchParam = computed(() =>
+  typeof route.query.q === 'string' && route.query.q.trim() ? route.query.q.trim() : undefined,
+)
+
+const selectedId = computed(() => {
+  const raw = route.params.id
+  const value = Array.isArray(raw) ? raw[0] : raw
+  if (!value) return null
+  const parsed = Number(value)
+  return Number.isFinite(parsed) ? parsed : null
+})
+
+const addressbookFilter = computed(() => {
+  const raw = route.query.addressbook
+  const value = Array.isArray(raw) ? raw[0] : raw
+  if (!value) return null
+  const parsed = Number(value)
+  return Number.isFinite(parsed) ? parsed : null
+})
+
+const tagFilter = computed(() => {
+  const raw = route.query.tag
+  return typeof raw === 'string' && raw.length > 0 ? raw : null
+})
+
+const listParams = computed(() => ({
+  addressbooks: addressbookFilter.value != null ? [addressbookFilter.value] : undefined,
+  q: searchParam.value || tagFilter.value || undefined,
+}))
+
+const addressbooksQuery = useQuery({
+  queryKey: queryKeys.collections.addressbook,
+  queryFn: ({ signal }) => fetchAddressbooks(signal),
+})
+
+const tagsQuery = useQuery({
+  queryKey: queryKeys.tags.all,
+  queryFn: ({ signal }) => fetchTags(signal),
+})
+
+const listQuery = useInfiniteQuery({
+  queryKey: computed(() => queryKeys.contacts.list(listParams.value)),
+  queryFn: ({ pageParam, signal }) =>
+    fetchContacts({ ...listParams.value, cursor: pageParam as string | undefined }, signal),
+  ...cursorPagination<ContactListItemOut>(),
+})
+
+const detailQuery = useQuery({
+  queryKey: computed(() => queryKeys.contacts.detail(selectedId.value ?? 0)),
+  queryFn: ({ signal }) => fetchContact(selectedId.value ?? 0, signal),
+  enabled: computed(() => selectedId.value != null),
+})
+
+const collections = computed(() => addressbooksQuery.data.value?.items ?? [])
+const items = computed(() => flattenPages(listQuery.data.value?.pages))
+const contactTags = computed(() =>
+  (tagsQuery.data.value?.items ?? []).filter((tag) => tag.counts.contact > 0),
+)
+
+const listPending = computed(() => listQuery.isPending.value)
+const listError = computed(() => listQuery.isError.value)
+const listErr = computed(() => listQuery.error.value)
+const listRefreshing = computed(() => listQuery.isFetching.value && !listQuery.isPending.value)
+const hasNextPage = computed(() => listQuery.hasNextPage.value)
+const fetchingNext = computed(() => listQuery.isFetchingNextPage.value)
+const appendMessage = usePoliteAppend(
+  () => items.value.length,
+  fetchingNext,
+)
+const detailPending = computed(() => detailQuery.isPending.value)
+const detailError = computed(() => detailQuery.isError.value)
+const detailErr = computed(() => detailQuery.error.value)
+const detailRefreshing = computed(
+  () => detailQuery.isFetching.value && !detailQuery.isPending.value,
+)
+const detail = computed(() => detailQuery.data.value)
+
+const writableAddressbooks = computed(() => collections.value.filter((item) => !isReadonlyCollection(item)))
+const defaultAddressbookId = computed(() => {
+  const filtered = addressbookFilter.value
+  if (filtered != null && writableAddressbooks.value.some((item) => item.id === filtered)) {
+    return filtered
+  }
+  return writableAddressbooks.value[0]?.id ?? null
+})
+
+const selectedCollection = computed(() => {
+  const collectionId = detailQuery.data.value?.collection_id
+  if (collectionId == null) return undefined
+  return collections.value.find((item) => item.id === collectionId)
+})
+
+const showList = computed(() => isSplit.value || selectedId.value == null)
+const showDetail = computed(() => isSplit.value || selectedId.value != null)
+
+const addressbookLabel = computed(() => {
+  if (addressbookFilter.value == null) return t('app.contacts.addressbookAll')
+  return collections.value.find((item) => item.id === addressbookFilter.value)?.name ?? t('app.contacts.addressbookAll')
+})
+
+function replaceQuery(patch: Record<string, string | undefined>): void {
+  const next = { ...route.query }
+  for (const [key, value] of Object.entries(patch)) {
+    if (value == null || value === '') delete next[key]
+    else next[key] = value
+  }
+  void router.replace({ query: next })
+}
+
+const applySearch = useDebounceFn((value: string) => {
+  replaceQuery({ q: value.trim() || undefined })
+}, 300)
+
+watch(searchDraft, (value) => {
+  applySearch(value)
+})
+
+watch(
+  () => route.query.q,
+  (value) => {
+    const text = typeof value === 'string' ? value : ''
+    if (text !== searchDraft.value) searchDraft.value = text
+  },
+)
+
+watch(
+  () => route.query.new,
+  (value) => {
+    if (value === '1') {
+      openCreate()
+      replaceQuery({ new: undefined })
+    }
+  },
+  { immediate: true },
+)
+
+function openCreate(): void {
+  editorMode.value = 'create'
+  editorOpen.value = true
+}
+
+function openEdit(): void {
+  if (!detailQuery.data.value) return
+  if (selectedCollection.value && isReadonlyCollection(selectedCollection.value)) return
+  editorMode.value = 'edit'
+  editorOpen.value = true
+}
+
+function selectContact(id: number): void {
+  void router.replace({
+    name: 'app-contacts',
+    params: { id: String(id) },
+    query: route.query,
+  })
+}
+
+function clearSelection(): void {
+  void router.replace({ name: 'app-contacts', params: {}, query: route.query })
+}
+
+function onAddressbook(value: unknown): void {
+  if (typeof value !== 'string') return
+  replaceQuery({ addressbook: value === 'all' ? undefined : value })
+}
+
+function toggleTag(name: string): void {
+  replaceQuery({ tag: tagFilter.value === name ? undefined : name })
+}
+
+function clearFilters(): void {
+  searchDraft.value = ''
+  replaceQuery({ q: undefined, tag: undefined })
+}
+
+async function onDelete(): Promise<void> {
+  const contact = detailQuery.data.value
+  if (!contact) return
+  if (selectedCollection.value && isReadonlyCollection(selectedCollection.value)) return
+  const id = contact.id
+  try {
+    await deleteContact(id, contact.etag)
+    toasts.undo(t('app.contacts.deleted'), {
+      label: t('common.action.undo'),
+      onClick: () => {
+        void restoreContact(id).then(() => queryClient.invalidateQueries({ queryKey: queryKeys.contacts.all }))
+      },
+    })
+    await queryClient.invalidateQueries({ queryKey: queryKeys.contacts.all })
+    if (selectedId.value === id) clearSelection()
+  } catch (error) {
+    toasts.error(isApiError(error) ? error.message : t('common.error.generic'))
+  }
+}
+
+function onSaved(id: number): void {
+  selectContact(id)
+}
+
+function onRestored(): void {
+  void queryClient.invalidateQueries({ queryKey: queryKeys.contacts.all })
+}
+
+useHotkeys({
+  create: () => openCreate(),
+})
 </script>
 
 <template>
-  <PlaceholderView
-    title="联系人"
-    phase="Phase 8"
-    plan-doc="docs/plan/phase-08-user-web-ui.md"
-    summary="左列表 + 右详情。目标是比 Bonds 更简单：姓名 + 一个电话就能保存，其余字段按需展开。"
-    :items="[
-      '列表：按姓名分组、字母索引、搜索、标签筛选',
-      '多值字段增删（电话、邮箱、地址、纪念日）',
-      '+ 添加字段：自由填写字段名与内容',
-      '未知 vCard 字段以「其它信息（只读）」展示，不隐藏也不丢弃',
-      '重要日期可跳转到日历',
-      '历史版本',
-    ]"
-  />
+  <div class="flex h-full min-h-0 flex-col">
+    <ContentToolbar>
+      <Input
+        class="h-8 max-w-xs"
+        :model-value="searchDraft"
+        :placeholder="t('app.contacts.searchPlaceholder')"
+        :aria-label="t('app.contacts.searchPlaceholder')"
+        @update:model-value="searchDraft = String($event)"
+      />
+      <Select :model-value="addressbookFilter == null ? 'all' : String(addressbookFilter)" @update:model-value="onAddressbook">
+        <SelectTrigger class="h-8 w-40" :aria-label="t('app.contacts.filterAddressbook')">
+          <SelectValue>{{ addressbookLabel }}</SelectValue>
+        </SelectTrigger>
+        <SelectContent>
+          <SelectItem value="all">{{ t('app.contacts.addressbookAll') }}</SelectItem>
+          <SelectItem v-for="item in collections" :key="item.id" :value="String(item.id)">
+            {{ item.name }}
+          </SelectItem>
+        </SelectContent>
+      </Select>
+      <div class="ml-auto hidden md:block">
+        <Button type="button" size="sm" @click="openCreate">
+          <Plus class="size-4" />
+          {{ t('app.contacts.create') }}
+        </Button>
+      </div>
+    </ContentToolbar>
+
+    <div v-if="contactTags.length" class="flex flex-wrap gap-1 px-4 py-2">
+      <button
+        v-for="tag in contactTags"
+        :key="tag.name"
+        type="button"
+        :aria-pressed="tagFilter === tag.name"
+        @click="toggleTag(tag.name)"
+      >
+        <Badge :variant="tagFilter === tag.name ? 'default' : 'secondary'">
+          #{{ tag.display_name }}
+        </Badge>
+      </button>
+    </div>
+
+    <div class="flex min-h-0 flex-1">
+      <section
+        v-show="showList"
+        class="border-border-subtle flex min-h-0 w-full min-w-0 flex-col xl:w-80 xl:shrink-0 xl:border-r"
+        :aria-label="t('app.contacts.listLabel')"
+      >
+        <ListSkeleton v-if="listPending" :rows="8" />
+        <ErrorState
+          v-else-if="listError"
+          :message="listErr instanceof Error ? listErr.message : t('common.error.generic')"
+          @retry="listQuery.refetch()"
+        />
+        <EmptyState
+          v-else-if="items.length === 0 && (searchParam || tagFilter)"
+          :description="t('app.contacts.emptySearch', { query: searchParam || tagFilter })"
+          :action-label="t('common.action.clear')"
+          @action="clearFilters"
+        />
+        <EmptyState
+          v-else-if="items.length === 0"
+          :description="t('app.contacts.empty')"
+          :action-label="t('app.contacts.emptyAction')"
+          kbd="c"
+          :icon="UserPlus"
+          @action="openCreate"
+        />
+        <RefreshingFrame v-else :refreshing="listRefreshing">
+          <div class="flex min-h-0 flex-1 flex-col">
+            <p class="sr-only" aria-live="polite">{{ appendMessage }}</p>
+            <ContactsList
+              :items="items"
+              :selected-id="selectedId"
+              :collections="collections"
+              @select="selectContact"
+            />
+            <div v-if="hasNextPage" class="border-border-subtle border-t p-2">
+              <Button
+                type="button"
+                variant="ghost"
+                class="w-full"
+                :disabled="fetchingNext"
+                :aria-busy="fetchingNext"
+                @click="listQuery.fetchNextPage()"
+              >
+                {{ t('common.action.loadMore') }}
+              </Button>
+            </div>
+          </div>
+        </RefreshingFrame>
+      </section>
+
+      <section v-show="showDetail" class="min-h-0 min-w-0 flex-1">
+        <EmptyState
+          v-if="selectedId == null"
+          :description="t('app.contacts.selectPrompt')"
+          :action-label="t('app.contacts.create')"
+          kbd="c"
+          :icon="UserPlus"
+          @action="openCreate"
+        />
+        <ListSkeleton v-else-if="detailPending" :rows="8" />
+        <ErrorState
+          v-else-if="detailError"
+          :message="detailErr instanceof Error ? detailErr.message : t('common.error.generic')"
+          @retry="detailQuery.refetch()"
+        />
+        <RefreshingFrame v-else-if="detail" :refreshing="detailRefreshing">
+          <ContactDetail
+            :contact="detail"
+            :collection="selectedCollection"
+            :show-back="!isSplit"
+            @edit="openEdit"
+            @delete="onDelete"
+            @history="historyOpen = true"
+            @back="clearSelection"
+          />
+        </RefreshingFrame>
+      </section>
+    </div>
+
+    <ContactEditor
+      v-model:open="editorOpen"
+      :mode="editorMode"
+      :contact="editorMode === 'edit' ? detail : null"
+      :default-addressbook-id="defaultAddressbookId"
+      @saved="onSaved"
+    />
+
+    <HistoryDrawer
+      v-model:open="historyOpen"
+      kind="contact"
+      :resource-id="selectedId ?? ''"
+      @restored="onRestored"
+    />
+  </div>
 </template>

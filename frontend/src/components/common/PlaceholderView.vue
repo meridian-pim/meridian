@@ -3,6 +3,8 @@
  * 尚未实现的视图占位。每个占位都指向对应的阶段文档，
  * 这样打开页面就知道它属于哪一步、什么时候做。
  */
+import { useI18n } from 'vue-i18n'
+
 defineProps<{
   title: string
   phase: string
@@ -10,6 +12,8 @@ defineProps<{
   summary: string
   items?: string[]
 }>()
+
+const { t } = useI18n()
 </script>
 
 <template>
@@ -26,7 +30,7 @@ defineProps<{
     </ul>
 
     <p class="border-border-subtle text-content-muted mt-8 border-t pt-4 text-xs">
-      计划详见 <code class="text-content">{{ planDoc }}</code>
+      {{ t('common.placeholder.plan') }} <code class="text-content">{{ planDoc }}</code>
     </p>
   </section>
 </template>

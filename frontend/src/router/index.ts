@@ -1,11 +1,34 @@
-import { createRouter, createWebHistory, type RouteRecordRaw } from 'vue-router'
+import {
+  createRouter,
+  createWebHistory,
+  type RouteLocationNormalized,
+  type RouteRecordRaw,
+} from 'vue-router'
 
+import { queryKeys } from '@/api/queryKeys'
+import { queryClient } from '@/lib/query'
 import { adminRoutes } from '@/router/admin.routes'
 import { appRoutes } from '@/router/app.routes'
+import { safeRedirectPath } from '@/router/redirect'
 import { widgetRoutes } from '@/router/widget.routes'
+import { useAuthStore } from '@/stores/auth'
+
+export { safeRedirectPath } from '@/router/redirect'
 
 const routes: RouteRecordRaw[] = [
   { path: '/', redirect: '/app' },
+  {
+    path: '/login',
+    name: 'login',
+    component: () => import('@/views/LoginView.vue'),
+    meta: { public: true, titleKey: 'auth.login.title' },
+  },
+  {
+    path: '/forbidden',
+    name: 'forbidden',
+    component: () => import('@/views/ForbiddenView.vue'),
+    meta: { public: true, titleKey: 'admin.forbidden.title' },
+  },
   appRoutes,
   adminRoutes,
   widgetRoutes,
@@ -13,6 +36,7 @@ const routes: RouteRecordRaw[] = [
     path: '/:pathMatch(.*)*',
     name: 'not-found',
     component: () => import('@/views/NotFoundView.vue'),
+    meta: { titleKey: 'common.error.notFound' },
   },
 ]
 
@@ -20,4 +44,56 @@ export const router = createRouter({
   history: createWebHistory(),
   routes,
   scrollBehavior: (_to, _from, saved) => saved ?? { top: 0 },
+})
+
+function isPublic(to: RouteLocationNormalized): boolean {
+  return to.matched.some((record) => record.meta.public === true)
+}
+
+function needsAuth(to: RouteLocationNormalized): boolean {
+  return to.matched.some(
+    (record) => record.meta.requiresAuth === true || record.meta.requiresAdmin === true,
+  )
+}
+
+function needsAdmin(to: RouteLocationNormalized): boolean {
+  return to.matched.some((record) => record.meta.requiresAdmin === true)
+}
+
+router.beforeEach(async (to) => {
+  const auth = useAuthStore()
+
+  if (isPublic(to) && to.name !== 'login') {
+    return true
+  }
+
+  await auth.hydrate()
+
+  if (to.name === 'login') {
+    if (auth.isAuthenticated) return safeRedirectPath(to.query.redirect)
+    return true
+  }
+
+  if (!needsAuth(to)) return true
+
+  if (!auth.isAuthenticated) {
+    if (to.name === 'login') return true
+    return { name: 'login', query: { redirect: to.fullPath } }
+  }
+
+  if (needsAdmin(to)) {
+    // hydrate 只跑一次；进 /admin 必须再问一次 /auth/me，否则被降权后
+    // Pinia 仍是 is_admin，vue-query 还会把 30s 内的管理数据当新鲜的读。
+    try {
+      await auth.fetchMe()
+    } catch {
+      // 瞬时网络错误沿用上次身份；降权以 /auth/me 成功响应为准。
+    }
+    if (!auth.isAdmin) {
+      queryClient.removeQueries({ queryKey: queryKeys.admin.all })
+      return { name: 'forbidden' }
+    }
+  }
+
+  return true
 })

@@ -1,21 +1,819 @@
 <script setup lang="ts">
-import PlaceholderView from '@/components/ui/PlaceholderView.vue'
+import { computed, defineAsyncComponent, onMounted, ref, watch } from 'vue'
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/vue-query'
+import { useMediaQuery } from '@vueuse/core'
+import { CalendarDays } from '@lucide/vue'
+import { useI18n } from 'vue-i18n'
+import { useRoute, useRouter } from 'vue-router'
+
+import { fetchCalendars, isReadonlyCollection, type Collection } from '@/api/collections'
+import { isApiError } from '@/api/client'
+import {
+  copyEvent,
+  createEvent,
+  deleteEvent,
+  fetchEventOccurrences,
+  patchEvent,
+  restoreDeletedEvent,
+  type EventOccurrenceOut,
+} from '@/api/events'
+import { queryKeys } from '@/api/queryKeys'
+import CalendarToolbar from '@/components/calendar/CalendarToolbar.vue'
+import EventEditor from '@/components/calendar/EventEditor.vue'
+import type { EditorSavePayload } from '@/components/calendar/EventEditor.vue'
+import type { EventEditorDraft } from '@/components/calendar/eventForm'
+import EventPreview from '@/components/calendar/EventPreview.vue'
+import EventQuickAdd from '@/components/calendar/EventQuickAdd.vue'
+import RecurrenceScopeDialog from '@/components/calendar/RecurrenceScopeDialog.vue'
+import {
+  calendarQuery,
+  parseCalendarEventId,
+  parseCalendarQuery,
+  todayInZone,
+} from '@/components/calendar/date'
+import { rangeCoversAnchorDate, resolveEventDeepLink } from '@/components/calendar/deepLink'
+import { fcRangeToTimeFields } from '@/components/calendar/eventPatch'
+import {
+  occurrenceEventId,
+  occurrenceToCalendarEvent,
+  parseOccurrenceEventId,
+} from '@/components/calendar/occurrence'
+import { promptRecurrenceScopeIfNeeded } from '@/components/calendar/recurrenceScope'
+import {
+  loadCalendarEngine,
+  type CalendarDatesSet,
+  type CalendarEventChange,
+  type CalendarEventClick,
+  type CalendarSelectRange,
+  type CalendarToolbarController,
+  type CalendarViewName,
+} from '@/components/calendar'
+import EmptyState from '@/components/common/EmptyState.vue'
+import ErrorState from '@/components/common/ErrorState.vue'
+import ListSkeleton from '@/components/common/ListSkeleton.vue'
+import RefreshingFrame from '@/components/common/RefreshingFrame.vue'
+import HistoryDrawer from '@/components/history/HistoryDrawer.vue'
+import ContentToolbar from '@/components/shell/ContentToolbar.vue'
+import { Button } from '@/components/ui/button'
+import { CollectionPicker } from '@/components/form'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
+import {
+  Drawer,
+  DrawerContent,
+  DrawerDescription,
+  DrawerHeader,
+  DrawerTitle,
+} from '@/components/ui/drawer'
+import { Popover, PopoverAnchor, PopoverContent } from '@/components/ui/popover'
+import { useHotkeys } from '@/composables/useHotkeys'
+import { useToast } from '@/composables/useToast'
+import { useAuthStore } from '@/stores/auth'
+import { useCalendarFilterStore } from '@/stores/calendarFilter'
+
+const CalendarEngine = defineAsyncComponent(() => loadCalendarEngine())
+
+const { t, locale } = useI18n()
+const route = useRoute()
+const router = useRouter()
+const auth = useAuthStore()
+const filter = useCalendarFilterStore()
+const toasts = useToast()
+const queryClient = useQueryClient()
+const isMobile = useMediaQuery('(max-width: 767px)')
+
+const timeZone = computed(() => auth.user?.default_tzid ?? 'UTC')
+const weekStart = computed(() => auth.user?.week_start ?? 1)
+
+const parsed = parseCalendarQuery(route.query, timeZone.value)
+const view = ref<CalendarViewName>(parsed.view)
+const date = ref(parsed.date)
+const pendingEventId = ref<number | null>(parsed.eventId)
+const highlightedOccurrenceId = ref<string | null>(null)
+const range = ref<{ start: string; end: string } | null>(null)
+
+const engineRef = ref<{
+  controller: CalendarToolbarController
+  applyView: (view: CalendarViewName) => void
+  goToday: () => void
+  goPrev: () => void
+  goNext: () => void
+  unselect: () => void
+} | null>(null)
+
+const quickOpen = ref(false)
+const quickTitle = ref('')
+const quickRange = ref<CalendarSelectRange | null>(null)
+const previewOpen = ref(false)
+const previewOcc = ref<EventOccurrenceOut | null>(null)
+const anchor = ref({ x: 0, y: 0 })
+const editorOpen = ref(false)
+const editorMode = ref<'create' | 'edit'>('create')
+const editorDefaults = ref<Partial<EventEditorDraft>>({})
+const editorResourceId = ref<number | null>(null)
+const conflictDraft = ref<EventEditorDraft | null>(null)
+const historyOpen = ref(false)
+const copyOpen = ref(false)
+const copyTarget = ref<number | null>(null)
+const lastEventEl = ref<HTMLElement | null>(null)
+
+const calendarsQuery = useQuery({
+  queryKey: queryKeys.collections.calendar,
+  queryFn: ({ signal }) => fetchCalendars(signal),
+})
+
+const collections = computed(() => calendarsQuery.data.value?.items ?? [])
+const collectionsById = computed(() => {
+  const map = new Map<number, Collection>()
+  for (const item of collections.value) map.set(item.id, item)
+  return map
+})
+
+const writableCalendars = computed(() =>
+  collections.value.filter((item) => !isReadonlyCollection(item)),
+)
+
+const eventsQuery = useQuery({
+  queryKey: computed(() =>
+    queryKeys.events.list({
+      start: range.value?.start ?? date.value,
+      end: range.value?.end ?? date.value,
+    }),
+  ),
+  queryFn: ({ signal }) => {
+    const window = range.value
+    if (!window) return Promise.resolve([] as EventOccurrenceOut[])
+    return fetchEventOccurrences({ start: window.start, end: window.end }, signal)
+  },
+  enabled: computed(() => range.value !== null),
+  placeholderData: keepPreviousData,
+  refetchInterval: 60_000,
+  refetchIntervalInBackground: false,
+})
+
+const occurrences = computed(() => eventsQuery.data.value ?? [])
+
+const calendarEvents = computed(() =>
+  occurrences.value
+    .filter((occ) => filter.isVisible(occ.collection_id))
+    .map((occ) =>
+      occurrenceToCalendarEvent(occ, collectionsById.value.get(occ.collection_id), {
+        highlighted: highlightedOccurrenceId.value === occurrenceEventId(occ),
+      }),
+    ),
+)
+
+const toolbarLabels = computed(() => ({
+  today: t('app.calendar.today'),
+  prev: t('app.calendar.prev'),
+  next: t('app.calendar.next'),
+  month: t('app.calendar.view.month'),
+  week: t('app.calendar.view.week'),
+  day: t('app.calendar.view.day'),
+  agenda: t('app.calendar.view.agenda'),
+  views: t('app.calendar.view.views'),
+}))
+
+const fcLocale = computed(() => (locale.value.startsWith('zh') ? 'zh-cn' : 'en'))
+
+function replaceQuery(
+  nextView: CalendarViewName,
+  nextDate: string,
+  nextEventId: number | null = null,
+): void {
+  const next = calendarQuery(nextView, nextDate, nextEventId)
+  const current = route.query
+  const hasNew = current.new != null
+  const currentId = parseCalendarEventId(current.id)
+  if (current.view === next.view && current.date === next.date && currentId === nextEventId && !hasNew) {
+    return
+  }
+  void router.replace({
+    query: {
+      ...current,
+      view: next.view,
+      date: next.date,
+      id: next.id,
+      new: undefined,
+    },
+  })
+}
+
+function clearEventHighlight(): void {
+  highlightedOccurrenceId.value = null
+  pendingEventId.value = null
+}
+
+function tryApplyEventDeepLink(): void {
+  const id = pendingEventId.value
+  if (id == null) return
+  if (range.value == null) return
+  if (!rangeCoversAnchorDate(range.value, date.value, timeZone.value)) return
+  if (eventsQuery.isFetching.value) return
+  if (eventsQuery.isError.value) return
+
+  const result = resolveEventDeepLink({
+    eventId: id,
+    anchorDate: date.value,
+    occurrences: occurrences.value,
+    isCollectionVisible: (collectionId) => filter.isVisible(collectionId),
+  })
+
+  pendingEventId.value = null
+  replaceQuery(view.value, date.value, null)
+
+  if (result.status === 'miss') {
+    toasts.info(t('app.calendar.deepLink.missing'))
+    return
+  }
+
+  if (result.revealCollection) {
+    filter.setVisible(result.occurrence.collection_id, true)
+    toasts.info(t('app.calendar.deepLink.revealed'))
+  }
+  highlightedOccurrenceId.value = occurrenceEventId(result.occurrence)
+}
+
+watch(
+  () => route.query,
+  (query) => {
+    const next = parseCalendarQuery(query, timeZone.value)
+    if (next.view !== view.value) view.value = next.view
+    if (next.date !== date.value) date.value = next.date
+    if (next.eventId != null) {
+      pendingEventId.value = next.eventId
+      highlightedOccurrenceId.value = null
+    }
+    if (query.new === '1' || query.new === 'true') openCreate()
+  },
+)
+
+watch([view, date], ([nextView, nextDate]) => {
+  replaceQuery(nextView, nextDate, pendingEventId.value)
+})
+
+watch(
+  () => [
+    pendingEventId.value,
+    occurrences.value,
+    eventsQuery.isFetching.value,
+    eventsQuery.isError.value,
+    range.value,
+    date.value,
+  ],
+  () => {
+    tryApplyEventDeepLink()
+  },
+)
+
+onMounted(() => {
+  replaceQuery(view.value, date.value, pendingEventId.value)
+  if (route.query.new === '1' || route.query.new === 'true') openCreate()
+})
+
+function onDatesSet(info: CalendarDatesSet): void {
+  range.value = { start: info.activeStart, end: info.activeEnd }
+}
+
+function setView(next: CalendarViewName): void {
+  if (next !== view.value) clearEventHighlight()
+  view.value = next
+  engineRef.value?.applyView(next)
+}
+
+function onToday(): void {
+  clearEventHighlight()
+  date.value = todayInZone(timeZone.value)
+  engineRef.value?.goToday()
+}
+
+function onPrev(): void {
+  clearEventHighlight()
+  engineRef.value?.goPrev()
+}
+
+function onNext(): void {
+  clearEventHighlight()
+  engineRef.value?.goNext()
+}
+
+useHotkeys({
+  viewMonth: () => setView('month'),
+  viewWeek: () => setView('week'),
+  viewDay: () => setView('day'),
+  viewAgenda: () => setView('agenda'),
+  prev: () => onPrev(),
+  next: () => onNext(),
+  today: () => onToday(),
+  create: () => openCreate(),
+})
+
+function setAnchor(jsEvent: MouseEvent | null): void {
+  if (jsEvent) {
+    anchor.value = { x: jsEvent.clientX, y: jsEvent.clientY }
+    return
+  }
+  anchor.value = { x: Math.round(window.innerWidth / 2), y: Math.round(window.innerHeight / 3) }
+}
+
+function onSelect(rangeInfo: CalendarSelectRange): void {
+  if (writableCalendars.value.length === 0) {
+    toasts.error(t('app.calendar.noWritable'))
+    engineRef.value?.unselect()
+    return
+  }
+  clearEventHighlight()
+  setAnchor(rangeInfo.jsEvent)
+  quickRange.value = rangeInfo
+  quickTitle.value = ''
+  previewOpen.value = false
+  quickOpen.value = true
+}
+
+function closeQuick(): void {
+  quickOpen.value = false
+  engineRef.value?.unselect()
+}
+
+function occurrenceByEventId(eventId: string): EventOccurrenceOut | undefined {
+  const parsedId = parseOccurrenceEventId(eventId)
+  return occurrences.value.find((occ) => {
+    if (occ.id !== parsedId.resourceId) return false
+    return (occ.recurrence_id ?? null) === parsedId.recurrenceId
+  })
+}
+
+function collectionOf(occ: EventOccurrenceOut | null): Collection | undefined {
+  if (!occ) return undefined
+  return collectionsById.value.get(occ.collection_id)
+}
+
+function isOccReadonly(occ: EventOccurrenceOut | null): boolean {
+  const collection = collectionOf(occ)
+  return collection ? isReadonlyCollection(collection) : false
+}
+
+function onEventClick(click: CalendarEventClick): void {
+  const occ = occurrenceByEventId(click.id)
+  if (!occ) return
+  lastEventEl.value = click.el
+  clearEventHighlight()
+  setAnchor(click.jsEvent)
+  previewOcc.value = occ
+  quickOpen.value = false
+  previewOpen.value = true
+}
+
+function openCreate(defaults?: Partial<EventEditorDraft>): void {
+  if (writableCalendars.value.length === 0) {
+    toasts.error(t('app.calendar.noWritable'))
+    return
+  }
+  clearEventHighlight()
+  editorMode.value = 'create'
+  editorResourceId.value = null
+  previewOcc.value = null
+  editorDefaults.value = defaults ?? defaultCreateTimes()
+  conflictDraft.value = null
+  previewOpen.value = false
+  quickOpen.value = false
+  editorOpen.value = true
+}
+
+function defaultCreateTimes(): Partial<EventEditorDraft> {
+  const day = date.value
+  return {
+    allDay: false,
+    start: `${day}T09:00`,
+    end: `${day}T10:00`,
+    tzid: timeZone.value,
+    calendarId: writableCalendars.value[0]?.id ?? null,
+  }
+}
+
+function openEdit(): void {
+  const occ = previewOcc.value
+  if (!occ || isOccReadonly(occ)) return
+  editorMode.value = 'edit'
+  editorResourceId.value = occ.id
+  conflictDraft.value = null
+  previewOpen.value = false
+  editorOpen.value = true
+}
+
+function openFromQuickMore(): void {
+  const selected = quickRange.value
+  const title = quickTitle.value
+  closeQuick()
+  openCreate({
+    summary: title,
+    allDay: selected?.allDay ?? false,
+    start: selected
+      ? selected.allDay
+        ? selected.start.slice(0, 10)
+        : selected.start.slice(0, 16)
+      : `${date.value}T09:00`,
+    end: selected
+      ? selected.allDay
+        ? selected.end.slice(0, 10)
+        : selected.end.slice(0, 16)
+      : `${date.value}T10:00`,
+    tzid: timeZone.value,
+    calendarId: writableCalendars.value[0]?.id ?? null,
+  })
+}
+
+const createMutation = useMutation({
+  mutationFn: createEvent,
+  onSuccess: async () => {
+    toasts.success(t('app.calendar.created'))
+    await queryClient.invalidateQueries({ queryKey: queryKeys.events.all })
+    closeQuick()
+    editorOpen.value = false
+  },
+  onError: (error) => {
+    toasts.error(error instanceof Error ? error.message : t('common.error.generic'))
+  },
+})
+
+const creating = computed(() => createMutation.isPending.value)
+const eventsPending = computed(() => eventsQuery.isPending.value)
+const eventsRefreshing = computed(
+  () => eventsQuery.isFetching.value && !eventsQuery.isPending.value,
+)
+const eventsError = computed(() => eventsQuery.isError.value)
+const eventsErrorMessage = computed(() =>
+  eventsQuery.error.value instanceof Error
+    ? eventsQuery.error.value.message
+    : t('common.error.generic'),
+)
+const eventsHasData = computed(() => eventsQuery.data.value != null)
+
+async function saveQuick(): Promise<void> {
+  const selected = quickRange.value
+  const summary = quickTitle.value.trim()
+  const calendarId = writableCalendars.value[0]?.id
+  if (!selected || !summary || calendarId === undefined) return
+  const times = fcRangeToTimeFields(selected.start, selected.end, selected.allDay, timeZone.value)
+  await createMutation.mutateAsync({
+    calendar_id: calendarId,
+    summary,
+    dtstart: times.dtstart ?? selected.start,
+    dtend: times.dtend,
+    time_type: times.time_type ?? (selected.allDay ? 'date' : 'zoned'),
+    tzid: times.tzid,
+  })
+}
+
+function handleConflict(draft: EventEditorDraft): void {
+  conflictDraft.value = draft
+  toasts.conflict(t('common.error.conflict'), {
+    label: t('common.action.reload'),
+    onClick: () => {
+      if (editorResourceId.value !== null) {
+        void queryClient.invalidateQueries({
+          queryKey: queryKeys.events.detail(editorResourceId.value),
+        })
+      }
+      void queryClient.invalidateQueries({ queryKey: queryKeys.events.all })
+      editorOpen.value = true
+    },
+  })
+}
+
+async function onEditorSave(payload: EditorSavePayload): Promise<void> {
+  try {
+    if (payload.mode === 'create') {
+      await createMutation.mutateAsync(payload.body as Parameters<typeof createEvent>[0])
+      return
+    }
+    if (payload.resourceId === null || !payload.etag) return
+    await patchEvent(payload.resourceId, payload.body as Parameters<typeof patchEvent>[1], payload.etag)
+    toasts.success(t('app.calendar.saved'))
+    await queryClient.invalidateQueries({ queryKey: queryKeys.events.all })
+    editorOpen.value = false
+  } catch (error) {
+    if (isApiError(error) && error.isConflict) {
+      handleConflict(payload.draft)
+      return
+    }
+    toasts.error(error instanceof Error ? error.message : t('common.error.generic'))
+  }
+}
+
+async function applyTimeChange(change: CalendarEventChange): Promise<void> {
+  const occ = occurrenceByEventId(change.id)
+  if (!occ || isOccReadonly(occ)) {
+    change.revert()
+    return
+  }
+  const scopeResult = await promptRecurrenceScopeIfNeeded(occ.is_recurring)
+  if (scopeResult === null) {
+    change.revert()
+    return
+  }
+  const scope = scopeResult === 'not-recurring' ? 'all' : scopeResult
+  const times = fcRangeToTimeFields(change.start, change.end, change.allDay, timeZone.value)
+  const etag = occ.etag
+  if (!etag) {
+    change.revert()
+    return
+  }
+  try {
+    await patchEvent(
+      occ.id,
+      {
+        ...times,
+        scope,
+        recurrence_id: scope === 'all' ? null : occ.recurrence_id,
+      },
+      etag,
+    )
+    await queryClient.invalidateQueries({ queryKey: queryKeys.events.all })
+  } catch (error) {
+    change.revert()
+    if (isApiError(error) && error.isConflict) {
+      toasts.conflict(t('common.error.conflict'), {
+        label: t('common.action.reload'),
+        onClick: () => {
+          void queryClient.invalidateQueries({ queryKey: queryKeys.events.all })
+        },
+      })
+      return
+    }
+    toasts.error(error instanceof Error ? error.message : t('common.error.generic'))
+  }
+}
+
+async function onDelete(): Promise<void> {
+  const occ = previewOcc.value
+  if (!occ || isOccReadonly(occ) || !occ.etag) return
+  const scopeResult = await promptRecurrenceScopeIfNeeded(occ.is_recurring)
+  if (scopeResult === null) return
+  const scope = scopeResult === 'not-recurring' ? 'all' : scopeResult
+  try {
+    await deleteEvent(occ.id, occ.etag, {
+      scope,
+      recurrenceId: scope === 'all' ? null : occ.recurrence_id,
+    })
+    previewOpen.value = false
+    await queryClient.invalidateQueries({ queryKey: queryKeys.events.all })
+    if (scope === 'all') {
+      const id = occ.id
+      toasts.undo(t('app.calendar.deleted'), {
+        label: t('common.action.undo'),
+        onClick: () => {
+          void restoreDeletedEvent(id).then(() =>
+            queryClient.invalidateQueries({ queryKey: queryKeys.events.all }),
+          )
+        },
+      })
+    } else {
+      toasts.success(t('app.calendar.deleted'))
+    }
+  } catch (error) {
+    toasts.error(error instanceof Error ? error.message : t('common.error.generic'))
+  }
+}
+
+function openInDay(): void {
+  const occ = previewOcc.value
+  if (!occ) return
+  const day = occ.instance_start.slice(0, 10)
+  previewOpen.value = false
+  date.value = day
+  setView('day')
+}
+
+function viewSource(): void {
+  const occ = previewOcc.value
+  if (!occ) return
+  filter.hiddenIds = collections.value
+    .map((item) => item.id)
+    .filter((id) => id !== occ.collection_id)
+  openInDay()
+}
+
+function openCopy(): void {
+  const first = writableCalendars.value[0]
+  copyTarget.value = first?.id ?? null
+  copyOpen.value = true
+}
+
+async function confirmCopy(): Promise<void> {
+  const occ = previewOcc.value
+  const to = copyTarget.value
+  if (!occ || to === null) return
+  try {
+    await copyEvent(occ.id, to)
+    toasts.success(t('app.calendar.copied'))
+    copyOpen.value = false
+    previewOpen.value = false
+    await queryClient.invalidateQueries({ queryKey: queryKeys.events.all })
+  } catch (error) {
+    toasts.error(error instanceof Error ? error.message : t('common.error.generic'))
+  }
+}
+
+watch(editorOpen, (open, wasOpen) => {
+  if (wasOpen && !open) {
+    requestAnimationFrame(() => lastEventEl.value?.focus())
+  }
+})
+
+const emptyDescription = computed(() => {
+  if (view.value === 'month') return t('app.calendar.empty.month')
+  if (view.value === 'day') return t('app.calendar.empty.day')
+  if (view.value === 'agenda') return t('app.calendar.empty.agenda')
+  return t('app.calendar.empty.week')
+})
+
+const showEmpty = computed(
+  () =>
+    !eventsQuery.isPending.value &&
+    !eventsQuery.isError.value &&
+    calendarEvents.value.length === 0 &&
+    view.value === 'agenda',
+)
 </script>
 
 <template>
-  <PlaceholderView
-    title="日历"
-    phase="Phase 8"
-    plan-doc="docs/plan/phase-08-user-web-ui.md"
-    summary="月 / 周 / 日 / Agenda 四种视图，多日历叠加显示。视图与日期走 query string，链接可分享。"
-    :items="[
-      '月视图：跨天事件条、超出折叠为 +N',
-      '周视图：时间轴、当前时间线、全天区、重叠事件并排',
-      '日视图与 Agenda 视图',
-      '拖拽移动事件、拖拽边缘改时长',
-      '重复事件编辑范围：仅此次 / 此次及以后 / 全部',
-      '提醒、标签、历史版本抽屉',
-      '只读日历（外部 / 系统生成）不可编辑且有视觉区分',
-    ]"
-  />
+  <div class="flex h-full min-h-0 flex-col">
+    <ContentToolbar class="px-2">
+      <CalendarToolbar
+        v-if="engineRef"
+        :controller="engineRef.controller"
+        :labels="toolbarLabels"
+        @change-view="setView"
+        @today="onToday"
+        @prev="onPrev"
+        @next="onNext"
+      />
+    </ContentToolbar>
+    <RefreshingFrame class="min-h-0 flex-1" :refreshing="eventsRefreshing">
+      <CalendarEngine
+        ref="engineRef"
+        v-model:view="view"
+        v-model:date="date"
+        :events="calendarEvents"
+        :time-zone="timeZone"
+        :week-start="weekStart"
+        :editable="writableCalendars.length > 0"
+        :selectable="writableCalendars.length > 0"
+        :locale="fcLocale"
+        @dates-set="onDatesSet"
+        @select="onSelect"
+        @event-click="onEventClick"
+        @event-drop="applyTimeChange"
+        @event-resize="applyTimeChange"
+      />
+    </RefreshingFrame>
+
+    <div v-if="eventsPending && !eventsHasData" class="sr-only">
+      <ListSkeleton :rows="8" />
+    </div>
+    <ErrorState
+      v-if="eventsError"
+      class="absolute inset-0"
+      :message="eventsErrorMessage"
+      @retry="eventsQuery.refetch()"
+    />
+    <EmptyState
+      v-if="showEmpty"
+      :icon="CalendarDays"
+      :description="emptyDescription"
+      :action-label="t('app.calendar.empty.action')"
+      kbd="c"
+      @action="openCreate()"
+    />
+
+    <Popover :open="quickOpen && !isMobile" @update:open="quickOpen = $event">
+      <PopoverAnchor as-child>
+        <div
+          class="pointer-events-none fixed size-0"
+          :style="{ left: `${anchor.x}px`, top: `${anchor.y}px` }"
+        />
+      </PopoverAnchor>
+      <PopoverContent class="w-80" align="start">
+        <EventQuickAdd
+          v-model="quickTitle"
+          :submitting="creating"
+          @save="saveQuick"
+          @more="openFromQuickMore"
+        />
+      </PopoverContent>
+    </Popover>
+
+    <Drawer :open="quickOpen && isMobile" @update:open="quickOpen = $event">
+      <DrawerContent class="z-overlay">
+        <DrawerHeader>
+          <DrawerTitle>{{ t('app.calendar.editor.createTitle') }}</DrawerTitle>
+          <DrawerDescription class="sr-only">{{ t('app.calendar.quickAdd.placeholder') }}</DrawerDescription>
+        </DrawerHeader>
+        <div class="px-4 pb-4">
+          <EventQuickAdd
+            v-model="quickTitle"
+            :submitting="creating"
+            @save="saveQuick"
+            @more="openFromQuickMore"
+          />
+        </div>
+      </DrawerContent>
+    </Drawer>
+
+    <Popover :open="previewOpen && !isMobile" @update:open="previewOpen = $event">
+      <PopoverAnchor as-child>
+        <div
+          class="pointer-events-none fixed size-0"
+          :style="{ left: `${anchor.x}px`, top: `${anchor.y}px` }"
+        />
+      </PopoverAnchor>
+      <PopoverContent v-if="previewOcc" class="w-80" align="start">
+        <EventPreview
+          :occurrence="previewOcc"
+          :collection="collectionOf(previewOcc)"
+          :time-zone="timeZone"
+          @edit="openEdit"
+          @delete="onDelete"
+          @open="openInDay"
+          @copy="openCopy"
+          @view-source="viewSource"
+        />
+      </PopoverContent>
+    </Popover>
+
+    <Drawer :open="previewOpen && isMobile" @update:open="previewOpen = $event">
+      <DrawerContent class="z-overlay">
+        <DrawerHeader>
+          <DrawerTitle>{{ previewOcc?.summary || t('app.calendar.untitled') }}</DrawerTitle>
+          <DrawerDescription class="sr-only">{{ t('app.calendar.title') }}</DrawerDescription>
+        </DrawerHeader>
+        <div v-if="previewOcc" class="px-4 pb-4">
+          <EventPreview
+            :occurrence="previewOcc"
+            :collection="collectionOf(previewOcc)"
+            :time-zone="timeZone"
+            @edit="openEdit"
+            @delete="onDelete"
+            @open="openInDay"
+            @copy="openCopy"
+            @view-source="viewSource"
+          />
+        </div>
+      </DrawerContent>
+    </Drawer>
+
+    <EventEditor
+      v-model:open="editorOpen"
+      :mode="editorMode"
+      :resource-id="editorResourceId"
+      :occurrence="previewOcc"
+      :collections="collections"
+      :time-zone="timeZone"
+      :defaults="editorDefaults"
+      :conflict-draft="conflictDraft"
+      @save="onEditorSave"
+      @history="historyOpen = true"
+    />
+    <!-- 必须叠在事件编辑器之后，否则同层 z-overlay 会挡住范围框 -->
+    <RecurrenceScopeDialog />
+
+    <HistoryDrawer
+      v-model:open="historyOpen"
+      kind="event"
+      :resource-id="editorResourceId ?? 0"
+      @restored="queryClient.invalidateQueries({ queryKey: queryKeys.events.all })"
+    />
+
+    <Dialog v-model:open="copyOpen">
+      <DialogContent class="z-overlay">
+        <DialogHeader>
+          <DialogTitle>{{ t('app.calendar.copy.title') }}</DialogTitle>
+          <DialogDescription>{{ t('app.calendar.copy.title') }}</DialogDescription>
+        </DialogHeader>
+        <CollectionPicker
+          v-if="writableCalendars.length > 0"
+          v-model="copyTarget"
+          kind="calendar"
+          mode="write"
+          :collections="writableCalendars"
+        />
+        <p v-else class="text-content-muted text-sm">{{ t('app.calendar.copy.empty') }}</p>
+        <DialogFooter>
+          <Button type="button" variant="outline" @click="copyOpen = false">
+            {{ t('common.action.cancel') }}
+          </Button>
+          <Button type="button" :disabled="copyTarget === null" @click="confirmCopy">
+            {{ t('app.calendar.copy.confirm') }}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  </div>
 </template>

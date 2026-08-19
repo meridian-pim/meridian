@@ -1,0 +1,91 @@
+<script setup lang="ts">
+import { computed, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
+import { ChevronDown } from '@lucide/vue'
+
+import type { TaskOccurrenceOut } from '@/api/tasks'
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from '@/components/ui/collapsible'
+import TaskRow from '@/components/tasks/TaskRow.vue'
+import type { TaskGroup } from '@/components/tasks/grouping'
+import { todayKey } from '@/components/tasks/dates'
+import { toIsoDate } from '@/lib/naturalDate'
+
+const props = defineProps<{
+  group: TaskGroup
+  readonlyIds: Set<number>
+  now?: Date
+}>()
+
+const emit = defineEmits<{
+  toggle: [item: TaskOccurrenceOut, completed: boolean]
+  open: [item: TaskOccurrenceOut]
+}>()
+
+const { t, locale } = useI18n()
+const open = ref(!props.group.defaultCollapsed)
+
+watch(
+  () => props.group.id,
+  () => {
+    open.value = !props.group.defaultCollapsed
+  },
+)
+
+const label = computed(() => {
+  if (props.group.kind === 'overdue') return t('app.tasks.group.overdue')
+  if (props.group.kind === 'undated') return t('app.tasks.group.undated')
+  if (props.group.kind === 'completed') return t('app.tasks.group.completed')
+  const key = props.group.dateKey
+  if (!key) return ''
+  const today = todayKey(props.now)
+  const tomorrow = toIsoDate(addOneDay(props.now ?? new Date()))
+  if (key === today) return t('app.tasks.group.today')
+  if (key === tomorrow) return t('app.tasks.group.tomorrow')
+  const [y, m, d] = key.split('-').map(Number)
+  if (!y || !m || !d) return key
+  return new Intl.DateTimeFormat(locale.value, {
+    weekday: 'short',
+    month: 'short',
+    day: 'numeric',
+  }).format(new Date(y, m - 1, d))
+})
+
+function addOneDay(now: Date): Date {
+  const next = new Date(now.getTime())
+  next.setDate(next.getDate() + 1)
+  next.setHours(0, 0, 0, 0)
+  return next
+}
+</script>
+
+<template>
+  <Collapsible v-model:open="open">
+    <CollapsibleTrigger as-child>
+      <button
+        type="button"
+        class="bg-surface-sunken text-content-muted flex h-8 w-full items-center gap-2 px-4 text-xs font-medium"
+      >
+        <ChevronDown class="size-3 transition-transform duration-base" :class="!open && '-rotate-90'" />
+        <span>{{ label }}</span>
+        <span class="tabular-nums">{{ group.items.length }}</span>
+      </button>
+    </CollapsibleTrigger>
+    <CollapsibleContent>
+      <ul>
+        <TaskRow
+          v-for="item in group.items"
+          :key="`${item.id}:${item.recurrence_id ?? ''}`"
+          :item="item"
+          :readonly="readonlyIds.has(item.collection_id)"
+          :now="now"
+          @toggle="emit('toggle', item, $event)"
+          @open="emit('open', item)"
+        />
+      </ul>
+    </CollapsibleContent>
+  </Collapsible>
+</template>

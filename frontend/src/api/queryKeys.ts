@@ -1,0 +1,111 @@
+/**
+ * vue-query key 约定（docs/11-ui-design.md 11.2）。
+ *
+ * 第一段是资源名，第二段是 id 或参数对象。写成功后按第一段失效：
+ * `invalidateQueries({ queryKey: queryKeys.events.all })`。
+ */
+
+export const queryKeys = {
+  events: {
+    all: ['events'] as const,
+    list: (params: { calendars?: readonly (string | number)[]; start?: string; end?: string }) =>
+      ['events', params] as const,
+    detail: (id: string | number) => ['event', id] as const,
+  },
+  tasks: {
+    all: ['tasks'] as const,
+    list: (params: { view?: string; filters?: Record<string, unknown> }) =>
+      ['tasks', params] as const,
+    detail: (id: string | number) => ['task', id] as const,
+  },
+  contacts: {
+    all: ['contacts'] as const,
+    list: (params: { addressbooks?: readonly (string | number)[]; q?: string }) =>
+      ['contacts', params] as const,
+    detail: (id: string | number) => ['contact', id] as const,
+  },
+  collections: {
+    all: ['collections'] as const,
+    calendar: ['collections', 'calendar'] as const,
+    addressbook: ['collections', 'addressbook'] as const,
+  },
+  history: {
+    all: ['history'] as const,
+    resource: (kind: string, id: string | number) => ['history', kind, id] as const,
+  },
+  search: {
+    all: ['search'] as const,
+    query: (params: { q: string; kinds?: readonly string[]; tags?: readonly string[] }) =>
+      ['search', params] as const,
+  },
+  tags: {
+    all: ['tags'] as const,
+  },
+  trash: {
+    all: ['trash'] as const,
+    list: (params: { type?: string | null }) => ['trash', params] as const,
+  },
+  highlights: {
+    all: ['highlights'] as const,
+    window: (params: { start: string; end: string }) => ['highlights', params] as const,
+  },
+  admin: {
+    all: ['admin'] as const,
+    settings: ['admin', 'settings'] as const,
+    system: ['admin', 'system'] as const,
+    users: {
+      all: ['admin', 'users'] as const,
+      list: (params: Record<string, unknown>) => ['admin', 'users', params] as const,
+    },
+    jobs: {
+      all: ['admin', 'jobs'] as const,
+      list: (params: Record<string, unknown>) => ['admin', 'jobs', params] as const,
+    },
+    davCredentials: {
+      all: ['admin', 'dav-credentials'] as const,
+      list: (params: Record<string, unknown>) => ['admin', 'dav-credentials', params] as const,
+    },
+    mcpTokens: {
+      all: ['admin', 'mcp-tokens'] as const,
+      list: (params: Record<string, unknown>) => ['admin', 'mcp-tokens', params] as const,
+    },
+    audit: {
+      all: ['admin', 'audit'] as const,
+      list: (params: Record<string, unknown>) => ['admin', 'audit', params] as const,
+    },
+    history: {
+      all: ['admin', 'history'] as const,
+      list: (params: Record<string, unknown>) => ['admin', 'history', params] as const,
+    },
+    collections: {
+      all: ['admin', 'collections'] as const,
+      list: (params: Record<string, unknown>) => ['admin', 'collections', params] as const,
+    },
+    resources: {
+      all: ['admin', 'resources'] as const,
+      /** 只放 id。原文绝不能进 key。 */
+      detail: (id: number) => ['admin', 'resources', id] as const,
+    },
+    syncRuns: {
+      all: ['admin', 'sync-runs'] as const,
+      list: (params: Record<string, unknown>) => ['admin', 'sync-runs', params] as const,
+    },
+    davClients: {
+      all: ['admin', 'dav-clients'] as const,
+      list: (params: Record<string, unknown>) => ['admin', 'dav-clients', params] as const,
+    },
+    rateLimitLocks: {
+      all: ['admin', 'rate-limit-locks'] as const,
+      list: (params: Record<string, unknown>) => ['admin', 'rate-limit-locks', params] as const,
+    },
+    davRequests: {
+      all: ['admin', 'dav-requests'] as const,
+      /** 只放筛选字段。请求/响应体绝不能进 key。 */
+      list: (params: Record<string, unknown>) => ['admin', 'dav-requests', params] as const,
+    },
+  },
+  externalSources: {
+    all: ['external-sources'] as const,
+    collections: (sourceId: number) => ['external-sources', sourceId, 'collections'] as const,
+  },
+} as const

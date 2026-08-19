@@ -1,0 +1,153 @@
+<script setup lang="ts">
+import { computed, toRef } from 'vue'
+import { useQuery, useQueryClient } from '@tanstack/vue-query'
+import { useRoute, useRouter } from 'vue-router'
+import { ArrowLeft } from '@lucide/vue'
+
+import { fetchAdminSettings, fetchAdminSystem, isDavDebugEnabled } from '@/api/admin'
+import { queryKeys } from '@/api/queryKeys'
+import AppBreadcrumb from '@/components/shell/AppBreadcrumb.vue'
+import AppSidebar from '@/components/shell/AppSidebar.vue'
+import AppTopbar from '@/components/shell/AppTopbar.vue'
+import CommandPalette from '@/components/shell/CommandPalette.vue'
+import CreateFab from '@/components/shell/CreateFab.vue'
+import MobileTabBar from '@/components/shell/MobileTabBar.vue'
+import PendingRestartBanner from '@/components/shell/PendingRestartBanner.vue'
+import ShellSidebarProvider from '@/components/shell/ShellSidebarProvider.vue'
+import SkipLink from '@/components/shell/SkipLink.vue'
+import {
+  ADMIN_DEBUG_NAV,
+  ADMIN_PRIMARY_NAV,
+  APP_FOOTER_NAV,
+  APP_PRIMARY_NAV,
+} from '@/components/shell/nav'
+import type { ShellNavItem } from '@/components/shell/nav'
+import { SidebarInset } from '@/components/ui/sidebar'
+import { useHotkeys } from '@/composables/useHotkeys'
+import { useUiStore } from '@/stores/ui'
+
+const props = defineProps<{
+  variant: 'app' | 'admin'
+}>()
+
+const ui = useUiStore()
+const route = useRoute()
+const router = useRouter()
+const queryClient = useQueryClient()
+
+const isAdmin = toRef(() => props.variant === 'admin')
+
+const settingsQuery = useQuery({
+  queryKey: queryKeys.admin.settings,
+  queryFn: ({ signal }) => fetchAdminSettings(signal),
+  enabled: isAdmin,
+})
+
+const systemQuery = useQuery({
+  queryKey: queryKeys.admin.system,
+  queryFn: ({ signal }) => fetchAdminSystem(signal),
+  enabled: isAdmin,
+})
+
+const primary = computed<ShellNavItem[]>(() => {
+  if (props.variant === 'app') return [...APP_PRIMARY_NAV]
+  const items = [...ADMIN_PRIMARY_NAV]
+  if (isDavDebugEnabled(settingsQuery.data.value)) items.push(ADMIN_DEBUG_NAV)
+  return items
+})
+
+const footer = computed<ShellNavItem[]>(() => {
+  if (props.variant === 'app') return [...APP_FOOTER_NAV]
+  return [
+    {
+      name: 'app-overview',
+      titleKey: 'admin.shell.backToApp',
+      icon: ArrowLeft,
+    },
+  ]
+})
+
+const sidebarOpen = computed({
+  get: () => !ui.sidebarCollapsed,
+  set: (open: boolean) => ui.setSidebarCollapsed(!open),
+})
+
+const shellOffset = computed(() => {
+  const pending = systemQuery.data.value?.pending_restart ?? []
+  if (props.variant === 'admin' && pending.length > 0) {
+    return 'calc(var(--topbar-height) + var(--safe-top) + var(--toolbar-height))'
+  }
+  return 'calc(var(--topbar-height) + var(--safe-top))'
+})
+
+function isoToday(): string {
+  const now = new Date()
+  const y = now.getFullYear()
+  const m = String(now.getMonth() + 1).padStart(2, '0')
+  const d = String(now.getDate()).padStart(2, '0')
+  return `${y}-${m}-${d}`
+}
+
+useHotkeys(
+  {
+    command: () => ui.openCommandPalette(),
+    commandSlash: () => ui.openCommandPalette(),
+    escape: () => {
+      if (ui.commandPaletteOpen) ui.closeCommandPalette()
+    },
+    create: () => {
+      if (props.variant === 'app') ui.createMenuOpen = true
+    },
+    today: () => {
+      void router.push({ name: 'app-calendar', query: { ...route.query, date: isoToday() } })
+    },
+    refresh: () => {
+      void queryClient.invalidateQueries()
+    },
+  },
+  { asDefault: true },
+)
+</script>
+
+<template>
+  <div
+    class="bg-surface flex h-dvh flex-col overflow-hidden"
+    :style="{ '--shell-offset': shellOffset }"
+  >
+    <SkipLink />
+    <!--
+      Topbar must live inside the sidebar provider: the hamburger and mobile
+      tab bar call useSidebar(). The provider is a column so the 52px topbar
+      stays full-width; sidebar + inset stay a row underneath.
+    -->
+    <ShellSidebarProvider v-model:open="sidebarOpen" class="flex min-h-0 flex-1 flex-col">
+      <AppTopbar :variant="variant" />
+      <PendingRestartBanner v-if="variant === 'admin'" />
+      <div class="flex min-h-0 min-w-0 flex-1">
+        <AppSidebar :variant="variant" :primary="primary" :footer="footer">
+          <template v-if="$slots.collections" #collections>
+            <slot name="collections" />
+          </template>
+        </AppSidebar>
+        <SidebarInset class="min-h-0 min-w-0 overflow-hidden">
+          <div class="flex min-h-0 flex-1 flex-col overflow-hidden">
+            <div class="px-4 py-2 md:px-6">
+              <AppBreadcrumb />
+            </div>
+            <slot name="toolbar" />
+            <main
+              id="main-content"
+              tabindex="-1"
+              class="min-h-0 flex-1 overflow-auto"
+            >
+              <slot />
+            </main>
+          </div>
+          <MobileTabBar v-if="variant === 'app'" />
+        </SidebarInset>
+        <CreateFab v-if="variant === 'app'" />
+      </div>
+    </ShellSidebarProvider>
+    <CommandPalette />
+  </div>
+</template>

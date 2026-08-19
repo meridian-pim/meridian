@@ -6,6 +6,16 @@
     },
     {
       "path": "./tsconfig.app.json"
+    },
+    {
+      "path": "./tsconfig.vitest.json"
     }
-  ]
+  ],
+  // 只为工具链（shadcn-vue CLI 等）解析 `@` 别名用；真正的编译配置在 tsconfig.app.json。
+  "compilerOptions": {
+    "baseUrl": ".",
+    "paths": {
+      "@/*": ["./src/*"]
+    }
+  }
 }

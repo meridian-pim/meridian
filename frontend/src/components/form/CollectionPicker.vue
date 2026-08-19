@@ -1,0 +1,118 @@
+<script setup lang="ts">
+import { computed, ref, useId } from 'vue'
+import { useQuery } from '@tanstack/vue-query'
+import { useI18n } from 'vue-i18n'
+import { Check, ChevronsUpDown, Lock } from '@lucide/vue'
+
+import { fetchAddressbooks, fetchCalendars, isReadonlyCollection } from '@/api/collections'
+import type { Collection } from '@/api/collections'
+import { queryKeys } from '@/api/queryKeys'
+import { Button } from '@/components/ui/button'
+import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from '@/components/ui/command'
+import { Label } from '@/components/ui/label'
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
+
+const selectedId = defineModel<number | null>({ default: null })
+
+const props = withDefaults(
+  defineProps<{
+    kind: 'calendar' | 'addressbook'
+    mode?: 'write' | 'filter'
+    collections?: Collection[]
+    invalid?: boolean
+    describedBy?: string
+  }>(),
+  { mode: 'write' },
+)
+
+const { t } = useI18n()
+const open = ref(false)
+const triggerId = useId()
+
+const queryKey = computed(() =>
+  props.kind === 'calendar' ? queryKeys.collections.calendar : queryKeys.collections.addressbook,
+)
+
+const query = useQuery({
+  queryKey,
+  queryFn: ({ signal }) => (props.kind === 'calendar' ? fetchCalendars(signal) : fetchAddressbooks(signal)),
+  enabled: computed(() => !props.collections),
+})
+
+const items = computed(() => props.collections ?? query.data.value?.items ?? [])
+
+const selected = computed(() => items.value.find((item) => item.id === selectedId.value) ?? null)
+
+const fieldLabel = computed(() =>
+  props.kind === 'calendar' ? t('form.collection.label') : t('form.collection.addressbookLabel'),
+)
+
+function canSelect(collection: Collection): boolean {
+  if (props.mode === 'filter') return true
+  return !isReadonlyCollection(collection)
+}
+
+function onSelect(collection: Collection): void {
+  if (!canSelect(collection)) return
+  selectedId.value = collection.id
+  open.value = false
+}
+</script>
+
+<template>
+  <div class="flex flex-col gap-1">
+    <Label :for="triggerId">{{ fieldLabel }}</Label>
+    <Popover v-model:open="open">
+      <PopoverTrigger as-child>
+        <Button
+          :id="triggerId"
+          type="button"
+          variant="outline"
+          class="w-full justify-between font-normal"
+          :aria-invalid="invalid ? true : undefined"
+          :aria-describedby="describedBy"
+        >
+          <span class="flex min-w-0 items-center gap-2">
+            <span
+              v-if="selected"
+              class="size-2 shrink-0 rounded-full"
+              :class="selected && isReadonlyCollection(selected) && 'readonly-stripe'"
+              :style="selected?.color ? { backgroundColor: selected.color } : undefined"
+            />
+            <span class="truncate">{{ selected?.name ?? t('form.collection.placeholder') }}</span>
+            <Lock v-if="selected && isReadonlyCollection(selected)" class="text-readonly size-3" />
+          </span>
+          <ChevronsUpDown class="size-4 opacity-50" />
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent class="w-72 p-0" align="start">
+        <Command>
+          <CommandInput :placeholder="t('form.collection.search')" />
+          <CommandList>
+            <CommandEmpty>{{ t('form.collection.empty') }}</CommandEmpty>
+            <CommandGroup>
+              <CommandItem
+                v-for="item in items"
+                :key="item.id"
+                :value="`${item.name} ${item.slug}`"
+                :disabled="!canSelect(item)"
+                @select="onSelect(item)"
+              >
+                <span
+                  class="size-2 shrink-0 rounded-full"
+                  :class="isReadonlyCollection(item) && 'readonly-stripe'"
+                  :style="item.color ? { backgroundColor: item.color } : undefined"
+                />
+                <span class="flex-1 truncate">{{ item.name }}</span>
+                <Lock v-if="isReadonlyCollection(item)" class="text-readonly size-3" />
+                <Check v-if="item.id === selectedId" class="size-4" />
+                <span v-if="isReadonlyCollection(item)" class="sr-only">{{ t('form.collection.readonly') }}</span>
+              </CommandItem>
+            </CommandGroup>
+          </CommandList>
+        </Command>
+      </PopoverContent>
+    </Popover>
+    <p class="text-content-muted text-xs">{{ t('form.collection.readonlyHint') }}</p>
+  </div>
+</template>

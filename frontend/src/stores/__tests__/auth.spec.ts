@@ -1,0 +1,95 @@
+import { createPinia, setActivePinia } from 'pinia'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+
+import { api, ApiError } from '@/api/client'
+import { useAuthStore } from '@/stores/auth'
+
+vi.mock('@/api/client', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/api/client')>()
+  return {
+    ...actual,
+    api: {
+      ...actual.api,
+      get: vi.fn(),
+      post: vi.fn(),
+    },
+  }
+})
+
+const mockedApi = vi.mocked(api)
+
+const user = {
+  id: 1,
+  username: 'loong',
+  display_name: 'Loong',
+  email: null,
+  is_admin: true,
+  default_tzid: 'Asia/Shanghai',
+  week_start: 1,
+}
+
+describe('auth store', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    mockedApi.get.mockReset()
+    mockedApi.post.mockReset()
+  })
+
+  it('login 写入身份，logout 清空且不持久化', async () => {
+    mockedApi.post.mockResolvedValueOnce({ user, csrf_token: 'tok' })
+    const store = useAuthStore()
+
+    expect(store.isAuthenticated).toBe(false)
+    expect(store.isAdmin).toBe(false)
+
+    await store.login('loong', 'secret')
+    expect(mockedApi.post).toHaveBeenCalledWith(
+      '/auth/login',
+      { username: 'loong', password: 'secret' },
+      { skipUnauthorizedHandler: true },
+    )
+    expect(store.isAuthenticated).toBe(true)
+    expect(store.isAdmin).toBe(true)
+    expect(store.user?.username).toBe('loong')
+    expect(localStorage.getItem('user')).toBeNull()
+    expect(localStorage.getItem('auth')).toBeNull()
+
+    mockedApi.post.mockResolvedValueOnce(undefined)
+    await store.logout()
+    expect(store.isAuthenticated).toBe(false)
+    expect(store.isAdmin).toBe(false)
+    expect(store.user).toBeNull()
+  })
+
+  it('fetchMe 401 视为未登录', async () => {
+    mockedApi.get.mockRejectedValueOnce(new ApiError(401, 'authentication_failed', '未登录'))
+    const store = useAuthStore()
+    const result = await store.fetchMe()
+    expect(result).toBeNull()
+    expect(store.hydrated).toBe(true)
+    expect(store.isAuthenticated).toBe(false)
+  })
+
+  it('markNotAdmin 只降管理员标记，不退出登录', async () => {
+    mockedApi.post.mockResolvedValueOnce({ user, csrf_token: 'tok' })
+    const store = useAuthStore()
+    await store.login('loong', 'secret')
+    store.markNotAdmin()
+    expect(store.isAuthenticated).toBe(true)
+    expect(store.isAdmin).toBe(false)
+  })
+
+  it('fetchMe 把已 hydrate 的 is_admin 改成服务端现值', async () => {
+    mockedApi.post.mockResolvedValueOnce({ user, csrf_token: 'tok' })
+    const store = useAuthStore()
+    await store.login('loong', 'secret')
+    expect(store.isAdmin).toBe(true)
+    mockedApi.get.mockResolvedValueOnce({
+      user: { ...user, is_admin: false },
+      csrf_token: 'tok',
+    })
+    await store.fetchMe()
+    expect(store.isAuthenticated).toBe(true)
+    expect(store.isAdmin).toBe(false)
+  })
+})

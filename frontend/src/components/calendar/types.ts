@@ -1,0 +1,82 @@
+/**
+ * FullCalendar 的对外契约。视图名走产品侧的 month/week/day/agenda，
+ * 引擎内部再映射到 dayGrid/timeGrid/list。见 docs/11-ui-design.md 第 9 节。
+ */
+
+export type CalendarViewName = 'month' | 'week' | 'day' | 'agenda'
+
+export interface CalendarEvent {
+  id: string
+  title: string
+  /** UTC ISO，带 `Z`。引擎按 `timeZone` 转成墙上时间。 */
+  start: string
+  end?: string
+  allDay?: boolean
+  /** 集合颜色，任意 hex / oklch；上屏前会夹到当前主题的 OKLCH 带。 */
+  color?: string
+  /** 无颜色时按这个 id 从 12 色相序列取稳定色。通常是 collection_id。 */
+  calendarId?: string
+  readOnly?: boolean
+  cancelled?: boolean
+  hasReminder?: boolean
+  /** 搜索深链命中；只标锚点日上的那一条 occurrence，不是整个系列。 */
+  highlighted?: boolean
+}
+
+export interface CalendarEventChange {
+  id: string
+  /** FullCalendar 在当前 `timeZone` 下给出的 ISO（可能带偏移，不一定是 `Z`）。 */
+  start: string
+  end: string
+  allDay: boolean
+  revert: () => void
+}
+
+export interface CalendarDatesSet {
+  view: CalendarViewName
+  /** FullCalendar getDate() 格式化后的值；写 URL 前要经 `resolveUrlDate*`。 */
+  date: string
+  activeStart: string
+  activeEnd: string
+}
+
+export interface CalendarSelectRange {
+  start: string
+  end: string
+  allDay: boolean
+  jsEvent: MouseEvent | null
+}
+
+export interface CalendarEventClick {
+  id: string
+  el: HTMLElement
+  jsEvent: MouseEvent
+}
+
+export interface CalendarToolbarLabels {
+  today: string
+  prev: string
+  next: string
+  month: string
+  week: string
+  day: string
+  agenda: string
+  views: string
+}
+
+/** Toolbar 只需要标题和翻页按钮状态，不要把 FullCalendar 的 controller 类型泄漏到页面层。 */
+export interface CalendarToolbarController {
+  view?: { title?: string; type?: string }
+  getButtonState: () => Record<string, { isDisabled?: boolean } | undefined>
+}
+
+export const DEFAULT_CALENDAR_TOOLBAR_LABELS: CalendarToolbarLabels = {
+  today: 'Today',
+  prev: 'Previous period',
+  next: 'Next period',
+  month: 'Month',
+  week: 'Week',
+  day: 'Day',
+  agenda: 'Agenda',
+  views: 'View',
+}

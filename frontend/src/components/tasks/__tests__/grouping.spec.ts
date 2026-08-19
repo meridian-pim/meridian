@@ -1,0 +1,120 @@
+import { describe, expect, it } from 'vitest'
+
+import type { TaskOccurrenceOut } from '@/api/tasks'
+import { groupTasks, isTaskOverdue } from '@/components/tasks/grouping'
+
+function task(overrides: Partial<TaskOccurrenceOut> = {}): TaskOccurrenceOut {
+  return {
+    id: 1,
+    uid: 'u',
+    collection_id: 1,
+    recurrence_id: null,
+    instance_start: '2026-08-19T00:00:00+00:00',
+    instance_end: '2026-08-20T00:00:00+00:00',
+    summary: 'Item',
+    status: 'NEEDS-ACTION',
+    tags: [],
+    etag: '"e"',
+    location: null,
+    time_type: 'date',
+    is_all_day: true,
+    tzid: null,
+    is_recurring: false,
+    has_alarms: false,
+    due: '2026-08-19T00:00:00+00:00',
+    priority: null,
+    percent_complete: 0,
+    collection_name: 'Cal',
+    collection_color: null,
+    undated: false,
+    ...overrides,
+  }
+}
+
+const now = new Date(2026, 7, 19, 12, 0, 0)
+
+describe('task grouping / overdue', () => {
+  it('逾期未完成进入 overdue 组且默认展开', () => {
+    const overdue = task({ id: 1, summary: 'Late', due: '2026-08-01T00:00:00+00:00' })
+    const today = task({ id: 2, summary: 'Today', due: '2026-08-19T00:00:00+00:00' })
+    const groups = groupTasks([overdue, today], { view: 'today', now })
+    expect(groups[0]?.kind).toBe('overdue')
+    expect(groups[0]?.defaultCollapsed).toBe(false)
+    expect(groups[0]?.items.map((item) => item.id)).toEqual([1])
+    expect(groups[1]?.kind).toBe('dated')
+    expect(groups[1]?.dateKey).toBe('2026-08-19')
+  })
+
+  it('已完成进 completed 组且默认折叠', () => {
+    const done = task({
+      id: 3,
+      summary: 'Done',
+      status: 'COMPLETED',
+      percent_complete: 100,
+      due: '2026-08-19T00:00:00+00:00',
+    })
+    const groups = groupTasks([done], { view: 'today', now })
+    expect(groups).toHaveLength(1)
+    expect(groups[0]?.kind).toBe('completed')
+    expect(groups[0]?.defaultCollapsed).toBe(true)
+  })
+
+  it('overdue 筛选只留逾期未完成', () => {
+    const overdue = task({ id: 1, due: '2026-08-01T00:00:00+00:00' })
+    const today = task({ id: 2, due: '2026-08-19T00:00:00+00:00' })
+    const done = task({
+      id: 3,
+      status: 'COMPLETED',
+      percent_complete: 100,
+      due: '2026-08-01T00:00:00+00:00',
+    })
+    const groups = groupTasks([overdue, today, done], { view: 'all', now, overdueFilter: true })
+    expect(groups).toHaveLength(1)
+    expect(groups[0]?.kind).toBe('overdue')
+    expect(groups[0]?.items).toHaveLength(1)
+    expect(isTaskOverdue(overdue, '2026-08-19')).toBe(true)
+    expect(isTaskOverdue(today, '2026-08-19')).toBe(false)
+    expect(isTaskOverdue(done, '2026-08-19')).toBe(false)
+  })
+
+  it('分组不按优先级丢掉行：优先级由 GET /tasks?priority= 服务端过滤', () => {
+    const high = task({ id: 1, priority: 1, due: '2026-08-19T00:00:00+00:00' })
+    const mid = task({ id: 2, priority: 5, due: '2026-08-19T00:00:00+00:00' })
+    const groups = groupTasks([high, mid], { view: 'all', now })
+    expect(groups.flatMap((group) => group.items).map((item) => item.id)).toEqual([1, 2])
+  })
+
+  it('无日期待办进 undated 组，且不算逾期', () => {
+    const inbox = task({
+      id: 9,
+      summary: 'Inbox',
+      due: null,
+      instance_start: null,
+      instance_end: null,
+      undated: true,
+      is_all_day: false,
+    })
+    const today = task({ id: 2, summary: 'Today', due: '2026-08-19T00:00:00+00:00' })
+    const groups = groupTasks([inbox, today], { view: 'all', now })
+    expect(isTaskOverdue(inbox, '2026-08-19')).toBe(false)
+    expect(groups.map((group) => group.kind)).toEqual(['dated', 'undated'])
+    expect(groups[1]?.items.map((item) => item.id)).toEqual([9])
+  })
+
+  it('已完成视图里无日期待办进 undated 组', () => {
+    const done = task({
+      id: 3,
+      summary: 'Done inbox',
+      status: 'COMPLETED',
+      percent_complete: 100,
+      due: null,
+      instance_start: null,
+      instance_end: null,
+      undated: true,
+    })
+    const groups = groupTasks([done], { view: 'completed', now })
+    expect(groups).toHaveLength(1)
+    expect(groups[0]?.kind).toBe('undated')
+    expect(groups[0]?.items).toHaveLength(1)
+  })
+})

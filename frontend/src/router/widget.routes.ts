@@ -12,12 +12,13 @@ import type { RouteRecordRaw } from 'vue-router'
 export const widgetRoutes: RouteRecordRaw = {
   path: '/widget',
   component: () => import('@/layouts/WidgetLayout.vue'),
+  meta: { public: true },
   children: [
     {
       path: '',
       name: 'widget-today',
       component: () => import('@/views/widget/TodayView.vue'),
-      meta: { title: '今日' },
+      meta: { titleKey: 'app.nav.today' },
     },
   ],
 }

@@ -1,0 +1,57 @@
+import type { EventOccurrenceOut } from '@/api/events'
+
+import { formatYmdInZone } from './date'
+
+/**
+ * 搜索命中给的是资源 id，日历画的是 occurrence。
+ * 锚点日用 instance_start 的 `YYYY-MM-DD` 前缀，与 SearchResults 写入 URL 的 date 同一套编码。
+ */
+export function occurrenceOnAnchorDate(
+  instanceStart: string,
+  anchorDate: string,
+): boolean {
+  return instanceStart.slice(0, 10) === anchorDate
+}
+
+/** FullCalendar 的 activeEnd 是开区间；锚点日落在窗口内才去解析深链，避免用上一屏的缓存数据误判 miss。 */
+export function rangeCoversAnchorDate(
+  window: { start: string; end: string },
+  anchorDate: string,
+  timeZone: string,
+): boolean {
+  const start = new Date(window.start)
+  const end = new Date(window.end)
+  if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) return false
+  const startDay = formatYmdInZone(start, timeZone)
+  const endDay = formatYmdInZone(end, timeZone)
+  return startDay <= anchorDate && anchorDate < endDay
+}
+
+export type EventDeepLinkResolution =
+  | { status: 'hit'; occurrence: EventOccurrenceOut; revealCollection: boolean }
+  | { status: 'miss' }
+
+/**
+ * 在已拉取的窗口里定位深链目标。
+ * 不看 overlay 过滤后的可见列表——隐藏日历要与「窗口里没有」区分开。
+ */
+export function resolveEventDeepLink(input: {
+  eventId: number
+  anchorDate: string
+  occurrences: readonly EventOccurrenceOut[]
+  isCollectionVisible: (collectionId: number) => boolean
+}): EventDeepLinkResolution {
+  const onDay = input.occurrences.filter(
+    (occ) => occ.id === input.eventId && occurrenceOnAnchorDate(occ.instance_start, input.anchorDate),
+  )
+  if (onDay.length === 0) return { status: 'miss' }
+
+  const occurrence = onDay.reduce((earliest, occ) =>
+    occ.instance_start < earliest.instance_start ? occ : earliest,
+  )
+  return {
+    status: 'hit',
+    occurrence,
+    revealCollection: !input.isCollectionVisible(occurrence.collection_id),
+  }
+}
