@@ -13,7 +13,12 @@ RUN npm ci
 COPY frontend/ ./
 # vite.config.ts 的 outDir 指向仓库内的 src/meridian/web/dist，
 # 在容器里改为构建到 /build/dist，由下一阶段复制。
-RUN npm run build -- --outDir dist --emptyOutDir
+#
+# 直接调 vite，不走 `npm run build`：那个脚本是 `run-p typecheck "build-only {@}"`，
+# 经 npm 与 run-p 两层转发后 `--outDir dist` 会塌成位置参数，实际执行成
+# `vite build dist`，于是 rolldown 去找 dist/index.html 当入口并报 UNRESOLVED_ENTRY。
+# 类型检查由 CI 的 lint-web 负责，镜像里不必再跑一遍。
+RUN npx vite build --outDir dist --emptyOutDir
 
 
 # ---------------------------------------------------------------------------
@@ -38,6 +43,27 @@ RUN --mount=type=cache,target=/root/.cache/uv \
 COPY pyproject.toml uv.lock README.md ./
 COPY src/ ./src/
 
+# 版本戳。构建方传入，例如：
+#   docker build --build-arg GIT_COMMIT="$(git rev-parse --short HEAD)" \
+#                --build-arg BUILD_TIME="$(date -u +%Y-%m-%dT%H:%M:%SZ)" .
+# 不传就保持 None，管理端「系统状态」显示为未知。
+ARG GIT_COMMIT=""
+ARG BUILD_TIME=""
+
+# 生成字面量而不是运行时读环境变量：镜像里没有 git，且版本戳不该能在运行时被改。
+# tr 过滤掉引号、反斜杠、换行等一切可能破坏该模块语法的字符。
+RUN set -eu; \
+    safe() { printf '%s' "$1" | tr -cd 'A-Za-z0-9.:+_-'; }; \
+    lit() { v="$(safe "$1")"; if [ -n "$v" ]; then printf '"%s"' "$v"; else printf 'None'; fi; }; \
+    { \
+      echo '"""构建阶段生成的版本戳，勿手改。见 Dockerfile 的 GIT_COMMIT / BUILD_TIME。"""'; \
+      echo ''; \
+      echo 'from __future__ import annotations'; \
+      echo ''; \
+      echo "GIT_COMMIT: str | None = $(lit "$GIT_COMMIT")"; \
+      echo "BUILD_TIME: str | None = $(lit "$BUILD_TIME")"; \
+    } > src/meridian/domain/app_settings/build_info.py
+
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --locked --no-dev
 
@@ -59,6 +85,8 @@ WORKDIR /app
 COPY --from=deps --chown=meridian:meridian /app/.venv /app/.venv
 COPY --from=deps --chown=meridian:meridian /app/src /app/src
 COPY --chown=meridian:meridian alembic.ini ./
+# 与 meridian.web.static.DEFAULT_DIST_DIR（包内 web/dist）对齐。
+# 本镜像 uv sync 是 editable 安装，运行时从 /app/src 加载包。
 COPY --from=frontend --chown=meridian:meridian /build/dist /app/src/meridian/web/dist
 
 USER meridian

@@ -34,6 +34,12 @@ jobs:
         with:
           python-version: "3.13"
 
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
       - name: Verify lockfile
         run: uv lock --check
 
@@ -51,3 +57,55 @@ jobs:
 
       - name: Coverage thresholds
         run: uv run python scripts/check-coverage.py
+
+      - name: Frontend
+        working-directory: frontend
+        run: |
+          npm ci
+          npm run typecheck
+          npm run lint
+          npm run test
+          npm run build
+
+      # REST 类型是生成物。忘了跑 make gen-types 的话，前端会拿着过期的类型编译通过，
+      # 但运行时字段对不上。这里重新生成一次并比对，漂了就红。
+      - name: API types are in sync
+        run: |
+          make gen-types
+          git diff --exit-code -- frontend/src/api/generated/schema.d.ts
+
+  # 单独一个 job：镜像里的前端构建走的是和 `make build-web` 不同的命令与不同的
+  # base image，check job 全绿也可能镜像构建不出来（曾经就是——见 Dockerfile 里
+  # 关于 UNRESOLVED_ENTRY 的注释）。这里只构建、不推送。
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Build image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: false
+          load: true
+          tags: meridian:ci
+          build-args: |
+            GIT_COMMIT=${{ github.sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      # 镜像跑起来要有前端产物和版本戳，缺了任何一个都是坏镜像。
+      - name: Image contains built frontend
+        run: >-
+          docker run --rm --entrypoint test meridian:ci
+          -f /app/src/meridian/web/dist/index.html
+
+      - name: Image carries the build stamp
+        env:
+          EXPECTED: ${{ github.sha }}
+        run: >-
+          docker run --rm --entrypoint python -e EXPECTED meridian:ci
+          -c 'import os; from meridian.domain.app_settings.build_info import GIT_COMMIT as g;
+          assert g == os.environ["EXPECTED"], (g, os.environ["EXPECTED"]); print("build stamp ok:", g)'

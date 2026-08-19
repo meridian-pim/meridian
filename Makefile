@@ -137,6 +137,14 @@ build-web: ## 构建前端到 src/meridian/web/dist
 lint-web: ## 前端类型检查与 lint
 	cd frontend && npm run typecheck && npm run lint
 
+.PHONY: test-web
+test-web: ## 前端单元与组件测试（Vitest）
+	cd frontend && npm run test
+
+.PHONY: e2e
+e2e: ## 端到端测试（Playwright，需要后端与数据库已起）
+	cd frontend && npm run test:e2e
+
 .PHONY: gen-types
 gen-types: ## 从 OpenAPI 生成前端 TypeScript 类型
 	bash scripts/gen-api-types.sh
@@ -144,8 +152,11 @@ gen-types: ## 从 OpenAPI 生成前端 TypeScript 类型
 # --- 部署 -------------------------------------------------------------------
 
 .PHONY: docker
-docker: ## 构建生产镜像
-	docker build -t meridian:latest .
+docker: ## 构建生产镜像（带版本戳）
+	docker build -t meridian:latest \
+		--build-arg GIT_COMMIT="$$(git rev-parse --short HEAD 2>/dev/null || echo '')" \
+		--build-arg BUILD_TIME="$$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+		.
 
 .PHONY: clean
 clean: ## 清理缓存与构建产物

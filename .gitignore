@@ -26,13 +26,18 @@ node_modules/
 frontend/dist/
 frontend/.vite/
 frontend/stats.html
+frontend/test-results/
+frontend/playwright-report/
+frontend/blob-report/
 *.tsbuildinfo
 
 # 前端构建产物（由 Dockerfile / make build-web 生成）
 src/meridian/web/dist/
 
-# 生成的 API 类型
-frontend/src/api/generated/
+# 生成的 API 类型是**提交进仓库的**（见 docs/06-conventions.md 第 4 节）：
+#   1. 只装 Node 的人不跑 Python 也能 typecheck / build；
+#   2. CI 才能重新生成再 diff，用来发现「改了后端忘了跑 make gen-types」。
+# 忽略它等于让那条 CI 检查永远通过。
 
 # 数据与备份
 *.sqlite
