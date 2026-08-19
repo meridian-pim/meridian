@@ -90,7 +90,7 @@ uv run meridian config unset KEY [--apply]
 
 布尔接受 `true`/`false`、`1`/`0`、`yes`/`no`、`on`/`off`（大小写不敏感）。
 
-## 5. 注册表（58 项）
+## 5. 注册表（74 项）
 
 「说明」来自描述符 `description`；「改了会怎样」来自 `notes`，并补上生效方式。
 范围约束写在说明里，供 Phase 9 做输入校验。
@@ -98,8 +98,9 @@ uv run meridian config unset KEY [--apply]
 | key | type | default | on_change | restart_required | 立即生效? | 说明 | 改了会怎样 |
 |---|---|---|---|---|---|---|---|
 | `dav.max_resource_size` | int | `10485760` | none | false | 是 | 单个 DAV 资源的最大字节数（1024–268435456） | 下一请求的 PUT 即按新上限拒绝。反向代理的 body 上限仍须手工对齐 |
-| `dav.debug_log` | bool | `false` | none | false | 是 | 是否记录 DAV 请求调试日志 | 下一请求即开关。生产必须关，请求体含日程与联系人全文 |
-| `dav.debug_log_retention_days` | int | `7` | none | false | 是 | DAV 调试日志保留天数（1–3650） | 表尚未建，Phase 9 才用 |
+| `dav.debug_log` | bool | `false` | none | false | 是 | 是否记录 DAV 请求调试日志。开启后会记录完整请求与响应体，包括日程与联系人全文，仅在排查问题时打开。 | 下一请求即开关，无需重启。生产必须关 |
+| `dav.debug_log_retention_days` | int | `7` | run_cleanup | false | 否 | DAV 调试日志保留天数（1–3650） | 下一拍读到新窗口。真正删行要 `--apply` 或等每日 cleanup |
+| `dav.client_stats_retention_days` | int | `90` | run_cleanup | false | 否 | DAV 客户端访问聚合保留天数（1–3650） | 下一拍读到新窗口。真正删行要 `--apply` 或等每日 cleanup |
 | `auth.login_max_attempts` | int | `10` | reset_rate_limiter | false | 否 | 登录失败多少次后锁定（1–1000） | 下一请求读到新阈值。`--apply` 会重置本进程限流器（清掉已有失败计数与锁定） |
 | `auth.login_lockout_seconds` | int | `900` | reset_rate_limiter | false | 否 | 登录锁定持续秒数（1–86400） | 同上 |
 | `auth.rate_limit_per_minute` | int | `600` | reset_rate_limiter | false | 否 | 每个会话每分钟请求上限（1–100000） | 同上 |
@@ -123,6 +124,7 @@ uv run meridian config unset KEY [--apply]
 | `sync.max_bytes_per_run` | int | `10485760` | none | false | 是 | 单轮同步最多拉取的字节数（1024–1073741824） | 同上 |
 | `sync.backoff_max_seconds` | int | `86400` | none | false | 是 | 连续失败后同步间隔上限（秒）（60–604800） | `min(interval * 2**failures, 本键)`；已停的源不会因改此项自动恢复 |
 | `sync.startup_stagger_seconds` | int | `300` | none | false | 是 | 启动后错开首次入队的最大秒数（0–3600） | 从未同步过的源按 `source_id % 本键` 推迟；0 表示不错开 |
+| `sync.run_history_retention_days` | int | `90` | run_cleanup | false | 否 | 外部同步运行历史保留天数（1–3650） | 下一拍读到新窗口。真正删行要 `--apply` 或等每日 cleanup |
 | `jobs.occurrence_window_enabled` | bool | `true` | none | false | 是 | occurrence_window 是否启用定时入队 | 下一拍 cron 即按新值决定是否入队；不必 `--apply`。已在队列里的项不受影响 |
 | `jobs.occurrence_window_hour` | int | `3` | reschedule_jobs | false | 否 | occurrence 窗口滚动任务的小时（0–23，调度器时区） | 快照下一拍已是新时刻；本进程 cron 要 `--apply` 才重排，否则仍按旧时刻触发。时刻按 `scheduler.tzid` 解释（改时区走该键的 `rebuild_scheduler`）。多 worker 时 reschedule 只作用于本进程 |
 | `jobs.occurrence_window_minute` | int | `17` | reschedule_jobs | false | 否 | occurrence 窗口滚动任务的分钟（0–59，调度器时区） | 同上 |

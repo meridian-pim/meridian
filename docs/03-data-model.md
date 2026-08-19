@@ -33,6 +33,7 @@
 ┌─ 外部同步 ────────────────────────────────────────────────────────┐
 │  external_sources      外部账户                                   │
 │  external_collections  远端集合 ↔ 本地集合映射                     │
+│  external_sync_runs    每次同步的计数与结果                        │
 └──────────────────────────────────────────────────────────────────┘
 
 ┌─ 运行时配置 ──────────────────────────────────────────────────────┐
@@ -492,6 +493,21 @@ CREATE TABLE external_collections (
     last_error          TEXT
 );
 CREATE UNIQUE INDEX uq_external_collections ON external_collections (source_id, remote_href);
+
+CREATE TABLE external_sync_runs (
+    id             BIGSERIAL PRIMARY KEY,
+    source_id      BIGINT      NOT NULL REFERENCES external_sources(id) ON DELETE CASCADE,
+    started_at     TIMESTAMPTZ NOT NULL,
+    finished_at    TIMESTAMPTZ NOT NULL,
+    outcome        TEXT        NOT NULL,   -- success | failure | incomplete
+    created_count  INTEGER     NOT NULL DEFAULT 0,
+    updated_count  INTEGER     NOT NULL DEFAULT 0,
+    deleted_count  INTEGER     NOT NULL DEFAULT 0,
+    error          TEXT
+);
+CREATE INDEX ix_external_sync_runs_source_started
+    ON external_sync_runs (source_id, started_at DESC, id DESC);
+CREATE INDEX ix_external_sync_runs_started_at ON external_sync_runs (started_at);
 ```
 
 ## 10. 审计
@@ -512,6 +528,46 @@ CREATE TABLE audit_log (
 );
 CREATE INDEX ix_audit_log_time ON audit_log (created_at DESC);
 CREATE INDEX ix_audit_log_user ON audit_log (user_id, created_at DESC);
+```
+
+## 10a. DAV 调试请求日志
+
+仅在注册表 ``dav.debug_log`` 为真时由中间件追加。``user_id`` 可空（未认证尝试最值得看）。
+不存 ``Authorization`` / Cookie；请求与响应体各截断到 64 KiB。
+
+```sql
+CREATE TABLE dav_request_log (
+    id            BIGSERIAL PRIMARY KEY,
+    user_id       BIGINT,
+    method        TEXT        NOT NULL,
+    path          TEXT        NOT NULL,
+    depth         TEXT,
+    status_code   INTEGER     NOT NULL,
+    duration_ms   INTEGER     NOT NULL,
+    request_body  TEXT        NOT NULL DEFAULT '',
+    response_body TEXT        NOT NULL DEFAULT '',
+    user_agent    TEXT,
+    created_at    TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX ix_dav_request_log_created_at ON dav_request_log (created_at DESC);
+CREATE INDEX ix_dav_request_log_user_id ON dav_request_log (user_id);
+```
+
+## 10b. DAV 客户端访问聚合
+
+始终记录。进程内按 User-Agent 累加，周期性刷入；**不是** ``dav_request_log``
+（那张表只在 ``dav.debug_log`` 开启时写）。User-Agent 截断到 256 字符，
+不同 UA 最多 512 行，超出并入 ``[other]``。Client Profile 不入库，读取时用
+现有 ``match_profile``。
+
+```sql
+CREATE TABLE dav_client_stats (
+    user_agent    TEXT        PRIMARY KEY,
+    request_count BIGINT      NOT NULL DEFAULT 0,
+    last_seen_at  TIMESTAMPTZ NOT NULL
+);
+CREATE INDEX ix_dav_client_stats_last_seen
+    ON dav_client_stats (last_seen_at DESC, user_agent DESC);
 ```
 
 ## 11. 运行时配置
@@ -629,9 +685,16 @@ CREATE EXTENSION IF NOT EXISTS btree_gin;  -- GIN 复合索引中混用标量列
 | `dav_resources` tombstone | 保留 90 天后物理删除（连带历史） | 与同步日志窗口保持一致，否则会出现"有历史没日志"的空档 |
 | generated Highlights 行 | **例外**：不走 90 天 tombstone；对账时立即硬删 | 派生数据可重算；须物理删才能释放同一 UID 的 href（见第 3 节） |
 | `audit_log` | 保留 180 天 | 安全审计 |
+| `dav_request_log` | 保留 7 天（``dav.debug_log_retention_days``） | 含日程与联系人全文，只为排查问题 |
+| `dav_client_stats` | 保留 90 天（``dav.client_stats_retention_days``） | 按 UA 聚合的请求量；不含请求体 |
+| `external_sync_runs` | 保留 90 天（``sync.run_history_retention_days``） | 每源每轮一条，只含计数与错误摘要 |
 | `app_settings` | 永久保留（行数 = 被改过的键） | 未改过的键不占行；删行即恢复默认 |
 | `job_runs` | 可按时间清；**本阶段未做自动清理** | 运行历史给 CLI / 日后管理页看；量不大 |
 | `job_queue` | 终态行可留作历史，或日后另清 | pending/running 是活队列；done/failed/cancelled 不是投影，不必跟 tombstone 窗口绑在一起 |
 
-清理由 `jobs/tasks/cleanup.py` 执行，窗口长度走注册表 `retention.*`（见 [09-settings.md](09-settings.md)）。
-它现在清同步日志、tombstone、可选历史版本、审计日志，**还不删** `job_queue` / `job_runs`。
+清理由 `jobs/tasks/cleanup.py` 执行，窗口长度走注册表 `retention.*`、
+`dav.debug_log_retention_days`、`dav.client_stats_retention_days` 与
+`sync.run_history_retention_days`
+（见 [09-settings.md](09-settings.md)）。
+它现在清同步日志、tombstone、可选历史版本、审计日志、DAV 调试日志、
+外部同步运行历史，**还不删** `job_queue` / `job_runs`。

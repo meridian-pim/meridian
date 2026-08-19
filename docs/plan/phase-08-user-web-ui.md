@@ -99,9 +99,9 @@ Phase 5 完成。脚手架部分可在 Phase 5 期间提前搭。
 
 ### 8.7 集成
 
-- [ ] `web/static.py`：挂载构建产物 + 三个前缀的 SPA fallback
-- [ ] `Dockerfile` 多阶段：前端构建 → 复制进 Python 镜像
-- [ ] 生产构建后 `/app` 直接可用，无需单独前端服务
+- [x] `web/static.py`：挂载构建产物 + 三个前缀的 SPA fallback
+- [x] `Dockerfile` 多阶段：前端构建 → 复制进 Python 镜像
+- [x] 生产构建后 `/app` 直接可用，无需单独前端服务
 
 ## 交付物
 

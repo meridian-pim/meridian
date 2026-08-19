@@ -70,11 +70,21 @@ test(dav): add iOS 18 PROPFIND regression fixture
 
 ## 4. 前端
 
+视觉与交互的完整规范见 [11-ui-design.md](11-ui-design.md)，选型理由见
+[ADR 0010](adr/0010-frontend-component-library.md)。写页面前先读那两份。
+
 - Vue 3 `<script setup lang="ts">`，Composition API，不用 Options API。
-- Pinia store 一个领域一个文件，命名 `use<名>Store`。
+- Pinia store 一个领域一个文件，命名 `use<名>Store`。Pinia 只放 UI 偏好与
+  登录身份；服务端数据走 `@tanstack/vue-query`，不进 Pinia、不进 localStorage。
 - 所有服务端交互经 `src/api/`，组件里不出现 `fetch` / `axios`。
-- REST 的 TypeScript 类型从后端 OpenAPI 生成，不手写。
-- Tailwind 优先；只有真正复用的样式才抽成组件，不预先造设计系统。
+- REST 的 TypeScript 类型从后端 OpenAPI 生成（`make gen-types`），不手写。
+- **不自造设计系统**：控件用 shadcn-vue（源码落在 `src/components/ui/`，
+  只由 CLI 生成），日历用 FullCalendar。自研组件按领域放
+  `components/{shell,common,form,calendar,tasks,contacts,history,admin,widget}/`，
+  不要混进 `components/ui/`。Tailwind 仍然优先于自定义 CSS。
+- 设计 token 集中在 `src/styles/main.css`，组件里不写魔法数字与任意值
+  （`p-[13px]`、`z-[9999]` 之类）。
+- 组件里不出现裸中文字符串，一律走 `vue-i18n` 的 `t()`。
 - `/widget` 的组件不允许 import `/app` 的组件 —— 它必须能独立瘦身。
 - `/app` 与 `/admin` 只是布局分区。第一版同一使用者两边都进；
   不要在 `/app` 再做一套与 `app_settings` 平行的「用户配置」。

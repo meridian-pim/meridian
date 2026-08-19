@@ -47,10 +47,10 @@ Phase 6（外部同步）与 Phase 8（前端基础设施）完成。
 - [ ] Calendar Collections 与 Address Books 列表：
       名称、slug、类型、`source_type`、资源数、`sync_seq`、创建时间
 - [ ] 每个集合展示完整 DAV URL（Full 与 Compat 两个）并可复制
-- [ ] 集合的创建、改名改色、软删除、恢复
+- [x] 集合的创建、改名改色、软删除、恢复
 - [ ] 客户端访问情况：按 User-Agent 聚合的请求量、最后访问时间、
       匹配到的 Client Profile
-- [ ] 单个资源查看器：`raw_ical` / `raw_vcard` 原文 + ETag + 版本数
+- [x] 单个资源查看器：`raw_ical` / `raw_vcard` 原文 + ETag + 版本数
 - [ ] 手动触发 `reindex`：入队 `system.reindex`（全量或单集合），不要在 HTTP
       请求里同步跑完。同步 CLI `meridian reindex` 仍保留给运维。
 
@@ -62,7 +62,7 @@ Phase 6（外部同步）与 Phase 8（前端基础设施）完成。
 - [ ] 远端集合列表，单个集合可独立开关
 - [ ] 手动触发同步，展示进度与结果
 - [ ] 错误详情（含最后一次的错误信息与时间）
-- [ ] 同步历史记录（每次同步的新增/更新/删除计数）
+- [x] 同步历史记录（每次同步的新增/更新/删除计数）
 
 ### 9.5 History 与 Audit
 
@@ -86,8 +86,8 @@ Phase 6（外部同步）与 Phase 8（前端基础设施）完成。
 
 ### 9.7 后端支撑
 
-- [ ] `dav_request_log` 表 + 记录中间件（仅在开关打开时写）
-- [ ] 日志表的大小上限与自动清理
+- [x] `dav_request_log` 表 + 记录中间件（仅在开关打开时写）
+- [x] 日志表的大小上限与自动清理
 - [ ] `api/v1/admin/*` 端点，全部要求 `is_admin`
 - [ ] 管理操作全部写 `audit_log`
 

@@ -16,8 +16,8 @@
 | Phase 5 | REST + Search | L | 代码完成，真机联调与旧系统 Import 迁移待人工 | [phase-05-rest-search.md](plan/phase-05-rest-search.md) |
 | Phase 6 | External CalDAV Sync | M | 代码完成，真机/联调待人工 | [phase-06-external-sync.md](plan/phase-06-external-sync.md) |
 | Phase 7 | MCP | M | 代码完成，真实 Hermes 联调待人工 | [phase-07-mcp.md](plan/phase-07-mcp.md) |
-| Phase 8 | 用户 Web UI | XL | 脚手架已提前落地，功能未开始 | [phase-08-user-web-ui.md](plan/phase-08-user-web-ui.md) |
-| Phase 9 | 管理 Web UI | M | 未开始 | [phase-09-admin-web-ui.md](plan/phase-09-admin-web-ui.md) |
+| Phase 8 | 用户 Web UI | XL | 代码完成；iPhone 往返与复杂 VALARM 保真待真机 | [phase-08-user-web-ui.md](plan/phase-08-user-web-ui.md) |
+| Phase 9 | 管理 Web UI | M | 代码完成；用 DAV URL 在 iPhone 加账户、外部同步源联调待人工 | [phase-09-admin-web-ui.md](plan/phase-09-admin-web-ui.md) |
 | Phase 10 | Widget | S | 布局壳已有，功能未开始 | [phase-10-widget.md](plan/phase-10-widget.md) |
 | Phase 11 | 兼容性测试与发布 | L | 未开始 | [phase-11-compatibility.md](plan/phase-11-compatibility.md) |
 
