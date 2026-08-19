@@ -2,54 +2,43 @@
 
 from __future__ import annotations
 
-from datetime import datetime
-from typing import Any
+from datetime import date, datetime, time
+from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Query, Request
-from pydantic import BaseModel, Field
 
 from meridian.api.deps import ApiSession, ApiUser
 from meridian.api.pagination import clamp_limit, decode_cursor, encode_cursor
+from meridian.api.schemas.misc import SearchHitOut, SearchOut
 from meridian.domain.app_settings.runtime import RuntimeSettings
 from meridian.domain.search.schemas import SearchHit
 from meridian.domain.search.service import SearchService
+from meridian.domain.search.syntax import parse_search_syntax
 
 router = APIRouter(tags=["search"])
 
 
-class SearchHitOut(BaseModel):
-    kind: str
-    id: int
-    collection_id: int
-    uid: str | None
-    summary: str | None
-    snippet: str | None
-    score: float
-    instance_start: str | None
-    extra: dict[str, Any] = Field(default_factory=dict)
-
-
-class SearchOut(BaseModel):
-    events: list[SearchHitOut]
-    tasks: list[SearchHitOut]
-    contacts: list[SearchHitOut]
-    items: list[SearchHitOut]
-    next_cursor: str | None = None
-
-
 def _hit_out(hit: SearchHit) -> SearchHitOut:
     instance = hit.instance_start
-    return SearchHitOut(
-        kind=hit.kind,
-        id=hit.resource_id,
-        collection_id=hit.collection_id,
-        uid=hit.uid,
-        summary=hit.summary,
-        snippet=hit.snippet,
-        score=hit.score,
-        instance_start=None if instance is None else instance.isoformat(),
-        extra=dict(hit.extra),
+    return SearchHitOut.model_validate(
+        {
+            "kind": hit.kind,
+            "id": hit.resource_id,
+            "collection_id": hit.collection_id,
+            "uid": hit.uid,
+            "summary": hit.summary,
+            "snippet": hit.snippet,
+            "score": hit.score,
+            "instance_start": None if instance is None else instance.isoformat(),
+            "extra": dict(hit.extra),
+        }
     )
+
+
+def _date_bound(value: date | None, tzid: str) -> datetime | None:
+    if value is None:
+        return None
+    return datetime.combine(value, time.min, tzinfo=ZoneInfo(tzid))
 
 
 @router.get("/search", summary="跨类型搜索", response_model=SearchOut)
@@ -73,19 +62,27 @@ async def search(
     cursor: str | None = Query(default=None),
 ) -> SearchOut:
     runtime: RuntimeSettings = request.state.runtime
+    syntax = parse_search_syntax(q)
+    query_text = syntax.query
+    merged_tags = list(syntax.tags_any)
+    if tags_any:
+        merged_tags.extend(tags_any)
+    start_at = start if start is not None else _date_bound(syntax.after, user.default_tzid)
+    end_at = end if end is not None else _date_bound(syntax.before, user.default_tzid)
+    status_value = status if status is not None else syntax.status
     result = await SearchService(runtime).search(
         session,
         user.id,
-        query=q,
+        query=query_text,
         kinds=set(kinds) if kinds else None,
-        start=start,
-        end=end,
+        start=start_at,
+        end=end_at,
         calendars=calendars or None,
         addressbooks=addressbooks or None,
-        tags_any=tags_any or None,
+        tags_any=merged_tags or None,
         tags_all=tags_all or None,
         tags_not=tags_not or None,
-        status=status,
+        status=status_value,
         priority=priority,
         source=source,
         limit=clamp_limit(limit),

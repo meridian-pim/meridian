@@ -1,4 +1,8 @@
-"""REST 会话认证：登录密码签发 cookie，与 DAV 应用密码分离。"""
+"""REST 会话认证：登录密码签发 cookie，与 DAV 应用密码分离。
+
+``/me`` 写接口挂在本路由上（去掉 ``/auth`` 前缀后的显式路径），因为
+``api/v1/__init__.py`` 只 include 已有 router，不宜再加独立 ``me`` 模块。
+"""
 
 from __future__ import annotations
 
@@ -9,7 +13,8 @@ from fastapi.responses import JSONResponse
 
 from meridian.api.csrf import new_csrf_token
 from meridian.api.deps import ApiSession, ApiUser, client_ip
-from meridian.api.schemas import AuthSessionOut, LoginIn, UserOut
+from meridian.api.schemas.auth import AuthSessionOut, ChangePasswordIn, LoginIn, MeUpdateIn, UserOut
+from meridian.api.schemas.common import COMMON_ERROR_RESPONSES
 from meridian.api.session import (
     CSRF_COOKIE,
     clear_auth_cookies,
@@ -17,13 +22,15 @@ from meridian.api.session import (
     set_csrf_cookie,
     set_session_cookie,
 )
+from meridian.core.errors import InvalidPayloadError
 from meridian.core.rate_limit import get_limiter
 from meridian.domain.app_settings.runtime import RuntimeSettings
 from meridian.domain.app_settings.service import AppSettingsService
 from meridian.domain.audit.service import AuditService
-from meridian.domain.users.service import UserService
+from meridian.domain.users.service import UNSET, UserService
 
-router = APIRouter(prefix="/auth", tags=["auth"])
+router = APIRouter(tags=["auth"])
+_auth = APIRouter(prefix="/auth")
 
 
 def user_out(user: Any) -> UserOut:
@@ -74,13 +81,37 @@ def set_auth_cookies(
     )
 
 
-@router.post(
+def emit_auth_session(
+    request: Request,
+    response: Response,
+    user: Any,
+    runtime: RuntimeSettings,
+) -> AuthSessionOut:
+    csrf_token = request.cookies.get(CSRF_COOKIE) or new_csrf_token()
+    set_auth_cookies(
+        response,
+        request,
+        user_id=user.id,
+        session_epoch=user.session_epoch,
+        csrf_token=csrf_token,
+        runtime=runtime,
+    )
+    return AuthSessionOut(user=user_out(user), csrf_token=csrf_token)
+
+
+@_auth.post(
     "/login",
     summary="登录并签发会话 cookie",
     response_model=AuthSessionOut,
     responses={
-        401: {"description": "用户名或密码错误"},
-        429: {"description": "登录失败过多或请求过频"},
+        401: {
+            **COMMON_ERROR_RESPONSES[401],
+            "description": "用户名或密码错误",
+        },
+        429: {
+            **COMMON_ERROR_RESPONSES[429],
+            "description": "登录失败过多或请求过频",
+        },
     },
 )
 async def login(
@@ -144,7 +175,7 @@ async def login(
     return AuthSessionOut(user=user_out(user), csrf_token=csrf_token)
 
 
-@router.post(
+@_auth.post(
     "/logout",
     summary="注销会话",
     status_code=204,
@@ -171,20 +202,94 @@ async def logout(
     return response
 
 
-@router.get("/me", summary="当前用户", response_model=AuthSessionOut)
+@_auth.get("/me", summary="当前用户", response_model=AuthSessionOut)
 async def me(
     request: Request,
     response: Response,
     user: ApiUser,
 ) -> AuthSessionOut:
     runtime: RuntimeSettings = request.state.runtime
-    csrf_token = request.cookies.get(CSRF_COOKIE) or new_csrf_token()
-    set_auth_cookies(
-        response,
-        request,
-        user_id=user.id,
-        session_epoch=user.session_epoch,
-        csrf_token=csrf_token,
-        runtime=runtime,
+    return emit_auth_session(request, response, user, runtime)
+
+
+@router.patch("/me", summary="更新当前用户资料", response_model=AuthSessionOut)
+async def patch_me(
+    body: MeUpdateIn,
+    request: Request,
+    response: Response,
+    session: ApiSession,
+    user: ApiUser,
+) -> AuthSessionOut:
+    fields = body.model_dump(exclude_unset=True)
+    if not fields:
+        raise InvalidPayloadError("没有可更新的字段")
+    updated = await UserService().update_profile(
+        session,
+        user,
+        display_name=fields.get("display_name", UNSET),
+        email=fields.get("email", UNSET),
+        default_tzid=fields.get("default_tzid", UNSET),
+        week_start=fields.get("week_start", UNSET),
     )
-    return AuthSessionOut(user=user_out(user), csrf_token=csrf_token)
+    await AuditService().record(
+        session,
+        action="profile.updated",
+        actor_type="user",
+        user_id=user.id,
+        source="rest",
+        ip=client_ip(request),
+        user_agent=request.headers.get("user-agent"),
+        detail={"fields": sorted(fields)},
+    )
+    runtime: RuntimeSettings = request.state.runtime
+    return emit_auth_session(request, response, updated, runtime)
+
+
+@router.post("/me/password", summary="修改登录密码", response_model=AuthSessionOut)
+async def change_my_password(
+    body: ChangePasswordIn,
+    request: Request,
+    response: Response,
+    session: ApiSession,
+    user: ApiUser,
+) -> AuthSessionOut:
+    runtime: RuntimeSettings = request.state.runtime
+    ip = client_ip(request) or "unknown"
+    key = f"password|{user.id}|{ip}"
+    limiter = _limiter(runtime)
+    limiter.check(key)
+    try:
+        updated = await UserService().change_password(
+            session,
+            user,
+            current_password=body.current_password,
+            new_password=body.new_password,
+        )
+    except InvalidPayloadError:
+        limiter.record_failure(key)
+        await AuditService().record(
+            session,
+            action="password.change.failed",
+            actor_type="user",
+            user_id=user.id,
+            source="rest",
+            ip=client_ip(request),
+            user_agent=request.headers.get("user-agent"),
+        )
+        # 与 admin.denied 相同：领域异常会 rollback，失败审计先提交。
+        await session.commit()
+        raise
+    limiter.record_success(key)
+    await AuditService().record(
+        session,
+        action="password.changed",
+        actor_type="user",
+        user_id=user.id,
+        source="rest",
+        ip=client_ip(request),
+        user_agent=request.headers.get("user-agent"),
+    )
+    return emit_auth_session(request, response, updated, runtime)
+
+
+router.include_router(_auth)

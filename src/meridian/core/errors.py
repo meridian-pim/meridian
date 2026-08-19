@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Any
 
 
@@ -93,7 +94,27 @@ class AuthenticationError(MeridianError):
 
 
 class RateLimitedError(MeridianError):
+    """限流 / 锁定。
+
+    ``onset_*`` 只在一个窗口的第一次拒绝时带上，供审计写库；不进 ``detail``，
+    因此不会出现在 REST 错误体里。
+    """
+
     code = "rate_limited"
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        onset_identity: str | None = None,
+        onset_reason: str | None = None,
+        onset_until: datetime | None = None,
+        **detail: Any,
+    ) -> None:
+        super().__init__(message, **detail)
+        self.onset_identity = onset_identity
+        self.onset_reason = onset_reason
+        self.onset_until = onset_until
 
 
 class ExternalSyncError(MeridianError):

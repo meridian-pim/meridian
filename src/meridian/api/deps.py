@@ -13,10 +13,11 @@ from fastapi import Depends, Request
 
 from meridian.api.csrf import assert_csrf
 from meridian.api.session import SESSION_COOKIE, load_session
-from meridian.core.errors import AuthenticationError, NotFoundError
+from meridian.core.errors import AuthenticationError, NotFoundError, PermissionDeniedError
 from meridian.core.rate_limit import get_limiter
 from meridian.domain.app_settings.runtime import RuntimeSettings
 from meridian.domain.app_settings.service import AppSettingsService
+from meridian.domain.audit.service import AuditService
 from meridian.domain.resources.schemas import WriteMeta
 from meridian.domain.resources.service import ResourceService, run_after_commit_hooks
 from meridian.domain.users.service import UserService
@@ -89,6 +90,34 @@ async def current_user(
     return user
 
 
+async def require_admin(
+    request: Request,
+    session: Annotated[Session, Depends(get_session)],
+    user: Annotated[User, Depends(current_user)],
+) -> User:
+    """要求当前用户为管理员。
+
+    叠在 ``current_user`` 上，因此 CSRF 与会话限流仍然生效。
+    未登录 → ``AuthenticationError``（401）；已登录但非管理员 →
+    ``PermissionDeniedError``（403），避免前端把 403 当成掉登录。
+    """
+    if user.is_admin:
+        return user
+    await AuditService().record(
+        session,
+        action="admin.denied",
+        actor_type="user",
+        user_id=user.id,
+        source="rest",
+        ip=client_ip(request),
+        user_agent=request.headers.get("user-agent"),
+        detail={"path": request.url.path},
+    )
+    # get_session 在领域异常时 rollback；拒绝审计必须落库，所以先 commit。
+    await session.commit()
+    raise PermissionDeniedError("需要管理员权限")
+
+
 def rest_write_meta(request: Request, user: User, *, source: str = "rest") -> WriteMeta:
     agent = request.headers.get("user-agent")
     return WriteMeta(
@@ -107,3 +136,4 @@ def resource_service(request: Request) -> ResourceService:
 
 ApiSession = Annotated[Session, Depends(get_session)]
 ApiUser = Annotated[User, Depends(current_user)]
+ApiAdmin = Annotated[User, Depends(require_admin)]

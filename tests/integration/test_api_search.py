@@ -194,3 +194,19 @@ def test_search_phone_suffix(api_client: TestClient, api_account: tuple[str, str
     hit = contacts[0]
     _hit_keys(hit)
     assert hit["kind"] == "contact"
+
+
+def test_search_syntax_hash_tag(api_client: TestClient, api_account: tuple[str, str]) -> None:
+    headers = login(api_client, api_account)
+    _import(
+        api_client,
+        headers,
+        collection_id=_calendar_id(api_client),
+        filename="exam.ics",
+        payload=EXAM_ICS,
+        content_type="text/calendar",
+    )
+    found = api_client.get("/api/v1/search", params={"q": "#exam"})
+    assert found.status_code == 200, found.text
+    events = found.json()["events"]
+    assert any(hit["summary"] == "考试" for hit in events)

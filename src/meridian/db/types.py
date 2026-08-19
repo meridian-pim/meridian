@@ -101,3 +101,9 @@ class JobTrigger(StrEnum):
     HOOK = "hook"
     RETRY = "retry"
     STARTUP = "startup"
+
+
+class SyncRunOutcome(StrEnum):
+    SUCCESS = "success"
+    FAILURE = "failure"
+    INCOMPLETE = "incomplete"

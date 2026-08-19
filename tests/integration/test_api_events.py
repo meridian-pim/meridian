@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from urllib.parse import quote
 
 import pytest
@@ -197,3 +198,238 @@ def test_copy_event_to_another_calendar(
     assert copied_detail.json()["uid"] == clone["uid"]
     assert copied_detail.json()["summary"] == "Original to copy"
     assert copied_detail.json()["collection_id"] == dest_id
+
+
+def _import_ics(
+    client: TestClient,
+    headers: dict[str, str],
+    calendar_id: int,
+    payload: bytes,
+    filename: str,
+) -> None:
+    imported = client.post(
+        "/api/v1/import",
+        data={"collection_id": str(calendar_id), "on_conflict": "overwrite"},
+        files={"file": (filename, payload, "text/calendar")},
+        headers=headers,
+    )
+    assert imported.status_code == 200, imported.text
+    body = imported.json()
+    assert body["failed"] == 0
+    assert body["created"] + body["overwritten"] >= 1
+
+
+def test_reminder_create_patch_and_clear(
+    api_client: TestClient, api_account: tuple[str, str]
+) -> None:
+    headers = login(api_client, api_account)
+    calendar_id = _calendar_id(api_client)
+    created = api_client.post(
+        "/api/v1/events",
+        json={
+            "calendar_id": calendar_id,
+            "summary": "Remind me",
+            "dtstart": "2026-09-07T09:00:00+08:00",
+            "dtend": "2026-09-07T10:00:00+08:00",
+            "time_type": "zoned",
+            "tzid": "Asia/Shanghai",
+            "location": "Library",
+            "reminder_minutes": 15,
+        },
+        headers=headers,
+    )
+    assert created.status_code == 201, created.text
+    resource_id = created.json()["id"]
+    detail = api_client.get(f"/api/v1/events/{resource_id}")
+    assert detail.status_code == 200, detail.text
+    body = detail.json()
+    assert body["alarm_complexity"] == "simple"
+    assert body["reminder_minutes"] == 15
+    assert "BEGIN:VALARM" in body["raw_data"]
+    assert "ACTION:DISPLAY" in body["raw_data"]
+
+    listed = api_client.get("/api/v1/events", params=_WINDOW)
+    match = next(item for item in listed.json()["items"] if item["id"] == resource_id)
+    assert match["location"] == "Library"
+    assert match["time_type"] == "zoned"
+    assert match["is_all_day"] is False
+    assert match["tzid"] == "Asia/Shanghai"
+    assert match["is_recurring"] is False
+    assert match["has_alarms"] is True
+    assert match["due"] is None
+    assert match["priority"] is None
+    assert match["percent_complete"] is None
+    assert match["collection_name"]
+    assert "collection_color" in match
+
+    patched = api_client.patch(
+        f"/api/v1/events/{resource_id}",
+        json={"reminder_minutes": 60},
+        headers=headers,
+    )
+    assert patched.status_code == 200, patched.text
+    after = api_client.get(f"/api/v1/events/{resource_id}").json()
+    assert after["reminder_minutes"] == 60
+    assert after["alarm_complexity"] == "simple"
+
+    cleared = api_client.patch(
+        f"/api/v1/events/{resource_id}",
+        json={"reminder_minutes": None},
+        headers=headers,
+    )
+    assert cleared.status_code == 200, cleared.text
+    gone = api_client.get(f"/api/v1/events/{resource_id}").json()
+    assert gone["alarm_complexity"] == "none"
+    assert gone["reminder_minutes"] is None
+    assert "BEGIN:VALARM" not in gone["raw_data"]
+
+
+def test_complex_alarm_rejected_and_survives_unrelated_patch(
+    api_client: TestClient,
+    api_account: tuple[str, str],
+    ics_fixture: Callable[[str], bytes],
+) -> None:
+    headers = login(api_client, api_account)
+    calendar_id = _calendar_id(api_client)
+    _import_ics(
+        api_client,
+        headers,
+        calendar_id,
+        ics_fixture("korganizer-alarm.ics"),
+        "korganizer-alarm.ics",
+    )
+    uid_path = quote("uid:korganizer-alarm@meridian.test", safe="")
+    detail = api_client.get(f"/api/v1/events/{uid_path}")
+    assert detail.status_code == 200, detail.text
+    body = detail.json()
+    resource_id = body["id"]
+    assert body["alarm_complexity"] == "complex"
+    assert body["reminder_minutes"] is None
+    original_alarm = body["raw_data"]
+    assert "BEGIN:VALARM" in original_alarm
+    assert "REPEAT:2" in original_alarm
+    assert "X-KDE-KCALCORE-ENABLED" in original_alarm
+
+    rejected = api_client.patch(
+        f"/api/v1/events/{resource_id}",
+        json={"reminder_minutes": 10},
+        headers=headers,
+    )
+    assert rejected.status_code == 400, rejected.text
+    error = rejected.json()["error"]
+    assert error["code"] == "invalid_payload"
+    assert "复杂闹钟" in error["message"]
+
+    rejected_clear = api_client.patch(
+        f"/api/v1/events/{resource_id}",
+        json={"reminder_minutes": None},
+        headers=headers,
+    )
+    assert rejected_clear.status_code == 400, rejected_clear.text
+    assert "复杂闹钟" in rejected_clear.json()["error"]["message"]
+
+    renamed = api_client.patch(
+        f"/api/v1/events/{resource_id}",
+        json={"summary": "still complex"},
+        headers=headers,
+    )
+    assert renamed.status_code == 200, renamed.text
+    after = api_client.get(f"/api/v1/events/{resource_id}").json()
+    assert after["summary"] == "still complex"
+    assert after["alarm_complexity"] == "complex"
+    assert "BEGIN:VALARM" in after["raw_data"]
+    assert "REPEAT:2" in after["raw_data"]
+    assert "DURATION:PT15M" in after["raw_data"]
+    assert "X-KDE-KCALCORE-ENABLED:TRUE" in after["raw_data"]
+
+
+def test_apple_simple_alarm_via_import(
+    api_client: TestClient,
+    api_account: tuple[str, str],
+    ics_fixture: Callable[[str], bytes],
+) -> None:
+    headers = login(api_client, api_account)
+    calendar_id = _calendar_id(api_client)
+    _import_ics(
+        api_client,
+        headers,
+        calendar_id,
+        ics_fixture("apple-event-rrule-alarm.ics"),
+        "apple-event-rrule-alarm.ics",
+    )
+    uid_path = quote("uid:apple-event-rrule-alarm@meridian.test", safe="")
+    detail = api_client.get(f"/api/v1/events/{uid_path}")
+    assert detail.status_code == 200, detail.text
+    body = detail.json()
+    assert body["alarm_complexity"] == "simple"
+    assert body["reminder_minutes"] == 60
+    assert "X-APPLE-TRAVEL-ADVISORY-BEHAVIOR" in body["raw_data"]
+
+
+def test_patch_moves_event_across_calendars(
+    api_client: TestClient, api_account: tuple[str, str]
+) -> None:
+    headers = login(api_client, api_account)
+    calendar_id = _calendar_id(api_client)
+    created = api_client.post(
+        "/api/v1/events",
+        json={
+            "calendar_id": calendar_id,
+            "summary": "Drag me",
+            "dtstart": "2026-09-07T09:00:00+08:00",
+            "dtend": "2026-09-07T10:00:00+08:00",
+            "time_type": "zoned",
+            "tzid": "Asia/Shanghai",
+        },
+        headers=headers,
+    )
+    assert created.status_code == 201, created.text
+    source = created.json()
+    resource_id = source["id"]
+    uid = source["uid"]
+    source_etag = source["etag"]
+
+    dest = api_client.post(
+        "/api/v1/calendars",
+        json={"name": "Move dest", "color": "#112233"},
+        headers=headers,
+    )
+    assert dest.status_code == 201, dest.text
+    dest_id = dest.json()["id"]
+    dest_name = dest.json()["name"]
+    source_seq = next(
+        item["sync_seq"]
+        for item in api_client.get("/api/v1/calendars").json()["items"]
+        if item["id"] == calendar_id
+    )
+    dest_seq = dest.json()["sync_seq"]
+
+    moved = api_client.patch(
+        f"/api/v1/events/{resource_id}",
+        json={"calendar_id": dest_id},
+        headers=headers,
+    )
+    assert moved.status_code == 200, moved.text
+    body = moved.json()
+    assert body["id"] == resource_id
+    assert body["uid"] == uid
+    assert body["collection_id"] == dest_id
+    assert body["etag"] == source_etag
+
+    detail = api_client.get(f"/api/v1/events/{resource_id}")
+    assert detail.status_code == 200, detail.text
+    assert detail.json()["collection_id"] == dest_id
+    assert detail.json()["uid"] == uid
+    assert detail.json()["summary"] == "Drag me"
+
+    source_list = api_client.get("/api/v1/events", params={**_WINDOW, "calendars": calendar_id})
+    assert all(item["id"] != resource_id for item in source_list.json()["items"])
+    dest_list = api_client.get("/api/v1/events", params={**_WINDOW, "calendars": dest_id})
+    match = next(item for item in dest_list.json()["items"] if item["id"] == resource_id)
+    assert match["collection_id"] == dest_id
+    assert match["collection_name"] == dest_name
+    assert match["collection_color"] == "#112233"
+
+    calendars = {item["id"]: item for item in api_client.get("/api/v1/calendars").json()["items"]}
+    assert calendars[calendar_id]["sync_seq"] > source_seq
+    assert calendars[dest_id]["sync_seq"] > dest_seq

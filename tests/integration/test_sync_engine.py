@@ -9,10 +9,11 @@ from contextlib import asynccontextmanager
 import httpx
 import pytest
 import respx
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from meridian.core.config import Settings
-from meridian.db.models.external import ExternalSource
+from meridian.db.models.external import ExternalSource, ExternalSyncRun
 from meridian.db.session import create_engine, create_session_factory, session_scope
 from meridian.db.types import ActorType, ChangeSource, SourceType
 from meridian.domain.app_settings.runtime import RuntimeSettings
@@ -257,6 +258,8 @@ async def test_sync_collection_writes_resource_and_history(
         assert result.error is None
         assert result.more_pending is False
         assert result.resources_written == 1
+        assert result.created_count == 1
+        assert result.updated_count == 0
         assert result.skipped_malformed == 0
 
         async with session_scope(factory) as session:
@@ -284,6 +287,19 @@ async def test_sync_collection_writes_resource_and_history(
             assert len(versions) == 1
             assert versions[0].actor_type == ActorType.EXTERNAL
             assert versions[0].source == ChangeSource.SYNC
+            runs = list(
+                (
+                    await session.scalars(
+                        select(ExternalSyncRun).where(ExternalSyncRun.source_id == source_id)
+                    )
+                ).all()
+            )
+            assert len(runs) == 1
+            assert runs[0].outcome == "success"
+            assert runs[0].created_count == 1
+            assert runs[0].updated_count == 0
+            assert runs[0].deleted_count == 0
+            assert runs[0].error is None
 
 
 async def test_valid_sync_token_retries_with_empty_token(

@@ -3,7 +3,10 @@
 事务边界：调用方持有 session；本服务只 flush，不 commit。
 副作用：抬高 ``dav_collections.min_valid_seq``、物理删除超期 tombstone
 （``resource_versions`` 有 ON DELETE CASCADE）、按 ``version_retention_count``
-丢掉更旧的历史版本。不写 collection_changes。
+丢掉更旧的历史版本、按 ``dav.debug_log_retention_days`` 删除 DAV 调试日志、
+按 ``dav.client_stats_retention_days`` 删除 DAV 客户端访问聚合、
+按 ``sync.run_history_retention_days`` 删除外部同步运行历史。
+不写 collection_changes。
 purge 末尾写一条 ``jobs.cleanup`` 审计（在删旧审计之后，以免同趟被清掉）。
 """
 
@@ -22,6 +25,8 @@ from meridian.db.models.resource import DavResource
 from meridian.db.models.sync import CollectionChange
 from meridian.db.models.version import ResourceVersion
 from meridian.db.types import ActorType
+from meridian.domain.dav_clients.service import DavClientStatsService
+from meridian.domain.dav_debug.service import DavRequestLogService
 
 
 @dataclass(frozen=True)
@@ -31,6 +36,9 @@ class CleanupStats:
     tombstones_deleted: int
     versions_trimmed: int
     audit_deleted: int
+    dav_debug_log_deleted: int
+    client_stats_deleted: int
+    sync_run_history_deleted: int
 
 
 class CleanupService:
@@ -46,11 +54,16 @@ class CleanupService:
         tombstone_days: int,
         audit_log_days: int,
         version_retention_count: int = 0,
+        dav_debug_log_days: int = 7,
+        client_stats_days: int = 90,
+        sync_run_history_days: int = 90,
     ) -> CleanupStats:
-        """按截止时刻清理过期同步日志、tombstone、审计日志与可选历史版本。
+        """按截止时刻清理过期同步日志、tombstone、审计日志、DAV 调试日志、
+        DAV 客户端访问聚合、外部同步运行历史与可选历史版本。
 
-        ``journal_days`` / ``tombstone_days`` / ``audit_log_days`` 为 0 时截止点就是 ``now``，
-        只会删 ``changed_at`` / ``deleted_at`` / ``created_at`` **早于** ``now`` 的行。
+        ``journal_days`` / ``tombstone_days`` / ``audit_log_days`` /
+        ``dav_debug_log_days`` / ``client_stats_days`` / ``sync_run_history_days``
+        为 0 时截止点就是 ``now``，只会删时间戳 **早于** ``now`` 的行。
         """
         instant = now if now is not None else self._clock.now()
         journal_cutoff = instant - timedelta(days=journal_days)
@@ -63,6 +76,17 @@ class CleanupService:
             versions_trimmed = await self._trim_versions(session, version_retention_count)
         audit_cutoff = instant - timedelta(days=audit_log_days)
         audit_deleted = await self._purge_audit_logs(session, audit_cutoff)
+        dav_debug_log_deleted = await DavRequestLogService(self._clock).purge_beyond_days(
+            session, days=dav_debug_log_days, now=instant
+        )
+        client_stats_deleted = await DavClientStatsService(self._clock).purge_beyond_days(
+            session, days=client_stats_days, now=instant
+        )
+        from meridian.domain.external_sources.runs import ExternalSyncRunService
+
+        sync_run_history_deleted = await ExternalSyncRunService(self._clock).purge_beyond_days(
+            session, days=sync_run_history_days, now=instant
+        )
 
         session.add(
             AuditLog(
@@ -77,6 +101,9 @@ class CleanupService:
                     "tombstones_deleted": int(tombstones_deleted),
                     "versions_trimmed": int(versions_trimmed),
                     "audit_deleted": int(audit_deleted),
+                    "dav_debug_log_deleted": int(dav_debug_log_deleted),
+                    "client_stats_deleted": int(client_stats_deleted),
+                    "sync_run_history_deleted": int(sync_run_history_deleted),
                 },
                 created_at=instant,
             )
@@ -88,6 +115,9 @@ class CleanupService:
             tombstones_deleted=tombstones_deleted,
             versions_trimmed=versions_trimmed,
             audit_deleted=audit_deleted,
+            dav_debug_log_deleted=dav_debug_log_deleted,
+            client_stats_deleted=client_stats_deleted,
+            sync_run_history_deleted=sync_run_history_deleted,
         )
 
     async def _purge_journal(self, session: AsyncSession, cutoff: datetime) -> tuple[int, int]:

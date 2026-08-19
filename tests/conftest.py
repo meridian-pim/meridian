@@ -19,6 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from meridian.core.clock import FrozenClock
 from meridian.core.config import Settings, get_settings
+from meridian.dav.client_stats import reset_client_stats
 from meridian.db.migrate import upgrade_head
 from meridian.db.session import create_engine, create_session_factory
 from meridian.domain.app_settings.runtime import RuntimeSettings
@@ -35,9 +36,11 @@ TEST_USER_TZID = "Asia/Shanghai"
 def _reset_app_settings_cache() -> Iterator[None]:
     invalidate_snapshot_cache()
     reset_boot_restart_values()
+    reset_client_stats()
     yield
     invalidate_snapshot_cache()
     reset_boot_restart_values()
+    reset_client_stats()
 
 
 @pytest.fixture

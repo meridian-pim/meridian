@@ -8,10 +8,13 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass
+from datetime import datetime
 
 import httpx
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from meridian.core.clock import get_clock
 from meridian.core.errors import (
     ConflictError,
     InvalidPayloadError,
@@ -24,9 +27,10 @@ from meridian.core.ids import is_valid_href, new_href
 from meridian.core.logging import get_logger
 from meridian.dav.webdav.xml import NS_DAV
 from meridian.db.session import session_scope
-from meridian.db.types import ActorType, ChangeSource
+from meridian.db.types import ActorType, ChangeSource, SyncRunOutcome
 from meridian.domain.app_settings.runtime import RuntimeSettings
 from meridian.domain.external_sources.repository import ExternalSourceRepository
+from meridian.domain.external_sources.runs import ExternalSyncRunService
 from meridian.domain.external_sources.schemas import RemoteCollectionHint
 from meridian.domain.external_sources.service import ExternalSourceService
 from meridian.domain.resources.repository import ResourceRepository
@@ -69,6 +73,8 @@ class SyncRunResult:
     bytes_fetched: int
     skipped_malformed: int
     error: str | None
+    created_count: int = 0
+    updated_count: int = 0
 
 
 @dataclass(frozen=True, slots=True)
@@ -100,6 +106,8 @@ class _LocalSnap:
 @dataclass
 class _RunState:
     written: int = 0
+    created: int = 0
+    updated: int = 0
     deleted: int = 0
     bytes_fetched: int = 0
     skipped_malformed: int = 0
@@ -130,6 +138,7 @@ class SyncEngine:
         self._app_secret = app_secret
         self._sources = ExternalSourceService()
         self._source_rows = ExternalSourceRepository()
+        self._runs = ExternalSyncRunService()
         self._repo = ResourceRepository()
 
     async def sync_source(self, source_id: int) -> SyncRunResult:
@@ -143,6 +152,7 @@ class SyncEngine:
         if isinstance(loaded, SyncRunResult):
             return loaded
         snap = loaded
+        started_at = get_clock().now()
         state = _RunState()
         timeout = float(self._runtime.sync.request_timeout_seconds)
         try:
@@ -177,10 +187,13 @@ class SyncEngine:
 
         if state.error is not None:
             await self._record_failure(snap.id, state.error)
+            await self._record_run(snap.id, state, started_at)
             return self._finish(snap.id, state)
         if state.more_pending:
+            await self._record_run(snap.id, state, started_at)
             return self._finish(snap.id, state)
         await self._record_success(snap.id)
+        await self._record_run(snap.id, state, started_at)
         return self._finish(snap.id, state)
 
     def _finish(self, source_id: int, state: _RunState) -> SyncRunResult:
@@ -199,6 +212,8 @@ class SyncEngine:
             bytes_fetched=state.bytes_fetched,
             skipped_malformed=state.skipped_malformed,
             error=state.error,
+            created_count=state.created,
+            updated_count=state.updated,
         )
 
     async def _load_source(self, source_id: int) -> _SourceSnap | SyncRunResult:
@@ -538,7 +553,7 @@ class SyncEngine:
                         session, local_collection_id, item.remote_href
                     )
                     try:
-                        await resources.put(
+                        result = await resources.put(
                             session,
                             collection_id=local_collection_id,
                             href=local_href,
@@ -552,6 +567,10 @@ class SyncEngine:
                         state.skipped_malformed += 1
                         log.warning("meridian.sync.malformed", href=item.remote_href)
                         continue
+                    if result.created:
+                        state.created += 1
+                    elif not result.idempotent:
+                        state.updated += 1
                     state.written += 1
 
     async def _fetch_bodies(
@@ -673,6 +692,28 @@ class SyncEngine:
                     runtime=self._runtime,
                 )
         except NotFoundError:
+            return
+
+    async def _record_run(self, source_id: int, state: _RunState, started_at: datetime) -> None:
+        if state.error is not None:
+            outcome = SyncRunOutcome.FAILURE
+        elif state.more_pending:
+            outcome = SyncRunOutcome.INCOMPLETE
+        else:
+            outcome = SyncRunOutcome.SUCCESS
+        try:
+            async with session_scope(self._factory) as session:
+                await self._runs.record(
+                    session,
+                    source_id=source_id,
+                    started_at=started_at,
+                    outcome=outcome,
+                    created_count=state.created,
+                    updated_count=state.updated,
+                    deleted_count=state.deleted,
+                    error=state.error,
+                )
+        except (NotFoundError, IntegrityError):
             return
 
     def _resource_slots(self, state: _RunState) -> int:

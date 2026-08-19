@@ -10,6 +10,7 @@ from __future__ import annotations
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 
+from sqlalchemy import update as sql_update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from meridian.core.clock import Clock, get_clock
@@ -25,6 +26,8 @@ from meridian.core.errors import (
 )
 from meridian.core.hashing import content_hash, etag_for, parse_etag_list
 from meridian.core.ids import is_valid_href
+from meridian.db.models.calendar_index import CalendarIndex, CalendarOccurrence
+from meridian.db.models.contact_index import ContactIndex
 from meridian.db.models.resource import DavResource
 from meridian.db.models.user import User
 from meridian.db.session import AFTER_COMMIT_KEY
@@ -163,6 +166,21 @@ class ResourceService:
             self._user_cache[user_id] = await session.get(User, user_id)
         user = self._user_cache[user_id]
         return user.default_tzid if user else self._runtime.users.default_tzid
+
+    async def get(
+        self,
+        session: AsyncSession,
+        resource_id: int,
+        *,
+        include_deleted: bool = True,
+    ) -> DavResource:
+        """按 id 读取资源，不校验所有者。集合已删仍返回。默认含墓碑。只查询。"""
+        resource = await self._repo.get(session, resource_id)
+        if resource is None:
+            raise NotFoundError("资源不存在", resource_id=resource_id)
+        if not include_deleted and resource.deleted_at is not None:
+            raise NotFoundError("资源不存在", resource_id=resource_id)
+        return resource
 
     async def get_owned(
         self,
@@ -395,6 +413,123 @@ class ResourceService:
             etag=resource.etag,
             sync_seq=seq,
             created=created,
+            idempotent=False,
+            uid=resource.uid,
+            component_type=resource.component_type,
+        )
+
+    async def move(
+        self,
+        session: AsyncSession,
+        *,
+        resource_id: int,
+        dest_collection_id: int,
+        meta: WriteMeta | None = None,
+    ) -> PutResult:
+        """把资源移到另一集合。UID、href、ETag 与 raw_data 不变。
+
+        事务边界：调用方持有 session；只 flush，不 commit。
+        副作用：更新 dav_resources.collection_id 与投影 collection_id；
+        源集合 collection_changes=delete、目标集合 =create；追加 history UPDATE。
+        同集合为幂等短路，不写 journal / history。
+        """
+        meta = meta or WriteMeta()
+        resource = await self._repo.get_for_update(session, resource_id)
+        if resource is None or resource.deleted_at is not None:
+            raise NotFoundError("资源不存在", resource_id=resource_id)
+        _check_match(resource.etag, meta.if_match)
+        source_id = resource.collection_id
+        if dest_collection_id == source_id:
+            return PutResult(
+                resource_id=resource.id,
+                href=resource.href,
+                etag=resource.etag,
+                sync_seq=None,
+                created=False,
+                idempotent=True,
+                uid=resource.uid,
+                component_type=resource.component_type,
+            )
+        for collection_id in sorted({source_id, dest_collection_id}):
+            await self._snap_collection(session, collection_id)
+        source = self._collection_snaps[source_id]
+        dest = self._collection_snaps[dest_collection_id]
+        if dest.user_id != source.user_id:
+            raise NotFoundError("集合不存在", collection_id=dest_collection_id)
+        self._assert_write_allowed(source, meta)
+        self._assert_write_allowed(dest, meta)
+        if dest.type != source.type:
+            raise InvalidPayloadError("不能移动到不同类型的集合", collection_id=dest.id)
+        if resource.component_type not in dest.supported_components:
+            raise UnsupportedComponentError(
+                "组件类型不受此集合支持",
+                component_type=resource.component_type,
+                collection_type=dest.type,
+            )
+        href_clash = await self._repo.get_by_href(session, dest.id, resource.href)
+        if href_clash is not None:
+            raise ConflictError("目标集合已存在相同 href", href=resource.href)
+        if resource.uid:
+            twin = await self._repo.get_live_by_uid(session, dest.id, resource.uid)
+            if twin is not None:
+                raise ConflictError("集合内 UID 已存在", uid=resource.uid)
+
+        now = self._clock.now()
+        resource.collection_id = dest.id
+        resource.updated_at = now
+        await session.flush()
+        await session.execute(
+            sql_update(CalendarIndex)
+            .where(CalendarIndex.resource_id == resource.id)
+            .values(collection_id=dest.id)
+        )
+        await session.execute(
+            sql_update(CalendarOccurrence)
+            .where(CalendarOccurrence.resource_id == resource.id)
+            .values(collection_id=dest.id)
+        )
+        await session.execute(
+            sql_update(ContactIndex)
+            .where(ContactIndex.resource_id == resource.id)
+            .values(collection_id=dest.id)
+        )
+        if not self._is_system_generated(dest, meta):
+            await self.history.append(
+                session,
+                resource_id=resource.id,
+                raw_data=resource.raw_data,
+                etag=resource.etag,
+                content_hash=resource.content_hash,
+                change_type=VersionChangeType.UPDATE,
+                actor_type=meta.actor_type,
+                actor_id=meta.actor_id,
+                source=meta.source,
+                client_info=meta.client_info,
+            )
+        await self.sync.append(
+            session,
+            collection_id=source.id,
+            resource_id=resource.id,
+            href=resource.href,
+            change_type=JournalChangeType.DELETE,
+            etag=resource.etag,
+        )
+        seq = await self.sync.append(
+            session,
+            collection_id=dest.id,
+            resource_id=resource.id,
+            href=resource.href,
+            change_type=JournalChangeType.CREATE,
+            etag=resource.etag,
+        )
+        await self._maybe_enqueue_highlights(session, dest, resource.id, meta)
+        self._queue_registered_hooks(session)
+        return PutResult(
+            resource_id=resource.id,
+            href=resource.href,
+            etag=resource.etag,
+            sync_seq=seq,
+            created=False,
             idempotent=False,
             uid=resource.uid,
             component_type=resource.component_type,

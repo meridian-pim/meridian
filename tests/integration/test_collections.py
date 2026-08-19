@@ -191,6 +191,82 @@ async def test_soft_delete_local_calendar_deletes_resources_and_journals(
     assert {row.resource_id for row in delete_rows} == set(resource_ids)
 
 
+async def test_restore_collection_round_trip_restores_children(
+    db_session: AsyncSession, runtime_settings: RuntimeSettings
+) -> None:
+    user_id, _calendar = await _user_and_calendar(db_session, runtime_settings)
+    extra = await CollectionService().create_with_slug(
+        db_session,
+        user_id=user_id,
+        collection_type=CollectionType.CALENDAR,
+        slug=f"work-{uuid.uuid4().hex[:8]}",
+        name="Work",
+        runtime=runtime_settings,
+    )
+    resources = ResourceService(runtime_settings)
+    created = await resources.put(
+        db_session,
+        collection_id=extra.id,
+        href=new_href(),
+        raw_data=_event(f"restore-{uuid.uuid4().hex}@meridian.test"),
+    )
+    await CollectionService().soft_delete(db_session, extra.id, runtime=runtime_settings)
+    await db_session.refresh(extra)
+    assert extra.deleted_at is not None
+    child = await db_session.get(DavResource, created.resource_id)
+    assert child is not None
+    assert child.deleted_at is not None
+
+    restored = await CollectionService().restore(db_session, extra.id, runtime=runtime_settings)
+    assert restored.deleted_at is None
+    child = await db_session.get(DavResource, created.resource_id)
+    assert child is not None
+    assert child.deleted_at is None
+    creates = list(
+        (
+            await db_session.scalars(
+                select(CollectionChange).where(
+                    CollectionChange.collection_id == extra.id,
+                    CollectionChange.change_type == JournalChangeType.CREATE,
+                )
+            )
+        ).all()
+    )
+    assert any(row.resource_id == created.resource_id for row in creates)
+
+
+async def test_restore_collection_slug_collision_is_conflict(
+    db_session: AsyncSession, runtime_settings: RuntimeSettings
+) -> None:
+    user_id, _calendar = await _user_and_calendar(db_session, runtime_settings)
+    slug = f"dup-{uuid.uuid4().hex[:8]}"
+    original = await CollectionService().create_with_slug(
+        db_session,
+        user_id=user_id,
+        collection_type=CollectionType.CALENDAR,
+        slug=slug,
+        name="Original",
+        runtime=runtime_settings,
+    )
+    await CollectionService().soft_delete(db_session, original.id, runtime=runtime_settings)
+    occupant = await CollectionService().create_with_slug(
+        db_session,
+        user_id=user_id,
+        collection_type=CollectionType.CALENDAR,
+        slug=slug,
+        name="Occupant",
+        runtime=runtime_settings,
+    )
+    with pytest.raises(ConflictError, match="slug") as caught:
+        await CollectionService().restore(db_session, original.id, runtime=runtime_settings)
+    assert caught.value.code == "conflict"
+    assert caught.value.detail.get("occupant_id") == occupant.id
+    await db_session.refresh(original)
+    assert original.deleted_at is not None
+    await db_session.refresh(occupant)
+    assert occupant.deleted_at is None
+
+
 async def test_soft_delete_readonly_collection_rejected(
     db_session: AsyncSession, runtime_settings: RuntimeSettings
 ) -> None:

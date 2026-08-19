@@ -14,6 +14,21 @@ from tests.conftest import ensure_database
 pytestmark = pytest.mark.integration
 
 
+async def _public_tables(sqlalchemy_url: str) -> set[str]:
+    from sqlalchemy import text
+    from sqlalchemy.ext.asyncio import create_async_engine
+
+    engine = create_async_engine(sqlalchemy_url)
+    try:
+        async with engine.connect() as connection:
+            rows = await connection.execute(
+                text("SELECT tablename FROM pg_tables WHERE schemaname = 'public'")
+            )
+            return {str(row[0]) for row in rows}
+    finally:
+        await engine.dispose()
+
+
 @pytest.mark.slow
 def test_alembic_upgrade_downgrade_upgrade(integration_settings: object) -> None:
     import asyncio
@@ -26,8 +41,14 @@ def test_alembic_upgrade_downgrade_upgrade(integration_settings: object) -> None
     get_settings.cache_clear()
     try:
         upgrade_head()
+        assert "dav_request_log" in asyncio.run(_public_tables(migrate_url))
+        assert "external_sync_runs" in asyncio.run(_public_tables(migrate_url))
         downgrade_base()
+        assert "dav_request_log" not in asyncio.run(_public_tables(migrate_url))
+        assert "external_sync_runs" not in asyncio.run(_public_tables(migrate_url))
         upgrade_head()
+        assert "dav_request_log" in asyncio.run(_public_tables(migrate_url))
+        assert "external_sync_runs" in asyncio.run(_public_tables(migrate_url))
     finally:
         os.environ["DATABASE_URL"] = previous
         get_settings.cache_clear()

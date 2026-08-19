@@ -78,6 +78,70 @@ class ParsedContact:
     x_prop_names: tuple[str, ...] = ()
 
 
+# 已映射到联系人结构化字段的属性，不进「其它信息」。
+# ``X-MERIDIAN-CUSTOM-*`` 走 custom_fields，也不列入。
+_STRUCTURED_PROP_NAMES = frozenset(
+    {
+        "VERSION",
+        "UID",
+        "FN",
+        "N",
+        "NICKNAME",
+        "ORG",
+        "TITLE",
+        "NOTE",
+        "EMAIL",
+        "TEL",
+        "ADR",
+        "BDAY",
+        "ANNIVERSARY",
+        "PHOTO",
+        "CATEGORIES",
+        "PRODID",
+        "REV",
+        "X-ANNIVERSARY",
+        "X-ABDATE",
+        "X-ABUID",
+    }
+)
+_CUSTOM_PROP_PREFIX = "X-MERIDIAN-CUSTOM-"
+
+
+@dataclass(frozen=True, slots=True)
+class UnstructuredProperty:
+    name: str
+    value: str
+    params: dict[str, str]
+    group: str | None = None
+
+
+def unstructured_properties(parsed: ParsedContact) -> list[UnstructuredProperty]:
+    """未进入结构化字段的 vCard 属性（含 Apple ``X-ABLABEL``、未知 ``X-*``）。
+
+    前端没有 vCard 解析器，按 ``name: value`` 渲染即可。``name`` 在有 group
+    时带 ``item1.X-ABLABEL`` 前缀，与客户端原文一致。
+    """
+    items: list[UnstructuredProperty] = []
+    for prop in parsed.card.props:
+        if prop.name in _STRUCTURED_PROP_NAMES:
+            continue
+        if prop.name.startswith(_CUSTOM_PROP_PREFIX):
+            continue
+        params: dict[str, str] = {}
+        for key, value in prop.params:
+            params[key] = value
+        label = f"{prop.group}.{prop.name}" if prop.group else prop.name
+        items.append(
+            UnstructuredProperty(
+                name=label,
+                value=unescape(prop.value),
+                params=params,
+                group=prop.group,
+            )
+        )
+    return items
+
+
 def parse(raw: str | bytes) -> ParsedContact:
     card = parse_card(as_bytes(raw))
     uid = card.text("UID")

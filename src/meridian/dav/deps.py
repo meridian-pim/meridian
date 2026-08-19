@@ -68,7 +68,9 @@ async def current_user(
     bind_dav_view(request)
     runtime = await current_runtime(session)
     request.state.runtime = runtime
-    return await authenticate_request(request, session, runtime)
+    user = await authenticate_request(request, session, runtime)
+    request.state.dav_user_id = user.id
+    return user
 
 
 def assert_same_user(path_user: str, user: User) -> None:

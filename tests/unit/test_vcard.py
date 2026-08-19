@@ -10,7 +10,12 @@ from meridian.core.errors import InvalidPayloadError
 from meridian.formats.vcard import select_props
 from meridian.formats.vcard.canonical import canonical_bytes
 from meridian.formats.vcard.merge import compat_project, merge
-from meridian.formats.vcard.parse import digits_only, parse, parse_partial_date
+from meridian.formats.vcard.parse import (
+    digits_only,
+    parse,
+    parse_partial_date,
+    unstructured_properties,
+)
 from meridian.formats.vcard.serialize import serialize
 from meridian.formats.vcard.structure import parse_card, parse_line
 from meridian.formats.vcard.version import to_version
@@ -302,6 +307,15 @@ def test_unknown_x_props_kept_until_select(vcf_fixture: Callable[[str], bytes]) 
     expected = {f"X-FOO-{index}" for index in range(1, 11)}
     assert expected <= set(parsed.x_prop_names)
     assert expected <= set(parsed.custom_fields)
+    names = {item.name: item.value for item in unstructured_properties(parsed)}
+    expected_values = {
+        f"X-FOO-{index}": value
+        for index, value in enumerate(
+            ["one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"],
+            start=1,
+        )
+    }
+    assert names == expected_values
     dropped = parse(select_props(raw, frozenset({"UID", "FN"})))
     remaining = {prop.name for prop in dropped.card.props}
     assert remaining.isdisjoint(expected)

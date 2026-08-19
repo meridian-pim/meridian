@@ -39,6 +39,8 @@ build-backend = "uv_build"
 [tool.uv.build-backend]
 module-name = "meridian"
 module-root = "src"
+# web/dist 在模块树内：uv_build 默认打进 wheel（构建时目录存在才会带上）。
+# Docker 不走 wheel，把前端阶段产物拷到 src/meridian/web/dist，与 editable 安装一致。
 
 [dependency-groups]
 dev = [

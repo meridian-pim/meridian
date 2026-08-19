@@ -3,14 +3,22 @@
 from __future__ import annotations
 
 from datetime import datetime, timedelta
-from typing import Any
 
 from fastapi import APIRouter, Query, Request, Response
 
 from meridian.api.deps import ApiSession, ApiUser, rest_write_meta
-from meridian.api.schemas import PageOut, TaskCreateIn, TaskPatchIn
-from meridian.api.v1.events import (
+from meridian.api.schemas.common import PageOut, ResourceWriteOut
+from meridian.api.schemas.events import CalendarWriteOut
+from meridian.api.schemas.tasks import (
+    PriorityBandIn,
+    TaskCreateIn,
+    TaskOccurrenceOut,
+    TaskOut,
+    TaskPatchIn,
+)
+from meridian.api.v1._serializers import (
     delete_write_response,
+    extract_patch_calendar_id,
     list_occurrence_page,
     optional_json_object,
     parse_optional_temporal,
@@ -21,7 +29,6 @@ from meridian.api.v1.events import (
     require_window,
     resolve_calendar_ids,
     scope_from,
-    today_window,
     write_result_body,
 )
 from meridian.api.v1.typed_resources import load_typed_resource
@@ -36,6 +43,12 @@ from meridian.domain.tasks.write import TaskWriteService
 router = APIRouter(prefix="/tasks", tags=["tasks"])
 
 _VIEWS = frozenset({"today", "upcoming", "all", "completed"})
+_UNDATED_VIEWS = frozenset({"all", "completed"})
+
+
+def today_window(tzid: str) -> tuple[datetime, datetime]:
+    start = get_clock().now_in(tzid).replace(hour=0, minute=0, second=0, microsecond=0)
+    return start, start + timedelta(days=1)
 
 
 def _task_window(
@@ -73,7 +86,11 @@ def _task_window(
     return window_start, window_end, exclude, extra_status
 
 
-@router.get("", summary="列出待办（展开实例）", response_model=PageOut)
+@router.get(
+    "",
+    summary="列出待办（展开实例）",
+    response_model=PageOut[TaskOccurrenceOut],
+)
 async def list_tasks(
     request: Request,
     session: ApiSession,
@@ -87,15 +104,24 @@ async def list_tasks(
     tags_not: list[str] | None = Query(default=None),
     q: str | None = Query(default=None),
     status: str | None = Query(default=None),
+    priority: list[PriorityBandIn] | None = Query(
+        default=None,
+        description=(
+            "按优先级档位过滤，可重复。取值 high / medium / low / none。"
+            "对应 iCalendar PRIORITY：high=1–4，medium=5，low=6–9；"
+            "none 匹配未写入（NULL）以及 0（RFC 5545 未定义）。"
+            "多值为 OR。省略本参数表示不过滤优先级。"
+        ),
+    ),
     limit: int | None = Query(default=None),
     cursor: str | None = Query(default=None),
-) -> PageOut:
+) -> PageOut[TaskOccurrenceOut]:
     window_start, window_end, exclude, view_status = _task_window(
         view, start, end, user.default_tzid
     )
     collection_ids = await resolve_calendar_ids(session, user, calendars, component="VTODO")
     if not collection_ids:
-        return PageOut(items=[], next_cursor=None)
+        return PageOut[TaskOccurrenceOut](items=[], next_cursor=None)
     runtime: RuntimeSettings = request.state.runtime
     occurrences = await TaskService(EventService(runtime)).list_occurrences(
         session,
@@ -103,11 +129,11 @@ async def list_tasks(
         window_start,
         window_end,
         default_tzid=user.default_tzid,
+        include_undated=view in _UNDATED_VIEWS,
     )
     status_filter = status if status is not None else view_status
     return await list_occurrence_page(
         session,
-        request,
         user,
         occurrences,
         tags_any=tags_any,
@@ -118,16 +144,18 @@ async def list_tasks(
         limit=limit,
         cursor=cursor,
         exclude_statuses=exclude,
+        priority=priority,
+        item_model=TaskOccurrenceOut,
     )
 
 
-@router.post("", summary="创建待办", status_code=201)
+@router.post("", summary="创建待办", status_code=201, response_model=ResourceWriteOut)
 async def create_task(
     body: TaskCreateIn,
     request: Request,
     session: ApiSession,
     user: ApiUser,
-) -> dict[str, Any]:
+) -> ResourceWriteOut:
     completed = parse_optional_temporal(body.completed)
     if completed is not None and not isinstance(completed, datetime):
         raise InvalidPayloadError("completed 必须是 datetime")
@@ -147,6 +175,7 @@ async def create_task(
         percent_complete=body.percent_complete,
         completed=completed,
         priority=body.priority,
+        reminder_minutes=body.reminder_minutes,
     )
     result = await TaskWriteService(runtime).create(
         session,
@@ -158,43 +187,65 @@ async def create_task(
     return put_result_body(result, body.calendar_id)
 
 
-@router.get("/{resource_id}", summary="待办详情（主组件）")
+@router.get("/{resource_id}", summary="待办详情（主组件）", response_model=TaskOut)
 async def get_task(
     resource_id: str,
     request: Request,
     session: ApiSession,
     user: ApiUser,
-) -> dict[str, Any]:
+) -> TaskOut:
     resource = await load_typed_resource(session, request, user, "task", resource_id)
-    return await parsed_resource_body(session, resource, user)
+    body = await parsed_resource_body(session, resource, user)
+    if isinstance(body, TaskOut):
+        return body
+    raise InvalidPayloadError("不是 VTODO", resource_id=resource_id)
 
 
-@router.patch("/{resource_id}", summary="更新待办")
+@router.patch("/{resource_id}", summary="更新待办", response_model=CalendarWriteOut)
 async def patch_task(
     resource_id: str,
     body: TaskPatchIn,
     request: Request,
     session: ApiSession,
     user: ApiUser,
-) -> dict[str, Any]:
+) -> CalendarWriteOut:
     resource = await load_typed_resource(session, request, user, "task", resource_id)
     data = body.model_dump(exclude_unset=True)
-    data.pop("scope", None)
-    data.pop("recurrence_id", None)
+    dest_id = extract_patch_calendar_id(data, scope=body.scope)
     runtime: RuntimeSettings = request.state.runtime
-    result = await TaskWriteService(runtime).update(
-        session,
-        user.id,
-        resource.id,
-        partial_from_dump(data),
-        rest_write_meta(request, user),
-        scope=body.scope,
-        recurrence_id=body.recurrence_id,
-    )
+    writer = TaskWriteService(runtime)
+    moving = dest_id is not None and dest_id != resource.collection_id
+    result = None
+    if data or not moving:
+        result = await writer.update(
+            session,
+            user.id,
+            resource.id,
+            partial_from_dump(data),
+            rest_write_meta(request, user),
+            scope=body.scope,
+            recurrence_id=body.recurrence_id,
+        )
+    if dest_id is not None and dest_id != resource.collection_id:
+        result = await writer.move(
+            session,
+            user.id,
+            resource.id,
+            dest_id,
+            rest_write_meta(request, user),
+        )
+        return write_result_body(result, dest_id)
+    if result is None:
+        raise InvalidPayloadError("没有可更新的字段")
     return write_result_body(result, resource.collection_id)
 
 
-@router.delete("/{resource_id}", summary="删除待办")
+@router.delete(
+    "/{resource_id}",
+    summary="删除待办",
+    response_model=ResourceWriteOut,
+    responses={204: {"description": "整条资源已进入回收站"}},
+)
 async def delete_task(
     resource_id: str,
     request: Request,
@@ -202,7 +253,7 @@ async def delete_task(
     user: ApiUser,
     scope: str | None = Query(default=None),
     recurrence_id: str | None = Query(default=None),
-) -> Response:
+) -> ResourceWriteOut | Response:
     resource = await load_typed_resource(session, request, user, "task", resource_id)
     extra = await optional_json_object(request)
     edit_scope, rid = scope_from(scope, recurrence_id, extra)
@@ -218,7 +269,11 @@ async def delete_task(
     return delete_write_response(result, resource.collection_id)
 
 
-@router.post("/{resource_id}/complete", summary="将待办标为完成")
+@router.post(
+    "/{resource_id}/complete",
+    summary="将待办标为完成",
+    response_model=CalendarWriteOut,
+)
 async def complete_task(
     resource_id: str,
     request: Request,
@@ -226,7 +281,7 @@ async def complete_task(
     user: ApiUser,
     scope: str | None = Query(default=None),
     recurrence_id: str | None = Query(default=None),
-) -> dict[str, Any]:
+) -> CalendarWriteOut:
     resource = await load_typed_resource(session, request, user, "task", resource_id)
     extra = await optional_json_object(request)
     edit_scope, rid = scope_from(scope, recurrence_id, extra)
