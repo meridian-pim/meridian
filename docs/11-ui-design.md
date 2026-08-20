@@ -1,7 +1,7 @@
 # 11 · Web UI 设计与实现规范
 
-本文是 `/app`、`/admin`、`/widget` 三段界面的**契约**。写新页面前先读这里，
-不要凭感觉定尺寸、颜色、动画时长和交互模式。
+本文是 `/app`、`/admin`、`/widget` 三段界面，以及公开页 `/login` `/setup` `/forbidden`
+的**契约**。写新页面前先读这里，不要凭感觉定尺寸、颜色、动画时长和交互模式。
 
 技术选型的取舍理由见 [ADR 0010](adr/0010-frontend-component-library.md)，本文只讲
 「怎么做」。产品需求见 [00-product.md](00-product.md) 第二十三至二十六节，
@@ -293,6 +293,18 @@ Phase 10 的事，本文只定约束（已写在 `docs/06-conventions.md`）：
 - `components/widget/**` **不允许 import** `/app` 的组件，
   也不允许 import `components/ui/` 里体积大的那些（Dialog / Command / Data Table）；
 - 字号比 `/app` 小一档，滚动条 4px（`main.css` 已有 `.widget-root` 规则）。
+
+### 5.5 公开页：`/login` `/setup` `/forbidden`
+
+没有应用外壳。居中一张 `max-w-md` 的 Card，背景 `bg-surface`，与登录页同一套短表单。
+
+- `/setup` **一页两段**（账号 + 实例：时区 / 周起始 / 对外 URL），不要多步进度条。
+- 时区默认 `Intl.DateTimeFormat().resolvedOptions().timeZone`，对外 URL 预填
+  `window.location.origin`。
+- 守卫：`GET /api/v1/setup` 若 `needs_setup`，除 `/setup` 外一律重定向到向导；
+  已经有用户再打开 `/setup` 则去 `/login`。探测失败不当成需要向导，避免把已有实例锁死。
+
+生产静态挂载必须给这三条精确路径返回 `index.html`（见 [04-url-namespace.md](04-url-namespace.md)）。
 
 ---
 
@@ -642,6 +654,8 @@ FullCalendar 的 `getDate()` 在翻页后返回的是**当前区间的起点**�
 - **事件**：默认显示 标题 + 时间 + 日历。地点、描述、重复、提醒、标签、状态
   折在「更多选项」后面。有值的分区默认展开。
 - **任务**：默认显示 标题 + 截止日期。其余折叠。
+- **首次向导**（`/setup`）：一页两段，不要拆成多步。账号（用户名 / 密码 / 显示名）+
+  实例（时区 / 周起始 / 对外 URL）。提交按钮一直可点。
 
 折叠区一旦展开，**在当前会话内记住**（存 Pinia，不持久化到 localStorage）。
 

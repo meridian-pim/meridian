@@ -1,41 +1,53 @@
 # 07 · 本地开发环境
 
-最短路径（配置、启动、测试）见仓库根目录 [`README.md`](../README.md)。本文补充端口、代理、DAV 客户端与常见问题。跑 CalDAV 协议不需要 Node；前端脚手架已在 `frontend/`，`make dev-web` 可选。
+最短路径（配置、启动、测试）见仓库根目录 [`README.md`](../README.md)。本文补充端口、代理、DAV 客户端与常见问题。
+
+**实例启动**走 Compose（`make start`，或生产 `docker compose up --build`）。
+**改代码**才用 `make dev`（uvicorn `--reload` + Vite）。两者不要混：`make dev` 不是新实例的一键安装。
+
+跑 CalDAV 协议不需要 Node；Web UI 已在 `frontend/`，生产由 FastAPI 挂载构建产物。
 
 ## 1. 前置要求
 
 | 工具 | 版本 | 说明 |
 |---|---|---|
 | uv | ≥ 0.12 | Python 依赖与虚拟环境管理，Python 解释器本身也由它安装 |
-| Node.js | ≥ 20 | 前端构建 |
-| Docker | 任意近期版本 | 本地 PostgreSQL、镜像构建 |
-| PostgreSQL | ≥ 15 | 本地可用 Docker 起，生产用服务器现有实例 |
+| Node.js | ≥ 20 | 前端构建与 `make dev` |
+| Docker | 任意近期版本 | 实例启动、本地 PostgreSQL、镜像构建 |
+| PostgreSQL | ≥ 15 | 本地可用 Compose 起，生产用服务器现有实例 |
 
 Python 3.13 不需要手动安装，`uv sync` 会按 `.python-version` 自动下载。
 
 ## 2. 首次配置
 
 ```bash
-# 1. Python 依赖（自动创建 .venv）
-uv sync
-
-# 2. 环境变量
 cp .env.example .env
-# 至少填写 DATABASE_URL 与 APP_SECRET
-#   openssl rand -hex 32   →  APP_SECRET
-
-# 3. 本地 PostgreSQL（若不想用宿主机已有实例）
-docker compose -f docker-compose.dev.yml up -d
-
-# 4. 建表
-uv run alembic upgrade head
-
-# 5. 创建第一个用户
-uv run meridian create-user --username loong --admin
-
-# 6. 前端依赖（Phase 8 之前可跳过）
-# cd frontend && npm install
+# 至少填写 APP_SECRET（openssl rand -hex 32）
+# DATABASE_URL 默认指向本机 5432；make start 会在容器内改成 postgres 主机名
 ```
+
+### 2.1 当实例用（推荐）
+
+```bash
+make start
+# docker compose -f docker-compose.yml -f docker-compose.dev.yml -f docker-compose.local.yml up --build
+```
+
+空库会在进程启动时 `alembic upgrade head`。打开 http://127.0.0.1:8000/ ，没有用户则进入 `/setup` 创建第一个管理员（默认日历 / 通讯录 / Highlights 一并创建）。不必先跑 `create-user`。`make seed` 仍是演示数据，不要当成新实例默认账号。
+
+生产（已有 PostgreSQL）：`.env` 填真实 `DATABASE_URL`，`docker compose up --build`（只用 `docker-compose.yml`）。
+
+### 2.2 改代码用
+
+```bash
+uv sync
+cd frontend && npm install   # 或 make install
+make db-up
+make migrate                 # 空库上，后端启动预检也会建表
+make dev                     # 后端 8000 热重载 + 前端 5173
+```
+
+无浏览器时仍可用 CLI：`uv run meridian create-user --username loong --admin`。日历客户端另需 `uv run meridian create-dav-password --username loong`。
 
 ## 3. 日常命令
 
@@ -44,6 +56,7 @@ uv run meridian create-user --username loong --admin
 ```bash
 make help          # 列出全部目标
 
+make start         # Compose：本地库 + 应用（实例启动）
 make install       # uv sync + npm install
 make dev           # 后端 (8000, reload) + 前端 dev server (5173) 并行
 make dev-api       # 只起后端
@@ -73,7 +86,7 @@ make docker        # 构建生产镜像
 
 ```text
 后端  http://localhost:8000
-前端  http://localhost:5173   （Vite dev server）
+前端  http://localhost:5173   （Vite dev server，仅 make dev）
 ```
 
 Vite 配置把以下前缀代理到后端，因此开发时前端可以直接用同源路径：
@@ -84,7 +97,7 @@ Vite 配置把以下前缀代理到后端，因此开发时前端可以直接用
 /mcp  →  localhost:8000
 ```
 
-`make build-web` 会把产物写到 `src/meridian/web/dist`。生产由 FastAPI 挂载：`/` 302 到 `/app/`，`/app` `/admin` `/widget` 做 SPA fallback（`index.html` `Cache-Control: no-cache`），哈希资源在 `/assets` 上长期不可变缓存。开发期 `dist/` 不存在，后端跳过挂载，仍用 Vite（5173）。
+`make build-web` 会把产物写到 `src/meridian/web/dist`。生产由 FastAPI 挂载：`/` 302 到 `/app/`，`/app` `/admin` `/widget` 做前缀 SPA fallback（`index.html` `Cache-Control: no-cache`），`/login` `/setup` `/forbidden` 是精确路径的 `index.html`，哈希资源在 `/assets` 上长期不可变缓存。开发期 `dist/` 不存在，后端跳过挂载，仍用 Vite（5173）。
 
 ## 5. 用真实客户端测试 DAV
 
@@ -125,7 +138,12 @@ Apple 兼容性问题基本只能靠看真实请求解决。开发期在配置�
 | 现象 | 原因 | 处理 |
 |---|---|---|
 | `uv run` 报找不到 meridian | 未 `uv sync`，或 `src` 布局未安装 | `uv sync --reinstall-package meridian` |
+| 进程立刻退出，提示缺少 DATABASE_URL / APP_SECRET | 未配置 `.env` | `cp .env.example .env` 并填写 `APP_SECRET` |
+| 进程退出：无法连接数据库 | DSN 指向的库不存在或认证失败 | 检查 `DATABASE_URL`；Compose 内容器必须用主机名 `postgres` 而不是 `localhost`。不会自动建库 |
+| 进程退出：数据库不完整 | 有部分表或 Alembic revision 对不上 | 不要手工修表；换空库或从备份恢复 |
+| 进程退出：数据库落后于当前版本 | `current != head` 且 `AUTO_MIGRATE=false` | `meridian migrate`，或设 `AUTO_MIGRATE=true` |
 | Alembic 报 `Target database is not up to date` | 有未应用的迁移 | `make migrate` |
+| 打开站点一直停在 `/setup` | 库里还没有未软删用户 | 完成向导，或 `meridian create-user --admin` |
 | 集成测试全部失败 | 本地 PostgreSQL 未启动或缺扩展 | `make db-up`，扩展由迁移创建 |
 | Apple 添加账户后日历为空 | PROPFIND 响应缺属性或 `OPTIONS` 的 `DAV` 头不全 | 抓包对比 `tests/fixtures/dav_requests/` |
 | 全天事件差一天 | `DTEND` 排他语义处理错误 | 见 `05-core-mechanisms.md` 第 3 节 |

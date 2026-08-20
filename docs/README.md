@@ -32,6 +32,9 @@ Meridian 是一套自托管的个人信息管理服务器（Personal Information
 以及 Phase 8/9 的 iPhone 往返仍待人工。
 下一阶段是 [Phase 10 Widget](plan/phase-10-widget.md)。
 
+实例用 Compose 一键启动（`make start` 或生产 `docker compose up --build`）：空库会建表，
+首次打开 Web UI 走 `/setup` 创建管理员。改代码仍用 `make dev`。
+
 进度总览见 [08-roadmap.md](08-roadmap.md)。
 
 ## 三条不可妥协的原则

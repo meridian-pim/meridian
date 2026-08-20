@@ -1,40 +1,42 @@
 # Meridian
 
-自托管个人信息管理服务器：日历、待办、联系人共用同一领域层，对外计划提供 CalDAV / CardDAV / REST / MCP / Web UI。原始 iCalendar / vCard 是权威数据，结构化列只是可重建的投影。第一版按单用户做完；`/app` 与 `/admin` 只是界面分区。
+自托管个人信息管理服务器：日历、待办、联系人共用同一领域层，对外提供 CalDAV / CardDAV / REST / MCP / Web UI。原始 iCalendar / vCard 是权威数据，结构化列只是可重建的投影。第一版按单用户做完；`/app` 与 `/admin` 只是界面分区。
 
 产品定义与总计划书在 [`docs/00-product.md`](docs/00-product.md)。工程文档索引在 [`docs/README.md`](docs/README.md)。
 
 ## 当前进度
 
-**Phase 0–6 代码已完成。** CalDAV / CardDAV / REST / 外部 CalDAV 单向同步已落地。1.6 / 3.7 / 4B 真机、2.8 观察一周、学校日历联调仍待人工。前端脚手架在 `frontend/`，业务页仍是占位。
+**Phase 0–9 代码已完成。** CalDAV / CardDAV / REST / MCP、外部 CalDAV 单向同步、用户 Web UI（`/app`）与管理 Web UI（`/admin`）已落地。1.6 / 3.7 / 4B 真机、2.8 观察一周、学校日历与 Hermes 联调仍待人工。
 
 现在能用的：
 
 | 能力 | 说明 |
 |---|---|
-| 数据库迁移 | Alembic `0001`–`0014`，`make migrate` |
+| 数据库迁移 | Alembic `0001`–`0019`。空库启动时自动 `upgrade head` |
 | HTTP | `GET /health`、`GET /ready`（数据库 + `pending_restart` / `restart_strategy` / `base_url`） |
 | CalDAV | `/.well-known/caldav` → `/dav/`；另有 `/compat/`。PROPFIND / PUT / DELETE / REPORT（含 sync-collection） |
 | CardDAV | `/.well-known/carddav` → `/dav/`。`/dav/addressbooks/{user}/` 与 `/compat/addressbooks/`。PUT `.vcf` 时头像可能很大，`dav.max_resource_size` 默认 10 MiB，不要设太小 |
-| REST | `/api/v1/`：日历 / 事件 / 待办 / 联系人 / 标签 / 搜索 / 导入导出 / 外部源 |
+| REST | `/api/v1/`：认证 / 首次向导 / 日历 / 事件 / 待办 / 联系人 / 标签 / 搜索 / 导入导出 / 外部源 / 管理 |
+| Web UI | `/app` 用户界面、`/admin` 管理界面；新实例首次打开走 `/setup` |
+| MCP | `/mcp` Streamable HTTP；`meridian mcp-token issue` 签发哈希 token |
 | 外部同步 | CalDAV 单向拉取；凭证 AES-GCM 加密；`POST /api/v1/external-sources` |
 | 备份 / 导入 | `make backup`；`uv run python scripts/import_ics.py --username USER --collection calendar file.ics` |
-| CLI | `serve` / `migrate` / `reindex` / `create-user` / `create-dav-password` / `config` / `jobs` / `external rekey` / `status` / `restart` |
+| CLI | `serve` / `migrate` / `reindex` / `create-user` / `create-dav-password` / `mcp-token` / `config` / `jobs` / `external rekey` / `status` / `restart` |
 | 写入管线 | 创建用户与默认集合、PUT 资源、历史版本、删除/恢复、从 `raw_data` 重建投影 |
-| 演示数据 | `make seed` |
+| 演示数据 | `make seed`（可选，不是新实例默认账号） |
 | 测试 | 单元 + 集成 + `tests/dav`（需要 PostgreSQL） |
 
-下一步是 [Phase 7 MCP](docs/plan/phase-07-mcp.md) 或 [Phase 8 用户 Web UI](docs/plan/phase-08-user-web-ui.md)，以及 [Phase 1.6 / 3.7 真机联调](docs/plan/phase-03-carddav.md) 与学校日历联调。阶段总览见 [`docs/08-roadmap.md`](docs/08-roadmap.md)。
+下一阶段是 [Phase 10 Widget](docs/plan/phase-10-widget.md)。阶段总览见 [`docs/08-roadmap.md`](docs/08-roadmap.md)。
 
 ## 前置
 
 | 工具 | 说明 |
 |---|---|
 | [uv](https://docs.astral.sh/uv/) ≥ 0.12 | Python 3.13 与依赖都由它管理，不必事先装 Python |
-| Docker | 本地 PostgreSQL 用 `docker-compose.dev.yml` |
+| Docker | 实例启动与本地 PostgreSQL 都走 Compose |
 | `openssl` | 生成 `APP_SECRET` |
 
-未把 `uv` 放进 `PATH` 时，命令一般在 `$HOME/.local/bin/uv`。
+未把 `uv` 放进 `PATH` 时，命令一般在 `$HOME/.local/bin/uv`。改代码时还需要 Node.js ≥ 20（`make dev`）。
 
 ## 配置
 
@@ -53,8 +55,10 @@ openssl rand -hex 32   # 填进 APP_SECRET，至少 32 个字符
 
 | 变量 | 示例 | 说明 |
 |---|---|---|
-| `DATABASE_URL` | `postgresql+asyncpg://meridian:meridian@localhost:5432/meridian` | 异步驱动连接串 |
+| `DATABASE_URL` | `postgresql+asyncpg://meridian:meridian@localhost:5432/meridian` | 异步驱动连接串。宿主机测试 / `make db-up` 用 `localhost`；`make start` 会在容器里改成 `postgres` 主机名 |
 | `APP_SECRET` | `openssl rand -hex 32` 的输出 | 会话签名与凭证加密的派生源；过短会拒绝启动 |
+
+启动时：缺少 `.env` / `DATABASE_URL` / `APP_SECRET`、连不上库 → 进程退出（不会自动 `CREATE DATABASE`）。空库会建表。库不完整（部分表或 revision 对不上）→ 拒绝启动。已有库落后 head 时默认退出，请 `meridian migrate`；仅当 `AUTO_MIGRATE=true` 才自动升级。
 
 对外地址现在是注册表键 `server.base_url`（默认 `http://localhost:8000`），
 不是 `.env`。本地建议把启动期日志改成 console，更好读：
@@ -72,23 +76,28 @@ LOG_FORMAT=console
 
 ## 启动
 
+生产和开发都走 Compose。热重载（`make dev`）是改代码用的，不是实例启动。
+
 ```bash
-# 1. 依赖（按 .python-version 安装 Python 3.13 并创建 .venv）
-uv sync
+cp .env.example .env
+openssl rand -hex 32   # 填进 APP_SECRET
 
-# 2. 本地 PostgreSQL
-make db-up
+# 本地一键：开发库 + 应用（空库会建表）
+make start
+# 等价于：
+# docker compose -f docker-compose.yml -f docker-compose.dev.yml -f docker-compose.local.yml up --build
+```
 
-# 3. 建表
-make migrate          # 或：uv run meridian migrate
+已有 PostgreSQL 的生产环境：`.env` 里填好真实 `DATABASE_URL`，然后：
 
-# 4. 第一个用户（会创建默认 calendar / contacts 集合）
-uv run meridian create-user --username loong --admin
-uv run meridian create-dav-password --username loong   # 日历客户端用的应用密码
+```bash
+docker compose up --build
+```
 
-# 5. 启动 HTTP（默认 127.0.0.1:8000）
-uv run meridian serve --reload
-# 或：make dev-api
+打开 http://127.0.0.1:8000/ ，还没有用户时会进入 `/setup` 创建第一个管理员（默认日历 / 通讯录 / Highlights 一并创建）。日历客户端另外需要应用密码：
+
+```bash
+uv run meridian create-dav-password --username YOUR_USER
 ```
 
 探测：
@@ -98,10 +107,26 @@ curl -s http://127.0.0.1:8000/health   # {"status":"ok"}
 curl -s http://127.0.0.1:8000/ready    # 数据库可达时 200；含 pending_restart
 ```
 
+脚本或无浏览器环境仍可用 CLI 建用户（与向导二选一，不要再造一个默认账号）：
+
+```bash
+uv run meridian create-user --username loong --admin
+```
+
 可选演示数据（用户 `seed` / 密码 `seed-password`，含一条带 RRULE 的事件、展开 occurrence、写入历史、删除再恢复）：
 
 ```bash
 make seed
+```
+
+改代码（后端 8000 热重载 + Vite 5173）：
+
+```bash
+uv sync
+cd frontend && npm install   # 或 make install
+make db-up                   # 只要开发库，不要整套应用容器
+make migrate                 # 若库还是空的，make start / 进程启动也会建表
+make dev
 ```
 
 投影与 `raw_data` 不一致时：
@@ -119,11 +144,9 @@ uv run meridian config set KEY VALUE [--apply]
 uv run meridian config unset KEY
 ```
 
-跑 CalDAV 不需要前端。要看 Vue 脚手架时：`cd frontend && npm install`，再 `make dev-web`（Vite 5173）。`make install` / `make dev` 会同时装并启动前后端。
-
 ## 测试
 
-集成测试会在同一 PostgreSQL 实例上自动创建 `meridian_test`（以及迁移往返用的 `meridian_migrate_test`），不会写进开发库 `meridian`。
+集成测试会在同一 PostgreSQL 实例上自动创建 `meridian_test`（以及迁移往返用的 `meridian_migrate_test`、启动预检用的 `meridian_bootstrap_test`、首次向导用的 `meridian_setup_test`），不会写进开发库 `meridian`。
 
 ```bash
 make test-unit          # 单元测试，不需要数据库
@@ -145,7 +168,8 @@ uv run pytest -m dav          # 或 make test-dav
 
 ```text
 make help              列出 Makefile 目标
-make db-up / db-down   启停本地 PostgreSQL
+make start             一键启动（本地 PostgreSQL + 应用容器）
+make db-up / db-down   启停本地 PostgreSQL（改代码 / 跑测试用）
 make db-reset          删卷重建并 migrate（会丢数据）
 make fmt               ruff 格式化
 make lint / types      静态检查

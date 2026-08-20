@@ -12,11 +12,12 @@ Meridian/
 ├── .env.example               全部环境变量的示例与说明
 ├── .gitignore
 ├── .pre-commit-config.yaml
-├── Makefile                   开发常用命令入口
+├── Makefile                   开发常用命令入口（含 `make start`）
 ├── alembic.ini
 ├── Dockerfile                 多阶段：前端构建 → Python 运行时
 ├── docker-compose.yml         生产部署（连接外部 PostgreSQL）
 ├── docker-compose.dev.yml     本地开发用的一次性 PostgreSQL
+├── docker-compose.local.yml   本地一键 overlay：应用连 Compose 内的 postgres
 ├── src/meridian/              后端应用
 ├── frontend/                  Vue 3 单项目（三布局）
 ├── tests/                     后端测试
@@ -32,7 +33,7 @@ Meridian/
 src/meridian/
 ├── __init__.py
 ├── __main__.py                python -m meridian
-├── cli.py                     serve / migrate / reindex / create-user / create-dav-password / config / jobs / external rekey / status / restart
+├── cli.py                     serve / migrate / reindex / create-user / create-dav-password / mcp-token / config / jobs / external rekey / status / restart
 ├── main.py                    create_app()：装配路由、中间件、生命周期
 │
 ├── core/                      横切关注点（不依赖其它层）
@@ -49,6 +50,8 @@ src/meridian/
 ├── db/
 │   ├── base.py                DeclarativeBase + 命名约定 + 通用 Mixin
 │   ├── session.py             async engine、sessionmaker、事务上下文管理器
+│   ├── bootstrap.py           启动预检：空库 migrate，不完整则退出
+│   ├── migrate.py             Alembic upgrade / downgrade 封装
 │   ├── types.py               自定义类型（ICalTimeType 枚举等）
 │   ├── models/                ORM 模型，一个文件一组表
 │   │   ├── user.py
@@ -66,7 +69,7 @@ src/meridian/
 │   │   ├── mcp_token.py       mcp_tokens（Phase 7）
 │   │   └── idempotency.py     idempotency_keys（Phase 7）
 │   └── migrations/            Alembic（env.py 为 async 版本）
-│       └── versions/          含 0016_idempotency_keys 等
+│       └── versions/          0001–0019
 │
 ├── formats/                   纯函数解析层：bytes ⇄ 领域对象，零 IO
 │   ├── ical/
@@ -113,8 +116,8 @@ src/meridian/
 │
 ├── api/
 │   ├── deps.py                FastAPI 依赖（当前用户、session、service 工厂）
-│   └── v1/                    calendars / events / tasks / contacts / tags /
-│                              search / history / external_sources / import_export / system
+│   └── v1/                    setup / auth / calendars / events / tasks / contacts / tags /
+│                              search / history / external_sources / import_export / admin
 │
 ├── mcp/
 │   ├── server.py              MCPServer + Streamable HTTP，挂到 /mcp
@@ -185,11 +188,10 @@ frontend/
 ├── vite.config.ts             dev proxy → 后端；构建输出到 ../src/meridian/web/dist
 ├── tsconfig.json
 ├── index.html
-├── tailwind.config.ts
 └── src/
     ├── main.ts
     ├── router/
-    │   ├── index.ts           /app · /admin · /widget 三段路由
+    │   ├── index.ts           /login · /setup · /app · /admin · /widget
     │   ├── app.routes.ts
     │   ├── admin.routes.ts
     │   └── widget.routes.ts
@@ -198,6 +200,9 @@ frontend/
     │   ├── AdminLayout.vue    管理侧
     │   └── WidgetLayout.vue   400×300 起的紧凑布局，无侧边栏
     ├── views/
+    │   ├── LoginView.vue
+    │   ├── SetupView.vue      首次向导（一页两段）
+    │   ├── ForbiddenView.vue
     │   ├── app/               calendar / tasks / contacts / search / trash
     │   ├── admin/             system / users / dav / external-sync / history / debug
     │   └── widget/            Today.vue
@@ -241,9 +246,12 @@ tests/
 
 ```text
 scripts/
-├── dev.sh                 一键起后端 + 前端 dev server
-├── db.sh                  本地 PostgreSQL 起停与重置
-└── seed.py                灌入演示数据
+├── backup.sh              pg_dump 备份
+├── check-coverage.py      覆盖率门槛
+├── dump-openapi.py        从应用对象导出 OpenAPI（不连库）
+├── gen-api-types.sh       生成 frontend/src/api/generated/schema.d.ts
+├── import_ics.py          导入 ICS
+└── seed.py                灌入演示数据（不是新实例默认账号）
 
 deploy/
 ├── caddy/Caddyfile        反向代理样例（含 /.well-known 重定向）
@@ -251,7 +259,7 @@ deploy/
 
 docs/
 ├── 00-product.md          产品定义与总计划书
-├── 01..10-*.md            工程文档（含 09-settings、10-jobs）
+├── 01..11-*.md            工程文档（含 09-settings、10-jobs、11-ui-design）
 ├── plan/                  阶段任务清单
 └── adr/                   架构决策记录
 ```

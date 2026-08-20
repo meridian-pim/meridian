@@ -17,6 +17,9 @@ URL 布局必须在 Phase 0 一次定好。DAV 客户端会把发现到的 URL �
 /compat/                   → Compat DAV    ← 能力较弱的客户端
 /api/v1/                   → REST API      ← Web UI 共用
 /mcp                       → MCP endpoint  ← Hermes 等 Agent
+/login                     → 登录（SPA 精确路径）
+/setup                     → 首次向导（SPA 精确路径；库里还没有用户时）
+/forbidden                 → 已登录但无权进 /admin（SPA 精确路径）
 /app/                      → 用户 Web UI (SPA)
 /admin/                    → 管理 Web UI (SPA)
 /widget/                   → 小窗口 Widget (SPA)
@@ -107,6 +110,9 @@ URL 布局必须在 Phase 0 一次定好。DAV 客户端会把发现到的 URL �
 ## 3. REST API
 
 ```text
+/api/v1/setup                   GET     是否需要首次向导 + 默认 tzid / week_start / base_url
+/api/v1/setup                   POST    创建第一个管理员并签发会话 cookie（已有用户则 409）
+
 /api/v1/auth/login              POST    登录，签发会话 cookie
 /api/v1/auth/logout             POST
 /api/v1/auth/me                 GET     当前用户 + csrf_token，并刷新两个 cookie
@@ -201,9 +207,15 @@ REST 任务路由。
 
 ## 5. 前端 SPA 路由
 
-三个布局各自独立挂载，服务端对每个前缀做 SPA fallback（未匹配的子路径返回对应 `index.html`）。
+三个布局各自独立挂载，服务端对 `/app` `/admin` `/widget` 做前缀 SPA fallback
+（未匹配的子路径返回 `index.html`）。`/login` `/setup` `/forbidden` 是根上的精确路径，
+刷新或收藏必须也能拿到 `index.html`，不能只靠客户端从 `/app` 跳过去。
 
 ```text
+/login                    登录
+/setup                    首次向导（无未软删用户时；已初始化则前端送到 /login）
+/forbidden                已登录但非管理员
+
 /app/                     今日总览
 /app/calendar             月 / 周 / 日 / Agenda（视图与日期走 query string）
 /app/tasks                Today / Upcoming / All / Completed
