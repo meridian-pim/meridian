@@ -17,9 +17,17 @@ def main() -> int:
         print("用法: dump-openapi.py <输出路径>", file=sys.stderr)
         return 2
 
+    from meridian.core.config import Settings
     from meridian.main import create_app
 
-    document = create_app().openapi()
+    # 不读 .env：生成类型不应依赖本机密钥或数据库是否可达。
+    settings = Settings(
+        database_url="postgresql+asyncpg://meridian:meridian@localhost:5432/meridian",
+        app_secret="0" * 64,
+        db_preflight=False,
+        scheduler_enabled=False,
+    )
+    document = create_app(settings).openapi()
 
     out = Path(sys.argv[1])
     out.parent.mkdir(parents=True, exist_ok=True)

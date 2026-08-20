@@ -55,6 +55,7 @@ def settings() -> Iterator[Settings]:
         log_format="console",
         log_level="DEBUG",
         scheduler_enabled=False,
+        db_preflight=False,
     )
     get_settings.cache_clear()
 
@@ -107,6 +108,7 @@ def integration_settings() -> Settings:
         log_format="console",
         log_level="WARNING",
         scheduler_enabled=False,
+        db_preflight=True,
     )
     os.environ["DATABASE_URL"] = str(settings.database_url)
     os.environ["APP_SECRET"] = settings.app_secret
@@ -143,6 +145,22 @@ async def ensure_database(sqlalchemy_url: str) -> None:
             )
             if not exists:
                 await connection.execute(text(f'CREATE DATABASE "{dbname}"'))
+    finally:
+        await engine.dispose()
+
+
+async def wipe_public_schema(sqlalchemy_url: str) -> None:
+    """DROP SCHEMA public CASCADE 后重建。仅用于独立预检/向导测试库。"""
+    from sqlalchemy import text
+    from sqlalchemy.ext.asyncio import create_async_engine
+
+    engine = create_async_engine(sqlalchemy_url, isolation_level="AUTOCOMMIT")
+    try:
+        async with engine.connect() as connection:
+            await connection.execute(text("DROP SCHEMA public CASCADE"))
+            await connection.execute(text("CREATE SCHEMA public"))
+            await connection.execute(text("GRANT ALL ON SCHEMA public TO CURRENT_USER"))
+            await connection.execute(text("GRANT ALL ON SCHEMA public TO public"))
     finally:
         await engine.dispose()
 

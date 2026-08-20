@@ -2,15 +2,17 @@
 
 ``.env`` 只留部署不变量；产品行为见 ``app_settings`` 注册表与 ``meridian config``。
 本模块字段只从环境变量读取。除本模块外，代码中不允许出现 ``os.environ``。
-新增配置项时必须同步更新 ``.env.example``。
+新增产品/部署配置项时必须同步更新 ``.env.example``。
+``db_preflight`` / ``scheduler_enabled`` 是进程旗标，不进 ``.env.example``。
 """
 
 from __future__ import annotations
 
+import sys
 from functools import lru_cache
 from typing import Literal
 
-from pydantic import PostgresDsn, field_validator
+from pydantic import PostgresDsn, ValidationError, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -30,6 +32,7 @@ class Settings(BaseSettings):
     auto_migrate: bool = False
     restart_strategy: Literal["exit", "touch", "disabled"] = "exit"
     scheduler_enabled: bool = True  # 本进程是否允许挂调度器；与注册表 scheduler.enabled 合取
+    db_preflight: bool = True  # 单元测试关掉，避免 TestClient 生命周期连库
 
     # --- 启动期日志（连库前就要能打日志；热重载走 logging.*） --------------
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
@@ -50,7 +53,35 @@ class Settings(BaseSettings):
         return str(self.database_url)
 
 
+def format_bootstrap_config_error(exc: ValidationError) -> str:
+    """把 pydantic 校验失败收成一句给运维看的中文。"""
+    parts: list[str] = []
+    for error in exc.errors():
+        location = error.get("loc") or ()
+        field = str(location[0]) if location else ""
+        env_name = field.upper()
+        err_type = str(error.get("type", ""))
+        message = str(error.get("msg", "不合法"))
+        if err_type == "missing":
+            parts.append(f"缺少 {env_name}")
+        elif field == "app_secret":
+            parts.append(message)
+        else:
+            parts.append(f"{env_name}: {message}" if env_name else message)
+    if not parts:
+        return "配置无效：请复制 .env.example 为 .env 并填写 DATABASE_URL 与 APP_SECRET"
+    return (
+        "配置无效："
+        + "；".join(parts)
+        + "。请复制 .env.example 为 .env 并填写 DATABASE_URL 与 APP_SECRET"
+    )
+
+
 @lru_cache(maxsize=1)
 def get_settings() -> Settings:
     """进程内单例。测试中用 ``get_settings.cache_clear()`` 重置。"""
-    return Settings()
+    try:
+        return Settings()
+    except ValidationError as exc:
+        sys.stderr.write(format_bootstrap_config_error(exc) + "\n")
+        raise SystemExit(1) from exc

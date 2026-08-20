@@ -23,6 +23,9 @@ target_metadata = Base.metadata
 
 
 def _database_url() -> str:
+    configured = (config.get_main_option("sqlalchemy.url") or "").strip()
+    if configured:
+        return configured
     return get_settings().sqlalchemy_url
 
 

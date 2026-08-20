@@ -1,0 +1,12 @@
+# 本地一键启动 overlay：与 docker-compose.yml + docker-compose.dev.yml 一起用。
+#
+#   docker compose -f docker-compose.yml -f docker-compose.dev.yml -f docker-compose.local.yml up --build
+#
+# 容器内不能用宿主机 .env 里的 localhost:5432，必须走 Compose 服务名 postgres。
+services:
+  meridian:
+    environment:
+      DATABASE_URL: postgresql+asyncpg://meridian:meridian@postgres:5432/meridian
+    depends_on:
+      postgres:
+        condition: service_healthy

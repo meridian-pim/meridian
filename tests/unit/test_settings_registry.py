@@ -158,6 +158,7 @@ def test_tier1_keys_are_bootstrap_only() -> None:
                 "scheduler_enabled",
                 "log_level",
                 "log_format",
+                "db_preflight",
             }
         )
         == TIER1_KEYS

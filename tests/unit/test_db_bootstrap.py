@@ -1,0 +1,53 @@
+"""数据库预检的纯逻辑：不连库。"""
+
+from __future__ import annotations
+
+import pytest
+from pydantic import ValidationError
+
+from meridian.core.config import Settings, format_bootstrap_config_error
+from meridian.db.bootstrap import ALEMBIC_TABLE, DatabaseState, classify, expected_app_tables
+
+pytestmark = pytest.mark.unit
+
+
+def test_empty_when_no_app_tables_and_no_alembic() -> None:
+    assert classify(set(), None, "0019") is DatabaseState.EMPTY
+    assert classify({"unrelated"}, None, "0019") is DatabaseState.EMPTY
+
+
+def test_incomplete_without_revision() -> None:
+    assert classify({"users"}, None, "0019") is DatabaseState.INCOMPLETE
+    assert classify({ALEMBIC_TABLE}, None, "0019") is DatabaseState.INCOMPLETE
+
+
+def test_behind_when_revision_lags_head() -> None:
+    tables = {"users", ALEMBIC_TABLE}
+    assert classify(tables, "0002", "0019") is DatabaseState.BEHIND
+
+
+def test_incomplete_at_head_but_missing_table() -> None:
+    tables = (expected_app_tables() | {ALEMBIC_TABLE}) - {"users"}
+    assert classify(set(tables), "0019head", "0019head") is DatabaseState.INCOMPLETE
+
+
+def test_ready_when_head_and_all_tables() -> None:
+    tables = expected_app_tables() | {ALEMBIC_TABLE}
+    assert classify(set(tables), "0019head", "0019head") is DatabaseState.READY
+
+
+def test_expected_app_tables_include_core() -> None:
+    names = expected_app_tables()
+    assert "users" in names
+    assert "app_settings" in names
+    assert ALEMBIC_TABLE not in names
+
+
+def test_format_bootstrap_config_error_missing_fields(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    monkeypatch.delenv("APP_SECRET", raising=False)
+    with pytest.raises(ValidationError) as caught:
+        Settings(_env_file=None)  # type: ignore[call-arg]
+    message = format_bootstrap_config_error(caught.value)
+    assert "缺少" in message
+    assert ".env.example" in message

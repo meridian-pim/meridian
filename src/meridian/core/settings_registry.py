@@ -36,6 +36,7 @@ TIER1_KEYS: frozenset[str] = frozenset(
         "scheduler_enabled",
         "log_level",
         "log_format",
+        "db_preflight",
     }
 )
 

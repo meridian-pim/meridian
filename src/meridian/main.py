@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import asyncio
 import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
@@ -52,18 +51,25 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     from meridian.jobs.scheduler import bind_scheduler_deps, create_scheduler, get_active_scheduler
     from meridian.mcp.settings import effective_mcp_enabled
 
+    if settings.db_preflight:
+        from meridian.db.bootstrap import DatabaseBootstrapError, prepare_database
+
+        try:
+            await prepare_database(settings)
+        except DatabaseBootstrapError as exc:
+            log.error("meridian.startup.database_failed", error=exc.message)
+            raise SystemExit(exc.message) from exc
+
     runtime = RuntimeSettings.defaults()
     bootstrap_engine = create_bootstrap_engine(settings)
     try:
-        if settings.auto_migrate:
-            from meridian.db.migrate import upgrade_head
-
-            await asyncio.to_thread(upgrade_head)
         factory_boot = create_session_factory(bootstrap_engine)
         try:
             async with session_scope(factory_boot) as session:
                 runtime = await AppSettingsService().get_snapshot(session)
         except Exception as exc:
+            if settings.db_preflight:
+                raise
             log.warning("meridian.startup.runtime_settings_failed", error=str(exc))
             runtime = RuntimeSettings.defaults()
         capture_boot_restart_values(runtime)
@@ -291,6 +297,7 @@ def _register_exception_handlers(app: FastAPI) -> None:
         "unknown_job": 400,
         "job_conflict": 409,
         "invalid_job": 400,
+        "setup_already_complete": 409,
     }
 
     @app.exception_handler(MeridianError)

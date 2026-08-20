@@ -12,13 +12,20 @@ def alembic_ini() -> Path:
     return Path(__file__).resolve().parents[3] / "alembic.ini"
 
 
-def alembic_config() -> Config:
-    return Config(str(alembic_ini()))
+def alembic_config(*, sqlalchemy_url: str | None = None) -> Config:
+    cfg = Config(str(alembic_ini()))
+    if sqlalchemy_url:
+        cfg.set_main_option("sqlalchemy.url", sqlalchemy_url)
+    return cfg
 
 
-def upgrade_head() -> None:
-    command.upgrade(alembic_config(), "head")
+def upgrade_head(*, sqlalchemy_url: str | None = None) -> None:
+    command.upgrade(alembic_config(sqlalchemy_url=sqlalchemy_url), "head")
 
 
-def downgrade_base() -> None:
-    command.downgrade(alembic_config(), "base")
+def downgrade(revision: str, *, sqlalchemy_url: str | None = None) -> None:
+    command.downgrade(alembic_config(sqlalchemy_url=sqlalchemy_url), revision)
+
+
+def downgrade_base(*, sqlalchemy_url: str | None = None) -> None:
+    downgrade("base", sqlalchemy_url=sqlalchemy_url)

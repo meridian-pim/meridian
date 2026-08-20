@@ -12,6 +12,11 @@ help: ## 显示可用命令
 
 # --- 安装 -------------------------------------------------------------------
 
+.PHONY: start
+start: ## 一键启动（Compose：本地 PostgreSQL + 应用）
+	@test -f .env || { echo "缺少 .env：请执行 cp .env.example .env 并填写 APP_SECRET"; exit 1; }
+	$(COMPOSE) -f docker-compose.yml -f $(DEV_DB) -f docker-compose.local.yml up --build
+
 .PHONY: install
 install: ## 安装后端与前端依赖
 	$(UV) sync
