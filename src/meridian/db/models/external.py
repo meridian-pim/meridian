@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 from sqlalchemy import (
     BigInteger,
     Boolean,
+    CheckConstraint,
     DateTime,
     ForeignKey,
     Index,
@@ -48,6 +49,34 @@ class ExternalSource(TimestampMixin, SoftDeleteMixin, Base):
 
     user: Mapped[User] = relationship()
     collections: Mapped[list[ExternalCollection]] = relationship(back_populates="source")
+
+
+class ExternalSyncRun(Base):
+    """一次外部源同步的结果。按源 + 间隔持续增长，由 cleanup 按保留天数裁剪。"""
+
+    __tablename__ = "external_sync_runs"
+    __table_args__ = (
+        CheckConstraint(
+            "outcome IN ('success', 'failure', 'incomplete')",
+            name="outcome",
+        ),
+        Index("ix_external_sync_runs_source_started", "source_id", "started_at", "id"),
+        Index("ix_external_sync_runs_started_at", "started_at"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    source_id: Mapped[int] = mapped_column(
+        BigInteger, ForeignKey("external_sources.id", ondelete="CASCADE"), nullable=False
+    )
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    finished_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    outcome: Mapped[str] = mapped_column(Text, nullable=False)
+    created_count: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("0"))
+    updated_count: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("0"))
+    deleted_count: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("0"))
+    error: Mapped[str | None] = mapped_column(Text)
+
+    source: Mapped[ExternalSource] = relationship()
 
 
 class ExternalCollection(TimestampMixin, Base):

@@ -1,0 +1,49 @@
+import type { Component } from 'vue'
+import {
+  Bug,
+  CalendarDays,
+  History,
+  ListTodo,
+  Server,
+  Settings,
+  Shield,
+  Sunrise,
+  Trash2,
+  Users,
+  Workflow,
+} from '@lucide/vue'
+
+export interface ShellNavItem {
+  name: string
+  titleKey: string
+  icon: Component
+}
+
+export const APP_PRIMARY_NAV: ShellNavItem[] = [
+  { name: 'app-overview', titleKey: 'app.nav.today', icon: Sunrise },
+  { name: 'app-calendar', titleKey: 'app.nav.calendar', icon: CalendarDays },
+  { name: 'app-tasks', titleKey: 'app.nav.tasks', icon: ListTodo },
+  { name: 'app-contacts', titleKey: 'app.nav.contacts', icon: Users },
+]
+
+export const APP_FOOTER_NAV: ShellNavItem[] = [
+  { name: 'app-trash', titleKey: 'app.nav.trash', icon: Trash2 },
+  { name: 'app-settings', titleKey: 'app.nav.settings', icon: Settings },
+]
+
+export const ADMIN_PRIMARY_NAV: ShellNavItem[] = [
+  { name: 'admin-system', titleKey: 'admin.nav.system', icon: Server },
+  { name: 'admin-users', titleKey: 'admin.nav.users', icon: Shield },
+  { name: 'admin-dav', titleKey: 'admin.nav.dav', icon: CalendarDays },
+  { name: 'admin-external-sync', titleKey: 'admin.nav.externalSync', icon: Workflow },
+  { name: 'admin-history', titleKey: 'admin.nav.history', icon: History },
+  { name: 'admin-jobs', titleKey: 'admin.nav.jobs', icon: Server },
+]
+
+export const ADMIN_DEBUG_NAV: ShellNavItem = {
+  name: 'admin-debug',
+  titleKey: 'admin.nav.debug',
+  icon: Bug,
+}
+
+export const MOBILE_TAB_NAV: ShellNavItem[] = APP_PRIMARY_NAV

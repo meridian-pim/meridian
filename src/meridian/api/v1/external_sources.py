@@ -67,8 +67,10 @@ def _collection_out(view: ExternalCollectionView) -> ExternalCollectionOut:
     )
 
 
-@router.get("", summary="列出外部源", response_model=PageOut)
-async def list_external_sources(request: Request, session: ApiSession, user: ApiUser) -> PageOut:
+@router.get("", summary="列出外部源", response_model=PageOut[ExternalSourceOut])
+async def list_external_sources(
+    request: Request, session: ApiSession, user: ApiUser
+) -> PageOut[ExternalSourceOut]:
     rows = await ExternalSourceService().list_for_user(
         session, user_id=user.id, runtime=_runtime(request)
     )
@@ -183,12 +185,16 @@ async def delete_external_source(
     return response
 
 
-@router.get("/{source_id}/collections", summary="列出外部集合", response_model=PageOut)
+@router.get(
+    "/{source_id}/collections",
+    summary="列出外部集合",
+    response_model=PageOut[ExternalCollectionOut],
+)
 async def list_external_collections(
     source_id: int,
     session: ApiSession,
     user: ApiUser,
-) -> PageOut:
+) -> PageOut[ExternalCollectionOut]:
     rows = await ExternalSourceService().list_collections(
         session, user_id=user.id, source_id=source_id
     )

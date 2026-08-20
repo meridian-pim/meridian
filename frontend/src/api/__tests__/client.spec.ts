@@ -1,0 +1,328 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+import {
+  api,
+  ApiError,
+  clearCsrfToken,
+  CSRF_HEADER,
+  cursorPagination,
+  flattenPages,
+  normalizeApiError,
+  setForbiddenHandler,
+  setUnauthorizedHandler,
+} from '@/api/client'
+
+function jsonResponse(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { 'Content-Type': 'application/json' },
+  })
+}
+
+function headersOf(init: RequestInit | undefined): Record<string, string> {
+  return { ...(init?.headers as Record<string, string> | undefined) }
+}
+
+function clearCookies(): void {
+  for (const part of document.cookie.split(';')) {
+    const name = part.split('=')[0]?.trim()
+    if (name) document.cookie = `${name}=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/`
+  }
+}
+
+describe('api client', () => {
+  const fetchMock = vi.fn()
+
+  beforeEach(() => {
+    fetchMock.mockReset()
+    vi.stubGlobal('fetch', fetchMock)
+    clearCookies()
+    clearCsrfToken()
+    setUnauthorizedHandler(null)
+    setForbiddenHandler(null)
+  })
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    setUnauthorizedHandler(null)
+    setForbiddenHandler(null)
+    clearCsrfToken()
+  })
+
+  it('数组查询参数展开成重复键，后端的 list[int] 才收得到', async () => {
+    fetchMock.mockResolvedValue(jsonResponse({ items: [], next_cursor: null }))
+
+    await api.get('/events', {
+      query: { start: '2026-08-01', calendars: [3, 7], tags_any: ['work'], q: undefined },
+    })
+
+    const url = new URL(String(fetchMock.mock.calls[0]?.[0]), 'http://localhost')
+    // 逗号分隔（calendars=3,7）会被 FastAPI 当成一个非法的 int，必须是重复键。
+    expect(url.searchParams.getAll('calendars')).toEqual(['3', '7'])
+    expect(url.searchParams.getAll('tags_any')).toEqual(['work'])
+    expect(url.searchParams.get('start')).toBe('2026-08-01')
+    expect(url.searchParams.has('q')).toBe(false)
+  })
+
+  it('空数组不发这个参数，不发成 calendars=', async () => {
+    fetchMock.mockResolvedValue(jsonResponse({ items: [], next_cursor: null }))
+
+    await api.get('/events', { query: { calendars: [] } })
+
+    const url = new URL(String(fetchMock.mock.calls[0]?.[0]), 'http://localhost')
+    expect(url.searchParams.has('calendars')).toBe(false)
+  })
+
+  it('writes 带 X-CSRF-Token，GET 不带', async () => {
+    document.cookie = 'meridian_csrf=csrf-test-token'
+    fetchMock.mockResolvedValue(jsonResponse({ ok: true }))
+
+    await api.get('/events')
+    const getInit = fetchMock.mock.calls[0]?.[1] as RequestInit
+    expect(headersOf(getInit)[CSRF_HEADER]).toBeUndefined()
+
+    fetchMock.mockClear()
+    fetchMock.mockResolvedValue(jsonResponse({ ok: true }))
+    await api.post('/events', { title: 'x' })
+    expect(headersOf(fetchMock.mock.calls[0]?.[1] as RequestInit)[CSRF_HEADER]).toBe(
+      'csrf-test-token',
+    )
+
+    fetchMock.mockClear()
+    fetchMock.mockResolvedValue(jsonResponse({ ok: true }))
+    await api.put('/events/1', { title: 'y' })
+    expect(headersOf(fetchMock.mock.calls[0]?.[1] as RequestInit)[CSRF_HEADER]).toBe(
+      'csrf-test-token',
+    )
+
+    fetchMock.mockClear()
+    fetchMock.mockResolvedValue(jsonResponse({ ok: true }))
+    await api.patch('/events/1', { title: 'z' })
+    expect(headersOf(fetchMock.mock.calls[0]?.[1] as RequestInit)[CSRF_HEADER]).toBe(
+      'csrf-test-token',
+    )
+
+    fetchMock.mockClear()
+    fetchMock.mockResolvedValue(new Response(null, { status: 204 }))
+    await api.delete('/events/1')
+    expect(headersOf(fetchMock.mock.calls[0]?.[1] as RequestInit)[CSRF_HEADER]).toBe(
+      'csrf-test-token',
+    )
+  })
+
+  it('FormData 上传不手设 Content-Type', async () => {
+    document.cookie = 'meridian_csrf=csrf-test-token'
+    fetchMock.mockResolvedValue(jsonResponse({ etag: 'W/"1"' }))
+    const body = new FormData()
+    body.append('file', new Blob(['x'], { type: 'image/jpeg' }), 'photo.jpg')
+
+    await api.upload('/contacts/1/photo', body, { method: 'PUT', ifMatch: 'W/"0"' })
+
+    const init = fetchMock.mock.calls[0]?.[1] as RequestInit
+    const headers = headersOf(init)
+    expect(headers['Content-Type']).toBeUndefined()
+    expect(headers['If-Match']).toBe('W/"0"')
+    expect(headers[CSRF_HEADER]).toBe('csrf-test-token')
+    expect(init.body).toBe(body)
+  })
+
+  it('401 触发 unauthorized handler，登录 401 不触发', async () => {
+    const handler = vi.fn()
+    setUnauthorizedHandler(handler)
+    fetchMock.mockResolvedValue(
+      jsonResponse(
+        { error: { code: 'authentication_failed', message: '未登录', detail: {} } },
+        401,
+      ),
+    )
+
+    await expect(api.get('/events')).rejects.toMatchObject({
+      status: 401,
+      code: 'authentication_failed',
+    })
+    expect(handler).toHaveBeenCalledOnce()
+
+    handler.mockClear()
+    fetchMock.mockResolvedValue(
+      jsonResponse(
+        { error: { code: 'authentication_failed', message: '认证失败', detail: {} } },
+        401,
+      ),
+    )
+    await expect(api.post('/auth/login', { username: 'a', password: 'b' })).rejects.toBeInstanceOf(
+      ApiError,
+    )
+    expect(handler).not.toHaveBeenCalled()
+  })
+
+  it('写操作 403 会 GET /auth/me 后重试一次，成功则返回', async () => {
+    fetchMock
+      .mockResolvedValueOnce(
+        jsonResponse(
+          { error: { code: 'permission_denied', message: 'CSRF 校验失败', detail: {} } },
+          403,
+        ),
+      )
+      .mockResolvedValueOnce(
+        jsonResponse({
+          user: {
+            id: 1,
+            username: 'loong',
+            display_name: 'Loong',
+            email: null,
+            is_admin: false,
+            default_tzid: 'Asia/Shanghai',
+            week_start: 1,
+          },
+          csrf_token: 'fresh-csrf',
+        }),
+      )
+      .mockResolvedValueOnce(jsonResponse({ ok: true }))
+
+    await expect(api.post('/events', { title: 'x' })).resolves.toEqual({ ok: true })
+    expect(fetchMock).toHaveBeenCalledTimes(3)
+    expect(String(fetchMock.mock.calls[1]?.[0])).toContain('/api/v1/auth/me')
+    expect(headersOf(fetchMock.mock.calls[2]?.[1] as RequestInit)[CSRF_HEADER]).toBe('fresh-csrf')
+  })
+
+  it('写操作 403 重试后仍 403 则抛出，不再套第三跳', async () => {
+    const deniedBody = {
+      error: { code: 'permission_denied', message: 'CSRF 校验失败', detail: {} },
+    }
+    fetchMock
+      .mockResolvedValueOnce(jsonResponse(deniedBody, 403))
+      .mockResolvedValueOnce(jsonResponse({ user: { id: 1, is_admin: false }, csrf_token: 'fresh' }))
+      .mockResolvedValueOnce(jsonResponse(deniedBody, 403))
+
+    const error = await api.post('/events', { title: 'x' }).catch((cause: unknown) => cause)
+    expect(error).toBeInstanceOf(ApiError)
+    expect((error as ApiError).status).toBe(403)
+    expect((error as ApiError).isForbidden).toBe(true)
+    expect(fetchMock).toHaveBeenCalledTimes(3)
+  })
+
+  it('GET /auth/me 的 403 不触发 CSRF 重试', async () => {
+    fetchMock.mockResolvedValue(
+      jsonResponse(
+        { error: { code: 'permission_denied', message: '需要管理员权限', detail: {} } },
+        403,
+      ),
+    )
+    await expect(api.get('/auth/me')).rejects.toMatchObject({ status: 403 })
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+
+  it('管理接口 403 走 forbidden handler，不跳登录', async () => {
+    const unauthorized = vi.fn()
+    const forbidden = vi.fn()
+    setUnauthorizedHandler(unauthorized)
+    setForbiddenHandler(forbidden)
+    fetchMock.mockResolvedValue(
+      jsonResponse(
+        { error: { code: 'permission_denied', message: '需要管理员权限', detail: {} } },
+        403,
+      ),
+    )
+
+    await expect(api.get('/admin/system')).rejects.toMatchObject({
+      status: 403,
+      code: 'permission_denied',
+    })
+    expect(forbidden).toHaveBeenCalledOnce()
+    expect(unauthorized).not.toHaveBeenCalled()
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+
+  it('skipForbiddenHandler 时管理 403 不走 forbidden handler', async () => {
+    const forbidden = vi.fn()
+    setForbiddenHandler(forbidden)
+    fetchMock.mockResolvedValue(
+      jsonResponse(
+        { error: { code: 'permission_denied', message: 'DAV 调试日志未开启', detail: {} } },
+        403,
+      ),
+    )
+
+    await expect(
+      api.get('/admin/dav-requests', { skipForbiddenHandler: true }),
+    ).rejects.toMatchObject({ status: 403, code: 'permission_denied' })
+    expect(forbidden).not.toHaveBeenCalled()
+  })
+
+  it('管理写接口 403 先重试 CSRF，仍 403 才进 forbidden', async () => {
+    const unauthorized = vi.fn()
+    const forbidden = vi.fn()
+    setUnauthorizedHandler(unauthorized)
+    setForbiddenHandler(forbidden)
+    const denied = {
+      error: { code: 'permission_denied', message: '需要管理员权限', detail: {} },
+    }
+    fetchMock
+      .mockResolvedValueOnce(jsonResponse(denied, 403))
+      .mockResolvedValueOnce(jsonResponse({ user: { id: 1, is_admin: false }, csrf_token: 'fresh' }))
+      .mockResolvedValueOnce(jsonResponse(denied, 403))
+
+    await expect(api.post('/admin/users', { username: 'x' })).rejects.toMatchObject({ status: 403 })
+    expect(fetchMock).toHaveBeenCalledTimes(3)
+    expect(forbidden).toHaveBeenCalledOnce()
+    expect(unauthorized).not.toHaveBeenCalled()
+  })
+
+  it('422 领域信封与裸 FastAPI detail 数组归一成相同的 fields', () => {
+    const issues = [
+      { loc: ['body', 'summary'], msg: 'Field required', type: 'missing' },
+      { loc: ['body', 'alarms', 0, 'trigger'], msg: 'Invalid datetime', type: 'value_error' },
+    ]
+    const fromRaw = normalizeApiError(422, { detail: issues })
+    const fromEnvelope = normalizeApiError(422, {
+      error: {
+        code: 'validation_error',
+        message: 'Field required',
+        detail: {
+          fields: { summary: 'Field required', 'alarms.0.trigger': 'Invalid datetime' },
+          errors: issues,
+        },
+      },
+    })
+
+    expect(fromRaw.code).toBe('validation_error')
+    expect(fromEnvelope.code).toBe(fromRaw.code)
+    expect(fromEnvelope.status).toBe(fromRaw.status)
+    expect(fromEnvelope.message).toBe(fromRaw.message)
+    expect(fromEnvelope.detail.fields).toEqual(fromRaw.detail.fields)
+    expect(fromEnvelope.detail.fields).toEqual({
+      summary: 'Field required',
+      'alarms.0.trigger': 'Invalid datetime',
+    })
+  })
+
+  it('领域错误体 { error: {...} } 原样归一', async () => {
+    fetchMock.mockResolvedValue(
+      jsonResponse(
+        { error: { code: 'not_found', message: '资源不存在', detail: { id: 7 } } },
+        404,
+      ),
+    )
+
+    const error = await api.get('/events/7').catch((cause: unknown) => cause)
+    expect(error).toBeInstanceOf(ApiError)
+    const apiError = error as ApiError
+    expect(apiError.status).toBe(404)
+    expect(apiError.code).toBe('not_found')
+    expect(apiError.message).toBe('资源不存在')
+    expect(apiError.detail).toEqual({ id: 7 })
+    expect(apiError.isUnauthorized).toBe(false)
+    expect(apiError.isConflict).toBe(false)
+    expect(apiError.isForbidden).toBe(false)
+  })
+
+  it('cursorPagination 在 next_cursor 为 null 时结束', () => {
+    const helper = cursorPagination<{ id: number }>()
+    expect(helper.initialPageParam).toBeUndefined()
+    expect(helper.getNextPageParam({ items: [{ id: 1 }], next_cursor: 'abc' })).toBe('abc')
+    expect(helper.getNextPageParam({ items: [], next_cursor: null })).toBeUndefined()
+    expect(flattenPages([{ items: [1, 2], next_cursor: 'a' }, { items: [3], next_cursor: null }])).toEqual(
+      [1, 2, 3],
+    )
+  })
+})

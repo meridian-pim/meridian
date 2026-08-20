@@ -6,14 +6,17 @@ import asyncio
 import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from fastapi import FastAPI, Request, Response
+from fastapi.encoders import jsonable_encoder
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from sqlalchemy import text
 
 from meridian import __version__
 from meridian.core.config import Settings, get_settings
-from meridian.core.errors import MeridianError
+from meridian.core.errors import InvalidPayloadError, MeridianError, RateLimitedError
 from meridian.core.logging import (
     bind_request_context,
     clear_request_context,
@@ -75,6 +78,9 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     )
     app.state.engine = engine
     app.state.session_factory = create_session_factory(engine)
+    from meridian.dav.client_stats import bind_session_factory, flush_client_stats
+
+    bind_session_factory(app.state.session_factory)
     configure_logging(log_level=runtime.logging.level, log_format=runtime.logging.format)
     log.info(
         "meridian.startup",
@@ -111,11 +117,16 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         if running is not None:
             await running.stop()
             app.state.scheduler = None
+        try:
+            await flush_client_stats()
+        except Exception as exc:
+            log.warning("meridian.shutdown.client_stats_flush_failed", error=str(exc))
+        bind_session_factory(None)
         await engine.dispose()
         log.info("meridian.shutdown")
 
 
-def create_app(settings: Settings | None = None) -> FastAPI:
+def create_app(settings: Settings | None = None, *, dist_dir: Path | None = None) -> FastAPI:
     settings = settings or get_settings()
     configure_logging(log_level=settings.log_level, log_format=settings.log_format)
 
@@ -145,15 +156,35 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     from meridian.mcp.server import mount_mcp
 
     mount_mcp(app)
+    from meridian.web.static import mount_web
+
+    # 必须在其余路由之后：SPA fallback 只覆盖 /app /admin /widget，但仍应后挂以免抢匹配。
+    mount_web(app, dist_dir=dist_dir)
 
     return app
 
 
 _HTTPS_EXEMPT_PATHS = frozenset({"/health", "/ready"})
 
+# pydantic 的 loc 头一段是取值位置，对表单定位没有意义，压平字段路径时去掉。
+_VALIDATION_LOC_PREFIXES = frozenset({"body", "query", "path", "header", "cookie"})
+
 
 def _is_dav_path(path: str) -> bool:
     return path.startswith("/dav") or path.startswith("/.well-known") or path.startswith("/compat")
+
+
+async def _try_audit_rate_limited(request: Request, exc: RateLimitedError) -> None:
+    from meridian.api.deps import client_ip
+    from meridian.domain.audit.throttle import source_for_path, try_record_rate_limited
+
+    await try_record_rate_limited(
+        getattr(request.app.state, "session_factory", None),
+        exc,
+        source=source_for_path(request.url.path),
+        ip=client_ip(request),
+        user_agent=request.headers.get("user-agent"),
+    )
 
 
 def _request_is_https(request: Request) -> bool:
@@ -264,6 +295,8 @@ def _register_exception_handlers(app: FastAPI) -> None:
 
     @app.exception_handler(MeridianError)
     async def handle_domain_error(request: Request, exc: MeridianError) -> Response:
+        if isinstance(exc, RateLimitedError):
+            await _try_audit_rate_limited(request, exc)
         if _is_dav_path(request.url.path):
             return exception_to_response(exc)
         return JSONResponse(
@@ -273,6 +306,45 @@ def _register_exception_handlers(app: FastAPI) -> None:
                     "code": exc.code,
                     "message": exc.message,
                     "detail": exc.detail,
+                }
+            },
+        )
+
+    @app.exception_handler(RequestValidationError)
+    async def handle_validation_error(request: Request, exc: RequestValidationError) -> Response:
+        """把 FastAPI 的 422 也套进统一错误体。
+
+        默认的 ``{"detail": [...]}`` 是全 API 唯一一处不符合
+        ``docs/04-url-namespace.md`` 「错误体统一」约定的形状，前端得为它单开一条
+        解析分支。这里翻译成 ``validation_error``，并把字段路径压平成
+        ``detail.fields``（``body.summary`` → ``summary``）供表单定位。
+        """
+        if _is_dav_path(request.url.path):
+            return exception_to_response(InvalidPayloadError("请求体不合法"))
+        errors = jsonable_encoder(exc.errors())
+        fields: dict[str, str] = {}
+        for issue in errors:
+            if not isinstance(issue, dict):
+                continue
+            location = issue.get("loc") or ()
+            path = ".".join(
+                str(part)
+                for part in location
+                if not (isinstance(part, str) and part in _VALIDATION_LOC_PREFIXES)
+            )
+            message = str(issue.get("msg", ""))
+            if path and path not in fields:
+                fields[path] = message
+        first = next(
+            (str(i.get("msg")) for i in errors if isinstance(i, dict) and i.get("msg")), ""
+        )
+        return JSONResponse(
+            status_code=422,
+            content={
+                "error": {
+                    "code": "validation_error",
+                    "message": first or "请求参数校验失败",
+                    "detail": {"fields": fields, "errors": errors},
                 }
             },
         )

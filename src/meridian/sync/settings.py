@@ -85,6 +85,16 @@ DESCRIPTORS: tuple[SettingDescriptor, ...] = (
         on_change=OnChange.NONE,
         description="启动后错开首次入队的最大秒数",
     ),
+    SettingDescriptor(
+        key="sync.run_history_retention_days",
+        type=SettingType.INT,
+        default=90,
+        minimum=1,
+        maximum=3650,
+        on_change=OnChange.RUN_CLEANUP,
+        description="外部同步运行历史保留天数",
+        notes="由每日 cleanup 任务删除更早的记录。--apply 会立即入队清理",
+    ),
 )
 
 
@@ -98,6 +108,7 @@ class SyncSettings:
     max_bytes_per_run: int
     backoff_max_seconds: int
     startup_stagger_seconds: int
+    run_history_retention_days: int
 
     @classmethod
     def from_values(cls, values: SettingValues) -> SyncSettings:
@@ -110,6 +121,7 @@ class SyncSettings:
             max_bytes_per_run=values.integer("sync.max_bytes_per_run"),
             backoff_max_seconds=values.integer("sync.backoff_max_seconds"),
             startup_stagger_seconds=values.integer("sync.startup_stagger_seconds"),
+            run_history_retention_days=values.integer("sync.run_history_retention_days"),
         )
 
 

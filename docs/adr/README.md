@@ -40,3 +40,4 @@
 | [0007](0007-hot-reload-and-restart.md) | 热重载优先，少数键重启生效 | 被 0008 补充 |
 | [0008](0008-mcp-token-auth.md) | MCP 用哈希 token 表鉴权，删除 MCP_SECRET | 已采纳 |
 | [0009](0009-mcp-tool-conventions.md) | MCP 工具约定 | 已采纳 |
+| [0010](0010-frontend-component-library.md) | Web UI 采用现成组件库，不自己攒一套 | 已采纳 |

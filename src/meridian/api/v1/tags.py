@@ -3,10 +3,10 @@
 from __future__ import annotations
 
 from fastapi import APIRouter, Request, Response
-from pydantic import BaseModel, Field
 
 from meridian.api.deps import ApiSession, ApiUser, rest_write_meta
-from meridian.api.schemas import PageOut
+from meridian.api.schemas.common import PageOut
+from meridian.api.schemas.misc import TagCountsOut, TagOut, TagPatchIn
 from meridian.core.errors import InvalidPayloadError
 from meridian.domain.app_settings.runtime import RuntimeSettings
 from meridian.domain.tags.service import UNSET, TagService
@@ -14,32 +14,35 @@ from meridian.domain.tags.service import UNSET, TagService
 router = APIRouter(prefix="/tags", tags=["tags"])
 
 
-class TagOut(BaseModel):
-    name: str
-    display_name: str
-    color: str | None
-    counts: dict[str, int]
+def _tag_out(
+    *,
+    name: str,
+    display_name: str,
+    color: str | None,
+    event_count: int,
+    task_count: int,
+    contact_count: int,
+) -> TagOut:
+    return TagOut(
+        name=name,
+        display_name=display_name,
+        color=color,
+        counts=TagCountsOut(event=event_count, task=task_count, contact=contact_count),
+    )
 
 
-class TagPatchIn(BaseModel):
-    color: str | None = None
-    name: str | None = Field(default=None, min_length=1, max_length=255)
-
-
-@router.get("", summary="列出标签及使用计数", response_model=PageOut)
-async def list_tags(session: ApiSession, user: ApiUser) -> PageOut:
+@router.get("", summary="列出标签及使用计数", response_model=PageOut[TagOut])
+async def list_tags(session: ApiSession, user: ApiUser) -> PageOut[TagOut]:
     rows = await TagService().list_with_counts(session, user.id)
     return PageOut(
         items=[
-            TagOut(
+            _tag_out(
                 name=row.name,
                 display_name=row.display_name,
                 color=row.color,
-                counts={
-                    "event": row.event_count,
-                    "task": row.task_count,
-                    "contact": row.contact_count,
-                },
+                event_count=row.event_count,
+                task_count=row.task_count,
+                contact_count=row.contact_count,
             )
             for row in rows
         ],
@@ -70,15 +73,13 @@ async def patch_tag(
     )
     counts = await TagService().list_with_counts(session, user.id)
     matched = next((row for row in counts if row.name == tag.name), None)
-    return TagOut(
+    return _tag_out(
         name=tag.name,
         display_name=tag.display_name,
         color=tag.color,
-        counts={
-            "event": 0 if matched is None else matched.event_count,
-            "task": 0 if matched is None else matched.task_count,
-            "contact": 0 if matched is None else matched.contact_count,
-        },
+        event_count=0 if matched is None else matched.event_count,
+        task_count=0 if matched is None else matched.task_count,
+        contact_count=0 if matched is None else matched.contact_count,
     )
 
 

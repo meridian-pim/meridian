@@ -21,18 +21,18 @@ Meridian 是一套自托管的个人信息管理服务器（Personal Information
 | [08-roadmap.md](08-roadmap.md) | 阶段总览、里程碑与依赖关系 | 规划与排期 |
 | [09-settings.md](09-settings.md) | 运行时配置清单（注册表 key） | 改产品旋钮或写管理界面时 |
 | [10-jobs.md](10-jobs.md) | 后台任务：队列、worker、CLI、重启 | 改定时任务、运维队列或写管理任务页时 |
+| [11-ui-design.md](11-ui-design.md) | Web UI 设计 token、布局、交互模式、动效、状态约定 | 写任何前端页面之前 |
 | [plan/](plan/) | 每个阶段拆到可勾选的任务清单 + 验收标准 | 每天干活时 |
 | [adr/](adr/) | 架构决策记录（Architecture Decision Record） | 想推翻某个既有决定时 |
 
 ## 项目状态
 
-**Phase 0–6 代码完成**（含 REST、外部 CalDAV 单向同步）；
-4B / 1.6 / 3.7 真机、Phase 2.8 观察一周与学校日历联调仍待人工。
-下一步是 [Phase 7 MCP](plan/phase-07-mcp.md) 或 [Phase 8 用户 Web UI](plan/phase-08-user-web-ui.md)。
+**Phase 0–9 代码完成**（含用户 Web UI `/app` 与管理 Web UI `/admin`）；
+4B / 1.6 / 3.7 真机、Phase 2.8 观察一周、学校日历与 Hermes 联调、
+以及 Phase 8/9 的 iPhone 往返仍待人工。
+下一阶段是 [Phase 10 Widget](plan/phase-10-widget.md)。
 
-Phase 8 的 Vue 脚手架（`/app` `/admin` `/widget` 三布局与 REST 客户端底座）已提前落地，业务页面仍是占位。
-
-进度总览见 [08-roadmap.md](08-roadmap.md)，Phase 3 任务见 [plan/phase-03-carddav.md](plan/phase-03-carddav.md)。
+进度总览见 [08-roadmap.md](08-roadmap.md)。
 
 ## 三条不可妥协的原则
 

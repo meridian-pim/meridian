@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+from collections.abc import Callable
 
 import pytest
 from fastapi.testclient import TestClient
@@ -149,6 +150,8 @@ def test_delete_then_trash(api_client: TestClient, api_account: tuple[str, str])
     items = trashed.json()["items"]
     assert any(item["id"] == contact_id and item["type"] == "contact" for item in items)
     assert any(item["uid"] == uid for item in items)
+    match = next(item for item in items if item["id"] == contact_id)
+    assert match["title"] == "Ada"
 
 
 def test_contacts_require_auth(api_client: TestClient) -> None:
@@ -176,3 +179,38 @@ def test_custom_fields_round_trip(api_client: TestClient, api_account: tuple[str
     fields = shown.json()["custom_fields"]
     assert fields["X-GITHUB"] == "ada-lovelace"
     assert fields["X-MERIDIAN-CUSTOM-SCHOOL"] == "Cambridge"
+
+
+def test_contact_detail_exposes_raw_vcard_and_unstructured_x_props(
+    api_client: TestClient,
+    api_account: tuple[str, str],
+    vcf_fixture: Callable[[str], bytes],
+) -> None:
+    headers = login(api_client, api_account)
+    book_id = _contacts_id(api_client)
+    payload = vcf_fixture("unknown-x-props.vcf")
+    imported = api_client.post(
+        "/api/v1/import",
+        data={"collection_id": str(book_id), "on_conflict": "skip"},
+        files={"file": ("unknown-x-props.vcf", payload, "text/vcard")},
+        headers=headers,
+    )
+    assert imported.status_code == 200, imported.text
+    assert imported.json()["failed"] == 0
+    assert imported.json()["created"] >= 1
+
+    detail = api_client.get("/api/v1/contacts/uid:unknown-x-props@meridian.test")
+    assert detail.status_code == 200, detail.text
+    body = detail.json()
+    assert "BEGIN:VCARD" in body["raw_data"]
+    assert "X-FOO-10:ten" in body["raw_data"].replace("\r\n", "\n")
+    extra = {item["name"]: item["value"] for item in body["unstructured_properties"]}
+    expected = {
+        f"X-FOO-{index}": value
+        for index, value in enumerate(
+            ["one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"],
+            start=1,
+        )
+    }
+    assert extra == expected
+    assert all(isinstance(item["params"], dict) for item in body["unstructured_properties"])

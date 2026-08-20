@@ -9,6 +9,7 @@ from typing import Final
 from zoneinfo import ZoneInfo
 
 from meridian.core.errors import InvalidPayloadError
+from meridian.formats.ical.alarms import apply_reminder
 from meridian.formats.ical.parse import parse
 from meridian.formats.ical.serialize import serialize
 from meridian.formats.ical.structure import CalComponent, CalProp, escape_text, split_csv
@@ -49,6 +50,7 @@ class EventFields:
     classification: str | None = None
     rrule: str | None = None
     categories: list[str] = field(default_factory=list)
+    reminder_minutes: int | None = None
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -67,6 +69,7 @@ class TaskFields:
     percent_complete: int | None = None
     completed: datetime | None = None
     priority: int | None = None
+    reminder_minutes: int | None = None
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -86,6 +89,7 @@ class PartialFields:
     percent_complete: int | UnsetType | None = UNSET
     completed: datetime | UnsetType | None = UNSET
     priority: int | UnsetType | None = UNSET
+    reminder_minutes: int | UnsetType | None = UNSET
 
 
 def from_event_fields(fields: EventFields, *, uid: str, dtstamp: datetime) -> bytes:
@@ -107,6 +111,7 @@ def from_event_fields(fields: EventFields, *, uid: str, dtstamp: datetime) -> by
         percent_complete=None,
         completed=None,
         priority=None,
+        reminder_minutes=fields.reminder_minutes,
         uid=uid,
         dtstamp=dtstamp,
     )
@@ -132,6 +137,7 @@ def from_task_fields(fields: TaskFields, *, uid: str, dtstamp: datetime) -> byte
         percent_complete=fields.percent_complete,
         completed=fields.completed,
         priority=fields.priority,
+        reminder_minutes=fields.reminder_minutes,
         uid=uid,
         dtstamp=dtstamp,
     )
@@ -157,6 +163,7 @@ def apply_partial(component: CalComponent, fields: object) -> None:
     _apply_time_patch(component, fields)
     if component.name == "VTODO":
         _apply_task_patch(component, fields)
+    _apply_reminder(component, _attr(fields, "reminder_minutes"))
 
 
 def format_utc_dtstamp(dtstamp: datetime) -> str:
@@ -208,6 +215,7 @@ def _component_from_create(
     percent_complete: int | None,
     completed: datetime | None,
     priority: int | None,
+    reminder_minutes: int | None,
     uid: str,
     dtstamp: datetime,
 ) -> CalComponent:
@@ -254,7 +262,10 @@ def _component_from_create(
         props.append(CalProp("RRULE", (), _ical_token(rrule, field="RRULE")))
     if merged:
         props.append(CalProp("CATEGORIES", (), ",".join(escape_text(item) for item in merged)))
-    return CalComponent(name=name, props=props)
+    created = CalComponent(name=name, props=props)
+    if reminder_minutes is not None:
+        apply_reminder(created, reminder_minutes)
+    return created
 
 
 def _event_dtend(
@@ -471,6 +482,17 @@ def _apply_task_patch(component: CalComponent, fields: object) -> None:
             component.remove_all("PRIORITY")
         else:
             component.replace("PRIORITY", str(priority))
+
+
+def _apply_reminder(component: CalComponent, value: object) -> None:
+    if is_unset(value):
+        return
+    if value is None:
+        apply_reminder(component, None)
+        return
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise InvalidPayloadError("reminder_minutes 必须是整数")
+    apply_reminder(component, value)
 
 
 def _kind_for_patch(component: CalComponent, time_type_val: object) -> TimeType | None:

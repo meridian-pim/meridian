@@ -1,0 +1,79 @@
+import { api } from '@/api/client'
+import type { Page } from '@/api/client'
+import type { components, operations } from '@/api/generated/schema'
+
+export type TaskOccurrenceOut = components['schemas']['TaskOccurrenceOut']
+export type TaskOut = components['schemas']['TaskOut']
+export type TaskCreateIn = components['schemas']['TaskCreateIn']
+export type TaskPatchIn = components['schemas']['TaskPatchIn']
+export type CalendarWriteOut = components['schemas']['CalendarWriteOut']
+export type RecurrenceSplitOut = components['schemas']['RecurrenceSplitOut']
+export type ResourceWriteOut = components['schemas']['ResourceWriteOut']
+export type RecurrenceScope = components['schemas']['RecurrenceScopeIn']
+export type ResourceAckOut = components['schemas']['ResourceAckOut']
+export type AlarmComplexity = components['schemas']['AlarmComplexityOut']
+export type TaskListPage = components['schemas']['PageOut_TaskOccurrenceOut_']
+export type TaskListQuery = NonNullable<operations['list_tasks_api_v1_tasks_get']['parameters']['query']>
+
+export function isRecurrenceSplit(body: CalendarWriteOut): body is RecurrenceSplitOut {
+  return (
+    typeof body === 'object' &&
+    body !== null &&
+    'original' in body &&
+    'created' in body &&
+    typeof (body as RecurrenceSplitOut).original === 'object'
+  )
+}
+
+export function fetchTasks(query: TaskListQuery, signal?: AbortSignal): Promise<Page<TaskOccurrenceOut>> {
+  return api.get<TaskListPage>('/tasks', { query, signal }).then((page) => ({
+    items: page.items,
+    next_cursor: page.next_cursor ?? null,
+  }))
+}
+
+export function fetchTask(id: string | number, signal?: AbortSignal): Promise<TaskOut> {
+  return api.get<TaskOut>(`/tasks/${id}`, { signal })
+}
+
+export function createTask(body: TaskCreateIn): Promise<ResourceWriteOut> {
+  return api.post<ResourceWriteOut>('/tasks', body)
+}
+
+export function patchTask(
+  id: string | number,
+  body: TaskPatchIn,
+  etag?: string | null,
+): Promise<CalendarWriteOut> {
+  return api.patch<CalendarWriteOut>(`/tasks/${id}`, body, { ifMatch: etag ?? undefined })
+}
+
+export function deleteTask(
+  id: string | number,
+  options: { scope?: RecurrenceScope; recurrenceId?: string | null; etag?: string | null } = {},
+): Promise<ResourceWriteOut | undefined> {
+  return api.delete<ResourceWriteOut | undefined>(`/tasks/${id}`, {
+    query: {
+      scope: options.scope,
+      recurrence_id: options.recurrenceId,
+    },
+    ifMatch: options.etag ?? undefined,
+  })
+}
+
+export function completeTask(
+  id: string | number,
+  options: { scope?: RecurrenceScope; recurrenceId?: string | null; etag?: string | null } = {},
+): Promise<CalendarWriteOut> {
+  return api.post<CalendarWriteOut>(`/tasks/${id}/complete`, undefined, {
+    query: {
+      scope: options.scope,
+      recurrence_id: options.recurrenceId,
+    },
+    ifMatch: options.etag ?? undefined,
+  })
+}
+
+export function restoreTaskFromTrash(id: string | number): Promise<ResourceAckOut> {
+  return api.post<ResourceAckOut>(`/trash/task/${id}/restore`)
+}

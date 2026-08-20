@@ -1,0 +1,91 @@
+<script setup lang="ts">
+import { ChevronLeft, ChevronRight } from '@lucide/vue'
+import { computed } from 'vue'
+
+import { Button } from '@/components/ui/button'
+import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
+import type { CalendarToolbarController, CalendarToolbarLabels, CalendarViewName } from './types'
+import { DEFAULT_CALENDAR_TOOLBAR_LABELS } from './types'
+import { fromFcView } from './views'
+
+const props = withDefaults(
+  defineProps<{
+    controller: CalendarToolbarController
+    labels?: CalendarToolbarLabels
+  }>(),
+  {
+    labels: () => ({ ...DEFAULT_CALENDAR_TOOLBAR_LABELS }),
+  },
+)
+
+const emit = defineEmits<{
+  'change-view': [view: CalendarViewName]
+  today: []
+  prev: []
+  next: []
+}>()
+
+const title = computed(() => props.controller.view?.title ?? '')
+const view = computed(() => fromFcView(props.controller.view?.type ?? 'timeGridWeek'))
+const buttons = computed(() => props.controller.getButtonState())
+
+function onViewChange(value: unknown): void {
+  const next = Array.isArray(value) ? value[0] : value
+  if (next === 'month' || next === 'week' || next === 'day' || next === 'agenda') {
+    emit('change-view', next)
+  }
+}
+</script>
+
+<template>
+  <div class="flex min-w-0 flex-1 flex-nowrap items-center gap-2 overflow-x-auto" data-testid="calendar-toolbar">
+    <div class="flex shrink-0 items-center gap-1">
+      <Button
+        type="button"
+        variant="outline"
+        size="icon-sm"
+        :aria-label="labels.prev"
+        :disabled="buttons.prev?.isDisabled"
+        @click="emit('prev')"
+      >
+        <ChevronLeft />
+      </Button>
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        :disabled="buttons.today?.isDisabled"
+        @click="emit('today')"
+      >
+        {{ labels.today }}
+      </Button>
+      <Button
+        type="button"
+        variant="outline"
+        size="icon-sm"
+        :aria-label="labels.next"
+        :disabled="buttons.next?.isDisabled"
+        @click="emit('next')"
+      >
+        <ChevronRight />
+      </Button>
+    </div>
+
+    <h2 class="text-content min-w-0 flex-1 truncate text-sm font-medium">{{ title }}</h2>
+
+    <ToggleGroup
+      type="single"
+      variant="outline"
+      size="sm"
+      class="shrink-0"
+      :model-value="view"
+      :aria-label="labels.views"
+      @update:model-value="onViewChange"
+    >
+      <ToggleGroupItem value="month">{{ labels.month }}</ToggleGroupItem>
+      <ToggleGroupItem value="week">{{ labels.week }}</ToggleGroupItem>
+      <ToggleGroupItem value="day">{{ labels.day }}</ToggleGroupItem>
+      <ToggleGroupItem value="agenda">{{ labels.agenda }}</ToggleGroupItem>
+    </ToggleGroup>
+  </div>
+</template>

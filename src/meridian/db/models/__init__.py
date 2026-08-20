@@ -11,7 +11,9 @@ from meridian.db.models.contact_index import (
     ContactIndex,
     ContactPhone,
 )
-from meridian.db.models.external import ExternalCollection, ExternalSource
+from meridian.db.models.dav_client_stats import DavClientStats
+from meridian.db.models.dav_request_log import DavRequestLog
+from meridian.db.models.external import ExternalCollection, ExternalSource, ExternalSyncRun
 from meridian.db.models.idempotency import IdempotencyKey
 from meridian.db.models.jobs import JobQueueItem, JobRun
 from meridian.db.models.mcp_token import McpToken
@@ -32,11 +34,14 @@ __all__ = [
     "ContactEmail",
     "ContactIndex",
     "ContactPhone",
+    "DavClientStats",
     "DavCollection",
     "DavCredential",
+    "DavRequestLog",
     "DavResource",
     "ExternalCollection",
     "ExternalSource",
+    "ExternalSyncRun",
     "IdempotencyKey",
     "JobQueueItem",
     "JobRun",

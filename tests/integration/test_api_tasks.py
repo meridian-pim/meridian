@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime
+from typing import Any
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -11,6 +12,12 @@ from fastapi.testclient import TestClient
 from tests.integration.conftest import login
 
 pytestmark = pytest.mark.integration
+
+_PRIO_WINDOW = {
+    "view": "all",
+    "start": "2026-06-01T00:00:00+08:00",
+    "end": "2026-06-20T00:00:00+08:00",
+}
 
 
 def _calendar_id(client: TestClient) -> int:
@@ -75,3 +82,439 @@ def test_create_complete_and_list_completed(
     assert deleted.status_code == 204, deleted.text
     missing = api_client.get(f"/api/v1/tasks/{resource_id}")
     assert missing.status_code == 404
+
+
+def test_task_reminder_and_occurrence_fields(
+    api_client: TestClient, api_account: tuple[str, str]
+) -> None:
+    headers = login(api_client, api_account)
+    calendar_id = _calendar_id(api_client)
+    created = api_client.post(
+        "/api/v1/tasks",
+        json={
+            "calendar_id": calendar_id,
+            "summary": "Alarm todo",
+            "due": "2026-09-07",
+            "time_type": "date",
+            "priority": 5,
+            "percent_complete": 0,
+            "reminder_minutes": 30,
+        },
+        headers=headers,
+    )
+    assert created.status_code == 201, created.text
+    resource_id = created.json()["id"]
+    detail = api_client.get(f"/api/v1/tasks/{resource_id}")
+    assert detail.status_code == 200, detail.text
+    body = detail.json()
+    assert body["alarm_complexity"] == "simple"
+    assert body["reminder_minutes"] == 30
+    assert body["priority"] == 5
+    assert "BEGIN:VALARM" in body["raw_data"]
+
+    listed = api_client.get(
+        "/api/v1/tasks",
+        params={
+            "view": "all",
+            "start": "2026-09-07T00:00:00+08:00",
+            "end": "2026-09-08T00:00:00+08:00",
+        },
+    )
+    assert listed.status_code == 200, listed.text
+    match = next(item for item in listed.json()["items"] if item["id"] == resource_id)
+    assert match["has_alarms"] is True
+    assert match["priority"] == 5
+    assert match["percent_complete"] == 0
+    assert match["due"]
+    assert match["is_all_day"] is True
+    assert match["collection_name"]
+
+    dest = api_client.post("/api/v1/calendars", json={"name": "Task dest"}, headers=headers)
+    assert dest.status_code == 201, dest.text
+    dest_id = dest.json()["id"]
+    moved = api_client.patch(
+        f"/api/v1/tasks/{resource_id}",
+        json={"calendar_id": dest_id},
+        headers=headers,
+    )
+    assert moved.status_code == 200, moved.text
+    assert moved.json()["collection_id"] == dest_id
+    assert moved.json()["id"] == resource_id
+    after = api_client.get(f"/api/v1/tasks/{resource_id}").json()
+    assert after["collection_id"] == dest_id
+    assert after["uid"] == created.json()["uid"]
+    assert after["reminder_minutes"] == 30
+
+
+def _create_task(
+    client: TestClient,
+    headers: dict[str, str],
+    calendar_id: int,
+    *,
+    summary: str,
+    due: str | None = None,
+    priority: int | None = None,
+    status: str | None = None,
+    categories: list[str] | None = None,
+) -> int:
+    body: dict[str, Any] = {
+        "calendar_id": calendar_id,
+        "summary": summary,
+    }
+    if due is not None:
+        body["due"] = due
+        body["time_type"] = "date"
+    if priority is not None:
+        body["priority"] = priority
+    if status is not None:
+        body["status"] = status
+    if categories is not None:
+        body["categories"] = categories
+    created = client.post("/api/v1/tasks", json=body, headers=headers)
+    assert created.status_code == 201, created.text
+    return int(created.json()["id"])
+
+
+def _list_tasks(client: TestClient, extra: list[tuple[str, str]]) -> Any:
+    params: list[tuple[str, str | int | float | bool | None]] = [
+        ("view", str(_PRIO_WINDOW["view"])),
+        ("start", str(_PRIO_WINDOW["start"])),
+        ("end", str(_PRIO_WINDOW["end"])),
+        *extra,
+    ]
+    listed = client.get("/api/v1/tasks", params=params)
+    assert listed.status_code == 200, listed.text
+    return listed.json()
+
+
+def test_list_tasks_filters_priority_bands(
+    api_client: TestClient, api_account: tuple[str, str]
+) -> None:
+    headers = login(api_client, api_account)
+    calendar_id = _calendar_id(api_client)
+    due = "2026-06-10"
+    unset_id = _create_task(api_client, headers, calendar_id, summary="unset", due=due)
+    zero_id = _create_task(api_client, headers, calendar_id, summary="zero", due=due, priority=0)
+    high_lo = _create_task(api_client, headers, calendar_id, summary="high-1", due=due, priority=1)
+    high_hi = _create_task(api_client, headers, calendar_id, summary="high-4", due=due, priority=4)
+    medium_id = _create_task(
+        api_client, headers, calendar_id, summary="medium", due=due, priority=5
+    )
+    low_lo = _create_task(api_client, headers, calendar_id, summary="low-6", due=due, priority=6)
+    low_hi = _create_task(api_client, headers, calendar_id, summary="low-9", due=due, priority=9)
+
+    def ids(band: str) -> set[int]:
+        items = _list_tasks(api_client, [("priority", band)])["items"]
+        return {int(item["id"]) for item in items}
+
+    assert ids("none") == {unset_id, zero_id}
+    assert ids("high") == {high_lo, high_hi}
+    assert ids("medium") == {medium_id}
+    assert ids("low") == {low_lo, low_hi}
+    combined = _list_tasks(api_client, [("priority", "high"), ("priority", "none")])
+    assert {int(item["id"]) for item in combined["items"]} == {
+        unset_id,
+        zero_id,
+        high_lo,
+        high_hi,
+    }
+
+
+def test_list_tasks_priority_applied_before_cursor_slice(
+    api_client: TestClient, api_account: tuple[str, str]
+) -> None:
+    """先切片再过滤会把第一页滤空：8 条 low 排在 8 条 high 前面，limit=5。"""
+    headers = login(api_client, api_account)
+    calendar_id = _calendar_id(api_client)
+    low_ids = [
+        _create_task(
+            api_client,
+            headers,
+            calendar_id,
+            summary=f"low-{index}",
+            due=f"2026-06-{index:02d}",
+            priority=9,
+        )
+        for index in range(1, 9)
+    ]
+    high_ids = [
+        _create_task(
+            api_client,
+            headers,
+            calendar_id,
+            summary=f"high-{index}",
+            due=f"2026-06-{index:02d}",
+            priority=1,
+        )
+        for index in range(9, 17)
+    ]
+    first = _list_tasks(api_client, [("priority", "high"), ("limit", "5")])
+    first_ids = [int(item["id"]) for item in first["items"]]
+    assert len(first_ids) == 5
+    assert set(first_ids).issubset(set(high_ids))
+    assert not set(first_ids) & set(low_ids)
+    assert first["next_cursor"]
+    second = _list_tasks(
+        api_client,
+        [("priority", "high"), ("limit", "5"), ("cursor", str(first["next_cursor"]))],
+    )
+    second_ids = [int(item["id"]) for item in second["items"]]
+    assert len(second_ids) == 3
+    assert set(first_ids + second_ids) == set(high_ids)
+    assert second["next_cursor"] is None
+
+
+def test_list_tasks_priority_combines_with_tags_status_window(
+    api_client: TestClient, api_account: tuple[str, str]
+) -> None:
+    headers = login(api_client, api_account)
+    calendar_id = _calendar_id(api_client)
+    match_id = _create_task(
+        api_client,
+        headers,
+        calendar_id,
+        summary="keep",
+        due="2026-06-10",
+        priority=1,
+        status="NEEDS-ACTION",
+        categories=["work"],
+    )
+    _create_task(
+        api_client,
+        headers,
+        calendar_id,
+        summary="wrong-tag",
+        due="2026-06-10",
+        priority=1,
+        status="NEEDS-ACTION",
+        categories=["home"],
+    )
+    _create_task(
+        api_client,
+        headers,
+        calendar_id,
+        summary="wrong-priority",
+        due="2026-06-10",
+        priority=5,
+        status="NEEDS-ACTION",
+        categories=["work"],
+    )
+    _create_task(
+        api_client,
+        headers,
+        calendar_id,
+        summary="wrong-status",
+        due="2026-06-10",
+        priority=1,
+        status="COMPLETED",
+        categories=["work"],
+    )
+    _create_task(
+        api_client,
+        headers,
+        calendar_id,
+        summary="outside-window",
+        due="2026-07-01",
+        priority=1,
+        status="NEEDS-ACTION",
+        categories=["work"],
+    )
+    listed = _list_tasks(
+        api_client,
+        [
+            ("priority", "high"),
+            ("tags_any", "work"),
+            ("status", "NEEDS-ACTION"),
+        ],
+    )
+    assert [int(item["id"]) for item in listed["items"]] == [match_id]
+
+
+def test_list_tasks_rejects_invalid_priority(
+    api_client: TestClient, api_account: tuple[str, str]
+) -> None:
+    login(api_client, api_account)
+    response = api_client.get(
+        "/api/v1/tasks",
+        params=[
+            ("view", "all"),
+            ("start", str(_PRIO_WINDOW["start"])),
+            ("end", str(_PRIO_WINDOW["end"])),
+            ("priority", "urgent"),
+        ],
+    )
+    assert response.status_code == 422
+    payload = response.json()
+    assert payload["error"]["code"] == "validation_error"
+    fields = payload["error"]["detail"]["fields"]
+    assert any(key == "priority" or key.startswith("priority.") for key in fields)
+
+
+def _ids(payload: Any) -> list[int]:
+    return [int(item["id"]) for item in payload["items"]]
+
+
+def test_undated_task_detail_and_views(
+    api_client: TestClient, api_account: tuple[str, str]
+) -> None:
+    headers = login(api_client, api_account)
+    calendar_id = _calendar_id(api_client)
+    open_id = _create_task(api_client, headers, calendar_id, summary="Inbox later")
+    done_id = _create_task(
+        api_client, headers, calendar_id, summary="Inbox done", status="COMPLETED"
+    )
+    today_due = datetime.now(tz=ZoneInfo("Asia/Shanghai")).date().isoformat()
+    dated_id = _create_task(api_client, headers, calendar_id, summary="Due today", due=today_due)
+
+    detail = api_client.get(f"/api/v1/tasks/{open_id}")
+    assert detail.status_code == 200, detail.text
+    body = detail.json()
+    assert body["undated"] is True
+    assert body["due"] is None
+    assert body["dtstart"] is None
+
+    all_items = api_client.get("/api/v1/tasks", params={"view": "all"}).json()["items"]
+    all_ids = {int(item["id"]) for item in all_items}
+    assert {open_id, done_id, dated_id} <= all_ids
+    inbox = next(item for item in all_items if int(item["id"]) == open_id)
+    assert inbox["undated"] is True
+    assert inbox["instance_start"] is None
+    assert inbox["instance_end"] is None
+    assert inbox["due"] is None
+
+    completed_ids = {
+        int(item["id"])
+        for item in api_client.get("/api/v1/tasks", params={"view": "completed"}).json()["items"]
+    }
+    assert done_id in completed_ids
+    assert open_id not in completed_ids
+
+    today_ids = {
+        int(item["id"])
+        for item in api_client.get("/api/v1/tasks", params={"view": "today"}).json()["items"]
+    }
+    assert open_id not in today_ids
+    assert done_id not in today_ids
+    assert dated_id in today_ids
+
+    upcoming_ids = {
+        int(item["id"])
+        for item in api_client.get("/api/v1/tasks", params={"view": "upcoming"}).json()["items"]
+    }
+    assert open_id not in upcoming_ids
+    assert done_id not in upcoming_ids
+
+
+def test_undated_task_pagination_mixed_with_dated(
+    api_client: TestClient, api_account: tuple[str, str]
+) -> None:
+    headers = login(api_client, api_account)
+    calendar_id = _calendar_id(api_client)
+    dated_ids = [
+        _create_task(
+            api_client,
+            headers,
+            calendar_id,
+            summary=f"dated-{index}",
+            due=f"2026-06-{10 + index:02d}",
+        )
+        for index in range(2)
+    ]
+    undated_ids = [
+        _create_task(api_client, headers, calendar_id, summary=f"inbox-{index}")
+        for index in range(3)
+    ]
+    expected = dated_ids + sorted(undated_ids)
+    seen: list[int] = []
+    cursor: str | None = None
+    pages = 0
+    while True:
+        extra: list[tuple[str, str]] = [("limit", "2")]
+        if cursor is not None:
+            extra.append(("cursor", cursor))
+        payload = _list_tasks(api_client, extra)
+        page_ids = _ids(payload)
+        assert len(page_ids) <= 2
+        seen.extend(page_ids)
+        pages += 1
+        cursor = payload["next_cursor"]
+        if cursor is None:
+            break
+        assert pages < 10
+    assert seen == expected
+    assert len(seen) == len(set(seen))
+    assert pages == 3
+    first = _list_tasks(api_client, [("limit", "2")])
+    assert _ids(first) == dated_ids
+    assert first["next_cursor"]
+    second = _list_tasks(api_client, [("limit", "2"), ("cursor", str(first["next_cursor"]))])
+    assert _ids(second) == sorted(undated_ids)[:2]
+    garbage = api_client.get(
+        "/api/v1/tasks",
+        params={
+            "view": "all",
+            "start": str(_PRIO_WINDOW["start"]),
+            "end": str(_PRIO_WINDOW["end"]),
+            "cursor": "%%%",
+        },
+    )
+    assert garbage.status_code == 400
+    assert garbage.json()["error"]["code"] == "invalid_payload"
+
+
+def test_undated_task_filters_tags_priority_and_q(
+    api_client: TestClient, api_account: tuple[str, str]
+) -> None:
+    headers = login(api_client, api_account)
+    calendar_id = _calendar_id(api_client)
+    match_id = _create_task(
+        api_client,
+        headers,
+        calendar_id,
+        summary="needle inbox",
+        priority=1,
+        categories=["work"],
+    )
+    _create_task(
+        api_client,
+        headers,
+        calendar_id,
+        summary="needle inbox",
+        priority=1,
+        categories=["home"],
+    )
+    _create_task(
+        api_client,
+        headers,
+        calendar_id,
+        summary="needle inbox",
+        priority=5,
+        categories=["work"],
+    )
+    _create_task(
+        api_client,
+        headers,
+        calendar_id,
+        summary="other inbox",
+        priority=1,
+        categories=["work"],
+    )
+    listed = _list_tasks(
+        api_client,
+        [
+            ("priority", "high"),
+            ("tags_any", "work"),
+            ("q", "needle"),
+        ],
+    )
+    assert _ids(listed) == [match_id]
+    excluded = _list_tasks(
+        api_client,
+        [
+            ("tags_not", "home"),
+            ("q", "needle"),
+            ("priority", "high"),
+        ],
+    )
+    assert match_id in _ids(excluded)
+    assert all(int(item["id"]) != match_id or item["undated"] is True for item in excluded["items"])

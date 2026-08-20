@@ -1,0 +1,38 @@
+import { expect, type Page } from '@playwright/test'
+
+export async function waitForCalendar(page: Page): Promise<void> {
+  await expect(page.getByTestId('calendar-engine')).toBeVisible({ timeout: 30_000 })
+  await expect(page.getByTestId('calendar-toolbar')).toBeVisible({ timeout: 15_000 })
+}
+
+export async function openNewItem(
+  page: Page,
+  kind: '事件' | '任务' | '联系人',
+): Promise<void> {
+  // 顶栏和手机 FAB 共用 createMenuOpen，会同时挂两份菜单，后一份容易挡住点击。
+  await page.getByRole('button', { name: '新建', exact: true }).click()
+  await page.getByRole('menuitem', { name: kind, exact: true }).last().click({ force: true })
+}
+
+/** 日历页的 c 快捷键与「新建 → 事件」一样走 openCreate，避开双菜单。 */
+export async function openCreateEventEditor(page: Page): Promise<void> {
+  await page.getByTestId('calendar-toolbar').click()
+  await page.keyboard.press('c')
+}
+
+/** 桌面侧栏默认开着；手机要先点「打开侧边栏」。 */
+export async function revealAppSidebar(page: Page): Promise<void> {
+  const open = page.getByRole('button', { name: '打开侧边栏' })
+  if (await open.isVisible()) {
+    await open.click()
+    return
+  }
+  const more = page.getByRole('button', { name: '更多' })
+  if (await more.isVisible()) await more.click()
+}
+
+export async function goToAdminFromUserMenu(page: Page): Promise<void> {
+  await page.getByRole('button', { name: '用户菜单' }).click()
+  await page.getByRole('menuitem', { name: '管理' }).click()
+  await expect(page).toHaveURL(/\/admin/, { timeout: 15_000 })
+}

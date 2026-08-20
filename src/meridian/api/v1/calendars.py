@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 from fastapi import APIRouter, Request, Response
 
 from meridian.api.deps import ApiSession, ApiUser, rest_write_meta
-from meridian.api.schemas import CollectionCreateIn, CollectionOut, CollectionPatchIn, PageOut
-from meridian.api.v1.collections_common import collection_out
+from meridian.api.schemas.collections import CollectionCreateIn, CollectionOut, CollectionPatchIn
+from meridian.api.schemas.common import PageOut
+from meridian.api.v1.collections_common import serialize_collections
 from meridian.core.errors import InvalidPayloadError, NotFoundError
 from meridian.domain.app_settings.runtime import RuntimeSettings
 from meridian.domain.collections.service import UNSET, CollectionService
@@ -19,10 +22,26 @@ def _runtime(request: Request) -> RuntimeSettings:
     return runtime
 
 
-@router.get("", summary="列出日历", response_model=PageOut)
-async def list_calendars(session: ApiSession, user: ApiUser) -> PageOut:
+def _base_url(request: Request) -> str:
+    return _runtime(request).server.dav_base_url
+
+
+async def _out(session: ApiSession, request: Request, user: ApiUser, row: Any) -> CollectionOut:
+    items = await serialize_collections(
+        session, [row], username=user.username, base_url=_base_url(request)
+    )
+    return items[0]
+
+
+@router.get("", summary="列出日历", response_model=PageOut[CollectionOut])
+async def list_calendars(
+    request: Request, session: ApiSession, user: ApiUser
+) -> PageOut[CollectionOut]:
     rows = await CollectionService().list_calendars(session, user.id)
-    return PageOut(items=[collection_out(row) for row in rows], next_cursor=None)
+    items = await serialize_collections(
+        session, rows, username=user.username, base_url=_base_url(request)
+    )
+    return PageOut(items=items, next_cursor=None)
 
 
 @router.post("", summary="创建日历", response_model=CollectionOut, status_code=201)
@@ -33,7 +52,9 @@ async def create_calendar(
     user: ApiUser,
 ) -> CollectionOut:
     runtime = _runtime(request)
-    components = body.supported_components or ["VEVENT", "VTODO"]
+    components: list[str] = ["VEVENT", "VTODO"]
+    if body.supported_components is not None:
+        components = [str(item) for item in body.supported_components]
     row = await CollectionService().create_with_slug(
         session,
         user_id=user.id,
@@ -45,21 +66,24 @@ async def create_calendar(
         color=body.color,
         runtime=runtime,
     )
-    return collection_out(row)
+    return await _out(session, request, user, row)
 
 
 @router.get("/{collection_id}", summary="日历详情", response_model=CollectionOut)
-async def get_calendar(collection_id: int, session: ApiSession, user: ApiUser) -> CollectionOut:
+async def get_calendar(
+    collection_id: int, request: Request, session: ApiSession, user: ApiUser
+) -> CollectionOut:
     row = await CollectionService().get_owned(session, user.id, collection_id)
     if row.type != "calendar":
         raise NotFoundError("集合不存在", collection_id=collection_id)
-    return collection_out(row)
+    return await _out(session, request, user, row)
 
 
 @router.patch("/{collection_id}", summary="改名 / 改色", response_model=CollectionOut)
 async def patch_calendar(
     collection_id: int,
     body: CollectionPatchIn,
+    request: Request,
     session: ApiSession,
     user: ApiUser,
 ) -> CollectionOut:
@@ -78,7 +102,7 @@ async def patch_calendar(
         display_order=fields.get("display_order", UNSET),
         calendar_timezone=fields.get("calendar_timezone", UNSET),
     )
-    return collection_out(updated)
+    return await _out(session, request, user, updated)
 
 
 @router.delete("/{collection_id}", summary="删除日历", status_code=204)

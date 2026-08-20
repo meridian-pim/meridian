@@ -9,10 +9,11 @@ from contextlib import asynccontextmanager
 import httpx
 import pytest
 import respx
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from meridian.core.config import Settings
-from meridian.db.models.external import ExternalSource
+from meridian.db.models.external import ExternalSource, ExternalSyncRun
 from meridian.db.session import create_engine, create_session_factory, session_scope
 from meridian.domain.app_settings.runtime import RuntimeSettings
 from meridian.domain.external_sources.service import ExternalSourceService
@@ -344,6 +345,8 @@ async def test_incremental_updates_etag_changed_event(
         first = await _engine_sync(factory, source_id, app_secret=integration_settings.app_secret)
         assert first.error is None
         assert first.resources_written == 1
+        assert first.created_count == 1
+        assert first.updated_count == 0
         _local_id, token, live = await _mapped_state(factory, user_id=user_id, source_id=source_id)
         assert token == _SYNC_TOKEN_NEW
         assert live[0][2] == '"etag-a"'
@@ -352,6 +355,8 @@ async def test_incremental_updates_etag_changed_event(
         second = await _engine_sync(factory, source_id, app_secret=integration_settings.app_secret)
         assert second.error is None
         assert second.resources_written == 1
+        assert second.created_count == 0
+        assert second.updated_count == 1
         _local_id, token, live = await _mapped_state(factory, user_id=user_id, source_id=source_id)
         assert token == _SYNC_TOKEN_3
         assert len(live) == 1
@@ -385,6 +390,8 @@ async def test_sync_collection_delete_soft_deletes_local(
         second = await _engine_sync(factory, source_id, app_secret=integration_settings.app_secret)
         assert second.error is None
         assert second.resources_deleted == 1
+        assert second.created_count == 0
+        assert second.updated_count == 0
         _local_id, _token, live = await _mapped_state(factory, user_id=user_id, source_id=source_id)
         assert live == []
         async with session_scope(factory) as session:
@@ -427,6 +434,20 @@ async def test_401_after_data_exists_keeps_imported_resource(
             assert source is not None
             assert source.consecutive_failures >= 1
             assert source.last_error is not None
+            runs = list(
+                (
+                    await session.scalars(
+                        select(ExternalSyncRun)
+                        .where(ExternalSyncRun.source_id == source_id)
+                        .order_by(ExternalSyncRun.id)
+                    )
+                ).all()
+            )
+            assert len(runs) >= 2
+            assert runs[-1].outcome == "failure"
+            assert runs[-1].error is not None
+            assert runs[0].outcome == "success"
+            assert runs[0].created_count == 1
         _local_id, _token, live = await _mapped_state(factory, user_id=user_id, source_id=source_id)
         assert len(live) == 1
         assert live[0][1] == _EVENT_HREF

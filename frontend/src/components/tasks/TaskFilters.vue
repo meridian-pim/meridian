@@ -1,0 +1,223 @@
+<script setup lang="ts">
+import { computed } from 'vue'
+import { useQuery } from '@tanstack/vue-query'
+import { useI18n } from 'vue-i18n'
+import { ChevronDown } from '@lucide/vue'
+
+import { fetchCalendars } from '@/api/collections'
+import { fetchTags } from '@/api/tags'
+import { queryKeys } from '@/api/queryKeys'
+import { Button } from '@/components/ui/button'
+import {
+  DropdownMenu,
+  DropdownMenuCheckboxItem,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { PRIORITY_BANDS, type PriorityBand } from '@/components/tasks/priority'
+import { TASK_VIEWS, type TaskView } from '@/components/tasks/urlState'
+
+const view = defineModel<TaskView>('view', { default: 'today' })
+const calendarIds = defineModel<number[]>('calendarIds', { default: () => [] })
+const tags = defineModel<string[]>('tags', { default: () => [] })
+const priorities = defineModel<PriorityBand[]>('priorities', { default: () => [] })
+const overdue = defineModel<boolean>('overdue', { default: false })
+
+const { t } = useI18n()
+
+const calendarsQuery = useQuery({
+  queryKey: queryKeys.collections.calendar,
+  queryFn: ({ signal }) => fetchCalendars(signal),
+})
+const tagsQuery = useQuery({
+  queryKey: queryKeys.tags.all,
+  queryFn: ({ signal }) => fetchTags(signal),
+})
+
+const calendars = computed(() => calendarsQuery.data.value?.items ?? [])
+const tagItems = computed(() => tagsQuery.data.value?.items ?? [])
+
+function onView(value: string | number): void {
+  if (typeof value === 'string' && (TASK_VIEWS as readonly string[]).includes(value)) {
+    view.value = value as TaskView
+  }
+}
+
+function toggleCalendar(id: number, checked: boolean): void {
+  const next = new Set(calendarIds.value)
+  if (checked) next.add(id)
+  else next.delete(id)
+  calendarIds.value = [...next].sort((a, b) => a - b)
+}
+
+function toggleTag(name: string, checked: boolean): void {
+  const next = new Set(tags.value)
+  if (checked) next.add(name)
+  else next.delete(name)
+  tags.value = [...next].sort((a, b) => a.localeCompare(b))
+}
+
+function togglePriority(band: PriorityBand, checked: boolean): void {
+  const next = new Set(priorities.value)
+  if (checked) next.add(band)
+  else next.delete(band)
+  priorities.value = PRIORITY_BANDS.filter((item) => next.has(item))
+}
+
+function clearCalendars(): void {
+  calendarIds.value = []
+}
+
+function clearTags(): void {
+  tags.value = []
+}
+
+function clearPriorities(): void {
+  priorities.value = []
+}
+
+function clearFilters(): void {
+  calendarIds.value = []
+  tags.value = []
+  priorities.value = []
+  overdue.value = false
+}
+
+const hasFilters = computed(
+  () =>
+    calendarIds.value.length > 0 ||
+    tags.value.length > 0 ||
+    priorities.value.length > 0 ||
+    overdue.value,
+)
+
+function priorityBandLabel(band: PriorityBand): string {
+  if (band === 'none') return t('app.tasks.filter.priorityUnset')
+  return t(`app.tasks.priority.${band}`)
+}
+
+const calendarLabel = computed(() => {
+  const selected = calendarIds.value
+  if (selected.length === 0) return t('app.tasks.filter.calendarAll')
+  if (selected.length === 1) {
+    return calendars.value.find((item) => item.id === selected[0])?.name ?? t('app.tasks.filter.calendar')
+  }
+  return t('app.tasks.filter.calendarCount', { n: selected.length })
+})
+
+const tagLabel = computed(() => {
+  const selected = tags.value
+  if (selected.length === 0) return t('app.tasks.filter.tagAll')
+  if (selected.length === 1) return `#${selected[0]}`
+  return t('app.tasks.filter.tagCount', { n: selected.length })
+})
+
+const priorityLabel = computed(() => {
+  const selected = priorities.value
+  if (selected.length === 0) return t('app.tasks.filter.priorityAll')
+  const only = selected[0]
+  if (selected.length === 1 && only) return priorityBandLabel(only)
+  return t('app.tasks.filter.priorityCount', { n: selected.length })
+})
+</script>
+
+<template>
+  <div class="flex min-w-0 flex-1 items-center gap-2">
+    <Tabs :model-value="view" class="min-w-0 gap-0" @update:model-value="onView">
+      <TabsList class="overflow-x-auto">
+        <TabsTrigger v-for="item in TASK_VIEWS" :key="item" :value="item">
+          {{ t(`app.tasks.view.${item}`) }}
+        </TabsTrigger>
+      </TabsList>
+    </Tabs>
+    <div class="ml-auto flex shrink-0 items-center gap-2">
+      <DropdownMenu>
+        <DropdownMenuTrigger as-child>
+          <Button type="button" size="sm" variant="outline" class="h-8 max-w-40">
+            <span class="truncate">{{ calendarLabel }}</span>
+            <ChevronDown class="size-4 opacity-50" />
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end">
+          <DropdownMenuItem @select="clearCalendars">
+            {{ t('app.tasks.filter.calendarAll') }}
+          </DropdownMenuItem>
+          <DropdownMenuSeparator />
+          <DropdownMenuCheckboxItem
+            v-for="item in calendars"
+            :key="item.id"
+            :model-value="calendarIds.includes(item.id)"
+            @update:model-value="toggleCalendar(item.id, $event)"
+          >
+            {{ item.name }}
+          </DropdownMenuCheckboxItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+      <DropdownMenu>
+        <DropdownMenuTrigger as-child>
+          <Button type="button" size="sm" variant="outline" class="h-8 max-w-40">
+            <span class="truncate">{{ tagLabel }}</span>
+            <ChevronDown class="size-4 opacity-50" />
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end">
+          <DropdownMenuItem @select="clearTags">
+            {{ t('app.tasks.filter.tagAll') }}
+          </DropdownMenuItem>
+          <DropdownMenuSeparator />
+          <DropdownMenuCheckboxItem
+            v-for="item in tagItems"
+            :key="item.name"
+            :model-value="tags.includes(item.name)"
+            @update:model-value="toggleTag(item.name, $event)"
+          >
+            #{{ item.display_name }}
+          </DropdownMenuCheckboxItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+      <DropdownMenu>
+        <DropdownMenuTrigger as-child>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            class="h-8 max-w-40"
+            data-priority-filter
+          >
+            <span class="truncate">{{ priorityLabel }}</span>
+            <ChevronDown class="size-4 opacity-50" />
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end">
+          <DropdownMenuItem @select="clearPriorities">
+            {{ t('app.tasks.filter.priorityAll') }}
+          </DropdownMenuItem>
+          <DropdownMenuSeparator />
+          <DropdownMenuCheckboxItem
+            v-for="band in PRIORITY_BANDS"
+            :key="band"
+            :model-value="priorities.includes(band)"
+            @update:model-value="togglePriority(band, $event)"
+          >
+            {{ priorityBandLabel(band) }}
+          </DropdownMenuCheckboxItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+      <Button
+        type="button"
+        size="sm"
+        :variant="overdue ? 'default' : 'outline'"
+        :aria-pressed="overdue"
+        @click="overdue = !overdue"
+      >
+        {{ t('app.tasks.filter.overdue') }}
+      </Button>
+      <Button v-if="hasFilters" type="button" size="sm" variant="ghost" @click="clearFilters">
+        {{ t('app.tasks.filter.clear') }}
+      </Button>
+    </div>
+  </div>
+</template>

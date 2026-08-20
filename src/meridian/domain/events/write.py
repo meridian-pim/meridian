@@ -191,6 +191,30 @@ class EventWriteService:
             meta=meta,
         )
 
+    async def move(
+        self,
+        session: AsyncSession,
+        user_id: int,
+        resource_id: int,
+        dest_collection_id: int,
+        meta: WriteMeta,
+    ) -> PutResult:
+        """把 VEVENT 移到另一本可写日历。UID 与 href 不变。
+
+        事务边界：调用方持有 session；只 flush，不 commit。
+        副作用：ResourceService.move（两边 collection_changes、投影 collection_id、history）。
+        """
+        await self._owned_event(session, user_id, resource_id)
+        dest = await self._writable_calendar(
+            session, user_id, dest_collection_id, ComponentType.VEVENT
+        )
+        return await self._resources.move(
+            session,
+            resource_id=resource_id,
+            dest_collection_id=dest.id,
+            meta=meta,
+        )
+
     async def _put_existing(
         self,
         session: AsyncSession,

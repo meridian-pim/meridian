@@ -1,0 +1,63 @@
+import { createPinia, setActivePinia } from 'pinia'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+import { THEME_STORAGE_KEY, useUiStore } from '@/stores/ui'
+
+describe('ui theme store', () => {
+  const listeners = new Set<(event: MediaQueryListEvent) => void>()
+  let matches = false
+  const originalMatchMedia = window.matchMedia
+
+  beforeEach(() => {
+    matches = false
+    listeners.clear()
+    setActivePinia(createPinia())
+    window.matchMedia = vi.fn((query: string) => ({
+      get matches() {
+        return matches
+      },
+      media: query,
+      onchange: null,
+      addEventListener: (_event: string, cb: EventListenerOrEventListenerObject) => {
+        if (typeof cb === 'function') listeners.add(cb as (event: MediaQueryListEvent) => void)
+      },
+      removeEventListener: (_event: string, cb: EventListenerOrEventListenerObject) => {
+        if (typeof cb === 'function') listeners.delete(cb as (event: MediaQueryListEvent) => void)
+      },
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      dispatchEvent: vi.fn(),
+    })) as unknown as typeof window.matchMedia
+  })
+
+  afterEach(() => {
+    window.matchMedia = originalMatchMedia
+  })
+
+  it('auto 模式会跟随 matchMedia change', () => {
+    const store = useUiStore()
+    store.setTheme('auto')
+    store.startThemeSync()
+    expect(document.documentElement.classList.contains('dark')).toBe(false)
+
+    matches = true
+    for (const listener of listeners) {
+      listener({ matches: true } as MediaQueryListEvent)
+    }
+    expect(document.documentElement.classList.contains('dark')).toBe(true)
+    expect(localStorage.getItem(THEME_STORAGE_KEY)).toBe('auto')
+  })
+
+  it('手动浅色不跟随系统', () => {
+    const store = useUiStore()
+    store.setTheme('light')
+    store.startThemeSync()
+    expect(listeners.size).toBe(0)
+
+    matches = true
+    for (const listener of listeners) {
+      listener({ matches: true } as MediaQueryListEvent)
+    }
+    expect(document.documentElement.classList.contains('dark')).toBe(false)
+  })
+})

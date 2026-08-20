@@ -26,8 +26,13 @@ DAV_DESCRIPTORS: tuple[SettingDescriptor, ...] = (
         key="dav.debug_log",
         type=SettingType.BOOL,
         default=False,
-        description="是否记录 DAV 请求调试日志",
-        notes="生产必须关，请求体含日程与联系人全文",
+        on_change=OnChange.NONE,
+        restart_required=False,
+        description=(
+            "是否记录 DAV 请求调试日志。开启后会记录完整请求与响应体，"
+            "包括日程与联系人全文，仅在排查问题时打开。"
+        ),
+        notes="下一请求即开关，无需重启。生产必须关。",
     ),
     SettingDescriptor(
         key="dav.debug_log_retention_days",
@@ -35,8 +40,19 @@ DAV_DESCRIPTORS: tuple[SettingDescriptor, ...] = (
         default=7,
         minimum=1,
         maximum=3650,
+        on_change=OnChange.RUN_CLEANUP,
         description="DAV 调试日志保留天数",
-        notes="表尚未建，Phase 9 才用",
+        notes="由每日 cleanup 任务删除更早的记录。--apply 会立即入队清理",
+    ),
+    SettingDescriptor(
+        key="dav.client_stats_retention_days",
+        type=SettingType.INT,
+        default=90,
+        minimum=1,
+        maximum=3650,
+        on_change=OnChange.RUN_CLEANUP,
+        description="DAV 客户端访问聚合保留天数",
+        notes="按 User-Agent 聚合的请求量，由每日 cleanup 删除更早未见的行。--apply 会立即入队清理",
     ),
 )
 
@@ -90,6 +106,7 @@ class DavSettings:
     max_resource_size: int
     debug_log: bool
     debug_log_retention_days: int
+    client_stats_retention_days: int
 
     @classmethod
     def from_values(cls, values: SettingValues) -> DavSettings:
@@ -97,6 +114,7 @@ class DavSettings:
             max_resource_size=values.integer("dav.max_resource_size"),
             debug_log=values.boolean("dav.debug_log"),
             debug_log_retention_days=values.integer("dav.debug_log_retention_days"),
+            client_stats_retention_days=values.integer("dav.client_stats_retention_days"),
         )
 
 

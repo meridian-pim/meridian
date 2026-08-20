@@ -1,0 +1,184 @@
+<script setup lang="ts">
+import { ref, useId } from 'vue'
+import { useI18n } from 'vue-i18n'
+
+import type { Collection } from '@/api/collections'
+import {
+  CollectionPicker,
+  RecurrenceEditor,
+  ReminderSelector,
+  TagInput,
+  TimezonePicker,
+} from '@/components/form'
+import { Button } from '@/components/ui/button'
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
+import { Switch } from '@/components/ui/switch'
+import { Textarea } from '@/components/ui/textarea'
+import type { AlarmComplexity } from '@/lib/reminder'
+
+import type { EventEditorDraft } from './eventForm'
+
+const moreOpen = defineModel<boolean>('moreOpen', { default: false })
+const form = defineModel<EventEditorDraft>('form', { required: true })
+
+defineProps<{
+  fieldErrors: Record<string, string>
+  alarmComplexity: AlarmComplexity
+  conflictDraft?: EventEditorDraft | null
+  collections: Collection[]
+}>()
+
+const { t } = useI18n()
+const reminderRef = ref<{ dirty: { value: boolean } | boolean; markPristine: () => void } | null>(
+  null,
+)
+const summaryId = useId()
+const startId = useId()
+const endId = useId()
+const locationId = useId()
+const descriptionId = useId()
+const statusId = useId()
+const calendarErrorId = useId()
+const summaryErrorId = useId()
+const startErrorId = useId()
+const endErrorId = useId()
+
+function isReminderDirty(): boolean {
+  const exposed = reminderRef.value?.dirty
+  if (typeof exposed === 'boolean') return exposed
+  return exposed?.value === true
+}
+
+function markReminderPristine(): void {
+  reminderRef.value?.markPristine()
+}
+
+defineExpose({ isReminderDirty, markReminderPristine })
+</script>
+
+<template>
+  <div class="flex flex-col gap-3">
+    <Collapsible v-if="conflictDraft" :default-open="true">
+      <CollapsibleTrigger class="text-warning text-xs">
+        {{ t('app.calendar.editor.yourChanges') }}
+      </CollapsibleTrigger>
+      <CollapsibleContent class="text-content-muted text-xs">
+        {{ conflictDraft.summary }}
+      </CollapsibleContent>
+    </Collapsible>
+    <div class="flex flex-col gap-1">
+      <Label :for="summaryId">{{ t('app.calendar.quickAdd.placeholder') }}</Label>
+      <Input
+        :id="summaryId"
+        :model-value="form.summary"
+        :aria-invalid="Boolean(fieldErrors.summary)"
+        :aria-describedby="fieldErrors.summary ? summaryErrorId : undefined"
+        @update:model-value="form.summary = String($event)"
+      />
+      <p v-if="fieldErrors.summary" :id="summaryErrorId" class="text-danger text-xs" role="alert">
+        {{ fieldErrors.summary }}
+      </p>
+    </div>
+    <label class="flex items-center gap-2 text-sm">
+      <Switch :model-value="form.allDay" @update:model-value="form.allDay = $event" />
+      {{ t('app.calendar.editor.allDay') }}
+    </label>
+    <div class="grid gap-3 md:grid-cols-2">
+      <div class="flex flex-col gap-1">
+        <Label :for="startId">{{ t('app.calendar.editor.start') }}</Label>
+        <Input
+          :id="startId"
+          :type="form.allDay ? 'date' : 'datetime-local'"
+          :model-value="form.start"
+          :aria-invalid="Boolean(fieldErrors.start)"
+          :aria-describedby="fieldErrors.start ? startErrorId : undefined"
+          @update:model-value="form.start = String($event)"
+        />
+        <p v-if="fieldErrors.start" :id="startErrorId" class="text-danger text-xs" role="alert">
+          {{ fieldErrors.start }}
+        </p>
+      </div>
+      <div class="flex flex-col gap-1">
+        <Label :for="endId">{{ t('app.calendar.editor.end') }}</Label>
+        <Input
+          :id="endId"
+          :type="form.allDay ? 'date' : 'datetime-local'"
+          :model-value="form.end"
+          :aria-invalid="Boolean(fieldErrors.end)"
+          :aria-describedby="fieldErrors.end ? endErrorId : undefined"
+          @update:model-value="form.end = String($event)"
+        />
+        <p v-if="fieldErrors.end" :id="endErrorId" class="text-danger text-xs" role="alert">
+          {{ fieldErrors.end }}
+        </p>
+      </div>
+    </div>
+    <TimezonePicker v-if="!form.allDay" v-model="form.tzid" />
+    <CollectionPicker
+      v-model="form.calendarId"
+      kind="calendar"
+      mode="write"
+      :collections="collections"
+      :invalid="Boolean(fieldErrors.calendarId)"
+      :described-by="fieldErrors.calendarId ? calendarErrorId : undefined"
+    />
+    <p v-if="fieldErrors.calendarId" :id="calendarErrorId" class="text-danger text-xs" role="alert">
+      {{ fieldErrors.calendarId }}
+    </p>
+    <Collapsible v-model:open="moreOpen">
+      <CollapsibleTrigger as-child>
+        <Button type="button" variant="ghost" size="sm">{{ t('app.calendar.editor.more') }}</Button>
+      </CollapsibleTrigger>
+      <CollapsibleContent class="flex flex-col gap-3 pt-3">
+        <RecurrenceEditor v-model="form.rrule" />
+        <ReminderSelector
+          ref="reminderRef"
+          v-model="form.reminderMinutes"
+          :alarm-complexity="alarmComplexity"
+        />
+        <div class="flex flex-col gap-1">
+          <Label :for="locationId">{{ t('app.calendar.editor.location') }}</Label>
+          <Input
+            :id="locationId"
+            :model-value="form.location"
+            @update:model-value="form.location = String($event)"
+          />
+        </div>
+        <TagInput v-model="form.tags" />
+        <div class="flex flex-col gap-1">
+          <Label :for="descriptionId">{{ t('app.calendar.editor.description') }}</Label>
+          <Textarea
+            :id="descriptionId"
+            :model-value="form.description"
+            @update:model-value="form.description = String($event)"
+          />
+        </div>
+        <div class="flex flex-col gap-1">
+          <Label :for="statusId">{{ t('app.calendar.editor.status') }}</Label>
+          <Select
+            :model-value="form.status"
+            @update:model-value="form.status = String($event ?? 'CONFIRMED')"
+          >
+            <SelectTrigger :id="statusId">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="CONFIRMED">{{ t('app.calendar.editor.statusConfirmed') }}</SelectItem>
+              <SelectItem value="TENTATIVE">{{ t('app.calendar.editor.statusTentative') }}</SelectItem>
+              <SelectItem value="CANCELLED">{{ t('app.calendar.editor.statusCancelled') }}</SelectItem>
+            </SelectContent>
+          </Select>
+        </div>
+      </CollapsibleContent>
+    </Collapsible>
+  </div>
+</template>

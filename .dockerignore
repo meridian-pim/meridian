@@ -1,0 +1,58 @@
+# 构建上下文排除表。缺了这个文件会有两个后果：
+#   1. 上下文从几 MB 涨到 500 MB+，每次构建都要传一遍；
+#   2. 更糟的是 `COPY frontend/ ./` 会用宿主机的 node_modules 覆盖掉容器里
+#      `npm ci` 刚装好的那份。宿主机是 glibc，构建镜像是 alpine/musl，
+#      rollup、esbuild 这类带原生二进制的包会直接跑不起来。
+
+# 依赖目录：镜像里各自重新安装
+frontend/node_modules
+node_modules
+.venv
+.uv-cache
+
+# 构建产物：镜像内重新构建（前端产物由 frontend 阶段生成并复制）
+frontend/dist
+src/meridian/web/dist
+*.egg-info
+dist
+build
+
+# 版本控制与 CI
+.git
+.gitignore
+.github
+.pre-commit-config.yaml
+
+# 缓存
+__pycache__
+**/__pycache__
+*.py[cod]
+.pytest_cache
+.mypy_cache
+.ruff_cache
+.coverage
+coverage.xml
+htmlcov
+frontend/.vite
+frontend/coverage
+frontend/test-results
+frontend/playwright-report
+
+# 本地环境与密钥：绝不能进镜像
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# 编辑器与工具
+.vscode
+.idea
+.cursor
+.DS_Store
+
+# 测试与文档：运行时用不到
+tests
+docs
+e2e
+frontend/e2e

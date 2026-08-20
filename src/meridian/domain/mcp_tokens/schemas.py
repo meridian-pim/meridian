@@ -18,8 +18,10 @@ _CROCKFORD_DECODE = {char: index for index, char in enumerate(_CROCKFORD_ALPHABE
 @dataclass(frozen=True)
 class IssuedMcpToken:
     token_id: int
+    user_id: int
     label: str
     token: str
+    created_at: datetime
 
 
 @dataclass(frozen=True)
@@ -68,9 +70,14 @@ def decode_crockford(encoded: str) -> int:
     return value
 
 
+def mcp_token_prefix(token_id: int) -> str:
+    """明文 token 的非密钥前缀 ``mrd_<id>``，列表可展示、无法还原 secret。"""
+    return f"mrd_{encode_crockford(token_id)}"
+
+
 def format_mcp_token(token_id: int, secret: str) -> str:
     """拼明文 token。secret 原样拼接，不做编码。"""
-    return f"mrd_{encode_crockford(token_id)}_{secret}"
+    return f"{mcp_token_prefix(token_id)}_{secret}"
 
 
 def parse_mcp_token(token: str) -> tuple[int, str] | None:

@@ -84,7 +84,7 @@ Vite 配置把以下前缀代理到后端，因此开发时前端可以直接用
 /mcp  →  localhost:8000
 ```
 
-`make build-web` 会把产物写到 `src/meridian/web/dist`。后端目前还没有挂载这些静态文件，开发期用 Vite（5173）。
+`make build-web` 会把产物写到 `src/meridian/web/dist`。生产由 FastAPI 挂载：`/` 302 到 `/app/`，`/app` `/admin` `/widget` 做 SPA fallback（`index.html` `Cache-Control: no-cache`），哈希资源在 `/assets` 上长期不可变缓存。开发期 `dist/` 不存在，后端跳过挂载，仍用 Vite（5173）。
 
 ## 5. 用真实客户端测试 DAV
 
@@ -113,18 +113,12 @@ curl -i -u loong:APP_PASSWORD -X PROPFIND http://localhost:8000/dav/ \
 
 ## 6. 抓取真机请求
 
-Apple 兼容性问题基本只能靠看真实请求解决。开发期打开：
-
-```env
-DAV_DEBUG_LOG=true
-LOG_LEVEL=DEBUG
-```
-
-请求体会以截断预览的形式打进结构化日志（structlog），**不会**写入数据库。
-`dav_request_log` 表与 `/admin/debug` 页面属于 [Phase 9](plan/phase-09-admin-web-ui.md)，
-现在还不存在。确认无误后把关键样本存进 `tests/fixtures/dav_requests/` 并写回归测试。
-
-**生产必须关闭** —— 请求体里含日程与联系人全文。
+Apple 兼容性问题基本只能靠看真实请求解决。开发期在配置注册表打开
+``dav.debug_log``（管理端配置页或 ``uv run meridian config set dav.debug_log true``）。
+请求与响应体会写入 ``dav_request_log``（单边上限 64 KiB，超长追加
+``\n[truncated]``），可在 ``/admin/debug`` 查看。**生产必须关闭** ——
+请求体里含日程与联系人全文。确认无误后把关键样本存进
+`tests/fixtures/dav_requests/` 并写回归测试。
 
 ## 7. 常见问题
 

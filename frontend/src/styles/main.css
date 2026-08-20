@@ -1,9 +1,23 @@
 @import 'tailwindcss';
+@import 'tw-animate-css';
 
 /*
- * 设计 token。Tailwind v4 用 @theme 声明，之后可直接用 bg-surface / text-muted 等。
- * 保持极简：只定义真正会复用的语义色，不预先造一整套设计系统。
+ * 设计 token。完整规范见 docs/11-ui-design.md 第 4 节。
+ *
+ * 这里有两套颜色命名指向同一批真值：
+ *   1. Meridian 语义名（--color-surface / --color-content / --color-brand …）
+ *      —— 我们自己写的代码用这套：bg-surface / text-content-muted / text-brand。
+ *   2. shadcn 名（--background / --foreground / --primary …）
+ *      —— 由下面的 :root 别名到第 1 套，再经 @theme inline 暴露成工具类。
+ *         src/components/ui/** 里的生成组件用这套，不要去改它们。
+ *
+ * 暗色只在 .dark 里覆盖 --color-*，别名会自动跟随。
+ * 不要在 .dark 里再写一遍 shadcn 名。
  */
+
+/* shadcn 生成的组件用 dark: 变体，让它匹配我们的 .dark 类而不是系统偏好 */
+@custom-variant dark (&:is(.dark *));
+
 @theme {
   --color-surface: oklch(100% 0 0);
   --color-surface-sunken: oklch(97.5% 0.003 250);
@@ -11,17 +25,27 @@
   --color-border-subtle: oklch(91% 0.005 250);
 
   --color-content: oklch(25% 0.01 250);
-  --color-content-muted: oklch(55% 0.01 250);
+  /* 55% 在 sunken 上只有 ~4.51:1，太贴线；50% 才能稳定过 4.5:1 */
+  --color-content-muted: oklch(50% 0.01 250);
 
-  --color-brand: oklch(58% 0.16 250);
+  /* 58% 作正文/链接触不到 4.5:1，白字压在品牌色上也不够 */
+  --color-brand: oklch(52% 0.16 250);
   --color-brand-contrast: oklch(100% 0 0);
 
-  --color-danger: oklch(58% 0.19 25);
-  --color-success: oklch(62% 0.15 150);
-  --color-warning: oklch(72% 0.16 75);
+  --color-danger: oklch(52% 0.19 25);
+  --color-success: oklch(50% 0.15 150);
+  --color-warning: oklch(52% 0.16 75);
 
-  /* 只读日历（external / generated）用它做视觉区分 */
-  --color-readonly: oklch(60% 0.02 250);
+  /* 只读日历（external / generated）用它做视觉区分；也有 text-readonly 正文 */
+  --color-readonly: oklch(50% 0.02 250);
+
+  /* 阴影只有三级：平面（无）/ 抬升 / 覆盖。不要加第四级。 */
+  --shadow-raised: 0 1px 2px oklch(0% 0 0 / 6%), 0 2px 8px oklch(0% 0 0 / 4%);
+  --shadow-overlay: 0 8px 24px oklch(0% 0 0 / 12%), 0 2px 6px oklch(0% 0 0 / 8%);
+
+  /* 进出场缓动。进场用 ease-enter，出场用 ease-exit。 */
+  --ease-enter: cubic-bezier(0.2, 0, 0, 1);
+  --ease-exit: cubic-bezier(0.4, 0, 1, 1);
 }
 
 @layer theme {
@@ -36,12 +60,167 @@
 
     --color-brand: oklch(70% 0.14 250);
     --color-brand-contrast: oklch(18% 0.01 250);
+
+    /* 深色底上语义色要提亮才够对比度 */
+    --color-danger: oklch(70% 0.17 25);
+    --color-success: oklch(72% 0.14 150);
+    --color-warning: oklch(80% 0.14 75);
+    --color-readonly: oklch(70% 0.02 250);
+
+    --shadow-raised: 0 1px 2px oklch(0% 0 0 / 30%), 0 2px 8px oklch(0% 0 0 / 20%);
+    --shadow-overlay: 0 8px 24px oklch(0% 0 0 / 45%), 0 2px 6px oklch(0% 0 0 / 30%);
   }
+}
+
+/*
+ * 非颜色 token。
+ * z-index 与动效时长不在 Tailwind 的主题命名空间里，用 :root 变量 + @utility 暴露。
+ */
+:root {
+  --radius: 0.5rem;
+
+  --z-base: 0;
+  --z-sticky: 10;
+  --z-sidebar: 20;
+  --z-topbar: 30;
+  --z-dropdown: 40;
+  --z-overlay: 50;
+  --z-toast: 60;
+
+  --duration-fast: 120ms;
+  --duration-base: 180ms;
+  --duration-slow: 240ms;
+
+  /* 布局固定尺寸，AppShell / AdminShell 共用 */
+  --topbar-height: 3.25rem; /* 52px */
+  --toolbar-height: 3rem; /* 48px */
+  --sidebar-width: 15rem; /* 240px */
+  --sidebar-width-icon: 3.5rem; /* 56px */
+  --mobile-tabbar-height: 3.5rem; /* 56px */
+
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+/* shadcn-vue 期望的变量名，全部别名到上面的 Meridian token */
+:root {
+  --background: var(--color-surface);
+  --foreground: var(--color-content);
+  --card: var(--color-surface-raised);
+  --card-foreground: var(--color-content);
+  --popover: var(--color-surface-raised);
+  --popover-foreground: var(--color-content);
+  --primary: var(--color-brand);
+  --primary-foreground: var(--color-brand-contrast);
+  --secondary: var(--color-surface-sunken);
+  --secondary-foreground: var(--color-content);
+  --muted: var(--color-surface-sunken);
+  --muted-foreground: var(--color-content-muted);
+  --accent: var(--color-surface-sunken);
+  --accent-foreground: var(--color-content);
+  --destructive: var(--color-danger);
+  --destructive-foreground: var(--color-brand-contrast);
+  --border: var(--color-border-subtle);
+  --input: var(--color-border-subtle);
+  --ring: var(--color-brand);
+
+  --sidebar: var(--color-surface-sunken);
+  --sidebar-foreground: var(--color-content);
+  --sidebar-primary: var(--color-brand);
+  --sidebar-primary-foreground: var(--color-brand-contrast);
+  --sidebar-accent: var(--color-surface-raised);
+  --sidebar-accent-foreground: var(--color-content);
+  --sidebar-border: var(--color-border-subtle);
+  --sidebar-ring: var(--color-brand);
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
+
+  --radius-sm: calc(var(--radius) - 3px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+}
+
+/* 动效时长与层级：组件里写 duration-base / z-topbar，不写字面量 */
+@utility duration-fast {
+  transition-duration: var(--duration-fast);
+  animation-duration: var(--duration-fast);
+}
+@utility duration-base {
+  transition-duration: var(--duration-base);
+  animation-duration: var(--duration-base);
+}
+@utility duration-slow {
+  transition-duration: var(--duration-slow);
+  animation-duration: var(--duration-slow);
+}
+
+@utility z-sticky {
+  z-index: var(--z-sticky);
+}
+@utility z-sidebar {
+  z-index: var(--z-sidebar);
+}
+@utility z-topbar {
+  z-index: var(--z-topbar);
+}
+@utility z-dropdown {
+  z-index: var(--z-dropdown);
+}
+@utility z-overlay {
+  z-index: var(--z-overlay);
+}
+@utility z-toast {
+  z-index: var(--z-toast);
+}
+
+/* 只读集合（external / generated）事件条左侧的斜纹标识 */
+@utility readonly-stripe {
+  background-image: repeating-linear-gradient(
+    135deg,
+    var(--color-readonly) 0,
+    var(--color-readonly) 2px,
+    transparent 2px,
+    transparent 4px
+  );
 }
 
 @layer base {
   html {
     -webkit-text-size-adjust: 100%;
+  }
+
+  * {
+    border-color: var(--color-border-subtle);
   }
 
   body {
@@ -54,6 +233,9 @@
       'PingFang SC',
       'Microsoft YaHei',
       sans-serif;
+    /* 界面基准 14px，不是 16px。见 docs/11-ui-design.md 4.6 */
+    font-size: 0.875rem;
+    line-height: 1.5;
   }
 
   /* Widget 嵌在小窗口里，滚动条要尽量不占地方 */
@@ -67,5 +249,25 @@
 
   :focus-visible {
     @apply outline-brand outline-2 outline-offset-2;
+  }
+
+  /* 数字对齐：时间、计数、版本号都用等宽数字 */
+  .tabular {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+/*
+ * 减弱动效不是可选项。统一在这里关掉位移与缩放，只留透明度。
+ * 组件里不要各写各的 motion-reduce: 变体。
+ */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
   }
 }

@@ -84,6 +84,20 @@ class ResourceRepository:
         stmt = stmt.order_by(DavResource.id)
         return list((await session.scalars(stmt)).all())
 
+    async def list_deleted_in_collection(
+        self, session: AsyncSession, collection_id: int
+    ) -> list[DavResource]:
+        """集合内当前墓碑行，按 id 升序。只查询。"""
+        stmt = (
+            select(DavResource)
+            .where(
+                DavResource.collection_id == collection_id,
+                DavResource.deleted_at.is_not(None),
+            )
+            .order_by(DavResource.id)
+        )
+        return list((await session.scalars(stmt)).all())
+
     async def add(self, session: AsyncSession, resource: DavResource) -> DavResource:
         session.add(resource)
         await session.flush()

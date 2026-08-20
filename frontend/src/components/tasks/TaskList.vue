@@ -1,0 +1,92 @@
+<script setup lang="ts">
+import { computed } from 'vue'
+import { useI18n } from 'vue-i18n'
+import { SquareCheckBig } from '@lucide/vue'
+
+import type { TaskOccurrenceOut } from '@/api/tasks'
+import EmptyState from '@/components/common/EmptyState.vue'
+import ErrorState from '@/components/common/ErrorState.vue'
+import ListSkeleton from '@/components/common/ListSkeleton.vue'
+import RefreshingFrame from '@/components/common/RefreshingFrame.vue'
+import { Button } from '@/components/ui/button'
+import { Spinner } from '@/components/ui/spinner'
+import TaskGroup from '@/components/tasks/TaskGroup.vue'
+import { groupTasks } from '@/components/tasks/grouping'
+import type { TaskView } from '@/components/tasks/urlState'
+import { usePoliteAppend } from '@/composables/usePoliteAppend'
+
+const props = defineProps<{
+  items: TaskOccurrenceOut[]
+  view: TaskView
+  pending: boolean
+  refreshing: boolean
+  errorMessage: string | null
+  readonlyIds: Set<number>
+  overdueFilter: boolean
+  hasActiveFilters: boolean
+  hasMore: boolean
+  loadingMore: boolean
+  now?: Date
+}>()
+
+const emit = defineEmits<{
+  toggle: [item: TaskOccurrenceOut, completed: boolean]
+  open: [item: TaskOccurrenceOut]
+  retry: []
+  loadMore: []
+  emptyAction: []
+}>()
+
+const { t } = useI18n()
+
+const groups = computed(() =>
+  groupTasks(props.items, {
+    view: props.view,
+    now: props.now,
+    overdueFilter: props.overdueFilter,
+  }),
+)
+
+const emptyDescription = computed(() => {
+  if (props.hasActiveFilters) return t('app.tasks.empty.filtered')
+  return t(`app.tasks.empty.${props.view}`)
+})
+
+const appendMessage = usePoliteAppend(
+  () => props.items.length,
+  () => props.loadingMore,
+)
+</script>
+
+<template>
+  <ListSkeleton v-if="pending && items.length === 0" />
+  <ErrorState v-else-if="errorMessage && items.length === 0" :message="errorMessage" @retry="emit('retry')" />
+  <RefreshingFrame v-else :refreshing="refreshing && items.length > 0">
+    <EmptyState
+      v-if="groups.length === 0"
+      :description="emptyDescription"
+      :action-label="t('app.tasks.empty.action')"
+      :icon="SquareCheckBig"
+      kbd="c"
+      @action="emit('emptyAction')"
+    />
+    <div v-else>
+      <p class="sr-only" aria-live="polite">{{ appendMessage }}</p>
+      <TaskGroup
+        v-for="group in groups"
+        :key="group.id"
+        :group="group"
+        :readonly-ids="readonlyIds"
+        :now="now"
+        @toggle="(item, completed) => emit('toggle', item, completed)"
+        @open="emit('open', $event)"
+      />
+      <div v-if="hasMore" class="flex justify-center py-4">
+        <Button type="button" variant="outline" :disabled="loadingMore" :aria-busy="loadingMore" @click="emit('loadMore')">
+          <Spinner v-if="loadingMore" class="size-4" />
+          {{ t('common.action.loadMore') }}
+        </Button>
+      </div>
+    </div>
+  </RefreshingFrame>
+</template>

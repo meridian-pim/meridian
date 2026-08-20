@@ -3,14 +3,27 @@
 from __future__ import annotations
 
 import asyncio
-from typing import Any
+from typing import Any, cast
 
 from fastapi import APIRouter, Query, Request, Response
 from starlette.datastructures import UploadFile
 
 from meridian.api.deps import ApiSession, ApiUser, resource_service, rest_write_meta
 from meridian.api.pagination import clamp_limit, decode_cursor, encode_cursor
-from meridian.api.schemas import ContactCreateIn, ContactPatchIn, ContactWriteOut, PageOut
+from meridian.api.schemas.common import PageOut
+from meridian.api.schemas.contacts import (
+    ContactAddressIn,
+    ContactCreateIn,
+    ContactDateIn,
+    ContactDateKind,
+    ContactListItemOut,
+    ContactOut,
+    ContactPatchIn,
+    ContactPhotoWriteOut,
+    ContactValueIn,
+    ContactWriteOut,
+    UnstructuredPropertyOut,
+)
 from meridian.api.v1.typed_resources import load_typed_resource
 from meridian.core.errors import InvalidPayloadError, NotFoundError
 from meridian.domain.collections.service import CollectionService
@@ -23,6 +36,7 @@ from meridian.domain.contacts.schemas import (
 from meridian.domain.contacts.service import ContactService
 from meridian.domain.contacts.write import ContactWriteService
 from meridian.formats.vcard.parse import parse as parse_vcard
+from meridian.formats.vcard.parse import unstructured_properties
 
 router = APIRouter(prefix="/contacts", tags=["contacts"])
 
@@ -31,6 +45,16 @@ _PHOTO_MIME = {
     "image/jpg": "image/jpeg",
     "image/png": "image/png",
     "image/webp": "image/webp",
+}
+_PHOTO_GET_RESPONSES: dict[int | str, dict[str, Any]] = {
+    200: {
+        "description": "PHOTO 原始字节（image/jpeg、image/png 或 image/webp）",
+        "content": {
+            "image/jpeg": {"schema": {"type": "string", "format": "binary"}},
+            "image/png": {"schema": {"type": "string", "format": "binary"}},
+            "image/webp": {"schema": {"type": "string", "format": "binary"}},
+        },
+    },
 }
 _CONTACT_FIELD_NAMES = (
     "fn",
@@ -125,47 +149,48 @@ def _cursor_key(payload: dict[str, Any] | None) -> tuple[str, int] | None:
     return (sort_name, resource_id)
 
 
-def _list_item(row: Any) -> dict[str, Any]:
-    return {
-        "id": row.resource_id,
-        "display_name": row.display_name,
-        "sort_name": row.sort_name,
-        "organization": row.organization,
-        "has_photo": row.has_photo,
-        "collection_id": row.collection_id,
-    }
+def _list_item(row: Any) -> ContactListItemOut:
+    return ContactListItemOut(
+        id=row.resource_id,
+        display_name=row.display_name,
+        sort_name=row.sort_name,
+        organization=row.organization,
+        has_photo=row.has_photo,
+        collection_id=row.collection_id,
+    )
 
 
-def _channels(items: list[Any]) -> list[dict[str, Any]]:
+def _channels(items: list[Any]) -> list[ContactValueIn]:
     return [
-        {"value": item.value, "label": item.label, "preferred": item.preferred} for item in items
-    ]
-
-
-def _addresses(items: list[Any]) -> list[dict[str, Any]]:
-    return [
-        {
-            "label": item.label,
-            "street": item.street,
-            "locality": item.locality,
-            "region": item.region,
-            "postal_code": item.postal_code,
-            "country": item.country,
-            "formatted": item.formatted,
-        }
+        ContactValueIn(value=item.value, label=item.label, preferred=item.preferred)
         for item in items
     ]
 
 
-def _dates(items: list[Any]) -> list[dict[str, Any]]:
+def _addresses(items: list[Any]) -> list[ContactAddressIn]:
     return [
-        {
-            "kind": item.kind,
-            "month": item.month,
-            "day": item.day,
-            "year": item.year,
-            "label": item.label,
-        }
+        ContactAddressIn(
+            label=item.label,
+            street=item.street,
+            locality=item.locality,
+            region=item.region,
+            postal_code=item.postal_code,
+            country=item.country,
+            formatted=item.formatted,
+        )
+        for item in items
+    ]
+
+
+def _dates(items: list[Any]) -> list[ContactDateIn]:
+    return [
+        ContactDateIn(
+            kind=cast(ContactDateKind, item.kind),
+            month=item.month,
+            day=item.day,
+            year=item.year,
+            label=item.label,
+        )
         for item in items
     ]
 
@@ -205,7 +230,7 @@ async def _addressbook_ids(session: Any, user_id: int, requested: list[int] | No
     return list(dict.fromkeys(requested))
 
 
-@router.get("", summary="列出联系人", response_model=PageOut)
+@router.get("", summary="列出联系人", response_model=PageOut[ContactListItemOut])
 async def list_contacts(
     session: ApiSession,
     user: ApiUser,
@@ -213,7 +238,7 @@ async def list_contacts(
     q: str | None = Query(default=None),
     limit: int | None = Query(default=None),
     cursor: str | None = Query(default=None),
-) -> PageOut:
+) -> PageOut[ContactListItemOut]:
     collection_ids = await _addressbook_ids(session, user.id, addressbooks)
     contacts = ContactService()
     rows: list[Any] = []
@@ -256,42 +281,53 @@ async def create_contact(
     return _write_out(result)
 
 
-@router.get("/{resource_id}", summary="联系人详情")
+@router.get("/{resource_id}", summary="联系人详情", response_model=ContactOut)
 async def get_contact(
     resource_id: str,
     request: Request,
     session: ApiSession,
     user: ApiUser,
-) -> dict[str, Any]:
+) -> ContactOut:
     resource = await load_typed_resource(session, request, user, "contact", resource_id)
     index = await ContactService().get(session, resource.id)
     parsed = await asyncio.to_thread(parse_vcard, resource.raw_data)
-    return {
-        "id": resource.id,
-        "uid": resource.uid or parsed.uid,
-        "href": resource.href,
-        "etag": resource.etag,
-        "collection_id": resource.collection_id,
-        "display_name": None if index is None else index.display_name,
-        "sort_name": None if index is None else index.sort_name,
-        "has_photo": parsed.has_photo if index is None else index.has_photo,
-        "fn": parsed.fn,
-        "family_name": parsed.family_name,
-        "given_name": parsed.given_name,
-        "additional": parsed.additional_name,
-        "prefix": parsed.name_prefix,
-        "suffix": parsed.name_suffix,
-        "nickname": parsed.nickname,
-        "organization": parsed.organization,
-        "job_title": parsed.job_title,
-        "notes": parsed.notes,
-        "emails": _channels(parsed.emails),
-        "phones": _channels(parsed.phones),
-        "addresses": _addresses(parsed.addresses),
-        "dates": _dates(parsed.dates),
-        "categories": list(parsed.categories),
-        "custom_fields": dict(parsed.custom_fields),
-    }
+    extra = unstructured_properties(parsed)
+    return ContactOut(
+        id=resource.id,
+        uid=resource.uid or parsed.uid,
+        href=resource.href,
+        etag=resource.etag,
+        collection_id=resource.collection_id,
+        display_name=None if index is None else index.display_name,
+        sort_name=None if index is None else index.sort_name,
+        has_photo=parsed.has_photo if index is None else index.has_photo,
+        fn=parsed.fn,
+        family_name=parsed.family_name,
+        given_name=parsed.given_name,
+        additional=parsed.additional_name,
+        prefix=parsed.name_prefix,
+        suffix=parsed.name_suffix,
+        nickname=parsed.nickname,
+        organization=parsed.organization,
+        job_title=parsed.job_title,
+        notes=parsed.notes,
+        emails=_channels(parsed.emails),
+        phones=_channels(parsed.phones),
+        addresses=_addresses(parsed.addresses),
+        dates=_dates(parsed.dates),
+        categories=list(parsed.categories),
+        custom_fields=dict(parsed.custom_fields),
+        raw_data=resource.raw_data,
+        unstructured_properties=[
+            UnstructuredPropertyOut(
+                name=item.name,
+                value=item.value,
+                params=dict(item.params),
+                group=item.group,
+            )
+            for item in extra
+        ],
+    )
 
 
 @router.patch("/{resource_id}", summary="更新联系人", response_model=ContactWriteOut)
@@ -330,7 +366,12 @@ async def delete_contact(
     return response
 
 
-@router.get("/{resource_id}/photo", summary="读取照片")
+@router.get(
+    "/{resource_id}/photo",
+    summary="读取照片",
+    response_class=Response,
+    responses=_PHOTO_GET_RESPONSES,
+)
 async def get_photo(
     resource_id: str,
     request: Request,
@@ -342,13 +383,17 @@ async def get_photo(
     return Response(content=data, media_type=mime)
 
 
-@router.put("/{resource_id}/photo", summary="写入照片")
+@router.put(
+    "/{resource_id}/photo",
+    summary="写入照片",
+    response_model=ContactPhotoWriteOut,
+)
 async def put_photo(
     resource_id: str,
     request: Request,
     session: ApiSession,
     user: ApiUser,
-) -> dict[str, str]:
+) -> ContactPhotoWriteOut:
     resource = await load_typed_resource(session, request, user, "contact", resource_id)
     data, mime = await _read_photo(request)
     if not data:
@@ -361,7 +406,7 @@ async def put_photo(
         mime,
         rest_write_meta(request, user),
     )
-    return {"etag": result.etag}
+    return ContactPhotoWriteOut(etag=result.etag)
 
 
 @router.delete("/{resource_id}/photo", summary="删除照片", status_code=204)

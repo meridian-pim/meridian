@@ -1,17 +1,164 @@
 <script setup lang="ts">
-import PlaceholderView from '@/components/ui/PlaceholderView.vue'
+import { computed, ref, watch } from 'vue'
+import { keepPreviousData, useInfiniteQuery } from '@tanstack/vue-query'
+import { useDebounceFn } from '@vueuse/core'
+import { Search } from '@lucide/vue'
+import { useI18n } from 'vue-i18n'
+import { useRoute, useRouter } from 'vue-router'
+
+import { isApiError } from '@/api/client'
+import { queryKeys } from '@/api/queryKeys'
+import { fetchSearch, type SearchHitOut, type SearchOut } from '@/api/search'
+import EmptyState from '@/components/common/EmptyState.vue'
+import ErrorState from '@/components/common/ErrorState.vue'
+import ListSkeleton from '@/components/common/ListSkeleton.vue'
+import RefreshingFrame from '@/components/common/RefreshingFrame.vue'
+import SearchFilters from '@/components/search/SearchFilters.vue'
+import SearchResults from '@/components/search/SearchResults.vue'
+import { parseSearchQuery, serializeSearchQuery, type SearchUrlState } from '@/components/search/urlState'
+import ContentToolbar from '@/components/shell/ContentToolbar.vue'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { Spinner } from '@/components/ui/spinner'
+import { usePoliteAppend } from '@/composables/usePoliteAppend'
+
+const { t } = useI18n()
+const route = useRoute()
+const router = useRouter()
+
+const urlState = computed(() => parseSearchQuery(route.query))
+const draft = ref(urlState.value.q)
+
+watch(
+  () => urlState.value.q,
+  (q) => {
+    if (q !== draft.value) draft.value = q
+  },
+)
+
+function replaceState(patch: Partial<SearchUrlState>): void {
+  const next: SearchUrlState = { ...urlState.value, ...patch }
+  void router.replace({ query: serializeSearchQuery(next) })
+}
+
+const applyDraft = useDebounceFn((value: string) => {
+  replaceState({ q: value.trim() })
+}, 300)
+
+watch(draft, (value) => {
+  applyDraft(value)
+})
+
+const searchKey = computed(() =>
+  queryKeys.search.query({
+    q: urlState.value.q,
+    ...(urlState.value.kinds.length > 0 ? { kinds: urlState.value.kinds } : {}),
+    ...(urlState.value.tags.length > 0 ? { tags: urlState.value.tags } : {}),
+  }),
+)
+
+const searchQuery = useInfiniteQuery({
+  queryKey: searchKey,
+  enabled: computed(() => urlState.value.q.length > 0),
+  queryFn: ({ pageParam, signal }) =>
+    fetchSearch(
+      {
+        q: urlState.value.q,
+        ...(urlState.value.kinds.length > 0 ? { kinds: [...urlState.value.kinds] } : {}),
+        ...(urlState.value.tags.length > 0 ? { tags_any: [...urlState.value.tags] } : {}),
+        cursor: pageParam,
+      },
+      signal,
+    ),
+  initialPageParam: undefined as string | undefined,
+  getNextPageParam: (lastPage: SearchOut) => lastPage.next_cursor ?? undefined,
+  placeholderData: keepPreviousData,
+})
+
+function mergeHits(picker: (page: SearchOut) => SearchHitOut[]): SearchHitOut[] {
+  return (searchQuery.data.value?.pages ?? []).flatMap(picker)
+}
+
+const events = computed(() => mergeHits((page) => page.events))
+const tasks = computed(() => mergeHits((page) => page.tasks))
+const contacts = computed(() => mergeHits((page) => page.contacts))
+const hasHits = computed(() => events.value.length + tasks.value.length + contacts.value.length > 0)
+
+const errorMessage = computed(() => {
+  if (!searchQuery.isError.value) return null
+  const err = searchQuery.error.value
+  return isApiError(err) ? err.message : t('common.error.generic')
+})
+
+const pending = computed(() => urlState.value.q.length > 0 && searchQuery.isPending.value && !hasHits.value)
+const refreshing = computed(() => searchQuery.isFetching.value && hasHits.value)
+const hasMore = computed(() => Boolean(searchQuery.hasNextPage.value))
+const loadingMore = computed(() => searchQuery.isFetchingNextPage.value)
+const hitCount = computed(() => events.value.length + tasks.value.length + contacts.value.length)
+const appendMessage = usePoliteAppend(hitCount, loadingMore)
 </script>
 
 <template>
-  <PlaceholderView
-    title="全局搜索"
-    phase="Phase 8"
-    plan-doc="docs/plan/phase-08-user-web-ui.md"
-    summary="同一个搜索框里搜 Event / Todo / Contact，后端与 MCP 共用同一个 Search Service。"
-    :items="[
-      '结果按类型分组，支持二次筛选',
-      '搜索语法：#tag、before:、after:、is:done',
-      '点击结果直达对应视图并高亮',
-    ]"
-  />
+  <div class="flex min-h-0 flex-1 flex-col">
+    <ContentToolbar>
+      <Search class="text-content-muted size-4 shrink-0" />
+      <Input
+        v-model="draft"
+        class="h-8 min-w-0 flex-1"
+        :placeholder="t('app.search.placeholder')"
+        :aria-label="t('app.search.title')"
+        type="search"
+        name="q"
+        autocomplete="off"
+      />
+      <SearchFilters
+        :kinds="urlState.kinds"
+        :tags="urlState.tags"
+        @update:kinds="replaceState({ kinds: $event })"
+        @update:tags="replaceState({ tags: $event })"
+      />
+    </ContentToolbar>
+
+    <div class="min-h-0 flex-1 overflow-y-auto">
+      <EmptyState
+        v-if="urlState.q.length === 0"
+        :description="t('app.search.emptyIdle')"
+        :action-label="t('app.search.emptyIdleAction')"
+        :action-to="{ name: 'app-calendar' }"
+        kbd="/"
+      />
+      <ListSkeleton v-else-if="pending" />
+      <ErrorState
+        v-else-if="errorMessage && !hasHits"
+        :message="errorMessage"
+        @retry="() => searchQuery.refetch()"
+      />
+      <RefreshingFrame v-else :refreshing="refreshing">
+        <EmptyState
+          v-if="!hasHits"
+          :description="t('app.search.noResults')"
+          :search-query="t('common.empty.searchQuery', { query: urlState.q })"
+          :search-syntax="t('common.empty.searchSyntax')"
+          :action-label="t('common.action.clear')"
+          @action="replaceState({ q: '' }); draft = ''"
+        />
+        <div v-else>
+          <p class="sr-only" aria-live="polite">{{ appendMessage }}</p>
+          <SearchResults :events="events" :tasks="tasks" :contacts="contacts" />
+          <div v-if="hasMore" class="flex justify-center py-4">
+            <Button
+              type="button"
+              variant="outline"
+              :disabled="loadingMore"
+              :aria-busy="loadingMore"
+              @click="() => searchQuery.fetchNextPage()"
+            >
+              <Spinner v-if="loadingMore" class="size-4" />
+              {{ t('common.action.loadMore') }}
+            </Button>
+          </div>
+        </div>
+      </RefreshingFrame>
+    </div>
+  </div>
 </template>

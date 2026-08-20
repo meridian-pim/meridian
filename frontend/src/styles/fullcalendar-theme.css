@@ -1,0 +1,192 @@
+/**
+ * FullCalendar v7 classic 调色板的 fork。
+ *
+ * 原文件：`@fullcalendar/vue3/themes/classic/palette.css`
+ * 原暗色选择器：`[data-color-scheme=dark]`
+ *
+ * 改动：
+ * 1. 暗色改走我们的 `.dark`（与 `main.css` 的 `@custom-variant dark` 一致）。
+ * 2. 颜色变量全部指向 Meridian token，浅色/深色只在 token 层切换。
+ * 3. 今天整列不高亮（9.6），当前时间线用 danger。
+ */
+
+:root {
+  --fc-classic-button: var(--color-content);
+  --fc-classic-button-border: var(--color-border-subtle);
+  --fc-classic-button-strong: var(--color-brand);
+  --fc-classic-button-strong-border: var(--color-brand);
+  --fc-classic-button-outline: var(--color-border-subtle);
+  --fc-classic-button-foreground: var(--color-brand-contrast);
+
+  --fc-classic-primary: var(--color-brand);
+  --fc-classic-primary-foreground: var(--color-brand-contrast);
+
+  --fc-classic-event: var(--color-brand);
+  --fc-classic-event-contrast: var(--color-content);
+  --fc-classic-background-event: var(--color-success);
+  --fc-classic-background-event-opacity: 15%;
+  --fc-classic-background-event-foreground-opacity: 50%;
+  --fc-classic-highlight: color-mix(in oklch, var(--color-brand) 16%, transparent);
+  --fc-classic-today: transparent;
+  --fc-classic-now: var(--color-danger);
+  --fc-classic-small-dot-width: 8px;
+  --fc-classic-large-dot-width: 10px;
+
+  --fc-classic-background: var(--color-surface);
+  --fc-classic-faint: var(--color-surface-sunken);
+  --fc-classic-muted: var(--color-surface-sunken);
+  --fc-classic-strong: var(--color-border-subtle);
+
+  --fc-classic-foreground: var(--color-content);
+  --fc-classic-faint-foreground: var(--color-content-muted);
+  --fc-classic-muted-foreground: var(--color-content-muted);
+
+  --fc-classic-border: var(--color-border-subtle);
+  --fc-classic-strong-border: var(--color-border-subtle);
+}
+
+@media not print {
+  .dark {
+    --fc-classic-button: var(--color-content);
+    --fc-classic-button-border: var(--color-border-subtle);
+    --fc-classic-button-strong: var(--color-brand);
+    --fc-classic-button-strong-border: var(--color-brand);
+    --fc-classic-button-outline: var(--color-border-subtle);
+    --fc-classic-button-foreground: var(--color-brand-contrast);
+
+    --fc-classic-primary: var(--color-brand);
+    --fc-classic-primary-foreground: var(--color-brand-contrast);
+
+    --fc-classic-event: var(--color-brand);
+    --fc-classic-event-contrast: var(--color-content);
+    --fc-classic-background-event: var(--color-success);
+    --fc-classic-highlight: color-mix(in oklch, var(--color-brand) 16%, transparent);
+    --fc-classic-today: transparent;
+    --fc-classic-now: var(--color-danger);
+
+    --fc-classic-background: var(--color-surface);
+    --fc-classic-faint: var(--color-surface-sunken);
+    --fc-classic-muted: var(--color-surface-sunken);
+    --fc-classic-strong: var(--color-border-subtle);
+
+    --fc-classic-foreground: var(--color-content);
+    --fc-classic-faint-foreground: var(--color-content-muted);
+    --fc-classic-muted-foreground: var(--color-content-muted);
+
+    --fc-classic-border: var(--color-border-subtle);
+    --fc-classic-strong-border: var(--color-border-subtle);
+  }
+}
+
+.meridian-calendar {
+  font-size: 0.875rem;
+  background: var(--color-surface);
+  color: var(--color-content);
+}
+
+.meridian-weekend {
+  background-color: var(--color-surface-sunken);
+}
+
+.meridian-today-num {
+  display: inline-flex;
+  min-width: 1.5rem;
+  height: 1.5rem;
+  align-items: center;
+  justify-content: center;
+  border-radius: 9999px;
+  background: var(--color-brand);
+  color: var(--color-brand-contrast);
+  font-variant-numeric: tabular-nums;
+}
+
+.meridian-slot-label {
+  font-size: 0.75rem;
+  color: var(--color-content-muted);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.meridian-more-link {
+  color: var(--color-brand);
+  font-size: 0.75rem;
+}
+
+.meridian-now-line {
+  background: var(--color-danger);
+  height: 1px;
+}
+
+.meridian-now-dot {
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 9999px;
+  background: var(--color-danger);
+}
+
+.meridian-event {
+  --meridian-event-color: var(--color-brand);
+  min-height: 1.375rem;
+  overflow: hidden;
+  border: 0 !important;
+  border-radius: var(--radius-sm);
+  background-color: color-mix(in oklch, var(--meridian-event-color) 12%, transparent) !important;
+  color: var(--color-content) !important;
+  box-shadow: none !important;
+  font-size: 0.75rem;
+  line-height: 1.25;
+}
+
+.meridian-event-month {
+  min-height: 1.25rem;
+}
+
+.meridian-event-selected {
+  background-color: var(--color-brand) !important;
+  color: var(--color-brand-contrast) !important;
+}
+
+.meridian-event-cancelled {
+  text-decoration: line-through;
+  opacity: 0.5;
+}
+
+.meridian-event-past:not(.meridian-event-cancelled) {
+  opacity: 0.7;
+}
+
+.meridian-event-readonly {
+  cursor: default !important;
+}
+
+.meridian-event-dragging:not(.meridian-event-mirror) {
+  opacity: 0.5;
+}
+
+.meridian-event-mirror {
+  box-shadow: var(--shadow-overlay) !important;
+}
+
+@media (max-width: 767px) {
+  /* 手机上把 30 分钟格子抬到约 32px，长按拖拽才够得着。桌面仍走 expandRows。 */
+  .meridian-calendar .fc-timegrid-slot {
+    height: 2rem;
+  }
+}
+
+.meridian-event-bar {
+  width: 3px;
+  flex-shrink: 0;
+  background: var(--meridian-event-color);
+}
+
+.meridian-event-bar-readonly {
+  width: 2px;
+  background-image: repeating-linear-gradient(
+    135deg,
+    var(--meridian-event-color) 0,
+    var(--meridian-event-color) 2px,
+    var(--color-readonly) 2px,
+    var(--color-readonly) 4px
+  );
+}

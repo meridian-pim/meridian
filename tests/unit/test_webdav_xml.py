@@ -277,7 +277,7 @@ def _request_with_app(body: bytes, *, content_length: str | None = None) -> Requ
     return request
 
 
-async def test_dav_debug_log_caps_body_and_returns_413() -> None:
+async def test_dav_debug_log_does_not_reject_oversize_declared_length() -> None:
     from dataclasses import replace
 
     from meridian.domain.app_settings.runtime import RuntimeSettings
@@ -288,12 +288,16 @@ async def test_dav_debug_log_caps_body_and_returns_413() -> None:
         replace(runtime, dav=replace(runtime.dav, debug_log=True, max_resource_size=64))
     )
     request = _request_with_app(b"x" * 16, content_length="1000")
+    reached = False
 
     async def call_next(_request: Request) -> Response:
-        raise AssertionError("超限请求不应进入后续处理")
+        nonlocal reached
+        reached = True
+        return Response(status_code=204)
 
     response = await dav_logging_middleware(request, call_next)
-    assert response.status_code == 413
+    assert response.status_code == 204
+    assert reached is True
 
 
 async def test_dav_debug_log_still_allows_handler_to_read_body() -> None:

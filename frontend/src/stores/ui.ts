@@ -1,33 +1,128 @@
 import { defineStore } from 'pinia'
-import { ref } from 'vue'
+import { onScopeDispose, ref } from 'vue'
 
 export type Theme = 'light' | 'dark' | 'auto'
 
-const STORAGE_KEY = 'meridian.theme'
+export const THEME_STORAGE_KEY = 'meridian.theme'
+export const SIDEBAR_STORAGE_KEY = 'meridian.sidebarCollapsed'
+
+function readStoredTheme(): Theme {
+  const stored = localStorage.getItem(THEME_STORAGE_KEY)
+  if (stored === 'light' || stored === 'dark' || stored === 'auto') return stored
+  return 'auto'
+}
+
+function readSidebarCollapsed(): boolean {
+  return localStorage.getItem(SIDEBAR_STORAGE_KEY) === 'true'
+}
 
 /**
  * UI 偏好。只持久化界面设置 —— 业务数据一律不缓存到 localStorage，
  * 否则会和服务端的 ETag / 版本语义打架。
  */
 export const useUiStore = defineStore('ui', () => {
-  const theme = ref<Theme>((localStorage.getItem(STORAGE_KEY) as Theme | null) ?? 'auto')
-  const sidebarOpen = ref(true)
+  const theme = ref<Theme>(readStoredTheme())
+  /** 桌面侧栏是否收成 56px 图标栏。手机 Sheet 开合不走这里。 */
+  const sidebarCollapsed = ref(readSidebarCollapsed())
+  const commandPaletteOpen = ref(false)
+  const createMenuOpen = ref(false)
+  /** 表单「更多选项」在当前会话内记住，不写 localStorage（docs/11 10.1）。 */
+  const expandedFormSections = ref<Record<string, boolean>>({})
+
+  let mediaQuery: MediaQueryList | undefined
+  let mediaHandler: (() => void) | undefined
 
   function applyTheme(): void {
     const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches
     const dark = theme.value === 'dark' || (theme.value === 'auto' && prefersDark)
     document.documentElement.classList.toggle('dark', dark)
+    document.documentElement.style.colorScheme = dark ? 'dark' : 'light'
+  }
+
+  function stopMediaListener(): void {
+    if (mediaQuery && mediaHandler) {
+      mediaQuery.removeEventListener('change', mediaHandler)
+    }
+    mediaQuery = undefined
+    mediaHandler = undefined
+  }
+
+  function syncMediaListener(): void {
+    stopMediaListener()
+    if (theme.value !== 'auto') return
+    mediaQuery = window.matchMedia('(prefers-color-scheme: dark)')
+    mediaHandler = () => applyTheme()
+    mediaQuery.addEventListener('change', mediaHandler)
+  }
+
+  function startThemeSync(): void {
+    applyTheme()
+    syncMediaListener()
+  }
+
+  function stopThemeSync(): void {
+    stopMediaListener()
   }
 
   function setTheme(next: Theme): void {
     theme.value = next
-    localStorage.setItem(STORAGE_KEY, next)
+    localStorage.setItem(THEME_STORAGE_KEY, next)
     applyTheme()
+    syncMediaListener()
   }
 
-  function toggleSidebar(): void {
-    sidebarOpen.value = !sidebarOpen.value
+  function cycleTheme(): void {
+    const order: Theme[] = ['auto', 'light', 'dark']
+    const index = order.indexOf(theme.value)
+    const next = order[(index + 1) % order.length]
+    if (next) setTheme(next)
   }
 
-  return { theme, sidebarOpen, applyTheme, setTheme, toggleSidebar }
+  function setSidebarCollapsed(collapsed: boolean): void {
+    sidebarCollapsed.value = collapsed
+    localStorage.setItem(SIDEBAR_STORAGE_KEY, String(collapsed))
+  }
+
+  function toggleSidebarCollapsed(): void {
+    setSidebarCollapsed(!sidebarCollapsed.value)
+  }
+
+  function openCommandPalette(): void {
+    commandPaletteOpen.value = true
+  }
+
+  function closeCommandPalette(): void {
+    commandPaletteOpen.value = false
+  }
+
+  function toggleCommandPalette(): void {
+    commandPaletteOpen.value = !commandPaletteOpen.value
+  }
+
+  function setFormSectionExpanded(id: string, expanded: boolean): void {
+    expandedFormSections.value = { ...expandedFormSections.value, [id]: expanded }
+  }
+
+  onScopeDispose(() => {
+    stopThemeSync()
+  })
+
+  return {
+    theme,
+    sidebarCollapsed,
+    commandPaletteOpen,
+    createMenuOpen,
+    expandedFormSections,
+    applyTheme,
+    setTheme,
+    cycleTheme,
+    startThemeSync,
+    stopThemeSync,
+    setSidebarCollapsed,
+    toggleSidebarCollapsed,
+    openCommandPalette,
+    closeCommandPalette,
+    toggleCommandPalette,
+    setFormSectionExpanded,
+  }
 })

@@ -2,26 +2,50 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 from fastapi import APIRouter, File, Form, Request, UploadFile
 from fastapi.responses import Response
 
 from meridian.api.deps import ApiSession, ApiUser, rest_write_meta
+from meridian.api.schemas.misc import ImportResultOut
 from meridian.core.errors import InvalidPayloadError
 from meridian.domain.app_settings.runtime import RuntimeSettings
 from meridian.domain.imex.service import ImportExportService
 
 router = APIRouter(tags=["import-export"])
 
+_ICS_EXPORT_RESPONSES: dict[int | str, dict[str, Any]] = {
+    200: {
+        "description": "ICS 日历文件",
+        "content": {
+            "text/calendar": {
+                "schema": {"type": "string", "format": "binary"},
+            }
+        },
+    }
+}
+_VCF_EXPORT_RESPONSES: dict[int | str, dict[str, Any]] = {
+    200: {
+        "description": "vCard 通讯录文件",
+        "content": {
+            "text/vcard": {
+                "schema": {"type": "string", "format": "binary"},
+            }
+        },
+    }
+}
 
-@router.post("/import", summary="导入 .ics / .vcf")
+
+@router.post("/import", summary="导入 .ics / .vcf", response_model=ImportResultOut)
 async def import_file(
     request: Request,
     session: ApiSession,
     user: ApiUser,
     collection_id: int = Form(...),
-    on_conflict: str = Form("skip"),
+    on_conflict: str = Form("skip", description="UID 冲突策略：skip / overwrite / duplicate"),
     file: UploadFile = File(...),
-) -> dict[str, object]:
+) -> ImportResultOut:
     raw = await file.read()
     if not raw:
         raise InvalidPayloadError("空文件")
@@ -36,17 +60,22 @@ async def import_file(
         on_conflict=on_conflict,
         meta=rest_write_meta(request, user, source="import"),
     )
-    return {
-        "created": stats.created,
-        "skipped": stats.skipped,
-        "overwritten": stats.overwritten,
-        "duplicated": stats.duplicated,
-        "failed": stats.failed,
-        "errors": list(stats.errors),
-    }
+    return ImportResultOut(
+        created=stats.created,
+        skipped=stats.skipped,
+        overwritten=stats.overwritten,
+        duplicated=stats.duplicated,
+        failed=stats.failed,
+        errors=list(stats.errors),
+    )
 
 
-@router.get("/export/calendars/{collection_id}", summary="导出日历为 ICS")
+@router.get(
+    "/export/calendars/{collection_id}",
+    summary="导出日历为 ICS",
+    response_class=Response,
+    responses=_ICS_EXPORT_RESPONSES,
+)
 async def export_calendar(
     collection_id: int,
     request: Request,
@@ -62,7 +91,12 @@ async def export_calendar(
     )
 
 
-@router.get("/export/addressbooks/{collection_id}", summary="导出通讯录为 VCF")
+@router.get(
+    "/export/addressbooks/{collection_id}",
+    summary="导出通讯录为 VCF",
+    response_class=Response,
+    responses=_VCF_EXPORT_RESPONSES,
+)
 async def export_addressbook(
     collection_id: int,
     request: Request,

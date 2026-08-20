@@ -1,18 +1,64 @@
 <script setup lang="ts">
-import PlaceholderView from '@/components/ui/PlaceholderView.vue'
+import { ref } from 'vue'
+import { useI18n } from 'vue-i18n'
+
+import AdminPage from '@/components/admin/AdminPage.vue'
+import AuditPanel from '@/components/admin/AuditPanel.vue'
+import CredentialsPanel from '@/components/admin/CredentialsPanel.vue'
+import RateLimitLocksPanel from '@/components/admin/RateLimitLocksPanel.vue'
+import UsersPanel from '@/components/admin/UsersPanel.vue'
+import { Button } from '@/components/ui/button'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+
+const { t } = useI18n()
+const authAction = ref('login.failed')
 </script>
 
 <template>
-  <PlaceholderView
-    title="用户与凭证"
-    phase="Phase 9"
-    plan-doc="docs/plan/phase-09-admin-web-ui.md"
-    summary="第一阶段只有一个用户，但保留完整结构。DAV 应用密码与 Web 登录密码分离，可单独吊销。"
-    :items="[
-      '用户列表、创建、编辑、停用',
-      'DAV 应用密码：签发（明文只显示一次）、最后使用时间与 User-Agent、吊销',
-      'MCP token 管理',
-      '登录失败与限流记录',
-    ]"
-  />
+  <AdminPage :title="t('admin.nav.users')">
+    <Tabs default-value="users">
+      <TabsList>
+        <TabsTrigger value="users">{{ t('admin.users.tabs.users') }}</TabsTrigger>
+        <TabsTrigger value="dav">{{ t('admin.users.tabs.dav') }}</TabsTrigger>
+        <TabsTrigger value="mcp">{{ t('admin.users.tabs.mcp') }}</TabsTrigger>
+        <TabsTrigger value="auth">{{ t('admin.users.tabs.auth') }}</TabsTrigger>
+      </TabsList>
+      <TabsContent value="users" class="mt-4">
+        <UsersPanel />
+      </TabsContent>
+      <TabsContent value="dav" class="mt-4">
+        <CredentialsPanel kind="dav" />
+      </TabsContent>
+      <TabsContent value="mcp" class="mt-4">
+        <CredentialsPanel kind="mcp" />
+      </TabsContent>
+      <TabsContent value="auth" class="mt-4">
+        <div class="flex flex-col gap-6">
+          <RateLimitLocksPanel />
+          <section>
+            <h2 class="text-content text-base font-medium">{{ t('admin.audit.authHistory') }}</h2>
+            <div class="mt-3 mb-3 flex flex-wrap gap-2">
+              <Button
+                type="button"
+                size="sm"
+                :variant="authAction === 'login.failed' ? 'secondary' : 'outline'"
+                @click="authAction = 'login.failed'"
+              >
+                {{ t('admin.audit.loginFailed') }}
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                :variant="authAction === 'auth.rate_limited' ? 'secondary' : 'outline'"
+                @click="authAction = 'auth.rate_limited'"
+              >
+                {{ t('admin.audit.rateLimited') }}
+              </Button>
+            </div>
+            <AuditPanel :action="authAction" :empty-description="t('admin.audit.authEmpty')" />
+          </section>
+        </div>
+      </TabsContent>
+    </Tabs>
+  </AdminPage>
 </template>

@@ -6,8 +6,10 @@
 from __future__ import annotations
 
 import re
+from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from meridian.core.clock import get_clock
@@ -35,6 +37,13 @@ class _Unset:
 
 _UNSET = _Unset()
 UNSET = _UNSET
+
+
+@dataclass(frozen=True, slots=True)
+class CollectionOverviewRow:
+    collection: DavCollection
+    owner_username: str
+    resource_count: int
 
 
 def _normalize_color(value: str | None) -> str | None:
@@ -67,11 +76,31 @@ class CollectionService:
             raise NotFoundError("集合不存在", collection_id=collection_id)
         return collection
 
-    async def get_for_update(self, session: AsyncSession, collection_id: int) -> DavCollection:
+    async def get_for_update(
+        self,
+        session: AsyncSession,
+        collection_id: int,
+        *,
+        include_deleted: bool = False,
+    ) -> DavCollection:
         collection = await self._repo.get_for_update(session, collection_id)
-        if collection is None or collection.deleted_at is not None:
+        if collection is None:
+            raise NotFoundError("集合不存在", collection_id=collection_id)
+        if collection.deleted_at is not None and not include_deleted:
             raise NotFoundError("集合不存在", collection_id=collection_id)
         return collection
+
+    async def get_overview(
+        self, session: AsyncSession, collection_id: int
+    ) -> CollectionOverviewRow:
+        """按 id 读取集合一览（含已软删）。不存在则 not_found。只查询。"""
+        row = await self._repo.get_overview(session, collection_id)
+        if row is None:
+            raise NotFoundError("集合不存在", collection_id=collection_id)
+        collection, username, count = row
+        return CollectionOverviewRow(
+            collection=collection, owner_username=username, resource_count=count
+        )
 
     def assert_writable(self, collection: DavCollection) -> None:
         if collection.source_type != SourceType.LOCAL:
@@ -183,6 +212,36 @@ class CollectionService:
 
     async def list_for_user(self, session: AsyncSession, user_id: int) -> list[DavCollection]:
         return await self._repo.list_for_user(session, user_id)
+
+    async def list_all_page(
+        self,
+        session: AsyncSession,
+        *,
+        before_id: int | None = None,
+        limit: int = 50,
+        user_id: int | None = None,
+        collection_type: str | None = None,
+        source_type: str | None = None,
+        include_deleted: bool = False,
+    ) -> list[CollectionOverviewRow]:
+        """跨用户集合一览，含所有者与活资源数。一次查询，不 N+1。只查询。"""
+        rows = await self._repo.list_all_page(
+            session,
+            before_id=before_id,
+            limit=limit,
+            user_id=user_id,
+            collection_type=collection_type,
+            source_type=source_type,
+            include_deleted=include_deleted,
+        )
+        return [
+            CollectionOverviewRow(
+                collection=collection,
+                owner_username=username,
+                resource_count=count,
+            )
+            for collection, username, count in rows
+        ]
 
     async def list_calendars(self, session: AsyncSession, user_id: int) -> list[DavCollection]:
         return [
@@ -352,8 +411,9 @@ class CollectionService:
 
         事务边界：调用方持有 session；本方法只 flush，不 commit。
         副作用：对每个存活资源调用 ResourceService.delete（历史版本 +
-        collection_changes 删除记录），然后将集合自身标记 deleted_at 墓碑。
-        不为集合单独写入 collection_changes。
+        collection_changes 删除记录），然后将集合自身标记 deleted_at 墓碑
+        （时间取删除开始时刻，便于 restore 用 ``deleted_at >= 墓碑``
+        识别随集合删掉的子资源）。不为集合单独写入 collection_changes。
         external 集合允许整集退订（跳过 assert_writable）；子资源走
         sync 通道软删除。generated 集合仍拒绝。
         """
@@ -376,10 +436,81 @@ class CollectionService:
             if collection.source_type == SourceType.EXTERNAL
             else meta
         )
+        now = get_clock().now()
         for resource in live:
             await resource_service.delete(session, resource_id=resource.id, meta=child_meta)
 
         await session.refresh(collection)
-        collection.deleted_at = get_clock().now()
+        # 用删除开始时刻作墓碑时间：子资源 deleted_at >= 此值，便于恢复时识别
+        # 「随集合一起删掉」的行；事先已在回收站里的子资源时间更早，不会被误恢复。
+        collection.deleted_at = now
         await session.flush()
+        return collection
+
+    async def restore(
+        self,
+        session: AsyncSession,
+        collection_id: int,
+        *,
+        runtime: RuntimeSettings,
+        meta: WriteMeta | None = None,
+    ) -> DavCollection:
+        """恢复已软删集合，并恢复随集合删除的子资源。
+
+        事务边界：调用方持有 session；本方法只 flush，不 commit。
+        副作用：清除集合 ``deleted_at``（部分唯一索引 ``(user_id, type, slug)
+        WHERE deleted_at IS NULL`` 若被占用则 ``ConflictError``，不抛
+        IntegrityError）；对 ``deleted_at >= 集合墓碑时刻`` 的子资源调用
+        ``ResourceService.restore``（历史 restore + collection_changes
+        CREATE，推高 sync_seq）。事先独立进回收站的子资源时间更早，保持墓碑。
+        集合本身不写 collection_changes；DAV 客户端靠 home 的 PROPFIND
+        重新看到该 slug，仍持有 sync-token 的客户端会收到子资源的 CREATE。
+        generated 集合若已被墓碑（正常路径删不掉）同样允许恢复。
+        """
+        from meridian.domain.resources.repository import ResourceRepository
+        from meridian.domain.resources.schemas import WriteMeta
+        from meridian.domain.resources.service import ResourceService
+
+        collection = await self.get_for_update(session, collection_id, include_deleted=True)
+        if collection.deleted_at is None:
+            raise InvalidPayloadError("集合未被删除", collection_id=collection_id)
+
+        occupant = await self._repo.get_by_slug(
+            session, collection.user_id, collection.type, collection.slug
+        )
+        if occupant is not None:
+            raise ConflictError(
+                "slug 已被占用，无法恢复",
+                slug=collection.slug,
+                occupant_id=occupant.id,
+            )
+
+        cutoff = collection.deleted_at
+        try:
+            async with session.begin_nested():
+                collection.deleted_at = None
+                await session.flush()
+        except IntegrityError as exc:
+            raise ConflictError(
+                "slug 已被占用，无法恢复",
+                slug=collection.slug,
+            ) from exc
+
+        tombstones = await ResourceRepository().list_deleted_in_collection(session, collection.id)
+        resource_service = ResourceService(runtime)
+        child_meta = (
+            WriteMeta(
+                actor_type=ActorType.EXTERNAL,
+                source=ChangeSource.SYNC,
+                actor_id=meta.actor_id if meta else None,
+            )
+            if collection.source_type == SourceType.EXTERNAL
+            else meta
+        )
+        for resource in tombstones:
+            if resource.deleted_at is None or resource.deleted_at < cutoff:
+                continue
+            await resource_service.restore(session, resource_id=resource.id, meta=child_meta)
+
+        await session.refresh(collection)
         return collection

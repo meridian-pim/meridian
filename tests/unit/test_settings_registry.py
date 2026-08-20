@@ -169,7 +169,7 @@ def test_tier1_keys_are_bootstrap_only() -> None:
 def test_runtime_settings_defaults_mirror_all_descriptors() -> None:
     runtime = RuntimeSettings.defaults()
     descriptors = REGISTRY.descriptors()
-    assert len(descriptors) == 72
+    assert len(descriptors) == 74
     for descriptor in descriptors:
         group, name = descriptor.key.split(".")
         actual = getattr(getattr(runtime, group), name)
@@ -217,6 +217,23 @@ def test_on_change_and_takes_effect_immediately() -> None:
 
     debug_log = REGISTRY.get("dav.debug_log")
     assert debug_log.takes_effect_immediately is True
+    assert debug_log.restart_required is False
+    assert debug_log.on_change is OnChange.NONE
+    assert debug_log.default is False
+    assert "日程" in debug_log.description
+    assert "联系人" in debug_log.description
+
+    retention = REGISTRY.get("dav.debug_log_retention_days")
+    assert retention.on_change is OnChange.RUN_CLEANUP
+    assert retention.default == 7
+
+    client_stats = REGISTRY.get("dav.client_stats_retention_days")
+    assert client_stats.on_change is OnChange.RUN_CLEANUP
+    assert client_stats.default == 90
+
+    sync_runs = REGISTRY.get("sync.run_history_retention_days")
+    assert sync_runs.on_change is OnChange.RUN_CLEANUP
+    assert sync_runs.default == 90
 
     logging_level = REGISTRY.get("logging.level")
     assert logging_level.on_change is OnChange.RECONFIGURE_LOGGING

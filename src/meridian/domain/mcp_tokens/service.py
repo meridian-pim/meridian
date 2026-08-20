@@ -11,12 +11,14 @@ import hashlib
 import secrets
 import time
 
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from meridian.core.clock import Clock, get_clock
-from meridian.core.errors import NotFoundError
+from meridian.core.errors import InvalidPayloadError, NotFoundError
 from meridian.core.passwords import hash_password, verify_password
 from meridian.db.models.mcp_token import McpToken
+from meridian.db.models.user import User
 from meridian.domain.mcp_tokens.repository import McpTokenRepository
 from meridian.domain.mcp_tokens.schemas import (
     IssuedMcpToken,
@@ -72,10 +74,23 @@ class McpTokenService:
     async def issue(self, session: AsyncSession, *, username: str, label: str) -> IssuedMcpToken:
         """签发一条 MCP token。明文只在返回值里出现一次。只 flush，不 commit。"""
         user = await self._users.get_by_username(session, username)
+        return await self._issue(session, user=user, label=label)
+
+    async def issue_for_user(
+        self, session: AsyncSession, *, user_id: int, label: str
+    ) -> IssuedMcpToken:
+        """按 user_id 签发 MCP token。明文只在返回值里出现一次。只 flush。"""
+        user = await self._users.get(session, user_id)
+        return await self._issue(session, user=user, label=label)
+
+    async def _issue(self, session: AsyncSession, *, user: User, label: str) -> IssuedMcpToken:
+        stripped = label.strip()
+        if not stripped:
+            raise InvalidPayloadError("label 不能为空")
         secret = secrets.token_urlsafe(32)
         row = McpToken(
             user_id=user.id,
-            label=label,
+            label=stripped,
             token_hash=_PLACEHOLDER_HASH,
             created_at=get_clock().now(),
         )
@@ -84,8 +99,10 @@ class McpTokenService:
         await session.flush()
         return IssuedMcpToken(
             token_id=row.id,
-            label=label,
+            user_id=user.id,
+            label=stripped,
             token=format_mcp_token(row.id, secret),
+            created_at=row.created_at,
         )
 
     async def list_for_user(self, session: AsyncSession, *, username: str) -> list[McpTokenInfo]:
@@ -112,6 +129,56 @@ class McpTokenService:
         row.revoked_at = get_clock().now()
         await session.flush()
         _invalidate_cache_for_token(token_id)
+
+    async def revoke_by_id(self, session: AsyncSession, token_id: int) -> McpToken:
+        """按 id 吊销。已吊销或不存在时抛 NotFoundError。只 flush。"""
+        row = await self._repo.get(session, token_id)
+        if row is None or row.revoked_at is not None:
+            raise NotFoundError("MCP token 不存在", token_id=token_id)
+        row.revoked_at = get_clock().now()
+        await session.flush()
+        _invalidate_cache_for_token(token_id)
+        return row
+
+    async def revoke_all_for_user(self, session: AsyncSession, user_id: int) -> int:
+        """吊销该用户全部未吊销 token。只 flush。返回吊销条数。"""
+        rows = await self._repo.list_for_user(session, user_id)
+        now = get_clock().now()
+        n = 0
+        for row in rows:
+            if row.revoked_at is not None:
+                continue
+            row.revoked_at = now
+            _invalidate_cache_for_token(row.id)
+            n += 1
+        if n:
+            await session.flush()
+        return n
+
+    async def list_page(
+        self,
+        session: AsyncSession,
+        *,
+        user_id: int | None = None,
+        include_revoked: bool = True,
+        before_id: int | None = None,
+        limit: int = 50,
+    ) -> list[tuple[McpToken, str]]:
+        """跨用户列出 MCP token（含用户名）。一次 JOIN。不返回 token_hash。只查询。"""
+        stmt = (
+            select(McpToken, User.username)
+            .join(User, User.id == McpToken.user_id)
+            .order_by(McpToken.id.desc())
+            .limit(limit)
+        )
+        if user_id is not None:
+            stmt = stmt.where(McpToken.user_id == user_id)
+        if not include_revoked:
+            stmt = stmt.where(McpToken.revoked_at.is_(None))
+        if before_id is not None:
+            stmt = stmt.where(McpToken.id < before_id)
+        rows = (await session.execute(stmt)).all()
+        return [(token, str(username)) for token, username in rows]
 
     async def verify(self, session: AsyncSession, token: str) -> VerifiedMcpToken | None:
         """校验明文 token。失败一律返回 None。缓存命中时不写 last_used_at。

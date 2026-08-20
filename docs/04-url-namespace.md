@@ -109,7 +109,10 @@ URL 布局必须在 Phase 0 一次定好。DAV 客户端会把发现到的 URL �
 ```text
 /api/v1/auth/login              POST    登录，签发会话 cookie
 /api/v1/auth/logout             POST
-/api/v1/auth/me                 GET     当前用户
+/api/v1/auth/me                 GET     当前用户 + csrf_token，并刷新两个 cookie
+
+/api/v1/me                      PATCH   改 display_name / email / default_tzid / week_start
+/api/v1/me/password             POST    改密码，作废其它会话并重签当前 cookie
 
 /api/v1/calendars               GET POST
 /api/v1/calendars/{id}          GET PATCH DELETE
@@ -154,16 +157,28 @@ URL 布局必须在 Phase 0 一次定好。DAV 客户端会把发现到的 URL �
 /api/v1/admin/users/{id}        GET PATCH DELETE
 /api/v1/admin/dav-credentials   GET POST
 /api/v1/admin/jobs              GET
-/api/v1/admin/dav-log           GET                 Debug，可关闭
+/api/v1/admin/collections       GET
+/api/v1/admin/collections/{id}  DELETE
+/api/v1/admin/collections/{id}/restore POST
+/api/v1/admin/resources/{id}    GET                 原文 + ETag + 版本数
+/api/v1/admin/sync-runs         GET                 ?source_id=&outcome=
+/api/v1/admin/dav-requests      GET                 Debug，``dav.debug_log`` 关闭时 403
+/api/v1/admin/dav-clients       GET                 按 UA 聚合的请求量 / 最后访问 / Client Profile
+/api/v1/admin/rate-limit-locks  GET                 本进程当前锁定的 identity
 ```
 
 约定：
 
 - 路径用复数、kebab-case。
+- `/auth/*` 是**会话生命周期**（登录、注销、拿当前会话与 CSRF token）；
+  `/me` 是**当前用户这个资源**的写入口。`GET /auth/me` 留在 auth 下是因为它
+  除了返回用户还会重签 session 与 CSRF cookie，属于会话动作而非资源读取。
 - `{id}` 对内是 `dav_resources.id`；同时接受 `uid:` 前缀按 UID 查找，方便 MCP 与脚本。
 - 列表统一游标分页：`?limit=&cursor=`，响应含 `next_cursor`。
 - 写操作统一支持 `If-Match`（值为资源 ETag），Web UI 借此获得与 DAV 同一套并发控制。
 - 错误体统一：`{"error": {"code": "precondition_failed", "message": "...", "detail": {...}}}`。
+  参数校验失败（422）也套同一层：`code` 为 `validation_error`，
+  `detail.fields` 是压平后的字段路径（`body.summary` → `summary`），供表单定位。
 - 版本前缀 `/api/v1` 固定；不兼容变更走 `/api/v2`，不在 v1 里悄悄改语义。
 
 `/api/v1/admin/jobs` 与 `/admin/jobs` 仍是 [Phase 9](plan/phase-09-admin-web-ui.md)。

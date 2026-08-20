@@ -18,6 +18,7 @@ from meridian.core.logging import get_logger
 from meridian.core.rate_limit import AuthRateLimiter
 from meridian.domain.app_settings.service import load_live_snapshot
 from meridian.domain.audit.service import AuditService
+from meridian.domain.audit.throttle import try_record_rate_limited
 from meridian.domain.mcp_tokens.service import McpTokenService
 from meridian.domain.users.service import UserService
 from meridian.mcp.context import (
@@ -195,7 +196,14 @@ class McpHttpGuard:
         ip_key = f"mcp|{ip}"
         try:
             limiter.check(ip_key)
-        except RateLimitedError:
+        except RateLimitedError as exc:
+            await try_record_rate_limited(
+                factory,
+                exc,
+                source="mcp",
+                ip=_as_inet(None if ip == "unknown" else ip),
+                user_agent=_header(scope, "user-agent"),
+            )
             await _send_json(
                 send,
                 429,
@@ -241,7 +249,14 @@ class McpHttpGuard:
         token_key = f"mcp-token|{verified.token_id}"
         try:
             limiter.check(token_key)
-        except RateLimitedError:
+        except RateLimitedError as exc:
+            await try_record_rate_limited(
+                factory,
+                exc,
+                source="mcp",
+                ip=_as_inet(None if ip == "unknown" else ip),
+                user_agent=_header(scope, "user-agent"),
+            )
             await _send_json(
                 send,
                 429,

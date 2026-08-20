@@ -1,0 +1,74 @@
+<script setup lang="ts">
+import { computed } from 'vue'
+import { useI18n } from 'vue-i18n'
+
+import type { SearchHitOut, SearchKind } from '@/api/search'
+import { hitTo } from '@/components/search/hitTo'
+import { Badge } from '@/components/ui/badge'
+
+const props = defineProps<{
+  events: SearchHitOut[]
+  tasks: SearchHitOut[]
+  contacts: SearchHitOut[]
+}>()
+
+const { t, locale } = useI18n()
+
+const groups = computed(() => {
+  const items: { key: SearchKind; hits: SearchHitOut[] }[] = [
+    { key: 'event', hits: props.events },
+    { key: 'task', hits: props.tasks },
+    { key: 'contact', hits: props.contacts },
+  ]
+  return items.filter((group) => group.hits.length > 0)
+})
+
+function titleOf(hit: SearchHitOut): string {
+  const summary = hit.summary?.trim()
+  return summary && summary.length > 0 ? summary : t('app.search.untitled')
+}
+
+function whenOf(hit: SearchHitOut): string {
+  if (!hit.instance_start) return ''
+  const date = new Date(hit.instance_start)
+  if (Number.isNaN(date.getTime())) return hit.instance_start
+  return new Intl.DateTimeFormat(locale.value, {
+    dateStyle: 'medium',
+    timeStyle: 'short',
+  }).format(date)
+}
+
+const groupTitleKey: Record<SearchKind, string> = {
+  event: 'app.search.group.events',
+  task: 'app.search.group.tasks',
+  contact: 'app.search.group.contacts',
+}
+</script>
+
+<template>
+  <div class="flex flex-col">
+    <section v-for="group in groups" :key="group.key" class="border-border-subtle border-b last:border-b-0">
+      <h2 class="text-content bg-surface-sunken px-4 py-2 text-xs font-medium">
+        {{ t(groupTitleKey[group.key]) }}
+      </h2>
+      <ul>
+        <li v-for="hit in group.hits" :key="`${hit.kind}:${hit.id}:${hit.instance_start ?? ''}`">
+          <RouterLink
+            :to="hitTo(hit)"
+            :data-kind="hit.kind"
+            class="hover:bg-surface-sunken flex h-10 items-center gap-3 px-4"
+          >
+            <Badge variant="outline">{{ t(`app.search.kind.${hit.kind}`) }}</Badge>
+            <span class="text-content min-w-0 flex-1 truncate text-sm">{{ titleOf(hit) }}</span>
+            <span v-if="hit.snippet" class="text-content-muted hidden max-w-64 truncate text-xs md:block">
+              {{ hit.snippet }}
+            </span>
+            <span v-if="whenOf(hit)" class="text-content-muted shrink-0 text-xs tabular-nums">
+              {{ whenOf(hit) }}
+            </span>
+          </RouterLink>
+        </li>
+      </ul>
+    </section>
+  </div>
+</template>

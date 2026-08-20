@@ -8,9 +8,10 @@
 from __future__ import annotations
 
 import math
+from collections.abc import Sequence
 from datetime import datetime, timedelta
 
-from sqlalchemy import or_, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -487,6 +488,84 @@ class JobService:
                 dedupe_key=item.dedupe_key,
             ) from exc
         return item
+
+    async def count_queue_by_state(
+        self, session: AsyncSession, *, job_name: str | None = None
+    ) -> dict[str, int]:
+        """按 ``state`` 聚合队列项数量。只读。"""
+        stmt = select(JobQueueItem.state, func.count()).group_by(JobQueueItem.state)
+        if job_name is not None:
+            stmt = stmt.where(JobQueueItem.job_name == job_name)
+        rows = (await session.execute(stmt)).all()
+        counts = {item.value: 0 for item in JobState}
+        for state, total in rows:
+            counts[str(state)] = int(total)
+        return counts
+
+    async def list_queue_page(
+        self,
+        session: AsyncSession,
+        *,
+        job_name: str | None = None,
+        state: str | None = None,
+        exclude_names: Sequence[str] | None = None,
+        before_id: int | None = None,
+        limit: int = 50,
+    ) -> list[JobQueueItem]:
+        """队列项，新的在前。``before_id`` 为上一页最后一项 id（不含）。只读。"""
+        stmt = select(JobQueueItem).order_by(JobQueueItem.id.desc()).limit(limit)
+        if job_name is not None:
+            stmt = stmt.where(JobQueueItem.job_name == job_name)
+        if state is not None:
+            stmt = stmt.where(JobQueueItem.state == state)
+        if exclude_names:
+            stmt = stmt.where(JobQueueItem.job_name.not_in(tuple(exclude_names)))
+        if before_id is not None:
+            stmt = stmt.where(JobQueueItem.id < before_id)
+        return list((await session.scalars(stmt)).all())
+
+    async def list_runs_page(
+        self,
+        session: AsyncSession,
+        *,
+        job_name: str | None = None,
+        status: str | None = None,
+        exclude_names: Sequence[str] | None = None,
+        before: tuple[datetime, int] | None = None,
+        limit: int = 50,
+    ) -> list[JobRun]:
+        """运行历史，新的在前。``before`` 为上一页最后一项 ``(started_at, id)``（不含）。只读。"""
+        stmt = select(JobRun).order_by(JobRun.started_at.desc(), JobRun.id.desc()).limit(limit)
+        if job_name is not None:
+            stmt = stmt.where(JobRun.job_name == job_name)
+        if status is not None:
+            stmt = stmt.where(JobRun.status == status)
+        if exclude_names:
+            stmt = stmt.where(JobRun.job_name.not_in(tuple(exclude_names)))
+        if before is not None:
+            started_at, run_id = before
+            stmt = stmt.where(
+                or_(
+                    JobRun.started_at < started_at,
+                    and_(JobRun.started_at == started_at, JobRun.id < run_id),
+                )
+            )
+        return list((await session.scalars(stmt)).all())
+
+    async def latest_runs_by_name(
+        self, session: AsyncSession, *, names: Sequence[str]
+    ) -> dict[str, JobRun]:
+        """每个任务名最近一次 run。只读。空 ``names`` 不查库。"""
+        if not names:
+            return {}
+        stmt = (
+            select(JobRun)
+            .distinct(JobRun.job_name)
+            .where(JobRun.job_name.in_(tuple(names)))
+            .order_by(JobRun.job_name.asc(), JobRun.started_at.desc(), JobRun.id.desc())
+        )
+        runs = list((await session.scalars(stmt)).all())
+        return {run.job_name: run for run in runs}
 
     async def _active_by_dedupe(
         self, session: AsyncSession, dedupe_key: str

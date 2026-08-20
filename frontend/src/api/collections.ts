@@ -1,0 +1,35 @@
+import { api } from '@/api/client'
+import type { Page } from '@/api/client'
+
+export type CollectionSourceType = 'local' | 'external' | 'generated'
+
+export interface Collection {
+  id: number
+  type: string
+  slug: string
+  name: string
+  description: string | null
+  color: string | null
+  display_order: number
+  source_type: CollectionSourceType
+  supported_components: string[]
+  calendar_timezone: string | null
+  writable: boolean
+  etag: string | null
+  sync_seq: number
+  dav_url: string
+  compat_url: string
+  resource_count: number
+}
+
+export function isReadonlyCollection(collection: Pick<Collection, 'source_type' | 'writable'>): boolean {
+  return collection.source_type === 'external' || collection.source_type === 'generated' || !collection.writable
+}
+
+export function fetchCalendars(signal?: AbortSignal): Promise<Page<Collection>> {
+  return api.get<Page<Collection>>('/calendars', { signal })
+}
+
+export function fetchAddressbooks(signal?: AbortSignal): Promise<Page<Collection>> {
+  return api.get<Page<Collection>>('/addressbooks', { signal })
+}

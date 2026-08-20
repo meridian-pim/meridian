@@ -26,6 +26,8 @@ export default defineConfig({
       '/compat': { target: BACKEND, changeOrigin: true },
       '/mcp': { target: BACKEND, changeOrigin: true },
       '/health': { target: BACKEND, changeOrigin: true },
+      '/ready': { target: BACKEND, changeOrigin: true },
+      '/version': { target: BACKEND, changeOrigin: true },
     },
   },
 

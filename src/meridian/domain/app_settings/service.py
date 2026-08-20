@@ -6,7 +6,7 @@
 from __future__ import annotations
 
 import time
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
 from sqlalchemy import select
@@ -14,6 +14,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from meridian.core.clock import get_clock
+from meridian.core.errors import InvalidPayloadError, InvalidSettingError
 from meridian.core.logging import get_logger
 from meridian.core.settings_registry import (
     REGISTRY,
@@ -42,6 +43,7 @@ _cached_generation: int = -1
 @dataclass(frozen=True, slots=True, kw_only=True)
 class SettingEntry:
     key: str
+    group: str
     type: SettingType
     value: SettingValue
     default: SettingValue
@@ -51,6 +53,13 @@ class SettingEntry:
     description: str
     notes: str
     takes_effect_immediately: bool
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class SettingPatch:
+    key: str
+    unset: bool = False
+    value: object | None = None
 
 
 def _restart_required_values(runtime: RuntimeSettings) -> dict[str, object]:
@@ -179,6 +188,7 @@ def _to_entry(
 ) -> SettingEntry:
     return SettingEntry(
         key=descriptor.key,
+        group=descriptor.key.split(".", maxsplit=1)[0],
         type=descriptor.type,
         value=merged.raw[descriptor.key],
         default=descriptor.default,
@@ -336,6 +346,90 @@ class AppSettingsService:
             apply=apply,
         )
         return await self._after_write(session, descriptor=descriptor, apply=apply)
+
+    async def set_many(
+        self,
+        session: AsyncSession,
+        patches: Sequence[SettingPatch],
+        *,
+        actor_id: int | None,
+        apply: bool = False,
+        source: str = "rest",
+    ) -> RuntimeSettings:
+        """一次写入多键（set 或 unset）。先合并再校验跨键约束，再写库。不 commit。
+
+        ``apply=True`` 时对本批涉及的每个不同 ``on_change`` 执行一次动作（``none`` 跳过）。
+        副作用：改 ``app_settings``、写 ``audit_log``；apply 时可能入队 job 或改本进程状态。
+        """
+        if not patches:
+            raise InvalidPayloadError("没有可更新的配置项")
+        seen: set[str] = set()
+        planned: list[tuple[SettingDescriptor, object, object, bool]] = []
+        stored = await self._load_stored(session)
+        for patch in patches:
+            descriptor = REGISTRY.get(patch.key)
+            if descriptor.key in seen:
+                raise InvalidPayloadError("同一请求不能重复写入同一配置键", key=descriptor.key)
+            seen.add(descriptor.key)
+            old = stored.get(descriptor.key, descriptor.default)
+            if patch.unset:
+                stored.pop(descriptor.key, None)
+                planned.append((descriptor, old, descriptor.default, True))
+                continue
+            if patch.value is None:
+                raise InvalidSettingError(f"{descriptor.key} 需要值，或使用 unset")
+            coerced = REGISTRY.coerce(descriptor.key, patch.value)
+            stored[descriptor.key] = coerced
+            planned.append((descriptor, old, coerced, False))
+
+        merged = REGISTRY.merge(stored)
+        REGISTRY.validate(merged.raw)
+
+        now = get_clock().now()
+        for descriptor, old, new, unset in planned:
+            row = await session.get(AppSetting, descriptor.key)
+            if unset:
+                if row is not None:
+                    await session.delete(row)
+                action = "settings.unset"
+            elif row is None:
+                session.add(
+                    AppSetting(
+                        key=descriptor.key,
+                        value=new,
+                        updated_at=now,
+                        updated_by=actor_id,
+                    )
+                )
+                action = "settings.set"
+            else:
+                row.value = new
+                row.updated_at = now
+                row.updated_by = actor_id
+                action = "settings.set"
+            _record_audit(
+                session,
+                actor_id=actor_id,
+                action=action,
+                source=source,
+                key=descriptor.key,
+                old=old,
+                new=new,
+                apply=apply,
+            )
+
+        await session.flush()
+        bump_generation()
+        snapshot = await self.get_snapshot(session)
+        if apply:
+            dispatched: set[OnChange] = set()
+            for descriptor, _old, _new, _unset in planned:
+                action = descriptor.on_change
+                if action is OnChange.NONE or action in dispatched:
+                    continue
+                dispatched.add(action)
+                await dispatch_on_change(session, action, snapshot)
+        return snapshot
 
     async def _after_write(
         self,
