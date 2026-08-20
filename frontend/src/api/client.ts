@@ -281,13 +281,17 @@ async function parseJson(response: Response): Promise<unknown> {
   return await response.json().catch(() => null)
 }
 
+function isAnonymousApiPath(path: string): boolean {
+  return path === '/auth/login' || path === '/setup'
+}
+
 function shouldRetryCsrf(path: string, verb: string, error: ApiError, retried: boolean): boolean {
   return (
     error.status === 403 &&
     !retried &&
     !SAFE_METHODS.has(verb) &&
     path !== '/auth/me' &&
-    path !== '/auth/login'
+    !isAnonymousApiPath(path)
   )
 }
 
@@ -299,7 +303,7 @@ function notifyAuthHandlers(
 ): void {
   if (error.isUnauthorized) {
     csrfToken = undefined
-    if (!skipUnauthorizedHandler && path !== '/auth/login') {
+    if (!skipUnauthorizedHandler && !isAnonymousApiPath(path)) {
       unauthorizedHandler?.()
     }
     return

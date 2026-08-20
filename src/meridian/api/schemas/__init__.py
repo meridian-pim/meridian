@@ -131,6 +131,7 @@ from meridian.api.schemas.misc import (
     TrashEntryKind,
     TrashEntryOut,
 )
+from meridian.api.schemas.setup import SetupDefaultsOut, SetupIn, SetupStatusOut
 from meridian.api.schemas.tasks import TaskCreateIn, TaskOccurrenceOut, TaskOut, TaskPatchIn
 
 __all__ = [
@@ -239,6 +240,9 @@ __all__ = [
     "SearchHitOut",
     "SearchOut",
     "SettingScalar",
+    "SetupDefaultsOut",
+    "SetupIn",
+    "SetupStatusOut",
     "SourceTypeOut",
     "SyncEnqueueOut",
     "TagCountsOut",

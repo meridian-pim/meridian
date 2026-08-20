@@ -60,6 +60,19 @@ const enUS: typeof zhCN = {
       submit: 'Sign in',
       rateLimited: 'Too many sign-in attempts. Please try again later.',
     },
+    setup: {
+      title: 'Create admin account',
+      description: 'This is the first-time setup for this instance',
+      account: 'Account',
+      displayName: 'Display name',
+      password: 'Password',
+      instance: 'Instance',
+      baseUrl: 'Public URL',
+      baseUrlHint: 'Used by DAV clients and share links. You can change this later in admin.',
+      weekStart: 'First day of the week',
+      submit: 'Finish setup',
+      rateLimited: 'Too many requests. Please try again later.',
+    },
   },
   app: {
     nav: {

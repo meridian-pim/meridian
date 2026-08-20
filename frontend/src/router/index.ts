@@ -7,6 +7,7 @@ import {
 
 import { queryKeys } from '@/api/queryKeys'
 import { queryClient } from '@/lib/query'
+import { getNeedsSetup } from '@/api/setup'
 import { adminRoutes } from '@/router/admin.routes'
 import { appRoutes } from '@/router/app.routes'
 import { safeRedirectPath } from '@/router/redirect'
@@ -22,6 +23,12 @@ const routes: RouteRecordRaw[] = [
     name: 'login',
     component: () => import('@/views/LoginView.vue'),
     meta: { public: true, titleKey: 'auth.login.title' },
+  },
+  {
+    path: '/setup',
+    name: 'setup',
+    component: () => import('@/views/SetupView.vue'),
+    meta: { public: true, titleKey: 'auth.setup.title' },
   },
   {
     path: '/forbidden',
@@ -61,6 +68,15 @@ function needsAdmin(to: RouteLocationNormalized): boolean {
 }
 
 router.beforeEach(async (to) => {
+  const needsSetup = await getNeedsSetup()
+  if (needsSetup) {
+    if (to.name === 'setup') return true
+    return { name: 'setup' }
+  }
+  if (to.name === 'setup') {
+    return { name: 'login' }
+  }
+
   const auth = useAuthStore()
 
   if (isPublic(to) && to.name !== 'login') {

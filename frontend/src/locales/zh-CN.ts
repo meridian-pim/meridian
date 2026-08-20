@@ -65,6 +65,19 @@ export default {
       submit: '登录',
       rateLimited: '登录尝试过多或请求过于频繁，请稍后再试。',
     },
+    setup: {
+      title: '创建管理员账号',
+      description: '这是此实例的第一次设置',
+      account: '账号',
+      displayName: '显示名',
+      password: '密码',
+      instance: '实例',
+      baseUrl: '对外访问地址',
+      baseUrlHint: 'DAV 客户端和分享链接会用到，可稍后在管理端修改',
+      weekStart: '一周的第一天',
+      submit: '完成设置',
+      rateLimited: '请求过于频繁，请稍后再试。',
+    },
   },
   app: {
     nav: {

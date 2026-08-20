@@ -78,6 +78,12 @@ def test_spa_fallback_with_fake_dist(
         assert redirected.status_code == 302
         assert redirected.headers["location"] == "/app/"
 
+        for public in ("/login", "/forbidden", "/setup"):
+            page = client.get(public)
+            assert page.status_code == 200, public
+            assert page.text == _INDEX
+            assert page.headers["cache-control"] == "no-cache"
+
         runtime = RuntimeSettings.defaults()
         primed = replace(
             runtime,

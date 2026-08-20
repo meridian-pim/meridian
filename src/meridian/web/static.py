@@ -19,6 +19,7 @@ from meridian.core.logging import get_logger
 log = get_logger(__name__)
 
 SPA_PREFIXES: tuple[str, ...] = ("/app", "/admin", "/widget")
+PUBLIC_SPA_PATHS: tuple[str, ...] = ("/login", "/forbidden", "/setup")
 ASSET_CACHE_CONTROL = "public, max-age=31536000, immutable"
 INDEX_CACHE_CONTROL = "no-cache"
 DEFAULT_DIST_DIR = Path(__file__).resolve().parent / "dist"
@@ -37,6 +38,9 @@ _RESERVED_ROOT_NAMES = frozenset(
         "admin",
         "widget",
         "assets",
+        "login",
+        "forbidden",
+        "setup",
     }
 )
 
@@ -91,6 +95,8 @@ def mount_web(app: FastAPI, dist_dir: Path | None = None) -> None:
 
     for prefix in SPA_PREFIXES:
         _add_spa_routes(app, prefix=prefix, dist_dir=resolved, index_html=index_html)
+    for path in PUBLIC_SPA_PATHS:
+        _add_exact_spa(app, path=path, index_html=index_html)
 
     log.info(
         "meridian.web.mounted",
@@ -168,6 +174,27 @@ def _add_spa_routes(app: FastAPI, *, prefix: str, dist_dir: Path, index_html: Pa
         methods=["GET"],
         include_in_schema=False,
         name=f"web_spa_{label}_path",
+    )
+
+
+def _add_exact_spa(app: FastAPI, *, path: str, index_html: Path) -> None:
+    label = path.strip("/")
+
+    async def spa_page() -> FileResponse:
+        return FileResponse(
+            index_html,
+            media_type="text/html; charset=utf-8",
+            headers={"Cache-Control": INDEX_CACHE_CONTROL},
+        )
+
+    spa_page.__name__ = f"spa_page_{label}"
+    spa_page.__qualname__ = spa_page.__name__
+    app.add_api_route(
+        path,
+        spa_page,
+        methods=["GET"],
+        include_in_schema=False,
+        name=f"web_spa_{label}",
     )
 
 

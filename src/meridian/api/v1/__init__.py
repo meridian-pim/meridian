@@ -16,12 +16,14 @@ from meridian.api.v1.highlights import router as highlights_router
 from meridian.api.v1.history import router as history_router
 from meridian.api.v1.imex import router as imex_router
 from meridian.api.v1.search import router as search_router
+from meridian.api.v1.setup import router as setup_router
 from meridian.api.v1.tags import router as tags_router
 from meridian.api.v1.tasks import router as tasks_router
 from meridian.api.v1.trash import router as trash_router
 
 api_v1_router = APIRouter(prefix="/api/v1")
 _routers = (
+    setup_router,
     auth_router,
     calendars_router,
     events_router,

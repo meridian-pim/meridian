@@ -4,5 +4,6 @@ export function safeRedirectPath(raw: unknown, fallback = '/app'): string {
   if (!raw.startsWith('/')) return fallback
   if (raw.startsWith('//')) return fallback
   if (raw.startsWith('/login')) return fallback
+  if (raw.startsWith('/setup')) return fallback
   return raw
 }

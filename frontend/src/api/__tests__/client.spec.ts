@@ -153,6 +153,12 @@ describe('api client', () => {
       ApiError,
     )
     expect(handler).not.toHaveBeenCalled()
+
+    handler.mockClear()
+    await expect(api.post('/setup', { username: 'a', password: 'abcdefgh' })).rejects.toBeInstanceOf(
+      ApiError,
+    )
+    expect(handler).not.toHaveBeenCalled()
   })
 
   it('写操作 403 会 GET /auth/me 后重试一次，成功则返回', async () => {

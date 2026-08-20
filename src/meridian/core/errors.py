@@ -145,3 +145,9 @@ class InvalidJobError(MeridianError):
     """任务 payload 不合法。"""
 
     code = "invalid_job"
+
+
+class SetupAlreadyCompleteError(MeridianError):
+    """实例已有用户，首次向导不能再跑。对应 HTTP 409。"""
+
+    code = "setup_already_complete"

@@ -112,6 +112,13 @@ class UserService:
         await self._collections.ensure_defaults(session, user.id, runtime)
         return user
 
+    async def count_alive(self, session: AsyncSession) -> int:
+        """未软删用户数（含停用）。只查询。"""
+        n = await session.scalar(
+            select(func.count()).select_from(User).where(User.deleted_at.is_(None))
+        )
+        return int(n or 0)
+
     async def create_dav_password(
         self, session: AsyncSession, *, username: str, label: str
     ) -> CreatedDavPassword:
