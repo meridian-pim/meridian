@@ -14,6 +14,7 @@ import {
   TagsInputItemText,
 } from '@/components/ui/tags-input'
 import { Label } from '@/components/ui/label'
+import { Popover, PopoverAnchor, PopoverContent } from '@/components/ui/popover'
 import { extractHashtags, normalizeTagName } from '@/lib/tags'
 
 const tags = defineModel<string[]>({ default: () => [] })
@@ -22,6 +23,8 @@ const { t } = useI18n()
 const draft = ref('')
 const listOpen = ref(false)
 const selectedIndex = ref(0)
+const fieldRef = ref<HTMLElement | null>(null)
+const suppressClose = ref(false)
 const inputId = useId()
 const listboxId = useId()
 
@@ -116,8 +119,30 @@ function onFocus(): void {
   listOpen.value = true
 }
 
-function onBlur(): void {
-  listOpen.value = false
+function onOpenChange(next: boolean): void {
+  if (!next && suppressClose.value) return
+  listOpen.value = next
+}
+
+function isEventInsideField(event: Event): boolean {
+  const detail = 'detail' in event ? event.detail : null
+  const original =
+    detail && typeof detail === 'object' && 'originalEvent' in detail
+      ? (detail as { originalEvent: Event }).originalEvent
+      : event
+  const target = original.target
+  return target instanceof Node && !!fieldRef.value?.contains(target)
+}
+
+function onFieldPointerDown(): void {
+  suppressClose.value = true
+  window.setTimeout(() => {
+    suppressClose.value = false
+  }, 0)
+}
+
+function onDismissOutside(event: Event): void {
+  if (isEventInsideField(event)) event.preventDefault()
 }
 
 function applySuggestion(item: Suggestion): void {
@@ -131,7 +156,7 @@ function onKeydown(event: KeyboardEvent): void {
     listOpen.value = false
     return
   }
-  if (!open.value || !draft.value.trim()) return
+  if (!open.value) return
   if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
     event.preventDefault()
     const direction = event.key === 'ArrowDown' ? 1 : -1
@@ -152,53 +177,62 @@ function onKeydown(event: KeyboardEvent): void {
 <template>
   <div class="flex flex-col gap-1">
     <Label :for="inputId">{{ t('form.tags.label') }}</Label>
-    <div class="relative">
-      <TagsInput :model-value="tags" class="min-h-9 w-full" @update:model-value="commitTags">
-        <TagsInputItem v-for="tag in tags" :key="normalizeTagName(tag)" :value="tag">
-          <TagsInputItemText>#{{ tag }}</TagsInputItemText>
-          <TagsInputItemDelete :aria-label="t('form.tags.remove', { name: tag })" />
-        </TagsInputItem>
-        <TagsInputInput
-          :id="inputId"
-          :placeholder="t('form.tags.placeholder')"
-          :aria-label="t('form.tags.label')"
-          role="combobox"
-          aria-autocomplete="list"
-          :aria-expanded="open"
-          :aria-controls="open ? listboxId : undefined"
-          :aria-activedescendant="open ? `${listboxId}-${selectedIndex}` : undefined"
-          @input="onInput"
-          @focus="onFocus"
-          @blur="onBlur"
-          @keydown="onKeydown"
-        />
-      </TagsInput>
-      <div
-        v-if="open"
-        :id="listboxId"
-        class="bg-surface border-border-subtle absolute top-full right-0 left-0 z-dropdown mt-1 max-h-64 overflow-y-auto rounded-lg border p-1 shadow-overlay"
-        role="listbox"
+    <Popover :open="open" :modal="false" @update:open="onOpenChange">
+      <PopoverAnchor as-child>
+        <div ref="fieldRef" class="w-full" @pointerdown.stop="onFieldPointerDown">
+          <TagsInput :model-value="tags" class="min-h-9 w-full" @update:model-value="commitTags">
+            <TagsInputItem v-for="tag in tags" :key="normalizeTagName(tag)" :value="tag">
+              <TagsInputItemText>#{{ tag }}</TagsInputItemText>
+              <TagsInputItemDelete :aria-label="t('form.tags.remove', { name: tag })" />
+            </TagsInputItem>
+            <TagsInputInput
+              :id="inputId"
+              :placeholder="t('form.tags.placeholder')"
+              :aria-label="t('form.tags.label')"
+              role="combobox"
+              aria-autocomplete="list"
+              :aria-expanded="open"
+              :aria-controls="open ? listboxId : undefined"
+              :aria-activedescendant="open ? `${listboxId}-${selectedIndex}` : undefined"
+              @input="onInput"
+              @focus="onFocus"
+              @keydown="onKeydown"
+            />
+          </TagsInput>
+        </div>
+      </PopoverAnchor>
+      <PopoverContent
+        class="bg-surface text-content border-border-subtle w-(--reka-popover-trigger-width) max-h-64 overflow-y-auto p-1 shadow-overlay"
+        align="start"
+        @open-auto-focus.prevent
+        @close-auto-focus.prevent
+        @pointer-down-outside="onDismissOutside"
+        @focus-outside="onDismissOutside"
+        @interact-outside="onDismissOutside"
       >
-        <button
-          v-for="(item, index) in suggestions"
-          :id="`${listboxId}-${index}`"
-          :key="item.key"
-          type="button"
-          class="flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left text-sm"
-          :class="index === selectedIndex ? 'bg-surface-sunken text-content' : 'text-content-muted'"
-          role="option"
-          :aria-selected="index === selectedIndex"
-          @mouseenter="selectedIndex = index"
-          @mousedown.prevent="applySuggestion(item)"
-        >
-          <Plus v-if="item.isNew" class="size-4 shrink-0" />
-          <Hash v-else class="size-4 shrink-0" />
-          <span class="min-w-0 flex-1 truncate">{{ item.label }}</span>
-          <span v-if="item.isNew" class="text-content-muted shrink-0 text-xs">{{
-            t('form.smart.newTag')
-          }}</span>
-        </button>
-      </div>
-    </div>
+        <div :id="listboxId" role="listbox">
+          <button
+            v-for="(item, index) in suggestions"
+            :id="`${listboxId}-${index}`"
+            :key="item.key"
+            type="button"
+            tabindex="-1"
+            class="flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left text-sm"
+            :class="index === selectedIndex ? 'bg-surface-sunken text-content' : 'text-content-muted'"
+            role="option"
+            :aria-selected="index === selectedIndex"
+            @mouseenter="selectedIndex = index"
+            @mousedown.prevent="applySuggestion(item)"
+          >
+            <Plus v-if="item.isNew" class="size-4 shrink-0" />
+            <Hash v-else class="size-4 shrink-0" />
+            <span class="min-w-0 flex-1 truncate">{{ item.label }}</span>
+            <span v-if="item.isNew" class="text-content-muted shrink-0 text-xs">{{
+              t('form.smart.newTag')
+            }}</span>
+          </button>
+        </div>
+      </PopoverContent>
+    </Popover>
   </div>
 </template>
