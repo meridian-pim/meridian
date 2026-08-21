@@ -107,6 +107,7 @@ const enUS: typeof zhCN = {
         navigation: 'Navigation',
         actions: 'Actions',
         theme: 'Appearance',
+        viewAllResults: 'View all results',
       },
     },
     search: {

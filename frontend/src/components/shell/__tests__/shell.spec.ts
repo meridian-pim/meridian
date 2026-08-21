@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createMemoryHistory, createRouter } from 'vue-router'
 
 import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
+import { APP_FOOTER_NAV, APP_PRIMARY_NAV, MOBILE_TAB_NAV } from '@/components/shell/nav'
 import AppLayout from '@/layouts/AppLayout.vue'
 import { confirm } from '@/composables/useConfirm'
 import { createQueryClient } from '@/lib/query'
@@ -83,10 +84,18 @@ describe('AppLayout mobile sidebar', () => {
     const ui = useUiStore()
     expect(ui.sidebarCollapsed).toBe(false)
 
-    const toggle = wrapper.findAll('button').find((btn) => btn.attributes('aria-label') === '打开侧边栏')
-    const theme = wrapper.findAll('button').find((btn) => btn.attributes('aria-label') === '切换主题')
-    const search = wrapper.findAll('button').find((btn) => btn.attributes('aria-label') === '打开命令面板')
-    const user = wrapper.findAll('button').find((btn) => btn.attributes('aria-label') === '用户菜单')
+    const toggle = wrapper
+      .findAll('button')
+      .find((btn) => btn.attributes('aria-label') === '打开侧边栏')
+    const theme = wrapper
+      .findAll('button')
+      .find((btn) => btn.attributes('aria-label') === '切换主题')
+    const search = wrapper
+      .findAll('button')
+      .find((btn) => btn.attributes('aria-label') === '打开命令面板')
+    const user = wrapper
+      .findAll('button')
+      .find((btn) => btn.attributes('aria-label') === '用户菜单')
     expect(toggle).toBeTruthy()
     expect(theme).toBeTruthy()
     expect(search).toBeTruthy()
@@ -94,9 +103,22 @@ describe('AppLayout mobile sidebar', () => {
     expect(wrapper.text()).toContain('跳到主内容')
     await toggle?.trigger('click')
     await nextTick()
-    const body = document.body.textContent ?? ''
-    expect(body).toContain('今日')
-    expect(body).toContain('日历')
+    const tabNav = wrapper.get('[aria-label="主导航"]')
+    expect(tabNav.text()).toContain('今日')
+    expect(tabNav.text()).toContain('日历')
+    expect(tabNav.text()).toContain('更多')
+    expect(tabNav.text()).not.toContain('搜索')
+    const sidebar = document.querySelector('[data-slot="sidebar"]')
+    expect(sidebar?.textContent).toContain('今日')
+    expect(sidebar?.textContent).toContain('搜索')
     wrapper.unmount()
+  })
+})
+
+describe('app nav placement', () => {
+  it('搜索在脚部导航，不进四项主 Tab', () => {
+    expect(APP_PRIMARY_NAV.map((item) => item.name)).not.toContain('app-search')
+    expect(MOBILE_TAB_NAV.map((item) => item.name)).not.toContain('app-search')
+    expect(APP_FOOTER_NAV.map((item) => item.name)).toContain('app-search')
   })
 })

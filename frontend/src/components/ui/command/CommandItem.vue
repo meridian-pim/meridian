@@ -2,7 +2,7 @@
 import type { ListboxItemEmits, ListboxItemProps } from 'reka-ui'
 import type { HTMLAttributes } from 'vue'
 import { reactiveOmit, useCurrentElement } from '@vueuse/core'
-import { ListboxItem, useForwardPropsEmits, useId } from 'reka-ui'
+import { ListboxItem, useForwardProps, useId } from 'reka-ui'
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { cn } from '@/lib/utils'
 import { useCommand, useCommandGroup } from '.'
@@ -12,11 +12,16 @@ const emits = defineEmits<ListboxItemEmits>()
 
 const delegatedProps = reactiveOmit(props, 'class')
 
-const forwarded = useForwardPropsEmits(delegatedProps, emits)
+const forwarded = useForwardProps(delegatedProps)
 
 const id = useId()
 const { filterState, allItems, allGroups } = useCommand()
 const groupContext = useCommandGroup()
+
+function onSelect(...args: ListboxItemEmits['select']): void {
+  emits('select', ...args)
+  filterState.search = ''
+}
 
 const isRender = computed(() => {
   if (!filterState.search) {
@@ -69,11 +74,7 @@ onUnmounted(() => {
         props.class,
       )
     "
-    @select="
-      () => {
-        filterState.search = ''
-      }
-    "
+    @select="onSelect"
   >
     <slot />
   </ListboxItem>

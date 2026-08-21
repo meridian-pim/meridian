@@ -46,6 +46,7 @@ export const queryKeys = {
     all: ['search'] as const,
     query: (params: { q: string; kinds?: readonly string[]; tags?: readonly string[] }) =>
       ['search', params] as const,
+    palette: (q: string) => ['search', 'palette', q] as const,
   },
   tags: {
     all: ['tags'] as const,

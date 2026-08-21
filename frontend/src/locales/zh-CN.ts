@@ -112,6 +112,7 @@ export default {
         navigation: '导航',
         actions: '操作',
         theme: '外观',
+        viewAllResults: '查看全部结果',
       },
     },
     search: {
