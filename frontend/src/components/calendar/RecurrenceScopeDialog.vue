@@ -14,11 +14,7 @@ import {
 import { Label } from '@/components/ui/label'
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
 import type { RecurrenceScope } from '@/api/events'
-import {
-  RECURRENCE_SCOPES,
-  recurrenceScopeState,
-  resolveRecurrenceScope,
-} from './recurrenceScope'
+import { RECURRENCE_SCOPES, recurrenceScopeState, resolveRecurrenceScope } from './recurrenceScope'
 
 const { t } = useI18n()
 
@@ -39,6 +35,7 @@ function confirm(): void {
 }
 
 function onSelect(value: RecurrenceScope): void {
+  if (value === 'this' && recurrenceScopeState.thisDisabled) return
   recurrenceScopeState.selected = value
 }
 </script>
@@ -48,7 +45,12 @@ function onSelect(value: RecurrenceScope): void {
     <AlertDialogContent class="z-overlay" data-testid="recurrence-scope-dialog">
       <AlertDialogHeader>
         <AlertDialogTitle>{{ t('app.calendar.scope.title') }}</AlertDialogTitle>
-        <AlertDialogDescription>{{ t('app.calendar.scope.description') }}</AlertDialogDescription>
+        <AlertDialogDescription>
+          {{ t('app.calendar.scope.description') }}
+          <span v-if="recurrenceScopeState.thisDisabled" class="mt-2 block">
+            {{ t('app.calendar.scope.reminderSeriesOnly') }}
+          </span>
+        </AlertDialogDescription>
       </AlertDialogHeader>
       <RadioGroup
         :model-value="recurrenceScopeState.selected"
@@ -59,8 +61,13 @@ function onSelect(value: RecurrenceScope): void {
           v-for="scope in RECURRENCE_SCOPES"
           :key="scope"
           class="flex items-center gap-2 text-sm"
+          :class="scope === 'this' && recurrenceScopeState.thisDisabled ? 'opacity-50' : undefined"
         >
-          <RadioGroupItem :value="scope" :id="`recurrence-scope-${scope}`" />
+          <RadioGroupItem
+            :value="scope"
+            :id="`recurrence-scope-${scope}`"
+            :disabled="scope === 'this' && recurrenceScopeState.thisDisabled"
+          />
           <Label :for="`recurrence-scope-${scope}`">
             {{
               scope === 'this'

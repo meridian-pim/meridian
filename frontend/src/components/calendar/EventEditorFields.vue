@@ -27,6 +27,7 @@ import type { AlarmComplexity } from '@/lib/reminder'
 import { normalizeTagName } from '@/lib/tags'
 
 import type { EventEditorDraft } from './eventForm'
+import { eventFormTimesForAllDay, timePartOfFormTime } from './eventTime'
 import { eventTimePresetValue, type EventTimePreset } from './eventTimePresets'
 
 const form = defineModel<EventEditorDraft>('form', { required: true })
@@ -67,6 +68,27 @@ function addSmartTag(name: string): void {
   const normalized = normalizeTagName(name)
   if (!normalized || form.value.tags.some((item) => normalizeTagName(item) === normalized)) return
   form.value.tags = [...form.value.tags, name]
+}
+
+const lastTimedClock = ref({ start: '09:00', end: '10:00' })
+
+function onAllDayChange(next: boolean): void {
+  if (next === form.value.allDay) return
+  if (next) {
+    const startClock = timePartOfFormTime(form.value.start)
+    const endClock = timePartOfFormTime(form.value.end)
+    if (startClock) lastTimedClock.value.start = startClock
+    if (endClock) lastTimedClock.value.end = endClock
+  }
+  const converted = eventFormTimesForAllDay(
+    form.value.start,
+    form.value.end,
+    next,
+    lastTimedClock.value,
+  )
+  form.value.allDay = next
+  form.value.start = converted.start
+  form.value.end = converted.end
 }
 
 function applyTimePreset(preset: EventTimePreset): void {
@@ -115,7 +137,7 @@ defineExpose({ isReminderDirty, markReminderPristine })
       {{ fieldErrors.calendarId }}
     </p>
     <label class="flex items-center gap-2 text-sm">
-      <Switch :model-value="form.allDay" @update:model-value="form.allDay = $event" />
+      <Switch :model-value="form.allDay" @update:model-value="onAllDayChange($event === true)" />
       {{ t('app.calendar.editor.allDay') }}
     </label>
     <div class="grid gap-3 md:grid-cols-2">

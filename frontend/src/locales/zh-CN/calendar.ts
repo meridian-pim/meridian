@@ -69,6 +69,7 @@ export default {
     thisAndFuture: '此次及以后',
     all: '全部',
     confirm: '应用',
+    reminderSeriesOnly: '提醒只能改此次及以后或全部，不能只改这一次。',
   },
   copy: {
     title: '复制到我的日历',

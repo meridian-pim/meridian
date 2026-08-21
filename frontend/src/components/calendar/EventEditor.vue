@@ -262,45 +262,50 @@ async function submit(): Promise<void> {
 
   const event = loaded.value
   if (!event || props.resourceId === null) return
-  const scopeResult = await promptRecurrenceScopeIfNeeded(event.is_recurring)
+  const reminderChanged =
+    fieldsRef.value?.isReminderDirty() === true && event.alarm_complexity !== 'complex'
+  const scopeResult = await promptRecurrenceScopeIfNeeded(event.is_recurring, {
+    reminderSeriesOnly: reminderChanged,
+  })
   if (scopeResult === null) return
   const scope: RecurrenceScope = scopeResult === 'not-recurring' ? 'all' : scopeResult
   const base = baseline.value
+  const body = buildEventPatch({
+    summary: form.summary.trim() !== base?.summary ? form.summary.trim() : undefined,
+    description:
+      form.description !== (base?.description ?? '') ? form.description || null : undefined,
+    location: form.location !== (base?.location ?? '') ? form.location || null : undefined,
+    status: form.status !== (base?.status ?? 'CONFIRMED') ? form.status : undefined,
+    timeType:
+      form.allDay !== base?.allDay || form.start !== base.start || form.end !== base.end
+        ? form.allDay
+          ? 'date'
+          : 'zoned'
+        : undefined,
+    dtstart: form.start !== base?.start || form.allDay !== base.allDay ? times.dtstart : undefined,
+    dtend: form.end !== base?.end || form.allDay !== base.allDay ? times.dtend : undefined,
+    tzid:
+      !form.allDay && form.tzid !== base?.tzid
+        ? form.tzid
+        : form.allDay && !base?.allDay
+          ? null
+          : undefined,
+    rrule: form.rrule !== base?.rrule ? form.rrule : undefined,
+    categories: JSON.stringify(form.tags) !== JSON.stringify(base?.tags) ? form.tags : undefined,
+    calendarId: form.calendarId !== base?.calendarId ? form.calendarId : undefined,
+    reminderDirty: fieldsRef.value?.isReminderDirty() === true,
+    reminderMinutes: form.reminderMinutes,
+    alarmComplexity: event.alarm_complexity,
+    scope,
+    recurrenceId: props.occurrence?.recurrence_id ?? null,
+  })
+  if (reminderChanged && body.reminder_minutes === undefined) return
   emit('save', {
     mode: 'edit',
     resourceId: props.resourceId,
     etag: event.etag,
     draft,
-    body: buildEventPatch({
-      summary: form.summary.trim() !== base?.summary ? form.summary.trim() : undefined,
-      description:
-        form.description !== (base?.description ?? '') ? form.description || null : undefined,
-      location: form.location !== (base?.location ?? '') ? form.location || null : undefined,
-      status: form.status !== (base?.status ?? 'CONFIRMED') ? form.status : undefined,
-      timeType:
-        form.allDay !== base?.allDay || form.start !== base.start || form.end !== base.end
-          ? form.allDay
-            ? 'date'
-            : 'zoned'
-          : undefined,
-      dtstart:
-        form.start !== base?.start || form.allDay !== base.allDay ? times.dtstart : undefined,
-      dtend: form.end !== base?.end || form.allDay !== base.allDay ? times.dtend : undefined,
-      tzid:
-        !form.allDay && form.tzid !== base?.tzid
-          ? form.tzid
-          : form.allDay && !base?.allDay
-            ? null
-            : undefined,
-      rrule: form.rrule !== base?.rrule ? form.rrule : undefined,
-      categories: JSON.stringify(form.tags) !== JSON.stringify(base?.tags) ? form.tags : undefined,
-      calendarId: form.calendarId !== base?.calendarId ? form.calendarId : undefined,
-      reminderDirty: fieldsRef.value?.isReminderDirty() === true,
-      reminderMinutes: form.reminderMinutes,
-      alarmComplexity: event.alarm_complexity,
-      scope,
-      recurrenceId: props.occurrence?.recurrence_id ?? null,
-    }),
+    body,
   })
 }
 

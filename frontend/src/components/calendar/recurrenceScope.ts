@@ -10,15 +10,22 @@ export const RECURRENCE_SCOPES: readonly RecurrenceScope[] = [
   'all',
 ] as const
 
+export interface RecurrenceScopePromptOptions {
+  /** 提醒改动不能只写在例外上：禁用「仅此次」，默认「此次及以后」。 */
+  reminderSeriesOnly?: boolean
+}
+
 interface RecurrenceScopeState {
   open: boolean
   selected: RecurrenceScope
+  thisDisabled: boolean
   resolve: ((scope: RecurrenceScope | null) => void) | null
 }
 
 export const recurrenceScopeState = reactive<RecurrenceScopeState>({
   open: false,
   selected: DEFAULT_RECURRENCE_SCOPE,
+  thisDisabled: false,
   resolve: null,
 })
 
@@ -27,6 +34,7 @@ function finish(scope: RecurrenceScope | null): void {
   recurrenceScopeState.open = false
   recurrenceScopeState.resolve = null
   recurrenceScopeState.selected = DEFAULT_RECURRENCE_SCOPE
+  recurrenceScopeState.thisDisabled = false
   resolve?.(scope)
 }
 
@@ -34,10 +42,15 @@ export function resolveRecurrenceScope(scope: RecurrenceScope | null): void {
   finish(scope)
 }
 
-/** 永远询问，不记住选择；每次打开都默认「仅此次」。 */
-export function promptRecurrenceScope(): Promise<RecurrenceScope | null> {
+/** 永远询问，不记住选择；每次打开都默认「仅此次」，除非提醒只能改系列。 */
+export function promptRecurrenceScope(
+  options?: RecurrenceScopePromptOptions,
+): Promise<RecurrenceScope | null> {
   if (recurrenceScopeState.resolve) finish(null)
-  recurrenceScopeState.selected = DEFAULT_RECURRENCE_SCOPE
+  recurrenceScopeState.thisDisabled = Boolean(options?.reminderSeriesOnly)
+  recurrenceScopeState.selected = options?.reminderSeriesOnly
+    ? 'this_and_future'
+    : DEFAULT_RECURRENCE_SCOPE
   recurrenceScopeState.open = true
   return new Promise((resolve) => {
     recurrenceScopeState.resolve = resolve
@@ -46,7 +59,8 @@ export function promptRecurrenceScope(): Promise<RecurrenceScope | null> {
 
 export async function promptRecurrenceScopeIfNeeded(
   isRecurring: boolean,
+  options?: RecurrenceScopePromptOptions,
 ): Promise<RecurrenceScope | null | 'not-recurring'> {
   if (!isRecurring) return 'not-recurring'
-  return promptRecurrenceScope()
+  return promptRecurrenceScope(options)
 }

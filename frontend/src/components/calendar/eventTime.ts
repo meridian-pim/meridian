@@ -27,6 +27,17 @@ export function dateTimeLocalToIso(local: string, timeZone: string): string {
   return toZoned(dt, timeZone).toDate().toISOString()
 }
 
+const FORM_DATE = /^(\d{4}-\d{2}-\d{2})/
+const FORM_TIME = /^\d{4}-\d{2}-\d{2}T(\d{2}:\d{2})/
+
+export function datePartOfFormTime(value: string): string {
+  return FORM_DATE.exec(value)?.[1] ?? ''
+}
+
+export function timePartOfFormTime(value: string): string | null {
+  return FORM_TIME.exec(value)?.[1] ?? null
+}
+
 /** 全天 DTEND 是排他的；表单里显示最后一天（含）。 */
 export function exclusiveEndToInclusive(end: string, allDay: boolean): string {
   if (!allDay) return end
@@ -37,6 +48,39 @@ export function exclusiveEndToInclusive(end: string, allDay: boolean): string {
 export function inclusiveEndToExclusive(end: string, allDay: boolean): string {
   if (!allDay) return end
   return addDaysYmd(end.slice(0, 10), 1)
+}
+
+export interface EventFormTimedClock {
+  start: string
+  end: string
+}
+
+const DEFAULT_TIMED_CLOCK: EventFormTimedClock = { start: '09:00', end: '10:00' }
+
+/**
+ * 切换全天时把开始/结束改成当前 input type 能显示的格式。
+ * 全天用 `YYYY-MM-DD`；定时用 `YYYY-MM-DDTHH:mm`（默认 09:00–10:00，或调用方记下的钟点）。
+ */
+export function eventFormTimesForAllDay(
+  start: string,
+  end: string,
+  allDay: boolean,
+  timedClock: EventFormTimedClock = DEFAULT_TIMED_CLOCK,
+): { start: string; end: string } {
+  if (allDay) {
+    const startDate = datePartOfFormTime(start)
+    const endDate = datePartOfFormTime(end) || startDate
+    return { start: startDate, end: endDate }
+  }
+  const startDate = datePartOfFormTime(start)
+  const endDate = datePartOfFormTime(end) || startDate
+  if (!startDate) return { start: '', end: '' }
+  const startTime = timePartOfFormTime(start) ?? timedClock.start
+  const endTime = timePartOfFormTime(end) ?? timedClock.end
+  return {
+    start: `${startDate}T${startTime}`,
+    end: `${endDate}T${endTime}`,
+  }
 }
 
 export function formatEventWhen(

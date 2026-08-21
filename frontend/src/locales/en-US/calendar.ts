@@ -69,6 +69,8 @@ export default {
     thisAndFuture: 'This and following',
     all: 'All events',
     confirm: 'Apply',
+    reminderSeriesOnly:
+      'Reminders can only be changed for this and following events, or all events.',
   },
   copy: {
     title: 'Copy to my calendar',

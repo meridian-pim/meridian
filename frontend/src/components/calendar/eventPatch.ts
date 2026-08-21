@@ -1,6 +1,8 @@
 import type { EventPatchIn, RecurrenceScope, TimeType } from '@/api/events'
 import { reminderPatchField, type AlarmComplexity } from '@/lib/reminder'
 
+import { exclusiveEndToInclusive } from './eventTime'
+
 export interface EventPatchInput {
   summary?: string
   description?: string | null
@@ -22,7 +24,8 @@ export interface EventPatchInput {
 
 /**
  * 只把改过的字段放进 PATCH。`reminder_minutes` 仅在用户动过控件、
- * 且不是改「仅此次」、且不是 complex 闹钟时出现。
+ * 且范围不是「仅此次」、且不是 complex 闹钟时出现。
+ * 「仅此次」写在 override 上，详情 GET 读的是 master，提醒改动必须走此次及以后 / 全部。
  */
 export function buildEventPatch(input: EventPatchInput): EventPatchIn {
   const body: EventPatchIn = { scope: input.scope }
@@ -70,5 +73,24 @@ export function fcRangeToTimeFields(
     dtend: end,
     time_type: 'zoned',
     tzid,
+  }
+}
+
+/** FullCalendar 选区 → 表单开始/结束。全天把开区间 DTEND 收成闭区间日期。 */
+export function fcRangeToFormTimes(
+  start: string,
+  end: string,
+  allDay: boolean,
+): { start: string; end: string } {
+  if (!allDay) {
+    return { start: start.slice(0, 16), end: end.slice(0, 16) }
+  }
+  const times = fcRangeToTimeFields(start, end, true, 'UTC')
+  const formStart = times.dtstart ?? start.slice(0, 10)
+  const exclusiveEnd = times.dtend ?? times.dtstart ?? formStart
+  const inclusiveEnd = exclusiveEndToInclusive(exclusiveEnd, true)
+  return {
+    start: formStart,
+    end: inclusiveEnd < formStart ? formStart : inclusiveEnd,
   }
 }

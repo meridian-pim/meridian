@@ -35,7 +35,7 @@ import {
   todayInZone,
 } from '@/components/calendar/date'
 import { rangeCoversAnchorDate, resolveEventDeepLink } from '@/components/calendar/deepLink'
-import { fcRangeToTimeFields } from '@/components/calendar/eventPatch'
+import { fcRangeToFormTimes, fcRangeToTimeFields } from '@/components/calendar/eventPatch'
 import { isoToDateInput } from '@/components/calendar/eventTime'
 import {
   occurrenceEventId,
@@ -495,20 +495,15 @@ function openFromQuickMore(): void {
   const selected = quickRange.value
   const title = quickTitle.value
   closeQuick()
+  const times = selected
+    ? fcRangeToFormTimes(selected.start, selected.end, selected.allDay)
+    : { start: `${date.value}T09:00`, end: `${date.value}T10:00` }
   openCreate({
     summary: title,
     tags: [...quickTags.value],
     allDay: selected?.allDay ?? false,
-    start: selected
-      ? selected.allDay
-        ? selected.start.slice(0, 10)
-        : selected.start.slice(0, 16)
-      : `${date.value}T09:00`,
-    end: selected
-      ? selected.allDay
-        ? selected.end.slice(0, 10)
-        : selected.end.slice(0, 16)
-      : `${date.value}T10:00`,
+    start: times.start,
+    end: times.end,
     tzid: timeZone.value,
     calendarId: writableCalendars.value[0]?.id ?? null,
   })

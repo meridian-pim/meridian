@@ -20,7 +20,20 @@ describe('recurring edit scope prompt', () => {
 
     const second = promptRecurrenceScope()
     expect(recurrenceScopeState.selected).toBe('this')
+    expect(recurrenceScopeState.thisDisabled).toBe(false)
     resolveRecurrenceScope(null)
     await expect(second).resolves.toBe(null)
+  })
+
+  it('defaults to this_and_future and disables this-instance when reminder is series-only', async () => {
+    const pending = promptRecurrenceScope({ reminderSeriesOnly: true })
+    expect(recurrenceScopeState.open).toBe(true)
+    expect(recurrenceScopeState.selected).toBe('this_and_future')
+    expect(recurrenceScopeState.thisDisabled).toBe(true)
+
+    resolveRecurrenceScope(recurrenceScopeState.selected)
+    await expect(pending).resolves.toBe('this_and_future')
+    expect(recurrenceScopeState.selected).toBe(DEFAULT_RECURRENCE_SCOPE)
+    expect(recurrenceScopeState.thisDisabled).toBe(false)
   })
 })
