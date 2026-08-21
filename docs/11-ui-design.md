@@ -7,6 +7,8 @@
 「怎么做」。产品需求见 [00-product.md](00-product.md) 第二十三至二十六节，
 任务清单见 [plan/phase-08-user-web-ui.md](plan/phase-08-user-web-ui.md) 与
 [plan/phase-09-admin-web-ui.md](plan/phase-09-admin-web-ui.md)。
+`/widget` 的看板布局、嵌入与鉴权 UX 以 [12-widget-ui.md](12-widget-ui.md) 为准
+（本文 5.4 只定隔离）；取舍见 [ADR 0011](adr/0011-widget-dashboard-and-url-token.md)。
 
 ---
 
@@ -215,7 +217,9 @@ shadcn 的 `SelectContent` / `PopoverContent` / `DropdownMenuContent` 默认已�
 
 - **手机** `< 768px`（`md` 以下）：单栏，侧栏变 Sheet，底部标签栏，最小支持 375px
 - **平板** `768–1279px`：侧栏可折叠为图标栏，主区单栏
-- **桌面** `≥ 1280px`（`xl`）：侧栏常驻 240px，列表+详情可并排
+- **桌面** `≥ 1280px`（`xl`）：侧栏常驻 240px；详情在可用空间不足时从右侧 Drawer 打开
+- **宽屏**：主内容区实际可用宽度 `≥ 1200px` 时，事件、待办、联系人详情自动成为右侧分屏，
+  不遮挡也不锁住左侧内容；判断依据不是固定设备名或浏览器外框宽度
 
 ### 4.8 动效
 
@@ -264,6 +268,8 @@ shadcn 的 `SelectContent` / `PopoverContent` / `DropdownMenuContent` 默认已�
 - 侧栏 **240px**，折叠后 **56px** 图标栏（⌘B / Ctrl+B 切换，状态存 localStorage）。
 - 内容工具栏 **48px**，粘在内容区顶部（`sticky`），不属于顶栏。
 - 侧栏底部固定放回收站与设置，与主导航之间有分隔线。
+- `html` / `body` / `#app` 不产生整页滚动；侧栏、主内容区和弹层各自管理滚动，
+  避免滚动正文时顶栏或侧栏发生错位。
 
 ### 5.2 `/app` 外壳（手机 <768）
 
@@ -287,11 +293,17 @@ shadcn 的 `SelectContent` / `PopoverContent` / `DropdownMenuContent` 默认已�
 
 ### 5.4 `/widget`
 
-Phase 10 的事，本文只定约束（已写在 `docs/06-conventions.md`）：
+`/widget` 是响应式今日信息看板（Glance 式分列），**不是缩小版的 `/app`**，
+也不是 Trello。布局、容器查询断点（480 / 900）、区块、嵌入 URL 与鉴权 UX
+以 [12-widget-ui.md](12-widget-ui.md) 为契约；400×300 仍是最低可读档，不是
+唯一尺寸。取舍见 [ADR 0011](adr/0011-widget-dashboard-and-url-token.md)。
 
-- 目标尺寸 400×300 / 500×400，**不是缩小版的 `/app`**；
+本文只定隔离（与 `docs/06-conventions.md` 一致，实现时不可放松）：
+
 - `components/widget/**` **不允许 import** `/app` 的组件，
   也不允许 import `components/ui/` 里体积大的那些（Dialog / Command / Data Table）；
+- 不引入第二套组件库；控件在 `components/widget/` 本地实现，颜色仍用第 4 节
+  的 OKLCH（`surface` / `content`；`brand` 只用于下一项 / 今天 / 焦点 / 选中）；
 - 字号比 `/app` 小一档，滚动条 4px（`main.css` 已有 `.widget-root` 规则）。
 
 ### 5.5 公开页：`/login` `/setup` `/forbidden`
@@ -323,7 +335,7 @@ frontend/src/components/
 ├── contacts/    仅联系人用
 ├── history/     历史版本抽屉与 diff
 ├── admin/       仅管理端用
-└── widget/      仅 Widget 用（隔离，见 5.4）
+└── widget/      仅 Widget 用（隔离，见 5.4 与 [12-widget-ui.md](12-widget-ui.md)）
 ```
 
 ### 6.2 `components/ui/**` 是生成物
@@ -357,17 +369,20 @@ frontend/src/components/
 
 同一件事在全应用只有一种做法。以下模式是穷举，不要发明第八种。
 
-### 7.1 查看 → 编辑：Popover 预览，Dialog 编辑
+### 7.1 查看 → 编辑：Popover 预览，响应式详情面板
 
-| 场景 | 桌面 | 手机 |
+| 场景 | 主内容可用宽度 ≥1200px | 其它宽度 |
 |---|---|---|
-| 点日历上的事件 | Popover 预览（320px），带编辑/删除 | 直接开 Drawer |
-| Popover 里点"编辑" | Dialog（560px） | Drawer |
-| 点任务行 | 右侧详情面板（并排）或 Dialog | Drawer |
-| 点联系人 | 右侧详情列（并排） | 整页 |
+| 点日历上的事件 | Popover 预览（320px），点「查看详情」开右侧分屏 | 标准右侧 Drawer |
+| 点任务行 | 右侧分屏 | 标准右侧 Drawer |
+| 点联系人 | 右侧分屏 | 标准右侧 Drawer |
 
-Popover 预览里只放**只读信息 + 三个动作**（编辑、删除、在日历中打开）。
+Popover 预览里只放**只读信息 + 三个动作**（查看详情、编辑、删除）。
 不要在 Popover 里做表单。
+
+事件、待办、联系人详情统一使用 `ResponsiveDetailPanel`：空间足够时作为主内容区内的右侧
+`aside`，真实压缩左侧区域且两侧都保持可操作；空间不足时使用从右侧进入的 Drawer，
+包括手机在内都不改成底部抽屉。关闭详情必须同步清除 URL 中的详情 id。
 
 ### 7.2 新建：内联优先
 
@@ -664,6 +679,27 @@ FullCalendar 的 `getDate()` 在翻页后返回的是**当前区间的起点**�
 从"最可能填"到"最不可能填"，不按数据模型顺序。事件：
 标题 → 全天开关 → 开始/结束 → 时区 → 日历 → 重复 → 提醒 → 地点 → 标签 → 描述 → 状态。
 
+### 10.2a 智能文本输入
+
+事件、待办的标题与描述，以及联系人的姓名与备注，共用 `SmartTextInput`：
+
+- `#` 查询全局标签；允许选择已有标签或快速新建。`Enter` 选择后从正文移除该片段，
+  写入资源独立的 `CATEGORIES` 字段；
+- `@` 调用 `/api/v1/search`，同时搜索事件、待办、联系人，禁止把日历集合本身当候选；
+- 关联项以纯文本保存：`@显示名称 (event.<collection_id>.<resource_id>)`、
+  `task.…` 或 `contact.…`。显示名称供人阅读，括号内稳定标识负责消歧与跳转；
+- `Enter` 应用当前候选；`ArrowRight` 表示用户要保留原文，关闭本次识别且不提取；
+- 下拉必须使用 `role="listbox"`、键盘选中态与 `aria-activedescendant`，并展示资源类型和稳定标识。
+
+日期与时间不属于智能文本语法：标题、描述、姓名和备注里的“明天”“下午三点”等内容
+始终按正文保存，不推断、不删除。事件使用明确的 `date` / `datetime-local` 选择器，并提供
+“今天 09:00 / 今天 14:00 / 明天 09:00 / 明天 14:00”等一小时常用时段；待办截止日期
+使用 `date` 选择器，并提供“今天 / 明天 / 后天 / 下周”预设和清除操作。联系人的重要日期
+继续通过独立的 `DateField` 维护。
+
+详情渲染时，已存在的 `#标签` 使用特殊样式并链接到该资源类型的标签筛选；合法的
+`@… (type.collection.id)` 链接到对应响应式详情面板。未知标签或不合法引用按普通文本显示。
+
 ### 10.3 多值字段
 
 电话、邮箱、地址、纪念日等：
@@ -857,7 +893,8 @@ URL 侧同理：多选筛选写成**可重复的 query key**，单值状态保�
 /app/tasks?view=all&overdue=1&calendar=3&calendar=7&tag=home&priority=high&priority=none
 ```
 
-`view` / `overdue` / `id` 单值，`calendar` / `tag` / `priority` 可重复。写入前去重
+`view` / `overdue` / `id` / `rid` 单值，`calendar` / `tag` / `priority` 可重复。`rid`
+只在打开重复待办的具体实例时出现。写入前去重
 并稳定排序，分享出去的链接才不会因为勾选顺序不同而变。空选择直接不写这个键。
 
 ### 11.4c 优先级是档位，不是整数
@@ -1158,5 +1195,6 @@ UI 要**明确提示这份文档不完整**，不能默默显示半截。DAV 的
 - ✗ 保存时丢弃 UI 不认识的字段
 - ✗ 悬停才出现的**唯一**操作入口
 - ✗ 自研组件放进 `components/ui/`
-- ✗ `/widget` 组件 import `/app` 组件
+- ✗ `/widget` 组件 import `/app` 组件，或 import Dialog / Command / Data Table
+- ✗ 为 widget 引入第二套组件库（Naive / Element / Ant）
 - ✗ 在 `/app` 里做一套与 `app_settings` 平行的用户配置页

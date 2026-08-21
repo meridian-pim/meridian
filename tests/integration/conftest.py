@@ -17,6 +17,7 @@ from meridian.db.session import create_engine, create_session_factory, session_s
 from meridian.domain.app_settings.runtime import RuntimeSettings
 from meridian.domain.mcp_tokens.service import McpTokenService, reset_mcp_token_cache
 from meridian.domain.users.service import UserService
+from meridian.domain.widget_tokens.service import WidgetTokenService, reset_widget_token_cache
 from meridian.main import create_app
 from meridian.mcp.auth import reset_mcp_limiter
 from tests.conftest import TEST_USER_TZID
@@ -29,10 +30,12 @@ def _reset_auth_limiter() -> Iterator[None]:
     reset_limiter()
     reset_mcp_limiter()
     reset_mcp_token_cache()
+    reset_widget_token_cache()
     yield
     reset_limiter()
     reset_mcp_limiter()
     reset_mcp_token_cache()
+    reset_widget_token_cache()
 
 
 @pytest.fixture
@@ -95,6 +98,19 @@ async def mcp_token(integration_settings: Settings, api_account: tuple[str, str]
     try:
         async with session_scope(factory) as session:
             issued = await McpTokenService().issue(session, username=username, label="test")
+            return issued.token
+    finally:
+        await engine.dispose()
+
+
+@pytest.fixture
+async def widget_token(integration_settings: Settings, api_account: tuple[str, str]) -> str:
+    username, _password = api_account
+    engine = create_engine(integration_settings)
+    factory = create_session_factory(engine)
+    try:
+        async with session_scope(factory) as session:
+            issued = await WidgetTokenService().issue(session, username=username, label="kiosk")
             return issued.token
     finally:
         await engine.dispose()

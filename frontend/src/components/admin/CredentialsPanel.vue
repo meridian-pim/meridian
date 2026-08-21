@@ -6,14 +6,18 @@ import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tansta
 import {
   createAdminDavCredential,
   createAdminMcpToken,
+  createAdminWidgetToken,
   fetchAdminDavCredentials,
   fetchAdminMcpTokens,
   fetchAdminUsers,
+  fetchAdminWidgetTokens,
   revokeAdminDavCredential,
   revokeAdminMcpToken,
+  revokeAdminWidgetToken,
   type AdminDavCredentialOut,
   type AdminMcpTokenOut,
   type AdminUserOut,
+  type AdminWidgetTokenOut,
 } from '@/api/admin'
 import { cursorPagination, flattenPages } from '@/api/client'
 import { queryKeys } from '@/api/queryKeys'
@@ -23,6 +27,7 @@ import { formatDateTime } from '@/components/admin/format'
 import {
   issuedSecretFromDav,
   issuedSecretFromMcp,
+  issuedSecretFromWidget,
   withoutOneTimeSecret,
   type IssuedSecret,
 } from '@/components/admin/secrets'
@@ -52,8 +57,11 @@ import {
 import { confirm } from '@/composables/useConfirm'
 import { useToast } from '@/composables/useToast'
 
+type CredentialKind = 'dav' | 'mcp' | 'widget'
+type CredentialRow = AdminDavCredentialOut | AdminMcpTokenOut | AdminWidgetTokenOut
+
 const props = defineProps<{
-  kind: 'dav' | 'mcp'
+  kind: CredentialKind
 }>()
 
 const { t, locale } = useI18n()
@@ -63,22 +71,27 @@ const queryClient = useQueryClient()
 const includeRevoked = ref(true)
 const issueOpen = ref(false)
 const issued = ref<IssuedSecret | null>(null)
-const form = reactive({ userId: '', label: '' })
+const form = reactive({ userId: '', label: '', allowedCidrs: '' })
 const fieldError = reactive({ userId: '', label: '' })
 
-const listKey = computed(() =>
-  props.kind === 'dav'
-    ? queryKeys.admin.davCredentials.list({ includeRevoked: includeRevoked.value })
-    : queryKeys.admin.mcpTokens.list({ includeRevoked: includeRevoked.value }),
-)
+function listQueryKey() {
+  const params = { includeRevoked: includeRevoked.value }
+  if (props.kind === 'dav') return queryKeys.admin.davCredentials.list(params)
+  if (props.kind === 'widget') return queryKeys.admin.widgetTokens.list(params)
+  return queryKeys.admin.mcpTokens.list(params)
+}
+
+const listKey = computed(() => listQueryKey())
 
 const listQuery = useInfiniteQuery({
   queryKey: listKey,
   queryFn: ({ pageParam, signal }) => {
     const query = { cursor: pageParam, include_revoked: includeRevoked.value }
-    return props.kind === 'dav' ? fetchAdminDavCredentials(query, signal) : fetchAdminMcpTokens(query, signal)
+    if (props.kind === 'dav') return fetchAdminDavCredentials(query, signal)
+    if (props.kind === 'widget') return fetchAdminWidgetTokens(query, signal)
+    return fetchAdminMcpTokens(query, signal)
   },
-  ...cursorPagination<AdminDavCredentialOut | AdminMcpTokenOut>(),
+  ...cursorPagination<CredentialRow>(),
 })
 
 const usersQuery = useQuery({
@@ -94,8 +107,24 @@ const listHasMore = computed(() => Boolean(listQuery.hasNextPage.value))
 const listLoadingMore = computed(() => listQuery.isFetchingNextPage.value)
 const users = computed(() => usersQuery.data.value?.items ?? [])
 
-const columns = computed<DataTableColumnDef<AdminDavCredentialOut | AdminMcpTokenOut>[]>(() => {
-  const base: DataTableColumnDef<AdminDavCredentialOut | AdminMcpTokenOut>[] = [
+const issueLabel = computed(() => {
+  if (props.kind === 'dav') return t('admin.credentials.issueDav')
+  if (props.kind === 'widget') return t('admin.credentials.issueWidget')
+  return t('admin.credentials.issueMcp')
+})
+
+const emptyLabel = computed(() => {
+  if (props.kind === 'dav') return t('admin.credentials.davEmpty')
+  if (props.kind === 'widget') return t('admin.credentials.widgetEmpty')
+  return t('admin.credentials.mcpEmpty')
+})
+
+const prefixHint = computed(() =>
+  props.kind === 'widget' ? t('admin.credentials.widgetTokenPrefixHint') : t('admin.credentials.tokenPrefixHint'),
+)
+
+const columns = computed<DataTableColumnDef<CredentialRow>[]>(() => {
+  const base: DataTableColumnDef<CredentialRow>[] = [
     { accessorKey: 'username', header: t('admin.credentials.user') },
     { accessorKey: 'label', header: t('admin.common.label') },
   ]
@@ -113,7 +142,7 @@ const columns = computed<DataTableColumnDef<AdminDavCredentialOut | AdminMcpToke
       accessorKey: 'prefix',
       header: t('admin.credentials.tokenPrefix'),
       cell: ({ row }) => {
-        const item = row.original as AdminMcpTokenOut
+        const item = row.original as AdminMcpTokenOut | AdminWidgetTokenOut
         return item.prefix
       },
     })
@@ -148,7 +177,7 @@ const columns = computed<DataTableColumnDef<AdminDavCredentialOut | AdminMcpToke
   return base
 })
 
-function rowActions(row: AdminDavCredentialOut | AdminMcpTokenOut): DataTableRowAction[] {
+function rowActions(row: CredentialRow): DataTableRowAction[] {
   if (row.revoked_at) return []
   return [
     {
@@ -161,7 +190,12 @@ function rowActions(row: AdminDavCredentialOut | AdminMcpTokenOut): DataTableRow
 }
 
 function invalidate(): void {
-  const key = props.kind === 'dav' ? queryKeys.admin.davCredentials.all : queryKeys.admin.mcpTokens.all
+  const key =
+    props.kind === 'dav'
+      ? queryKeys.admin.davCredentials.all
+      : props.kind === 'widget'
+        ? queryKeys.admin.widgetTokens.all
+        : queryKeys.admin.mcpTokens.all
   void queryClient.invalidateQueries({ queryKey: key })
   void queryClient.invalidateQueries({ queryKey: queryKeys.admin.users.all })
 }
@@ -176,6 +210,17 @@ const issueMutation = useMutation({
       withoutOneTimeSecret(created)
       return
     }
+    if (props.kind === 'widget') {
+      const cidrs = form.allowedCidrs.trim()
+      const created = await createAdminWidgetToken({
+        user_id: userId,
+        label,
+        allowed_cidrs: cidrs,
+      })
+      issued.value = issuedSecretFromWidget(created)
+      withoutOneTimeSecret(created)
+      return
+    }
     const created = await createAdminMcpToken({ user_id: userId, label })
     issued.value = issuedSecretFromMcp(created)
     withoutOneTimeSecret(created)
@@ -183,6 +228,7 @@ const issueMutation = useMutation({
   onSuccess: () => {
     issueOpen.value = false
     form.label = ''
+    form.allowedCidrs = ''
     toasts.success(t('admin.credentials.issued'))
     invalidate()
     issueMutation.reset()
@@ -192,20 +238,29 @@ const issueMutation = useMutation({
 
 const issuing = computed(() => issueMutation.isPending.value)
 
-async function onRevoke(row: AdminDavCredentialOut | AdminMcpTokenOut): Promise<void> {
+async function onRevoke(row: CredentialRow): Promise<void> {
+  const title =
+    props.kind === 'dav'
+      ? t('admin.credentials.revokeDavTitle', { label: row.label })
+      : props.kind === 'widget'
+        ? t('admin.credentials.revokeWidgetTitle', { label: row.label })
+        : t('admin.credentials.revokeMcpTitle', { label: row.label })
+  const description =
+    props.kind === 'dav'
+      ? t('admin.credentials.revokeDavBody')
+      : props.kind === 'widget'
+        ? t('admin.credentials.revokeWidgetBody')
+        : t('admin.credentials.revokeMcpBody')
   const ok = await confirm({
-    title:
-      props.kind === 'dav'
-        ? t('admin.credentials.revokeDavTitle', { label: row.label })
-        : t('admin.credentials.revokeMcpTitle', { label: row.label }),
-    description:
-      props.kind === 'dav' ? t('admin.credentials.revokeDavBody') : t('admin.credentials.revokeMcpBody'),
+    title,
+    description,
     confirmLabel: t('admin.action.revoke'),
     destructive: true,
   })
   if (!ok) return
   try {
     if (props.kind === 'dav') await revokeAdminDavCredential(row.id)
+    else if (props.kind === 'widget') await revokeAdminWidgetToken(row.id)
     else await revokeAdminMcpToken(row.id)
     toasts.success(t('admin.credentials.revokedToast'))
     invalidate()
@@ -248,11 +303,11 @@ function userLabel(user: AdminUserOut): string {
         {{ t('admin.credentials.includeRevoked') }}
       </label>
       <Button type="button" size="sm" @click="openIssue">
-        {{ kind === 'dav' ? t('admin.credentials.issueDav') : t('admin.credentials.issueMcp') }}
+        {{ issueLabel }}
       </Button>
     </div>
     <p v-if="kind === 'dav'" class="text-content-muted mb-3 text-xs">{{ t('admin.credentials.displayIdHint') }}</p>
-    <p v-else class="text-content-muted mb-3 text-xs">{{ t('admin.credentials.tokenPrefixHint') }}</p>
+    <p v-else class="text-content-muted mb-3 text-xs">{{ prefixHint }}</p>
     <ErrorState
       v-if="listError"
       :message="apiErrorMessage(listQuery.error.value, t('common.error.generic'))"
@@ -267,8 +322,8 @@ function userLabel(user: AdminUserOut): string {
         :has-more="listHasMore"
         :loading-more="listLoadingMore"
         :loading="listPending"
-        :empty-description="kind === 'dav' ? t('admin.credentials.davEmpty') : t('admin.credentials.mcpEmpty')"
-        :empty-action-label="kind === 'dav' ? t('admin.credentials.issueDav') : t('admin.credentials.issueMcp')"
+        :empty-description="emptyLabel"
+        :empty-action-label="issueLabel"
         @load-more="listQuery.fetchNextPage()"
         @empty-action="openIssue"
       />
@@ -276,9 +331,7 @@ function userLabel(user: AdminUserOut): string {
     <Dialog v-model:open="issueOpen">
       <DialogContent class="z-overlay sm:max-w-xl">
         <DialogHeader>
-          <DialogTitle>
-            {{ kind === 'dav' ? t('admin.credentials.issueDav') : t('admin.credentials.issueMcp') }}
-          </DialogTitle>
+          <DialogTitle>{{ issueLabel }}</DialogTitle>
           <DialogDescription>{{ t('admin.secret.warning') }}</DialogDescription>
         </DialogHeader>
         <div class="flex flex-col gap-3">
@@ -300,6 +353,15 @@ function userLabel(user: AdminUserOut): string {
             <Label for="credential-label">{{ t('admin.common.label') }}</Label>
             <Input id="credential-label" v-model="form.label" :aria-invalid="Boolean(fieldError.label)" />
             <p v-if="fieldError.label" class="text-danger text-xs">{{ fieldError.label }}</p>
+          </div>
+          <div v-if="kind === 'widget'" class="flex flex-col gap-1">
+            <Label for="credential-cidrs">{{ t('admin.credentials.allowedCidrs') }}</Label>
+            <Input
+              id="credential-cidrs"
+              v-model="form.allowedCidrs"
+              :placeholder="t('admin.credentials.allowedCidrsPlaceholder')"
+            />
+            <p class="text-content-muted text-xs">{{ t('admin.credentials.allowedCidrsHint') }}</p>
           </div>
         </div>
         <DialogFooter>

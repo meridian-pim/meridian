@@ -117,7 +117,8 @@ src/meridian/
 ├── api/
 │   ├── deps.py                FastAPI 依赖（当前用户、session、service 工厂）
 │   └── v1/                    setup / auth / calendars / events / tasks / contacts / tags /
-│                              search / history / external_sources / import_export / admin
+│                              search / highlights / widget / history / external_sources /
+│                              import_export / admin
 │
 ├── mcp/
 │   ├── server.py              MCPServer + Streamable HTTP，挂到 /mcp
@@ -198,27 +199,31 @@ frontend/
     ├── layouts/
     │   ├── AppLayout.vue      用户侧：侧边栏 + 顶栏 + 全局搜索
     │   ├── AdminLayout.vue    管理侧
-    │   └── WidgetLayout.vue   400×300 起的紧凑布局，无侧边栏
+    │   └── WidgetLayout.vue   响应式今日看板外壳（容器查询），无侧边栏 / 无顶栏导航
     ├── views/
     │   ├── LoginView.vue
     │   ├── SetupView.vue      首次向导（一页两段）
     │   ├── ForbiddenView.vue
     │   ├── app/               calendar / tasks / contacts / search / trash
     │   ├── admin/             system / users / dav / external-sync / history / debug
-    │   └── widget/            Today.vue
+    │   └── widget/            TodayView.vue
     ├── components/
     │   ├── calendar/          MonthGrid / WeekGrid / DayView / AgendaList / EventDialog
     │   ├── tasks/
     │   ├── contacts/
     │   ├── history/           VersionTimeline / DiffView
-    │   └── ui/                基础组件
+    │   ├── ui/                基础组件
+    │   └── widget/            仅 Widget 用（禁止 import /app 组件与重 UI）
     ├── stores/                Pinia：auth / calendars / events / tasks / contacts / tags / ui
     ├── api/                   REST 客户端（按 /api/v1 资源分文件）+ 生成的类型
     ├── composables/
     └── styles/
 ```
 
-`/widget` 是独立布局与独立视图，**不是把用户侧 UI 缩放**，这一点在[产品定义](00-product.md)中明确要求。
+`/widget` 是独立布局与独立视图，**不是把用户侧 UI 缩放**，也不是只服务 400×300。
+实现以 [ADR 0011](adr/0011-widget-dashboard-and-url-token.md) 与
+[12-widget-ui.md](12-widget-ui.md) 为准（产品文档第二十六节 ASCII 已由该 ADR
+取代，产品文件本身冻结）。
 `/app` 与 `/admin` 同样是布局分区：第一版同一使用者两边都进，不要做成多租户两套后台。
 
 ## 4. 测试 `tests/`

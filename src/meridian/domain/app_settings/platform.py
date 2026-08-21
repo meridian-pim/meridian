@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from meridian.core.settings_registry import (
+    OnChange,
     SettingDescriptor,
     SettingType,
     SettingValues,
@@ -51,6 +52,25 @@ WIDGET_DESCRIPTORS: tuple[SettingDescriptor, ...] = (
         description="/widget 允许被哪些来源 iframe 嵌入（CSP frame-ancestors）",
         notes="下一响应的 CSP 头即用新值",
     ),
+    SettingDescriptor(
+        key="widget.session_max_age",
+        type=SettingType.INT,
+        default=15552000,
+        minimum=60,
+        maximum=31536000,
+        description="widget cookie 最长有效秒数",
+        notes="已签发的 meridian_widget cookie 仍按其原过期时间失效",
+    ),
+    SettingDescriptor(
+        key="widget.rate_limit_per_minute",
+        type=SettingType.INT,
+        default=300,
+        minimum=1,
+        maximum=100000,
+        on_change=OnChange.RESET_RATE_LIMITER,
+        description="每个 widget IP / token 每分钟请求上限",
+        notes="下一请求读到新阈值。--apply 会重置本进程限流器",
+    ),
 )
 
 DESCRIPTORS: tuple[SettingDescriptor, ...] = (
@@ -90,10 +110,16 @@ class SecuritySettings:
 @dataclass(frozen=True, slots=True)
 class WidgetSettings:
     frame_ancestors: str
+    session_max_age: int
+    rate_limit_per_minute: int
 
     @classmethod
     def from_values(cls, values: SettingValues) -> WidgetSettings:
-        return cls(frame_ancestors=values.text("widget.frame_ancestors"))
+        return cls(
+            frame_ancestors=values.text("widget.frame_ancestors"),
+            session_max_age=values.integer("widget.session_max_age"),
+            rate_limit_per_minute=values.integer("widget.rate_limit_per_minute"),
+        )
 
 
 for _descriptor in DESCRIPTORS:

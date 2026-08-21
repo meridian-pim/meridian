@@ -434,6 +434,18 @@ async def _load_occurrence_projections(
     return packed
 
 
+async def load_generated_kinds(
+    session: AsyncSession, resource_ids: list[int]
+) -> dict[int, str | None]:
+    """按 resource id 取出 ``dav_resources.generated_kind``。"""
+    if not resource_ids:
+        return {}
+    stmt = select(DavResource.id, DavResource.generated_kind).where(
+        DavResource.id.in_(resource_ids)
+    )
+    return {int(row.id): row.generated_kind for row in (await session.execute(stmt)).all()}
+
+
 async def list_occurrence_page[T: EventOccurrenceOut](
     session: Any,
     user: Any,

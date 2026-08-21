@@ -1,6 +1,6 @@
-import type { AdminDavCredentialCreatedOut, AdminMcpTokenCreatedOut } from '@/api/admin'
+import type { AdminDavCredentialCreatedOut, AdminMcpTokenCreatedOut, AdminWidgetTokenCreatedOut } from '@/api/admin'
 
-export type IssuedSecretKind = 'dav' | 'mcp'
+export type IssuedSecretKind = 'dav' | 'mcp' | 'widget'
 
 export interface IssuedSecret {
   kind: IssuedSecretKind
@@ -9,8 +9,10 @@ export interface IssuedSecret {
   username: string
   /** DAV short row label — not a password prefix. */
   displayId?: string
-  /** MCP token public prefix (`mrd_<id>_…`). */
+  /** MCP/widget token public prefix. */
   prefix?: string
+  /** Ready-to-paste board URL with hash token. */
+  boardUrl?: string
 }
 
 export function issuedSecretFromDav(created: AdminDavCredentialCreatedOut): IssuedSecret {
@@ -30,6 +32,18 @@ export function issuedSecretFromMcp(created: AdminMcpTokenCreatedOut): IssuedSec
     label: created.label,
     username: created.username,
     prefix: created.prefix,
+  }
+}
+
+export function issuedSecretFromWidget(created: AdminWidgetTokenCreatedOut): IssuedSecret {
+  const origin = window.location.origin
+  return {
+    kind: 'widget',
+    secret: created.token,
+    label: created.label,
+    username: created.username,
+    prefix: created.prefix,
+    boardUrl: `${origin}/widget#token=${encodeURIComponent(created.token)}&theme=dark`,
   }
 }
 

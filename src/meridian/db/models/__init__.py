@@ -22,6 +22,7 @@ from meridian.db.models.sync import CollectionChange
 from meridian.db.models.tag import ResourceTag, Tag
 from meridian.db.models.user import DavCredential, User
 from meridian.db.models.version import ResourceVersion
+from meridian.db.models.widget_token import WidgetToken
 
 __all__ = [
     "AppSetting",
@@ -50,4 +51,5 @@ __all__ = [
     "ResourceVersion",
     "Tag",
     "User",
+    "WidgetToken",
 ]

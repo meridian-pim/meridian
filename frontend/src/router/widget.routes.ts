@@ -7,7 +7,9 @@ import type { RouteRecordRaw } from 'vue-router'
  *   ?theme=dark|light|auto
  *   ?sections=events,tasks,dates
  *   ?days=7
- *   ?token=<只读访问令牌>
+ *
+ * 鉴权：hash `#token=` 优先；`?token=` 也接受，随后从地址栏去掉。
+ * API 使用 `Authorization: Bearer`，不要把 token 放进 query。
  */
 export const widgetRoutes: RouteRecordRaw = {
   path: '/widget',

@@ -95,6 +95,7 @@ def _listen_selects(client: TestClient) -> tuple[list[str], Any, Callable[..., A
         ("POST", "/api/v1/admin/users", {"username": "x", "password": _PASSWORD}),
         ("GET", "/api/v1/admin/dav-credentials", None),
         ("GET", "/api/v1/admin/mcp-tokens", None),
+        ("GET", "/api/v1/admin/widget-tokens", None),
         ("GET", "/api/v1/admin/audit", None),
         ("GET", "/api/v1/admin/history", None),
         ("GET", "/api/v1/admin/collections", None),
@@ -115,6 +116,7 @@ def test_admin_identity_routes_anonymous_is_401(
         ("POST", "/api/v1/admin/users", {"username": "x", "password": _PASSWORD}),
         ("GET", "/api/v1/admin/dav-credentials", None),
         ("GET", "/api/v1/admin/mcp-tokens", None),
+        ("GET", "/api/v1/admin/widget-tokens", None),
         ("GET", "/api/v1/admin/audit", None),
         ("GET", "/api/v1/admin/history", None),
         ("GET", "/api/v1/admin/collections", None),
@@ -328,14 +330,37 @@ def test_admin_dav_and_mcp_secrets_shown_once(
     assert '"token"' not in mcp_blob
     assert any(item["prefix"] == prefix for item in mcp_list.json()["items"])
 
+    widget = api_client.post(
+        "/api/v1/admin/widget-tokens",
+        json={"user_id": user_id, "label": "Kiosk", "allowed_cidrs": "10.0.0.0/8"},
+        headers=headers,
+    )
+    assert widget.status_code == 201, widget.text
+    widget_token = widget.json()["token"]
+    widget_prefix = widget.json()["prefix"]
+    assert widget_token.startswith(widget_prefix + "_")
+    assert widget.json()["allowed_cidrs"] == "10.0.0.0/8"
+    widget_list = api_client.get("/api/v1/admin/widget-tokens", params={"user_id": user_id})
+    assert widget_list.status_code == 200
+    widget_blob = json.dumps(widget_list.json())
+    assert widget_token not in widget_blob
+    assert "token_hash" not in widget_blob
+    assert '"token"' not in widget_blob
+    assert any(item["prefix"] == widget_prefix for item in widget_list.json()["items"])
+
     dav_id = int(dav_body["id"])
     mcp_id = int(mcp.json()["id"])
+    widget_id = int(widget.json()["id"])
     assert (
         api_client.delete(f"/api/v1/admin/dav-credentials/{dav_id}", headers=headers).status_code
         == 204
     )
     assert (
         api_client.delete(f"/api/v1/admin/mcp-tokens/{mcp_id}", headers=headers).status_code == 204
+    )
+    assert (
+        api_client.delete(f"/api/v1/admin/widget-tokens/{widget_id}", headers=headers).status_code
+        == 204
     )
     listed_dav = api_client.get("/api/v1/admin/dav-credentials", params={"user_id": user_id})
     assert listed_dav.json()["items"][0]["revoked_at"] is not None

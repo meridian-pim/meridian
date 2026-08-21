@@ -56,6 +56,9 @@ from meridian.api.schemas.admin import (
     AdminUserCreateIn,
     AdminUserOut,
     AdminUserPatchIn,
+    AdminWidgetTokenCreatedOut,
+    AdminWidgetTokenCreateIn,
+    AdminWidgetTokenOut,
     DavRequestLogOut,
 )
 from meridian.api.schemas.common import PageOut
@@ -98,6 +101,8 @@ from meridian.domain.mcp_tokens.schemas import encode_crockford, mcp_token_prefi
 from meridian.domain.mcp_tokens.service import McpTokenService
 from meridian.domain.resources.service import ResourceService
 from meridian.domain.users.service import UNSET, DavCredentialListItem, UserListItem, UserService
+from meridian.domain.widget_tokens.schemas import widget_token_prefix
+from meridian.domain.widget_tokens.service import WidgetTokenService
 
 log = get_logger(__name__)
 
@@ -668,6 +673,20 @@ def _mcp_out(row: Any, username: str) -> AdminMcpTokenOut:
     )
 
 
+def _widget_out(row: Any, username: str) -> AdminWidgetTokenOut:
+    return AdminWidgetTokenOut(
+        id=row.id,
+        user_id=row.user_id,
+        username=username,
+        label=row.label,
+        prefix=widget_token_prefix(row.id),
+        allowed_cidrs=row.allowed_cidrs,
+        created_at=row.created_at,
+        last_used_at=row.last_used_at,
+        revoked_at=row.revoked_at,
+    )
+
+
 def _audit_out(row: Any) -> AdminAuditEntryOut:
     ip = row.ip
     return AdminAuditEntryOut(
@@ -1193,6 +1212,110 @@ async def admin_revoke_mcp_token(
         user,
         action="mcp_tokens.revoke",
         target_type="mcp_token",
+        target_id=row.id,
+        detail={"user_id": row.user_id, "label": row.label},
+    )
+    response.status_code = 204
+    return response
+
+
+@router.get(
+    "/widget-tokens",
+    summary="Widget token 列表",
+    response_model=PageOut[AdminWidgetTokenOut],
+)
+async def admin_list_widget_tokens(
+    session: ApiSession,
+    user: ApiAdmin,
+    user_id: int | None = Query(default=None),
+    include_revoked: bool = Query(default=True),
+    limit: int | None = Query(default=None),
+    cursor: str | None = Query(default=None),
+) -> PageOut[AdminWidgetTokenOut]:
+    del user
+    page_size = clamp_limit(limit)
+    rows = await WidgetTokenService().list_page(
+        session,
+        user_id=user_id,
+        include_revoked=include_revoked,
+        before_id=_queue_cursor_id(cursor),
+        limit=page_size + 1,
+    )
+    page, more = _split_page(rows, page_size)
+    next_cursor = None
+    if more and page:
+        next_cursor = encode_cursor({"id": page[-1][0].id})
+    return PageOut(
+        items=[_widget_out(token, username) for token, username in page],
+        next_cursor=next_cursor,
+    )
+
+
+@router.post(
+    "/widget-tokens",
+    summary="签发 widget token",
+    response_model=AdminWidgetTokenCreatedOut,
+    status_code=201,
+)
+async def admin_create_widget_token(
+    body: AdminWidgetTokenCreateIn,
+    request: Request,
+    session: ApiSession,
+    user: ApiAdmin,
+) -> AdminWidgetTokenCreatedOut:
+    issued = await WidgetTokenService().issue_for_user(
+        session,
+        user_id=body.user_id,
+        label=body.label,
+        allowed_cidrs=body.allowed_cidrs,
+    )
+    target = await UserService().get(session, issued.user_id)
+    await _audit_admin(
+        request,
+        session,
+        user,
+        action="widget_tokens.issue",
+        target_type="widget_token",
+        target_id=issued.token_id,
+        detail={
+            "user_id": issued.user_id,
+            "label": issued.label,
+            "allowed_cidrs": issued.allowed_cidrs,
+        },
+    )
+    return AdminWidgetTokenCreatedOut(
+        id=issued.token_id,
+        user_id=issued.user_id,
+        username=target.username,
+        label=issued.label,
+        prefix=widget_token_prefix(issued.token_id),
+        allowed_cidrs=issued.allowed_cidrs,
+        created_at=issued.created_at,
+        last_used_at=None,
+        revoked_at=None,
+        token=issued.token,
+    )
+
+
+@router.delete(
+    "/widget-tokens/{token_id}",
+    summary="吊销 widget token",
+    status_code=204,
+)
+async def admin_revoke_widget_token(
+    token_id: int,
+    request: Request,
+    response: Response,
+    session: ApiSession,
+    user: ApiAdmin,
+) -> Response:
+    row = await WidgetTokenService().revoke_by_id(session, token_id)
+    await _audit_admin(
+        request,
+        session,
+        user,
+        action="widget_tokens.revoke",
+        target_type="widget_token",
         target_id=row.id,
         detail={"user_id": row.user_id, "label": row.label},
     )

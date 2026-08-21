@@ -22,15 +22,19 @@ Meridian 是一套自托管的个人信息管理服务器（Personal Information
 | [09-settings.md](09-settings.md) | 运行时配置清单（注册表 key） | 改产品旋钮或写管理界面时 |
 | [10-jobs.md](10-jobs.md) | 后台任务：队列、worker、CLI、重启 | 改定时任务、运维队列或写管理任务页时 |
 | [11-ui-design.md](11-ui-design.md) | Web UI 设计 token、布局、交互模式、动效、状态约定 | 写任何前端页面之前 |
+| [12-widget-ui.md](12-widget-ui.md) | `/widget` 今日看板契约（容器查询、嵌入、鉴权 UX） | 写 Widget 或改 `/widget` 之前 |
 | [plan/](plan/) | 每个阶段拆到可勾选的任务清单 + 验收标准 | 每天干活时 |
 | [adr/](adr/) | 架构决策记录（Architecture Decision Record） | 想推翻某个既有决定时 |
 
 ## 项目状态
 
-**Phase 0–9 代码完成**（含用户 Web UI `/app` 与管理 Web UI `/admin`）；
+**Phase 0–10 代码完成**（含用户 Web UI `/app`、管理 Web UI `/admin`、
+今日看板 `/widget`）；
 4B / 1.6 / 3.7 真机、Phase 2.8 观察一周、学校日历与 Hermes 联调、
-以及 Phase 8/9 的 iPhone 往返仍待人工。
-下一阶段是 [Phase 10 Widget](plan/phase-10-widget.md)。
+Phase 8/9 的 iPhone 往返、以及看板投屏 / OBS / 真机小窗仍待人工。
+`/widget` 契约见 [12-widget-ui.md](12-widget-ui.md) 与
+[ADR 0011](adr/0011-widget-dashboard-and-url-token.md)。下一阶段是
+[Phase 11](plan/phase-11-compatibility.md)。
 
 实例用 Compose 一键启动（`make start` 或生产 `docker compose up --build`）：空库会建表，
 首次打开 Web UI 走 `/setup` 创建管理员。改代码仍用 `make dev`。

@@ -8,6 +8,9 @@ meridian create-dav-password
 meridian mcp-token issue
 meridian mcp-token list
 meridian mcp-token revoke
+meridian widget-token issue
+meridian widget-token list
+meridian widget-token revoke
 meridian config
 meridian jobs
 meridian status
@@ -101,6 +104,22 @@ def build_parser() -> argparse.ArgumentParser:
     mcp_revoke = mcp_token_sub.add_parser("revoke", help="吊销指定 MCP token")
     mcp_revoke.add_argument("--username", required=True)
     mcp_revoke.add_argument("--id", type=int, required=True, dest="token_id", metavar="ID")
+
+    widget_token = sub.add_parser("widget-token", help="签发 / 列出 / 吊销 widget Bearer token")
+    widget_token_sub = widget_token.add_subparsers(dest="widget_token_command", required=True)
+    widget_issue = widget_token_sub.add_parser("issue", help="签发 widget token（明文只显示一次）")
+    widget_issue.add_argument("--username", required=True)
+    widget_issue.add_argument("--label", required=True, help='用途标签，如 "kiosk"')
+    widget_issue.add_argument(
+        "--cidrs",
+        default="",
+        help="允许的来源 CIDR，逗号分隔；空则不限制",
+    )
+    widget_list = widget_token_sub.add_parser("list", help="列出该用户的 widget token（含已吊销）")
+    widget_list.add_argument("--username", required=True)
+    widget_revoke = widget_token_sub.add_parser("revoke", help="吊销指定 widget token")
+    widget_revoke.add_argument("--username", required=True)
+    widget_revoke.add_argument("--id", type=int, required=True, dest="token_id", metavar="ID")
 
     config = sub.add_parser(
         "config",
@@ -222,6 +241,9 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     if args.command == "mcp-token":
         return asyncio.run(_mcp_token_dispatch(args))
+
+    if args.command == "widget-token":
+        return asyncio.run(_widget_token_dispatch(args))
 
     if args.command == "config":
         return asyncio.run(_config_dispatch(args))
@@ -537,6 +559,47 @@ async def _mcp_token_dispatch(args: argparse.Namespace) -> int:
             sys.stdout.write(f"revoked id={args.token_id} user={args.username}\n")
             return 0
         sys.stderr.write(f"未知 mcp-token 子命令 {command!r}\n")
+        return 1
+
+    return int(await _session_run(_run))
+
+
+async def _widget_token_dispatch(args: argparse.Namespace) -> int:
+    command = args.widget_token_command
+
+    async def _run(session: AsyncSession, settings: Settings) -> int:
+        del settings
+        from meridian.domain.widget_tokens.service import WidgetTokenService
+
+        service = WidgetTokenService()
+        if command == "issue":
+            issued = await service.issue(
+                session,
+                username=args.username,
+                label=args.label,
+                allowed_cidrs=args.cidrs,
+            )
+            sys.stdout.write(f"Widget token for {args.username} ({issued.label}): {issued.token}\n")
+            sys.stdout.write("This token will not be shown again.\n")
+            return 0
+        if command == "list":
+            tokens = await service.list_for_user(session, username=args.username)
+            for item in tokens:
+                revoked = "yes" if item.revoked_at is not None else "no"
+                cidrs = item.allowed_cidrs or "*"
+                sys.stdout.write(
+                    f"id={item.token_id}  label={item.label}  "
+                    f"cidrs={cidrs}  "
+                    f"created_at={_cli_ts(item.created_at)}  "
+                    f"last_used_at={_cli_ts(item.last_used_at)}  "
+                    f"revoked={revoked}\n"
+                )
+            return 0
+        if command == "revoke":
+            await service.revoke(session, username=args.username, token_id=args.token_id)
+            sys.stdout.write(f"revoked id={args.token_id} user={args.username}\n")
+            return 0
+        sys.stderr.write(f"未知 widget-token 子命令 {command!r}\n")
         return 1
 
     return int(await _session_run(_run))

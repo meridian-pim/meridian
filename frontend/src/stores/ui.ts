@@ -64,11 +64,20 @@ export const useUiStore = defineStore('ui', () => {
     stopMediaListener()
   }
 
-  function setTheme(next: Theme): void {
+  function applyThemeChoice(next: Theme): void {
     theme.value = next
-    localStorage.setItem(THEME_STORAGE_KEY, next)
     applyTheme()
     syncMediaListener()
+  }
+
+  function setTheme(next: Theme): void {
+    applyThemeChoice(next)
+    localStorage.setItem(THEME_STORAGE_KEY, next)
+  }
+
+  /** 预览主题：改 DOM，不写 localStorage（给 /widget `?theme=` 用）。 */
+  function previewTheme(next: Theme): void {
+    applyThemeChoice(next)
   }
 
   function cycleTheme(): void {
@@ -115,6 +124,7 @@ export const useUiStore = defineStore('ui', () => {
     expandedFormSections,
     applyTheme,
     setTheme,
+    previewTheme,
     cycleTheme,
     startThemeSync,
     stopThemeSync,

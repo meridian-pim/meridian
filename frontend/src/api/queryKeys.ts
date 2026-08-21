@@ -14,13 +14,22 @@ export const queryKeys = {
   },
   tasks: {
     all: ['tasks'] as const,
-    list: (params: { view?: string; filters?: Record<string, unknown> }) =>
+    list: (params: {
+      view?: string
+      start?: string
+      end?: string
+      filters?: Record<string, unknown>
+    }) =>
       ['tasks', params] as const,
     detail: (id: string | number) => ['task', id] as const,
   },
   contacts: {
     all: ['contacts'] as const,
-    list: (params: { addressbooks?: readonly (string | number)[]; q?: string }) =>
+    list: (params: {
+      addressbooks?: readonly (string | number)[]
+      q?: string
+      tags_any?: readonly string[]
+    }) =>
       ['contacts', params] as const,
     detail: (id: string | number) => ['contact', id] as const,
   },
@@ -40,6 +49,10 @@ export const queryKeys = {
   },
   tags: {
     all: ['tags'] as const,
+  },
+  widget: {
+    all: ['widget'] as const,
+    today: (params: { days?: number; sections?: string }) => ['widget', 'today', params] as const,
   },
   trash: {
     all: ['trash'] as const,
@@ -68,6 +81,10 @@ export const queryKeys = {
     mcpTokens: {
       all: ['admin', 'mcp-tokens'] as const,
       list: (params: Record<string, unknown>) => ['admin', 'mcp-tokens', params] as const,
+    },
+    widgetTokens: {
+      all: ['admin', 'widget-tokens'] as const,
+      list: (params: Record<string, unknown>) => ['admin', 'widget-tokens', params] as const,
     },
     audit: {
       all: ['admin', 'audit'] as const,

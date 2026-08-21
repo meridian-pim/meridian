@@ -4,12 +4,14 @@ import {
   api,
   ApiError,
   clearCsrfToken,
+  clearWidgetBearer,
   CSRF_HEADER,
   cursorPagination,
   flattenPages,
   normalizeApiError,
   setForbiddenHandler,
   setUnauthorizedHandler,
+  setWidgetBearer,
 } from '@/api/client'
 
 function jsonResponse(body: unknown, status = 200): Response {
@@ -38,6 +40,7 @@ describe('api client', () => {
     vi.stubGlobal('fetch', fetchMock)
     clearCookies()
     clearCsrfToken()
+    clearWidgetBearer()
     setUnauthorizedHandler(null)
     setForbiddenHandler(null)
   })
@@ -47,6 +50,7 @@ describe('api client', () => {
     setUnauthorizedHandler(null)
     setForbiddenHandler(null)
     clearCsrfToken()
+    clearWidgetBearer()
   })
 
   it('数组查询参数展开成重复键，后端的 list[int] 才收得到', async () => {
@@ -159,6 +163,34 @@ describe('api client', () => {
       ApiError,
     )
     expect(handler).not.toHaveBeenCalled()
+  })
+
+  it('widget 路径 401 默认不走 unauthorized handler', async () => {
+    const handler = vi.fn()
+    setUnauthorizedHandler(handler)
+    fetchMock.mockResolvedValue(
+      jsonResponse(
+        { error: { code: 'authentication_failed', message: '未登录', detail: {} } },
+        401,
+      ),
+    )
+
+    await expect(api.get('/widget/today')).rejects.toMatchObject({
+      status: 401,
+      code: 'authentication_failed',
+    })
+    expect(handler).not.toHaveBeenCalled()
+  })
+
+  it('setWidgetBearer 后请求带 Authorization，credentials 仍是 same-origin', async () => {
+    setWidgetBearer('wdg_test_token')
+    fetchMock.mockResolvedValue(jsonResponse({ date: '2026-08-20' }))
+
+    await api.get('/widget/today')
+
+    const init = fetchMock.mock.calls[0]?.[1] as RequestInit
+    expect(headersOf(init).Authorization).toBe('Bearer wdg_test_token')
+    expect(init.credentials).toBe('same-origin')
   })
 
   it('写操作 403 会 GET /auth/me 后重试一次，成功则返回', async () => {

@@ -103,6 +103,7 @@ def test_security_headers_read_snapshot(settings: Settings) -> None:
         assert "frame-ancestors https://home.example" in widget.headers.get(
             "content-security-policy", ""
         )
+        assert widget.headers.get("referrer-policy") == "no-referrer"
 
 
 def test_require_https_rejects_http_and_spoofed_forwarded_proto(settings: Settings) -> None:

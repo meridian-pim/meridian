@@ -96,6 +96,7 @@ def test_spa_fallback_with_fake_dist(
         assert "frame-ancestors https://home.example" in widget.headers.get(
             "content-security-policy", ""
         )
+        assert widget.headers.get("referrer-policy") == "no-referrer"
 
 
 def test_fallback_does_not_swallow_api_health_dav(

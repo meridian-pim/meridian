@@ -10,6 +10,8 @@
  * - 列表游标分页 { items, next_cursor }
  */
 
+import { i18n } from '@/i18n'
+
 const BASE = '/api/v1'
 
 export const CSRF_COOKIE = 'meridian_csrf'
@@ -94,6 +96,8 @@ let unauthorizedHandler: UnauthorizedHandler | null = null
 let forbiddenHandler: ForbiddenHandler | null = null
 /** 响应体 csrf_token 的内存备份；读的时候 cookie 优先。 */
 let csrfToken: string | undefined
+/** Widget Bearer。只放内存，不要写 localStorage，不要打进日志或错误。 */
+let widgetBearer: string | undefined
 
 export function setUnauthorizedHandler(handler: UnauthorizedHandler | null): void {
   unauthorizedHandler = handler
@@ -101,6 +105,18 @@ export function setUnauthorizedHandler(handler: UnauthorizedHandler | null): voi
 
 export function setForbiddenHandler(handler: ForbiddenHandler | null): void {
   forbiddenHandler = handler
+}
+
+export function setWidgetBearer(token: string): void {
+  widgetBearer = token
+}
+
+export function clearWidgetBearer(): void {
+  widgetBearer = undefined
+}
+
+export function readWidgetBearer(): string | undefined {
+  return widgetBearer
 }
 
 export function rememberCsrfToken(token: string): void {
@@ -113,6 +129,15 @@ export function clearCsrfToken(): void {
 
 export function isApiError(error: unknown): error is ApiError {
   return error instanceof ApiError
+}
+
+export function isNetworkError(error: unknown): error is ApiError {
+  return error instanceof ApiError && error.code === 'network_error'
+}
+
+export function normalizeFetchError(error: unknown): Error {
+  if (error instanceof Error && error.name === 'AbortError') return error
+  return new ApiError(0, 'network_error', i18n.global.t('common.error.network'))
 }
 
 function buildUrl(path: string, query?: RequestOptions['query']): string {
@@ -285,6 +310,15 @@ function isAnonymousApiPath(path: string): boolean {
   return path === '/auth/login' || path === '/setup'
 }
 
+function isWidgetApiPath(path: string): boolean {
+  return path === '/widget' || path.startsWith('/widget/')
+}
+
+function shouldSkipUnauthorizedHandler(path: string, skip?: boolean): boolean {
+  if (skip !== undefined) return skip
+  return isAnonymousApiPath(path) || isWidgetApiPath(path)
+}
+
 function shouldRetryCsrf(path: string, verb: string, error: ApiError, retried: boolean): boolean {
   return (
     error.status === 403 &&
@@ -303,7 +337,7 @@ function notifyAuthHandlers(
 ): void {
   if (error.isUnauthorized) {
     csrfToken = undefined
-    if (!skipUnauthorizedHandler && !isAnonymousApiPath(path)) {
+    if (!shouldSkipUnauthorizedHandler(path, skipUnauthorizedHandler)) {
       unauthorizedHandler?.()
     }
     return
@@ -330,18 +364,24 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
   const raw = isRawBody(body)
   if (body !== undefined && !raw) headers['Content-Type'] = 'application/json'
   if (ifMatch) headers['If-Match'] = ifMatch
+  if (widgetBearer) headers.Authorization = `Bearer ${widgetBearer}`
   if (!SAFE_METHODS.has(verb)) {
     const csrf = readCsrfToken()
     if (csrf) headers[CSRF_HEADER] = csrf
   }
 
-  const response = await fetch(buildUrl(path, query), {
-    method: verb,
-    headers,
-    body: body === undefined ? undefined : raw ? body : JSON.stringify(body),
-    credentials: 'same-origin',
-    signal,
-  })
+  let response: Response
+  try {
+    response = await fetch(buildUrl(path, query), {
+      method: verb,
+      headers,
+      body: body === undefined ? undefined : raw ? body : JSON.stringify(body),
+      credentials: 'same-origin',
+      signal,
+    })
+  } catch (error) {
+    throw normalizeFetchError(error)
+  }
 
   if (response.status === 204) {
     if (!response.ok) {
@@ -379,17 +419,23 @@ async function requestBlob(path: string, options: Omit<RequestOptions, 'body'> =
   const verb = method.toUpperCase()
   const headers: Record<string, string> = { Accept: '*/*' }
   if (ifMatch) headers['If-Match'] = ifMatch
+  if (widgetBearer) headers.Authorization = `Bearer ${widgetBearer}`
   if (!SAFE_METHODS.has(verb)) {
     const csrf = readCsrfToken()
     if (csrf) headers[CSRF_HEADER] = csrf
   }
 
-  const response = await fetch(buildUrl(path, query), {
-    method: verb,
-    headers,
-    credentials: 'same-origin',
-    signal,
-  })
+  let response: Response
+  try {
+    response = await fetch(buildUrl(path, query), {
+      method: verb,
+      headers,
+      credentials: 'same-origin',
+      signal,
+    })
+  } catch (error) {
+    throw normalizeFetchError(error)
+  }
 
   if (!response.ok) {
     const payload = await parseJson(response)

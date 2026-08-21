@@ -219,6 +219,15 @@
     -webkit-text-size-adjust: 100%;
   }
 
+  html,
+  body,
+  #app {
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    overscroll-behavior: none;
+  }
+
   * {
     border-color: var(--color-border-subtle);
   }
@@ -238,7 +247,10 @@
     line-height: 1.5;
   }
 
-  /* Widget 嵌在小窗口里，滚动条要尽量不占地方 */
+  /* Widget 嵌在小窗口里，滚动条要尽量不占地方；container 以看板盒子为准，不是外层浏览器 */
+  .widget-root {
+    container-type: size;
+  }
   .widget-root ::-webkit-scrollbar {
     width: 4px;
     height: 4px;
@@ -261,6 +273,20 @@
  * 减弱动效不是可选项。统一在这里关掉位移与缩放，只留透明度。
  * 组件里不要各写各的 motion-reduce: 变体。
  */
+@keyframes widget-next-breath {
+  0%,
+  100% {
+    border-left-color: color-mix(in oklch, var(--color-brand) 40%, transparent);
+  }
+  50% {
+    border-left-color: color-mix(in oklch, var(--color-brand) 80%, transparent);
+  }
+}
+
+.widget-next-breath {
+  animation: widget-next-breath 3s ease-in-out infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

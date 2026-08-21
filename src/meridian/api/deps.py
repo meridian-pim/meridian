@@ -12,7 +12,7 @@ from typing import Annotated, Any
 from fastapi import Depends, Request
 
 from meridian.api.csrf import assert_csrf
-from meridian.api.session import SESSION_COOKIE, load_session
+from meridian.api.session import SESSION_COOKIE, WIDGET_COOKIE, load_session, load_widget_cookie
 from meridian.core.errors import AuthenticationError, NotFoundError, PermissionDeniedError
 from meridian.core.rate_limit import get_limiter
 from meridian.domain.app_settings.runtime import RuntimeSettings
@@ -21,6 +21,7 @@ from meridian.domain.audit.service import AuditService
 from meridian.domain.resources.schemas import WriteMeta
 from meridian.domain.resources.service import ResourceService, run_after_commit_hooks
 from meridian.domain.users.service import UserService
+from meridian.domain.widget_tokens.service import WidgetTokenService
 
 Session = Any
 User = Any
@@ -90,6 +91,92 @@ async def current_user(
     return user
 
 
+def _extract_bearer(authorization: str | None) -> str | None:
+    if authorization is None:
+        return None
+    scheme, _, remainder = authorization.partition(" ")
+    if scheme.lower() != "bearer" or not remainder.strip():
+        return None
+    return remainder.strip()
+
+
+def widget_rate_limiter(runtime: RuntimeSettings) -> Any:
+    return get_limiter(
+        max_per_minute=runtime.widget.rate_limit_per_minute,
+        max_failures=runtime.auth.login_max_attempts,
+        lockout_seconds=runtime.auth.login_lockout_seconds,
+    )
+
+
+def check_widget_rate_limit(
+    runtime: RuntimeSettings,
+    *,
+    ip: str | None,
+    token_id: int | None = None,
+    ip_already_checked: bool = False,
+) -> None:
+    limiter = widget_rate_limiter(runtime)
+    if not ip_already_checked:
+        limiter.check(f"widget|{ip or 'unknown'}")
+    if token_id is not None:
+        limiter.check(f"widget-token|{token_id}")
+
+
+async def widget_user(
+    request: Request,
+    session: Annotated[Session, Depends(get_session)],
+    user: Annotated[User | None, Depends(optional_user)],
+) -> User:
+    """``/api/v1/widget/*`` 专用：会话可写，Bearer / widget cookie 只读。
+
+    不接受 MCP token（``mrd_``），也不读 ``?token=``。
+    """
+    runtime: RuntimeSettings = request.state.runtime
+    ip = client_ip(request)
+    check_widget_rate_limit(runtime, ip=ip)
+    if user is not None:
+        request.state.widget_writable = True
+        return user
+
+    tokens = WidgetTokenService()
+    bearer = _extract_bearer(request.headers.get("authorization"))
+    if bearer is not None:
+        verified = await tokens.verify(session, bearer, client_ip=ip)
+        if verified is None:
+            raise AuthenticationError("未登录")
+        check_widget_rate_limit(runtime, ip=ip, token_id=verified.token_id, ip_already_checked=True)
+        try:
+            token_user = await UserService().get_active(session, verified.user_id)
+        except NotFoundError as exc:
+            raise AuthenticationError("未登录") from exc
+        request.state.widget_writable = False
+        return token_user
+
+    cookie = request.cookies.get(WIDGET_COOKIE)
+    if cookie:
+        settings = request.app.state.settings
+        loaded = load_widget_cookie(
+            settings.app_secret, cookie, max_age=runtime.widget.session_max_age
+        )
+        if loaded is not None:
+            user_id, token_id = loaded
+            verified = await tokens.authenticate_cookie(
+                session, user_id=user_id, token_id=token_id, client_ip=ip
+            )
+            if verified is not None:
+                check_widget_rate_limit(
+                    runtime, ip=ip, token_id=verified.token_id, ip_already_checked=True
+                )
+                try:
+                    cookie_user = await UserService().get_active(session, verified.user_id)
+                except NotFoundError as exc:
+                    raise AuthenticationError("未登录") from exc
+                request.state.widget_writable = False
+                return cookie_user
+
+    raise AuthenticationError("未登录")
+
+
 async def require_admin(
     request: Request,
     session: Annotated[Session, Depends(get_session)],
@@ -137,3 +224,4 @@ def resource_service(request: Request) -> ResourceService:
 ApiSession = Annotated[Session, Depends(get_session)]
 ApiUser = Annotated[User, Depends(current_user)]
 ApiAdmin = Annotated[User, Depends(require_admin)]
+ApiWidgetUser = Annotated[User, Depends(widget_user)]

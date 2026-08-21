@@ -107,6 +107,30 @@ def test_mcp_list_item_omits_token_and_hash() -> None:
     assert created["token"] == "mrd_1a_secret"
 
 
+def test_widget_list_item_omits_token_and_hash() -> None:
+    from meridian.api.schemas.admin import AdminWidgetTokenCreatedOut, AdminWidgetTokenOut
+    from meridian.domain.widget_tokens.schemas import widget_token_prefix
+
+    dumped = AdminWidgetTokenOut(
+        id=42,
+        user_id=1,
+        username="loong",
+        label="Kiosk",
+        prefix=widget_token_prefix(42),
+        allowed_cidrs="10.0.0.0/8",
+        created_at=_NOW,
+        last_used_at=None,
+        revoked_at=None,
+    ).model_dump()
+    assert dumped["prefix"] == "wdg_1a"
+    assert "token" not in dumped
+    assert "token_hash" not in dumped
+    created = AdminWidgetTokenCreatedOut.model_validate(
+        {**dumped, "token": "wdg_1a_secret"}
+    ).model_dump()
+    assert created["token"] == "wdg_1a_secret"
+
+
 def test_history_and_audit_closed_enums() -> None:
     AdminHistoryEntryOut(
         id=1,

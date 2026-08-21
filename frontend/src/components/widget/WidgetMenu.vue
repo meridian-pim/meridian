@@ -1,0 +1,119 @@
+<script setup lang="ts">
+import { onMounted, onUnmounted, ref } from 'vue'
+import { useI18n } from 'vue-i18n'
+
+import type { Theme } from '@/stores/ui'
+
+const props = defineProps<{
+  hidden: boolean
+  canOpenApp: boolean
+}>()
+
+const emit = defineEmits<{
+  refresh: []
+  theme: [theme: Theme]
+  openApp: []
+  copyLink: []
+}>()
+
+const { t } = useI18n()
+const open = ref(false)
+const root = ref<HTMLElement | null>(null)
+
+function close(): void {
+  open.value = false
+}
+
+function onDocumentPointer(event: MouseEvent): void {
+  if (!open.value || root.value == null) return
+  if (!root.value.contains(event.target as Node)) close()
+}
+
+function onKey(event: KeyboardEvent): void {
+  if (event.key === 'Escape') close()
+}
+
+onMounted(() => {
+  document.addEventListener('mousedown', onDocumentPointer)
+  document.addEventListener('keydown', onKey)
+})
+
+onUnmounted(() => {
+  document.removeEventListener('mousedown', onDocumentPointer)
+  document.removeEventListener('keydown', onKey)
+})
+
+function pickTheme(theme: Theme): void {
+  emit('theme', theme)
+  close()
+}
+</script>
+
+<template>
+  <div v-if="!hidden" ref="root" class="absolute top-1 right-1 z-sticky">
+    <button
+      type="button"
+      class="text-content-muted/40 hover:text-content-muted focus-visible:text-content-muted size-5 rounded-sm text-[10px] leading-none"
+      :aria-label="t('widget.menu.open')"
+      :aria-expanded="open"
+      @click="open = !open"
+    >
+      ⋯
+    </button>
+    <div
+      v-if="open"
+      class="border-border-subtle bg-surface-raised shadow-raised absolute top-6 right-0 w-40 rounded-lg border py-1 text-xs"
+      role="menu"
+    >
+      <button
+        type="button"
+        class="hover:bg-surface-sunken w-full px-3 py-1.5 text-left"
+        role="menuitem"
+        @click="emit('refresh'); close()"
+      >
+        {{ t('widget.menu.refresh') }}
+      </button>
+      <button
+        type="button"
+        class="hover:bg-surface-sunken w-full px-3 py-1.5 text-left"
+        role="menuitem"
+        @click="pickTheme('light')"
+      >
+        {{ t('widget.menu.themeLight') }}
+      </button>
+      <button
+        type="button"
+        class="hover:bg-surface-sunken w-full px-3 py-1.5 text-left"
+        role="menuitem"
+        @click="pickTheme('dark')"
+      >
+        {{ t('widget.menu.themeDark') }}
+      </button>
+      <button
+        type="button"
+        class="hover:bg-surface-sunken w-full px-3 py-1.5 text-left"
+        role="menuitem"
+        @click="pickTheme('auto')"
+      >
+        {{ t('widget.menu.themeAuto') }}
+      </button>
+      <button
+        v-if="canOpenApp"
+        type="button"
+        class="hover:bg-surface-sunken w-full px-3 py-1.5 text-left"
+        role="menuitem"
+        @click="emit('openApp'); close()"
+      >
+        {{ t('widget.menu.openApp') }}
+      </button>
+      <button
+        type="button"
+        class="hover:bg-surface-sunken w-full px-3 py-1.5 text-left"
+        role="menuitem"
+        @click="emit('copyLink'); close()"
+      >
+        {{ t('widget.menu.copyLink') }}
+      </button>
+    </div>
+  </div>
+</template>

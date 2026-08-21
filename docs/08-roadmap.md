@@ -18,7 +18,7 @@
 | Phase 7 | MCP | M | 代码完成，真实 Hermes 联调待人工 | [phase-07-mcp.md](plan/phase-07-mcp.md) |
 | Phase 8 | 用户 Web UI | XL | 代码完成；iPhone 往返与复杂 VALARM 保真待真机 | [phase-08-user-web-ui.md](plan/phase-08-user-web-ui.md) |
 | Phase 9 | 管理 Web UI | M | 代码完成；用 DAV URL 在 iPhone 加账户、外部同步源联调待人工 | [phase-09-admin-web-ui.md](plan/phase-09-admin-web-ui.md) |
-| Phase 10 | Widget | S | 布局壳已有，功能未开始 | [phase-10-widget.md](plan/phase-10-widget.md) |
+| Phase 10 | Widget | S | 代码完成；投屏 / OBS / 真机小窗待人工 | [phase-10-widget.md](plan/phase-10-widget.md) |
 | Phase 11 | 兼容性测试与发布 | L | 未开始 | [phase-11-compatibility.md](plan/phase-11-compatibility.md) |
 
 规模是相对复杂度，不是工期承诺：S ≈ 几天，M ≈ 一到两周，L ≈ 两到四周，XL ≈ 一个月以上（单人业余节奏）。
@@ -91,7 +91,10 @@ graph LR
 ### M4 — 脱离原生客户端（Phase 10 结束）
 
 **判据**：不装任何客户端，只用浏览器就能舒服地管理日历、待办、联系人；
-手机与桌面都可用；Widget 在 400×300 正常显示。
+手机与桌面都可用；Widget 在 400×300 可读，并能铺成大屏信息看板。
+
+代码侧已就绪（看板布局、聚合 API、URL token 与 Playwright 多尺寸覆盖）；
+投屏 / OBS / 真机小窗待人工。
 
 ### M5 — 第一版发布（Phase 11 结束）
 

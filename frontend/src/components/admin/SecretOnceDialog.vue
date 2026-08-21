@@ -28,18 +28,28 @@ const open = computed({
   },
 })
 
-const titleKey = computed(() =>
-  issued.value?.kind === 'mcp' ? 'admin.secret.mcpTitle' : 'admin.secret.davTitle',
-)
+const titleKey = computed(() => {
+  if (issued.value?.kind === 'mcp') return 'admin.secret.mcpTitle'
+  if (issued.value?.kind === 'widget') return 'admin.secret.widgetTitle'
+  return 'admin.secret.davTitle'
+})
 
-const secretLabelKey = computed(() =>
-  issued.value?.kind === 'mcp' ? 'admin.secret.mcpSecret' : 'admin.secret.davSecret',
-)
+const secretLabelKey = computed(() => {
+  if (issued.value?.kind === 'mcp') return 'admin.secret.mcpSecret'
+  if (issued.value?.kind === 'widget') return 'admin.secret.widgetSecret'
+  return 'admin.secret.davSecret'
+})
 
 async function onCopy(): Promise<void> {
   const secret = issued.value?.secret
   if (!secret) return
   if (await copyText(secret)) toasts.success(t('admin.action.copied'))
+}
+
+async function onCopyBoardUrl(): Promise<void> {
+  const url = issued.value?.boardUrl
+  if (!url) return
+  if (await copyText(url)) toasts.success(t('admin.credentials.boardUrlCopied'))
 }
 
 function onOpenChange(value: boolean): void {
@@ -65,10 +75,15 @@ function onOpenChange(value: boolean): void {
           <span class="text-content font-mono">{{ issued.displayId }}</span>
           · {{ t('admin.credentials.displayIdHint') }}
         </p>
-        <p v-if="issued.kind === 'mcp' && issued.prefix" class="text-content-muted text-xs">
+        <p v-if="(issued.kind === 'mcp' || issued.kind === 'widget') && issued.prefix" class="text-content-muted text-xs">
           {{ t('admin.credentials.tokenPrefix') }}:
           <span class="text-content font-mono">{{ issued.prefix }}</span>
-          · {{ t('admin.credentials.tokenPrefixHint') }}
+          ·
+          {{
+            issued.kind === 'widget'
+              ? t('admin.credentials.widgetTokenPrefixHint')
+              : t('admin.credentials.tokenPrefixHint')
+          }}
         </p>
         <div class="flex flex-col gap-1">
           <p class="text-sm font-medium">{{ t(secretLabelKey) }}</p>
@@ -85,6 +100,24 @@ function onOpenChange(value: boolean): void {
             >
               <Copy class="size-4" />
               {{ t('admin.action.copy') }}
+            </Button>
+          </div>
+        </div>
+        <div v-if="issued.kind === 'widget' && issued.boardUrl" class="flex flex-col gap-1">
+          <p class="text-sm font-medium">{{ t('admin.secret.widgetUrl') }}</p>
+          <div class="border-border-subtle bg-surface-sunken flex items-center gap-2 rounded-md border px-3 py-2">
+            <code class="text-content min-w-0 flex-1 truncate font-mono text-xs" data-testid="board-url">
+              {{ issued.boardUrl }}
+            </code>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              :aria-label="t('admin.credentials.copyBoardUrl')"
+              @click="onCopyBoardUrl"
+            >
+              <Copy class="size-4" />
+              {{ t('admin.credentials.copyBoardUrl') }}
             </Button>
           </div>
         </div>

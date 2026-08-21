@@ -20,6 +20,7 @@ from meridian.api.v1.setup import router as setup_router
 from meridian.api.v1.tags import router as tags_router
 from meridian.api.v1.tasks import router as tasks_router
 from meridian.api.v1.trash import router as trash_router
+from meridian.api.v1.widget import router as widget_router
 
 api_v1_router = APIRouter(prefix="/api/v1")
 _routers = (
@@ -36,6 +37,7 @@ _routers = (
     search_router,
     history_router,
     trash_router,
+    widget_router,
     external_sources_router,
     admin_router,
 )

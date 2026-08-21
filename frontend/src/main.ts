@@ -25,6 +25,14 @@ setUnauthorizedHandler(() => {
   const auth = useAuthStore()
   auth.clear()
   const current = router.currentRoute.value
+  const name = typeof current.name === 'string' ? current.name : ''
+  if (
+    current.path === '/widget' ||
+    current.path.startsWith('/widget/') ||
+    name.startsWith('widget-')
+  ) {
+    return
+  }
   if (current.name === 'login') return
   void router.replace({ name: 'login', query: { redirect: current.fullPath } })
 })

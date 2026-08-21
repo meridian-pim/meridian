@@ -53,7 +53,7 @@ cd frontend && npm run test:e2e:ui
 | `readonly.spec.ts` | 侧栏 Highlights 只读锁。库里若无只读事件则不测拖拽禁用 |
 | `admin-forbidden.spec.ts` | 非管理员访问 `/admin` → `/forbidden` |
 | `admin-smoke.spec.ts` | 管理员进 `/admin`、`/admin/users`、`/admin/dav`；客户端表；Highlights 无删除 |
-| `admin-dav-password.spec.ts` | 签发 DAV 密码见一次性明文，关闭后列表无明文，并吊销 |
+| `widget.spec.ts` | 未登录不跳登录；400×300 / 500×400 / 320×480 / 1280×720 / 1920×1080 无横滚；`theme=dark`+`chrome=0`；iframe；20 条日程区内滚动；空看板无新建；`#tag` chip 与 `interactive=0` 只读；`#token=` 无登录只读；`?sections=` |
 
 刻意不覆盖（真机 / 外部服务）：
 

@@ -6,6 +6,7 @@ import SecretOnceDialog from '@/components/admin/SecretOnceDialog.vue'
 import {
   issuedSecretFromDav,
   issuedSecretFromMcp,
+  issuedSecretFromWidget,
   withoutOneTimeSecret,
   type IssuedSecret,
 } from '@/components/admin/secrets'
@@ -51,6 +52,28 @@ describe('one-time secrets', () => {
     expect(issued.secret).toBe('mrd_3_secretpart')
     expect(issued.prefix).toBe('mrd_3_')
     expect(issued.displayId).toBeUndefined()
+    expect('token' in withoutOneTimeSecret(created)).toBe(false)
+  })
+
+  it('widget 签发结果带 hash 看板 URL，不把 token 放进 query', () => {
+    const created = {
+      id: 8,
+      user_id: 2,
+      username: 'loong',
+      label: 'TV',
+      prefix: 'wdg_8',
+      allowed_cidrs: '',
+      created_at: '2026-08-19T00:00:00Z',
+      last_used_at: null,
+      revoked_at: null,
+      token: 'wdg_8_secretpart',
+    }
+    const issued = issuedSecretFromWidget(created)
+    expect(issued.kind).toBe('widget')
+    expect(issued.secret).toBe('wdg_8_secretpart')
+    expect(issued.boardUrl).toContain('/widget#token=wdg_8_secretpart')
+    expect(issued.boardUrl).toContain('theme=dark')
+    expect(issued.boardUrl).not.toContain('?token=')
     expect('token' in withoutOneTimeSecret(created)).toBe(false)
   })
 

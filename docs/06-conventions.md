@@ -86,6 +86,7 @@ test(dav): add iOS 18 PROPFIND regression fixture
   （`p-[13px]`、`z-[9999]` 之类）。
 - 组件里不出现裸中文字符串，一律走 `vue-i18n` 的 `t()`。
 - `/widget` 的组件不允许 import `/app` 的组件 —— 它必须能独立瘦身。
+  看板契约与隔离细则见 [12-widget-ui.md](12-widget-ui.md)。
 - `/app` 与 `/admin` 只是布局分区。第一版同一使用者两边都进；
   不要在 `/app` 再做一套与 `app_settings` 平行的「用户配置」。
 

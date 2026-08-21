@@ -90,7 +90,7 @@ uv run meridian config unset KEY [--apply]
 
 布尔接受 `true`/`false`、`1`/`0`、`yes`/`no`、`on`/`off`（大小写不敏感）。
 
-## 5. 注册表（74 项）
+## 5. 注册表（76 项）
 
 「说明」来自描述符 `description`；「改了会怎样」来自 `notes`，并补上生效方式。
 范围约束写在说明里，供 Phase 9 做输入校验。
@@ -165,6 +165,8 @@ uv run meridian config unset KEY [--apply]
 | `server.dav_base_url` | str | `""` | none | false | 是 | DAV 对外基址 | 空则与 `server.base_url` 相同。仅当 DAV 走独立域名或反代前缀时才需要单独设置。下一请求即用 |
 | `security.require_https` | bool | `false` | none | false | 是 | 是否要求 HTTPS | 下一请求即开关（进程内缓存最多 5 秒）：cookie 加 Secure，且拒绝明文回退。是否 HTTPS 看 ASGI 的 scheme，不直接信客户端的 `X-Forwarded-Proto`；uvicorn 只对 `FORWARDED_ALLOW_IPS` 内的来源改写转发头。生产必须为 true。compose 把 8000 只绑本机，由宿主反代终止 TLS |
 | `widget.frame_ancestors` | str | `'self'` | none | false | 是 | `/widget` 允许被哪些来源 iframe 嵌入（CSP `frame-ancestors`） | 下一请求的 CSP 即按新值 |
+| `widget.session_max_age` | int | `15552000` | none | false | 是 | `meridian_widget` cookie 最长有效秒数（60–31536000） | 新签发的 widget cookie 用新寿命；已签发的仍按其原过期时间失效。默认 180 天。只读看板会话，不是可写的 `meridian_session` |
+| `widget.rate_limit_per_minute` | int | `300` | reset_rate_limiter | false | 否 | 每个 widget token / IP 每分钟请求上限（1–100000） | 下一请求读到新阈值。`--apply` 会重置本进程限流器（与 `mcp.rate_limit_per_minute` 相同） |
 | `mcp.enabled` | bool | `true` | none | false | 是 | 是否启用 MCP | 下一请求即开关（关则 `/mcp` 返回 404，而非 403）。鉴权走 `mcp_tokens`，见 [ADR 0008](adr/0008-mcp-token-auth.md) |
 | `mcp.default_limit` | int | `50` | none | false | 是 | MCP 工具默认返回条数（1–1000） | 未传 `limit` 时使用。必须 ≤ `mcp.max_limit` |
 | `mcp.max_limit` | int | `200` | none | false | 是 | MCP 工具单次返回条数上限（1–1000） | 超过则钳制到本值。必须 ≥ `mcp.default_limit` |

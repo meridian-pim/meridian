@@ -1,22 +1,8 @@
+import { formatYmdInZone, todayInZone } from '@/lib/datetime'
+
 import type { CalendarViewName } from './types'
 
-/** 按 IANA 时区把 Date 格式化成 URL 用的 `YYYY-MM-DD`。 */
-export function formatYmdInZone(date: Date, timeZone: string): string {
-  const parts = new Intl.DateTimeFormat('en-CA', {
-    timeZone,
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-  }).formatToParts(date)
-
-  const year = parts.find((part) => part.type === 'year')?.value
-  const month = parts.find((part) => part.type === 'month')?.value
-  const day = parts.find((part) => part.type === 'day')?.value
-  if (!year || !month || !day) {
-    return date.toISOString().slice(0, 10)
-  }
-  return `${year}-${month}-${day}`
-}
+export { addDaysYmd, formatYmdInZone, todayInZone } from '@/lib/datetime'
 
 export const DEFAULT_CALENDAR_VIEW: CalendarViewName = 'week'
 
@@ -35,10 +21,6 @@ export function parseCalendarDate(value: unknown): string | null {
   const raw = Array.isArray(value) ? value[0] : value
   if (typeof raw !== 'string' || !YMD.test(raw)) return null
   return raw
-}
-
-export function todayInZone(timeZone: string, now: Date = new Date()): string {
-  return formatYmdInZone(now, timeZone)
 }
 
 /**
@@ -121,17 +103,4 @@ export function resolveUrlDateFromDatesSet(input: {
 }): string {
   if (input.isInitial) return input.urlDate
   return resolveUrlDate(input)
-}
-
-export function addDaysYmd(ymd: string, days: number): string {
-  const match = YMD.exec(ymd)
-  if (!match) return ymd
-  const year = Number(match[1])
-  const month = Number(match[2])
-  const day = Number(match[3])
-  const next = new Date(Date.UTC(year, month - 1, day + days))
-  const y = next.getUTCFullYear()
-  const m = String(next.getUTCMonth() + 1).padStart(2, '0')
-  const d = String(next.getUTCDate()).padStart(2, '0')
-  return `${y}-${m}-${d}`
 }

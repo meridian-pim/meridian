@@ -12,21 +12,24 @@
 
 | 能力 | 说明 |
 |---|---|
-| 数据库迁移 | Alembic `0001`–`0019`。空库启动时自动 `upgrade head` |
+| 数据库迁移 | Alembic `0001`–`0020`。空库启动时自动 `upgrade head` |
 | HTTP | `GET /health`、`GET /ready`（数据库 + `pending_restart` / `restart_strategy` / `base_url`） |
 | CalDAV | `/.well-known/caldav` → `/dav/`；另有 `/compat/`。PROPFIND / PUT / DELETE / REPORT（含 sync-collection） |
 | CardDAV | `/.well-known/carddav` → `/dav/`。`/dav/addressbooks/{user}/` 与 `/compat/addressbooks/`。PUT `.vcf` 时头像可能很大，`dav.max_resource_size` 默认 10 MiB，不要设太小 |
 | REST | `/api/v1/`：认证 / 首次向导 / 日历 / 事件 / 待办 / 联系人 / 标签 / 搜索 / 导入导出 / 外部源 / 管理 |
-| Web UI | `/app` 用户界面、`/admin` 管理界面；新实例首次打开走 `/setup` |
+| Web UI | `/app` 用户界面、`/admin` 管理界面、`/widget` 今日看板；新实例首次打开走 `/setup` |
 | MCP | `/mcp` Streamable HTTP；`meridian mcp-token issue` 签发哈希 token |
 | 外部同步 | CalDAV 单向拉取；凭证 AES-GCM 加密；`POST /api/v1/external-sources` |
 | 备份 / 导入 | `make backup`；`uv run python scripts/import_ics.py --username USER --collection calendar file.ics` |
-| CLI | `serve` / `migrate` / `reindex` / `create-user` / `create-dav-password` / `mcp-token` / `config` / `jobs` / `external rekey` / `status` / `restart` |
+| CLI | `serve` / `migrate` / `reindex` / `create-user` / `create-dav-password` / `mcp-token` / `widget-token` / `config` / `jobs` / `external rekey` / `status` / `restart` |
 | 写入管线 | 创建用户与默认集合、PUT 资源、历史版本、删除/恢复、从 `raw_data` 重建投影 |
 | 演示数据 | `make seed`（可选，不是新实例默认账号） |
 | 测试 | 单元 + 集成 + `tests/dav`（需要 PostgreSQL） |
 
-下一阶段是 [Phase 10 Widget](docs/plan/phase-10-widget.md)。阶段总览见 [`docs/08-roadmap.md`](docs/08-roadmap.md)。
+**Phase 10 代码已完成。** `/widget` 是 Glance 风格的响应式今日看板
+（400×300 仍是最低可读档，同时能铺成大屏）。投屏 / OBS / 真机小窗待人工。
+阶段总览见 [`docs/08-roadmap.md`](docs/08-roadmap.md)。下一阶段是
+[Phase 11](docs/plan/phase-11-compatibility.md)。
 
 ## 前置
 
@@ -188,4 +191,6 @@ CLI：`uv run meridian --help`。运行时配置：`uv run meridian config list`
 | [docs/08-roadmap.md](docs/08-roadmap.md) | 阶段与里程碑 |
 | [docs/09-settings.md](docs/09-settings.md) | 运行时配置清单（`meridian config`） |
 | [docs/10-jobs.md](docs/10-jobs.md) | 后台任务（队列、worker、CLI、重启） |
+| [docs/11-ui-design.md](docs/11-ui-design.md) | Web UI 设计 token 与交互契约 |
+| [docs/12-widget-ui.md](docs/12-widget-ui.md) | `/widget` 今日看板 UI 契约 |
 | [docs/plan/](docs/plan/) | 每个阶段的任务清单 |

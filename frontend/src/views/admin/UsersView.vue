@@ -21,6 +21,7 @@ const authAction = ref('login.failed')
         <TabsTrigger value="users">{{ t('admin.users.tabs.users') }}</TabsTrigger>
         <TabsTrigger value="dav">{{ t('admin.users.tabs.dav') }}</TabsTrigger>
         <TabsTrigger value="mcp">{{ t('admin.users.tabs.mcp') }}</TabsTrigger>
+        <TabsTrigger value="widget">{{ t('admin.users.tabs.widget') }}</TabsTrigger>
         <TabsTrigger value="auth">{{ t('admin.users.tabs.auth') }}</TabsTrigger>
       </TabsList>
       <TabsContent value="users" class="mt-4">
@@ -31,6 +32,9 @@ const authAction = ref('login.failed')
       </TabsContent>
       <TabsContent value="mcp" class="mt-4">
         <CredentialsPanel kind="mcp" />
+      </TabsContent>
+      <TabsContent value="widget" class="mt-4">
+        <CredentialsPanel kind="widget" />
       </TabsContent>
       <TabsContent value="auth" class="mt-4">
         <div class="flex flex-col gap-6">

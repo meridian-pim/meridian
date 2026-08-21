@@ -1,60 +1,62 @@
 <script setup lang="ts">
 /**
- * Widget 布局：无侧边栏、无导航、极小内边距。
- * 目标尺寸 400×300 起。
+ * Widget 布局：无侧边栏、无导航。时钟与内容在 TodayView 里按容器查询排布。
  *
  * 硬约束：本布局与 views/widget 下的组件**不允许** import /app 下的组件 ——
  * Widget 必须能独立瘦身，见 docs/06-conventions.md 第 4 节。
  */
-import { onMounted, onUnmounted, ref } from 'vue'
+import { onMounted, watch } from 'vue'
 import { useRoute } from 'vue-router'
 
+import { readWidgetBearer } from '@/api/client'
+import { createWidgetSession } from '@/api/widget'
 import { useUiStore } from '@/stores/ui'
 import type { Theme } from '@/stores/ui'
+import { useWidgetAuthStore } from '@/stores/widgetAuth'
 
 const route = useRoute()
 const ui = useUiStore()
+const widgetAuth = useWidgetAuthStore()
 
-const now = ref(new Date())
-let timer: number | undefined
+widgetAuth.ingestFromLocation()
 
-// 分钟级更新即可，不用秒级定时器
-function scheduleTick(): void {
-  const msToNextMinute = 60_000 - (Date.now() % 60_000)
-  timer = window.setTimeout(() => {
-    now.value = new Date()
-    scheduleTick()
-  }, msToNextMinute)
+function themeFromValue(value: unknown): Theme | null {
+  const raw = Array.isArray(value) ? value[0] : value
+  if (raw === 'light' || raw === 'dark' || raw === 'auto') return raw
+  return null
 }
 
+function themeFromHash(): Theme | null {
+  const raw = window.location.hash.startsWith('#') ? window.location.hash.slice(1) : window.location.hash
+  return themeFromValue(new URLSearchParams(raw).get('theme'))
+}
+
+function applyPreviewTheme(): void {
+  const theme = themeFromValue(route.query.theme) ?? themeFromHash()
+  if (theme) ui.previewTheme(theme)
+}
+
+watch(
+  () => [route.query.theme, route.hash] as const,
+  () => applyPreviewTheme(),
+  { immediate: true },
+)
+
 onMounted(() => {
-  const theme = route.query.theme as Theme | undefined
-  if (theme === 'dark' || theme === 'light' || theme === 'auto') ui.setTheme(theme)
-  scheduleTick()
+  widgetAuth.ingestFromLocation()
+  applyPreviewTheme()
+  const token = readWidgetBearer()
+  if (token) void createWidgetSession(token).catch(() => undefined)
 })
-
-onUnmounted(() => {
-  if (timer !== undefined) window.clearTimeout(timer)
-})
-
-const dateLabel = () =>
-  now.value.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })
-
-const timeLabel = () =>
-  now.value.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit', hour12: false })
 </script>
 
 <template>
-  <div class="widget-root bg-surface text-content flex h-dvh flex-col overflow-hidden text-[13px]">
-    <header
-      class="border-border-subtle flex shrink-0 items-baseline justify-between border-b px-3 py-2"
-    >
-      <span class="font-medium">{{ dateLabel() }}</span>
-      <span class="text-content-muted tabular-nums">{{ timeLabel() }}</span>
-    </header>
-
-    <main class="min-h-0 flex-1 overflow-auto">
+  <div
+    class="widget-root bg-surface text-content flex h-dvh min-h-0 flex-col overflow-hidden text-[13px]"
+    data-testid="widget-root"
+  >
+    <div class="min-h-0 flex-1">
       <RouterView />
-    </main>
+    </div>
   </div>
 </template>

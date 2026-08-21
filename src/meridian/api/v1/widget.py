@@ -1,0 +1,383 @@
+"""Widget 聚合：今日日程 / 待办 / 重要日期，以及 kiosk cookie 引导。"""
+
+from __future__ import annotations
+
+from datetime import datetime, timedelta
+from typing import Any
+
+from fastapi import APIRouter, Query, Request, Response
+
+from meridian.api.deps import (
+    ApiSession,
+    ApiWidgetUser,
+    check_widget_rate_limit,
+    client_ip,
+)
+from meridian.api.schemas.events import EventOccurrenceOut
+from meridian.api.schemas.tasks import TaskOccurrenceOut
+from meridian.api.schemas.widget import WidgetDateOccurrence, WidgetSessionIn, WidgetTodayOut
+from meridian.api.session import dump_widget_cookie, set_widget_cookie
+from meridian.api.v1._serializers import (
+    list_occurrence_page,
+    load_generated_kinds,
+    resolve_calendar_ids,
+)
+from meridian.core.clock import get_clock
+from meridian.core.errors import AuthenticationError, NotFoundError
+from meridian.domain.app_settings.runtime import RuntimeSettings
+from meridian.domain.app_settings.service import AppSettingsService
+from meridian.domain.collections.service import CollectionService
+from meridian.domain.events.service import EventService
+from meridian.domain.tasks.service import TaskService
+from meridian.domain.widget_tokens.service import WidgetTokenService
+
+router = APIRouter(prefix="/widget", tags=["widget"])
+
+_WIDGET_CAP = 100
+_TASK_LOOKBACK_DAYS = 365
+_SECTIONS = frozenset({"events", "tasks", "dates"})
+
+
+def _today_window(tzid: str) -> tuple[datetime, datetime]:
+    start = get_clock().now_in(tzid).replace(hour=0, minute=0, second=0, microsecond=0)
+    return start, start + timedelta(days=1)
+
+
+def _event_service(request: Request) -> EventService:
+    runtime: RuntimeSettings = request.state.runtime
+    return EventService(runtime, get_clock())
+
+
+def _clamp_days(days: int) -> int:
+    return min(max(days, 1), 31)
+
+
+def _requested_sections(raw: str | None) -> frozenset[str]:
+    if raw is None or not raw.strip():
+        return _SECTIONS
+    parts = {part.strip().casefold() for part in raw.split(",") if part.strip()}
+    selected = parts & _SECTIONS
+    return selected or _SECTIONS
+
+
+def _parse_iso(value: str | None) -> datetime | None:
+    if not value:
+        return None
+    try:
+        parsed = datetime.fromisoformat(value)
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        return None
+    return parsed
+
+
+def _next_and_current(
+    events: list[EventOccurrenceOut], now: datetime
+) -> tuple[int | None, list[int]]:
+    next_id: int | None = None
+    next_start: datetime | None = None
+    current: list[int] = []
+    seen_current: set[int] = set()
+    for item in events:
+        if item.is_all_day:
+            continue
+        start = _parse_iso(item.instance_start)
+        end = _parse_iso(item.instance_end)
+        if start is None:
+            continue
+        if start >= now and (next_start is None or start < next_start):
+            next_id = item.id
+            next_start = start
+        if end is not None and start <= now < end and item.id not in seen_current:
+            current.append(item.id)
+            seen_current.add(item.id)
+    return next_id, current
+
+
+def _task_marker(item: TaskOccurrenceOut) -> datetime | None:
+    due = _parse_iso(item.due)
+    start = _parse_iso(item.instance_start)
+    end = _parse_iso(item.instance_end)
+    if start is None and end is None:
+        return due
+    if start is not None and end is not None and start == end:
+        return start
+    return end or start or due
+
+
+def _task_overlaps_today(
+    item: TaskOccurrenceOut, today_start: datetime, today_end: datetime
+) -> bool:
+    due = _parse_iso(item.due)
+    if due is not None and today_start <= due < today_end:
+        return True
+    start = _parse_iso(item.instance_start)
+    end = _parse_iso(item.instance_end)
+    if start is None and end is None:
+        return False
+    inst_start = start or today_start
+    inst_end = end or inst_start
+    return inst_start < today_end and inst_end > today_start
+
+
+def _row_marker(row: Any) -> datetime | None:
+    start = row.instance_start
+    end = row.instance_end
+    if start is None and end is None:
+        return None
+    if start is not None and end is not None and start == end:
+        return start
+    return end or start
+
+
+def _row_overlaps_today(row: Any, today_start: datetime, today_end: datetime) -> bool:
+    start = row.instance_start
+    end = row.instance_end
+    if start is None and end is None:
+        return False
+    inst_start = start or today_start
+    inst_end = end or inst_start
+    return inst_start < today_end and inst_end > today_start
+
+
+def _select_task_rows(
+    rows: list[Any],
+    *,
+    now: datetime,
+    today_start: datetime,
+    today_end: datetime,
+    cap: int,
+) -> list[Any]:
+    """先筛逾期待办 + 今日重叠，再按逾期优先排序，避免分页截掉最近条目。"""
+    kept: list[Any] = []
+    for row in rows:
+        marker = _row_marker(row)
+        overdue = marker is not None and marker < now
+        if overdue or _row_overlaps_today(row, today_start, today_end):
+            kept.append(row)
+
+    def sort_key(row: Any) -> tuple[bool, datetime, int]:
+        marker = _row_marker(row)
+        overdue = marker is not None and marker < now
+        start = row.instance_start or marker or now
+        return (not overdue, start, int(row.resource_id))
+
+    kept.sort(key=sort_key)
+    return kept[:cap]
+
+
+def _widget_tasks(
+    items: list[TaskOccurrenceOut],
+    *,
+    now: datetime,
+    today_start: datetime,
+    today_end: datetime,
+) -> list[TaskOccurrenceOut]:
+    kept: list[TaskOccurrenceOut] = []
+    for item in items:
+        marker = _task_marker(item)
+        overdue = marker is not None and marker < now
+        if overdue or _task_overlaps_today(item, today_start, today_end):
+            kept.append(item)
+
+    def sort_key(item: TaskOccurrenceOut) -> tuple[bool, datetime, int]:
+        marker = _task_marker(item)
+        overdue = marker is not None and marker < now
+        start = _parse_iso(item.instance_start) or marker or now
+        return (not overdue, start, item.id)
+
+    kept.sort(key=sort_key)
+    return kept[:_WIDGET_CAP]
+
+
+async def _widget_events(
+    request: Request,
+    session: Any,
+    user: Any,
+    today_start: datetime,
+    today_end: datetime,
+) -> list[EventOccurrenceOut]:
+    collection_ids = await resolve_calendar_ids(session, user, None, component="VEVENT")
+    if not collection_ids:
+        return []
+    occurrences = await _event_service(request).list_occurrences(
+        session,
+        collection_ids,
+        today_start,
+        today_end,
+        component_type="VEVENT",
+        default_tzid=user.default_tzid,
+    )
+    page = await list_occurrence_page(
+        session,
+        user,
+        occurrences,
+        tags_any=None,
+        tags_all=None,
+        tags_not=None,
+        q=None,
+        status=None,
+        limit=_WIDGET_CAP,
+        cursor=None,
+        item_model=EventOccurrenceOut,
+    )
+    return list(page.items)
+
+
+async def _list_widget_tasks(
+    request: Request,
+    session: Any,
+    user: Any,
+    today_start: datetime,
+    today_end: datetime,
+    now: datetime,
+) -> list[TaskOccurrenceOut]:
+    collection_ids = await resolve_calendar_ids(session, user, None, component="VTODO")
+    if not collection_ids:
+        return []
+    window_start = now - timedelta(days=_TASK_LOOKBACK_DAYS)
+    occurrences = await TaskService(_event_service(request)).list_occurrences(
+        session,
+        collection_ids,
+        window_start,
+        today_end,
+        default_tzid=user.default_tzid,
+    )
+    candidates = _select_task_rows(
+        list(occurrences),
+        now=now,
+        today_start=today_start,
+        today_end=today_end,
+        cap=200,
+    )
+    page = await list_occurrence_page(
+        session,
+        user,
+        candidates,
+        tags_any=None,
+        tags_all=None,
+        tags_not=None,
+        q=None,
+        status=None,
+        limit=200,
+        cursor=None,
+        exclude_statuses=frozenset({"COMPLETED"}),
+        item_model=TaskOccurrenceOut,
+    )
+    return _widget_tasks(list(page.items), now=now, today_start=today_start, today_end=today_end)
+
+
+async def _widget_dates(
+    request: Request,
+    session: Any,
+    user: Any,
+    today_start: datetime,
+    days: int,
+) -> list[WidgetDateOccurrence]:
+    runtime: RuntimeSettings = request.state.runtime
+    try:
+        highlights = await CollectionService().get_by_slug(
+            session,
+            user.id,
+            "calendar",
+            runtime.collections.default_highlights_slug,
+        )
+    except NotFoundError:
+        return []
+    window_end = today_start + timedelta(days=days)
+    occurrences = await _event_service(request).list_occurrences(
+        session,
+        [highlights.id],
+        today_start,
+        window_end,
+        component_type="VEVENT",
+        default_tzid=user.default_tzid,
+    )
+    page = await list_occurrence_page(
+        session,
+        user,
+        occurrences,
+        tags_any=None,
+        tags_all=None,
+        tags_not=None,
+        q=None,
+        status=None,
+        limit=_WIDGET_CAP,
+        cursor=None,
+        item_model=EventOccurrenceOut,
+    )
+    kinds = await load_generated_kinds(session, [item.id for item in page.items])
+    return [
+        WidgetDateOccurrence.model_validate(
+            {**item.model_dump(), "generated_kind": kinds.get(item.id)}
+        )
+        for item in page.items
+    ]
+
+
+@router.post("/session", summary="用 widget token 签发 meridian_widget cookie", status_code=204)
+async def create_widget_session(
+    body: WidgetSessionIn,
+    request: Request,
+    response: Response,
+    session: ApiSession,
+) -> Response:
+    runtime = await AppSettingsService().get_snapshot(session)
+    request.state.runtime = runtime
+    ip = client_ip(request)
+    check_widget_rate_limit(runtime, ip=ip)
+    verified = await WidgetTokenService().verify(session, body.token, client_ip=ip)
+    if verified is None:
+        raise AuthenticationError("widget token 无效或已吊销")
+    check_widget_rate_limit(runtime, ip=ip, token_id=verified.token_id, ip_already_checked=True)
+    secret = request.app.state.settings.app_secret
+    set_widget_cookie(
+        response,
+        request,
+        dump_widget_cookie(secret, user_id=verified.user_id, token_id=verified.token_id),
+        max_age=runtime.widget.session_max_age,
+        require_https=runtime.security.require_https,
+    )
+    response.status_code = 204
+    return response
+
+
+@router.get("/today", summary="今日日程、待办与即将到来的重要日期", response_model=WidgetTodayOut)
+async def widget_today(
+    request: Request,
+    session: ApiSession,
+    user: ApiWidgetUser,
+    days: int = Query(default=7),
+    sections: str | None = Query(default=None),
+) -> WidgetTodayOut:
+    tzid = str(user.default_tzid)
+    clock = get_clock()
+    now = clock.now()
+    today_start, today_end = _today_window(tzid)
+    wanted = _requested_sections(sections)
+    horizon = _clamp_days(days)
+    writable = bool(getattr(request.state, "widget_writable", False))
+
+    events: list[EventOccurrenceOut] = []
+    tasks: list[TaskOccurrenceOut] = []
+    dates: list[WidgetDateOccurrence] = []
+    if "events" in wanted:
+        events = await _widget_events(request, session, user, today_start, today_end)
+    if "tasks" in wanted:
+        tasks = await _list_widget_tasks(request, session, user, today_start, today_end, now)
+    if "dates" in wanted:
+        dates = await _widget_dates(request, session, user, today_start, horizon)
+
+    next_event_id, current_event_ids = _next_and_current(events, now)
+    return WidgetTodayOut(
+        date=clock.today_in(tzid).isoformat(),
+        now=now.isoformat(),
+        tzid=tzid,
+        writable=writable,
+        next_event_id=next_event_id,
+        current_event_ids=current_event_ids,
+        events=events,
+        tasks=tasks,
+        dates=dates,
+    )

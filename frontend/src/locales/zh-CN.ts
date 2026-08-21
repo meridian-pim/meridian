@@ -8,6 +8,7 @@ import admin from './zh-CN/admin'
 import calendar from './zh-CN/calendar'
 import contacts from './zh-CN/contacts'
 import tasks from './zh-CN/tasks'
+import widget from './zh-CN/widget'
 
 export default {
   common: {
@@ -215,6 +216,7 @@ export default {
     contacts,
   },
   admin,
+  widget,
   form: {
     recurrence: {
       label: '重复',

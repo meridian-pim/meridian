@@ -9,7 +9,7 @@ from starlette.responses import Response
 from meridian.api.csrf import assert_csrf, new_csrf_token, request_csrf_ok
 from meridian.api.ids import parse_resource_ref
 from meridian.api.pagination import clamp_limit, decode_cursor, encode_cursor
-from meridian.api.session import dump_session, load_session
+from meridian.api.session import dump_session, dump_widget_cookie, load_session, load_widget_cookie
 from meridian.core.errors import InvalidPayloadError, PermissionDeniedError
 
 pytestmark = pytest.mark.unit
@@ -28,6 +28,14 @@ def test_session_rejects_tampering() -> None:
     token = dump_session(SECRET, 42)
     assert load_session("1" * 64, token, max_age=3600) is None
     assert load_session(SECRET, token + "x", max_age=3600) is None
+
+
+def test_widget_cookie_roundtrip_uses_distinct_salt() -> None:
+    token = dump_widget_cookie(SECRET, user_id=7, token_id=9)
+    assert load_widget_cookie(SECRET, token, max_age=3600) == (7, 9)
+    session_token = dump_session(SECRET, 7)
+    assert load_widget_cookie(SECRET, session_token, max_age=3600) is None
+    assert load_session(SECRET, token, max_age=3600) is None
 
 
 def test_cursor_roundtrip() -> None:
@@ -84,7 +92,7 @@ def test_csrf_double_submit() -> None:
 
 
 def test_cookie_helpers_set_flags() -> None:
-    from meridian.api.session import set_csrf_cookie, set_session_cookie
+    from meridian.api.session import set_csrf_cookie, set_session_cookie, set_widget_cookie
 
     request = Request(
         {
@@ -98,10 +106,13 @@ def test_cookie_helpers_set_flags() -> None:
     response = Response()
     set_session_cookie(response, request, "sess", max_age=60, require_https=False)
     set_csrf_cookie(response, request, "csrf", max_age=60, require_https=False)
+    set_widget_cookie(response, request, "wdg", max_age=60, require_https=False)
     headers = {
         k.decode(): v.decode() for k, v in response.raw_headers if k.lower() == b"set-cookie"
     }
     combined = " ".join(response.headers.getlist("set-cookie"))
     assert "HttpOnly" in combined
     assert "meridian_csrf=" in combined
+    assert "meridian_widget=" in combined
+    assert "Path=/" in combined
     del headers

@@ -22,7 +22,7 @@ URL 布局必须在 Phase 0 一次定好。DAV 客户端会把发现到的 URL �
 /forbidden                 → 已登录但无权进 /admin（SPA 精确路径）
 /app/                      → 用户 Web UI (SPA)
 /admin/                    → 管理 Web UI (SPA)
-/widget/                   → 小窗口 Widget (SPA)
+/widget/                   → 响应式今日看板 (SPA)
 /assets/                   → Vue 构建产物静态资源
 ```
 
@@ -140,6 +140,9 @@ URL 布局必须在 Phase 0 一次定好。DAV 客户端会把发现到的 URL �
 /api/v1/search                  GET                 跨 event / task / contact
 /api/v1/highlights              GET                 窗口内的派生事件（生日、纪念日等）
 
+/api/v1/widget/today            GET                 今日看板聚合（日程 / 待办 / 重要日期）
+/api/v1/widget/session          POST                用 widget Bearer 签发 meridian_widget cookie
+
 /api/v1/history/{type}/{id}                 GET     版本列表
 /api/v1/history/{type}/{id}/{version}       GET     单个版本内容
 /api/v1/history/{type}/{id}/{version}/restore POST  回滚
@@ -219,7 +222,7 @@ REST 任务路由。
 /app/                     今日总览
 /app/calendar             月 / 周 / 日 / Agenda（视图与日期走 query string）
 /app/tasks                Today / Upcoming / All / Completed
-/app/contacts             列表 + 详情（详情用 /app/contacts/{id}）
+/app/contacts             列表 + 详情 Drawer（详情用 /app/contacts/{id}，关闭抽屉清除 id）
 /app/search               全局搜索结果
 /app/trash                回收站
 /app/settings
@@ -232,12 +235,20 @@ REST 任务路由。
 /admin/jobs
 /admin/debug
 
-/widget/                  今日日程 + 待办 + 即将到来的生日
+/widget/                  响应式今日看板（时钟 / 下一项 / 日程 / 待办 / 重要日期）
 ```
 
 Widget 需要能被 iframe 嵌入，因此它的响应头与 `/app` 不同：
 `X-Frame-Options` 不设置，改用 `Content-Security-Policy: frame-ancestors`，
-允许来源由注册表 `widget.frame_ancestors` 配置。
+允许来源由注册表 `widget.frame_ancestors` 配置。`/widget` 文档响应另加
+`Referrer-Policy: no-referrer`，避免 SPA 尚未剥掉的 `?token=` 经 `Referer`
+漏出（token 优先放 `#token=`，见 [ADR 0011](adr/0011-widget-dashboard-and-url-token.md)）。
+
+`GET /api/v1/widget/today` 一次返回看板三块数据；`POST /api/v1/widget/session`
+用只读 widget Bearer 换 HttpOnly cookie `meridian_widget`（默认 180 天）。
+这两条路由的鉴权见第 6 节：widget Bearer 是**第四套** scoped 凭据，**只**打在
+`/api/v1/widget/*` 上，不与 MCP 混用。看板 UI 契约见
+[12-widget-ui.md](12-widget-ui.md)。
 
 ## 6. 路由实现注意事项
 
@@ -258,5 +269,8 @@ Widget 需要能被 iframe 嵌入，因此它的响应头与 `/app` 不同：
    Apple 客户端依赖这个头判断服务器能力，缺了就直接不认。
 
 5. **认证域分离。** `/dav/` 与 `/compat/` 用 HTTP Basic（校验 `dav_credentials`），
-   `/api/v1/` 用会话 cookie，`/mcp` 用 Bearer token。三套认证互不复用，
-   避免 CSRF 从一个入口跨到另一个。
+   `/api/v1/` 用会话 cookie `meridian_session`，`/mcp` 用 MCP Bearer（`mrd_…`）。
+   **第四套**只打在 `/api/v1/widget/*`：widget Bearer `wdg_…`（`widget_tokens`
+   表）或 `meridian_widget` cookie，一律只读，禁止拿去调其它 REST，也禁止与
+   MCP token 互换。API **不**从 query string 读 token；SPA 才解析 `?token=` /
+   `#token=`。四套认证互不复用，避免 CSRF 或 kiosk URL 从一个入口跨到另一个。

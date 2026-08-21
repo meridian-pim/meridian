@@ -282,6 +282,31 @@ class AdminMcpTokenCreatedOut(AdminMcpTokenOut):
     token: str
 
 
+class AdminWidgetTokenOut(BaseModel):
+    """Widget 令牌元数据。``prefix`` 是 ``wdg_<id>_<secret>`` 的公开前缀。"""
+
+    id: int
+    user_id: int
+    username: str
+    label: str
+    prefix: str
+    allowed_cidrs: str
+    created_at: datetime
+    last_used_at: datetime | None
+    revoked_at: datetime | None
+
+
+class AdminWidgetTokenCreateIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    user_id: int
+    label: str = Field(min_length=1, max_length=255)
+    allowed_cidrs: str = ""
+
+
+class AdminWidgetTokenCreatedOut(AdminWidgetTokenOut):
+    token: str
+
+
 class AdminAuditEntryOut(BaseModel):
     id: int
     user_id: int | None

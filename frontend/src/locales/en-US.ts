@@ -3,6 +3,7 @@ import admin from './en-US/admin'
 import calendar from './en-US/calendar'
 import contacts from './en-US/contacts'
 import tasks from './en-US/tasks'
+import widget from './en-US/widget'
 
 const enUS: typeof zhCN = {
   common: {
@@ -211,6 +212,7 @@ const enUS: typeof zhCN = {
     contacts,
   },
   admin,
+  widget,
   form: {
     recurrence: {
       label: 'Repeat',

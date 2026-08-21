@@ -46,6 +46,9 @@ from meridian.api.schemas.admin import (
     AdminUserCreateIn,
     AdminUserOut,
     AdminUserPatchIn,
+    AdminWidgetTokenCreatedOut,
+    AdminWidgetTokenCreateIn,
+    AdminWidgetTokenOut,
     DavRequestLogOut,
     SettingScalar,
 )
@@ -133,6 +136,7 @@ from meridian.api.schemas.misc import (
 )
 from meridian.api.schemas.setup import SetupDefaultsOut, SetupIn, SetupStatusOut
 from meridian.api.schemas.tasks import TaskCreateIn, TaskOccurrenceOut, TaskOut, TaskPatchIn
+from meridian.api.schemas.widget import WidgetDateOccurrence, WidgetSessionIn, WidgetTodayOut
 
 __all__ = [
     "COMMON_ERROR_RESPONSES",
@@ -182,6 +186,9 @@ __all__ = [
     "AdminUserCreateIn",
     "AdminUserOut",
     "AdminUserPatchIn",
+    "AdminWidgetTokenCreateIn",
+    "AdminWidgetTokenCreatedOut",
+    "AdminWidgetTokenOut",
     "AlarmComplexityOut",
     "AuthSessionOut",
     "CalendarWriteOut",
@@ -257,4 +264,7 @@ __all__ = [
     "TrashEntryOut",
     "UnstructuredPropertyOut",
     "UserOut",
+    "WidgetDateOccurrence",
+    "WidgetSessionIn",
+    "WidgetTodayOut",
 ]

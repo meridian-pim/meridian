@@ -200,6 +200,16 @@ def test_admin_credential_list_omits_secrets_in_openapi(settings: Settings) -> N
     issued = spec["components"]["schemas"][issued_ref.rsplit("/", 1)[-1]]
     assert "token" in issued["properties"]
 
+    widget = _page_item(spec, "/api/v1/admin/widget-tokens")
+    assert "token" not in widget["properties"]
+    assert "token_hash" not in widget["properties"]
+    assert "allowed_cidrs" in widget["properties"]
+    widget_issued_ref = spec["paths"]["/api/v1/admin/widget-tokens"]["post"]["responses"]["201"][
+        "content"
+    ]["application/json"]["schema"]["$ref"]
+    widget_issued = spec["components"]["schemas"][widget_issued_ref.rsplit("/", 1)[-1]]
+    assert "token" in widget_issued["properties"]
+
 
 def test_admin_history_change_type_is_closed(settings: Settings) -> None:
     spec = _spec(settings)

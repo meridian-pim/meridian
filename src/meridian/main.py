@@ -271,6 +271,13 @@ def _register_middleware(app: FastAPI) -> None:
             response.headers["Content-Security-Policy"] = (
                 f"frame-ancestors {snapshot.widget.frame_ancestors}"
             )
+        if (
+            path == "/widget"
+            or path.startswith("/widget/")
+            or path == "/api/v1/widget"
+            or path.startswith("/api/v1/widget/")
+        ):
+            response.headers["Referrer-Policy"] = "no-referrer"
         if snapshot.security.require_https:
             response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
         return response

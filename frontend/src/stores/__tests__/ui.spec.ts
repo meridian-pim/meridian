@@ -60,4 +60,17 @@ describe('ui theme store', () => {
     }
     expect(document.documentElement.classList.contains('dark')).toBe(false)
   })
+
+  it('previewTheme 不写 localStorage，setTheme 会写', () => {
+    const store = useUiStore()
+    store.previewTheme('dark')
+    expect(store.theme).toBe('dark')
+    expect(document.documentElement.classList.contains('dark')).toBe(true)
+    expect(localStorage.getItem(THEME_STORAGE_KEY)).toBeNull()
+
+    store.setTheme('light')
+    expect(store.theme).toBe('light')
+    expect(document.documentElement.classList.contains('dark')).toBe(false)
+    expect(localStorage.getItem(THEME_STORAGE_KEY)).toBe('light')
+  })
 })

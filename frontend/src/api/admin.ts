@@ -24,6 +24,9 @@ export type AdminDavCredentialCreateIn = components['schemas']['AdminDavCredenti
 export type AdminMcpTokenOut = components['schemas']['AdminMcpTokenOut']
 export type AdminMcpTokenCreatedOut = components['schemas']['AdminMcpTokenCreatedOut']
 export type AdminMcpTokenCreateIn = components['schemas']['AdminMcpTokenCreateIn']
+export type AdminWidgetTokenOut = components['schemas']['AdminWidgetTokenOut']
+export type AdminWidgetTokenCreatedOut = components['schemas']['AdminWidgetTokenCreatedOut']
+export type AdminWidgetTokenCreateIn = components['schemas']['AdminWidgetTokenCreateIn']
 export type AdminAuditEntryOut = components['schemas']['AdminAuditEntryOut']
 export type AdminHistoryEntryOut = components['schemas']['AdminHistoryEntryOut']
 export type AdminHistoryRestoreOut = components['schemas']['AdminHistoryRestoreOut']
@@ -62,6 +65,9 @@ export type AdminDavCredentialsQuery = NonNullable<
 >
 export type AdminMcpTokensQuery = NonNullable<
   operations['admin_list_mcp_tokens_api_v1_admin_mcp_tokens_get']['parameters']['query']
+>
+export type AdminWidgetTokensQuery = NonNullable<
+  operations['admin_list_widget_tokens_api_v1_admin_widget_tokens_get']['parameters']['query']
 >
 export type AdminAuditQuery = NonNullable<
   operations['admin_list_audit_api_v1_admin_audit_get']['parameters']['query']
@@ -190,6 +196,23 @@ export function createAdminMcpToken(body: AdminMcpTokenCreateIn): Promise<AdminM
 
 export function revokeAdminMcpToken(tokenId: number): Promise<void> {
   return api.delete<void>(`/admin/mcp-tokens/${tokenId}`)
+}
+
+export function fetchAdminWidgetTokens(
+  query?: AdminWidgetTokensQuery,
+  signal?: AbortSignal,
+): Promise<Page<AdminWidgetTokenOut>> {
+  return api
+    .get<components['schemas']['PageOut_AdminWidgetTokenOut_']>('/admin/widget-tokens', { query, signal })
+    .then(asPage)
+}
+
+export function createAdminWidgetToken(body: AdminWidgetTokenCreateIn): Promise<AdminWidgetTokenCreatedOut> {
+  return api.post<AdminWidgetTokenCreatedOut>('/admin/widget-tokens', body)
+}
+
+export function revokeAdminWidgetToken(tokenId: number): Promise<void> {
+  return api.delete<void>(`/admin/widget-tokens/${tokenId}`)
 }
 
 export function fetchAdminAudit(

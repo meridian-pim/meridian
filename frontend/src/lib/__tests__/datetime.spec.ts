@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest'
 
-import { weekStartToFirstDay } from '@/lib/datetime'
+import {
+  addDaysYmd,
+  dayBoundsIso,
+  eventDayKey,
+  formatYmdInZone,
+  shouldRefreshForNewDay,
+  todayInZone,
+  weekStartToFirstDay,
+} from '@/lib/datetime'
 
 describe('weekStartToFirstDay', () => {
   it('ISO 周一 1 对应 FullCalendar 1', () => {
@@ -19,5 +27,45 @@ describe('weekStartToFirstDay', () => {
     expect(weekStartToFirstDay(0)).toBe(1)
     expect(weekStartToFirstDay(8)).toBe(1)
     expect(weekStartToFirstDay(-1)).toBe(1)
+  })
+})
+
+describe('timezone date helpers', () => {
+  const shanghai = 'Asia/Shanghai'
+  const beforeMidnightUtc = new Date('2026-08-19T15:59:59.000Z')
+  const afterMidnightUtc = new Date('2026-08-19T16:30:00.000Z')
+
+  it('formatYmdInZone / todayInZone 按 Asia/Shanghai 切日', () => {
+    expect(formatYmdInZone(beforeMidnightUtc, shanghai)).toBe('2026-08-19')
+    expect(formatYmdInZone(afterMidnightUtc, shanghai)).toBe('2026-08-20')
+    expect(todayInZone(shanghai, afterMidnightUtc)).toBe('2026-08-20')
+  })
+
+  it('shouldRefreshForNewDay 在用户时区跨过午夜后为 true', () => {
+    expect(shouldRefreshForNewDay('2026-08-19', shanghai, beforeMidnightUtc)).toBe(false)
+    expect(shouldRefreshForNewDay('2026-08-19', shanghai, afterMidnightUtc)).toBe(true)
+  })
+
+  it('addDaysYmd 跨月', () => {
+    expect(addDaysYmd('2026-08-20', 1)).toBe('2026-08-21')
+    expect(addDaysYmd('2026-08-31', 1)).toBe('2026-09-01')
+    expect(addDaysYmd('2026-08-20', -1)).toBe('2026-08-19')
+  })
+
+  it('dayBoundsIso 给出上海时区当天的半开区间', () => {
+    expect(dayBoundsIso('2026-08-20', shanghai, 1)).toEqual({
+      start: '2026-08-19T16:00:00.000Z',
+      end: '2026-08-20T16:00:00.000Z',
+    })
+    expect(dayBoundsIso('2026-08-20', shanghai, 7)).toEqual({
+      start: '2026-08-19T16:00:00.000Z',
+      end: '2026-08-26T16:00:00.000Z',
+    })
+  })
+
+  it('eventDayKey 全天取日期前缀，定时事件按时区', () => {
+    expect(eventDayKey('2026-08-20', true, shanghai)).toBe('2026-08-20')
+    expect(eventDayKey('2026-08-19T16:30:00.000Z', false, shanghai)).toBe('2026-08-20')
+    expect(eventDayKey('2026-08-19T15:59:59.000Z', false, shanghai)).toBe('2026-08-19')
   })
 })
