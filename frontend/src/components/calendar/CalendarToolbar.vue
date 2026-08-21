@@ -10,7 +10,8 @@ import { fromFcView } from './views'
 
 const props = withDefaults(
   defineProps<{
-    controller: CalendarToolbarController
+    controller?: CalendarToolbarController | null
+    view?: CalendarViewName
     labels?: CalendarToolbarLabels
   }>(),
   {
@@ -25,12 +26,15 @@ const emit = defineEmits<{
   next: []
 }>()
 
-const title = computed(() => props.controller.view?.title ?? '')
-const view = computed(() => fromFcView(props.controller.view?.type ?? 'timeGridWeek'))
-const buttons = computed(() => props.controller.getButtonState())
+const title = computed(() => props.controller?.view?.title ?? '')
+const view = computed(
+  () => props.view ?? fromFcView(props.controller?.view?.type ?? 'timeGridWeek'),
+)
+const buttons = computed(() => props.controller?.getButtonState() ?? {})
 
 function onViewChange(value: unknown): void {
   const next = Array.isArray(value) ? value[0] : value
+  if (next == null || next === '') return
   if (next === 'month' || next === 'week' || next === 'day' || next === 'agenda') {
     emit('change-view', next)
   }
@@ -38,7 +42,7 @@ function onViewChange(value: unknown): void {
 </script>
 
 <template>
-  <div class="flex min-w-0 flex-1 flex-nowrap items-center gap-2 overflow-x-auto" data-testid="calendar-toolbar">
+  <div class="flex min-w-0 flex-1 flex-wrap items-center gap-2" data-testid="calendar-toolbar">
     <div class="flex shrink-0 items-center gap-1">
       <Button
         type="button"
@@ -71,7 +75,11 @@ function onViewChange(value: unknown): void {
       </Button>
     </div>
 
-    <h2 class="text-content min-w-0 flex-1 truncate text-sm font-medium">{{ title }}</h2>
+    <h2
+      class="text-content min-w-0 flex-1 basis-full break-words text-sm font-medium whitespace-normal sm:basis-0"
+    >
+      {{ title }}
+    </h2>
 
     <ToggleGroup
       type="single"

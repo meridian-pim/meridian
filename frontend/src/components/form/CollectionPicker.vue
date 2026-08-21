@@ -66,7 +66,7 @@ function onSelect(collection: Collection): void {
 <template>
   <div class="flex flex-col gap-1">
     <Label :for="triggerId">{{ fieldLabel }}</Label>
-    <Popover v-model:open="open">
+    <Popover v-model:open="open" modal>
       <PopoverTrigger as-child>
         <Button
           :id="triggerId"

@@ -172,4 +172,23 @@ describe('useHotkeys', () => {
     dialog.remove()
     wrapper.unmount()
   })
+
+  it('有 Dialog 时不触发 create', async () => {
+    const create = vi.fn()
+    const dialog = document.createElement('div')
+    dialog.setAttribute('data-slot', 'dialog-content')
+    document.body.append(dialog)
+    const Comp = defineComponent({
+      setup() {
+        useHotkeys({ create })
+        return () => h('div')
+      },
+    })
+    const wrapper = mount(Comp, { attachTo: document.body })
+    await nextTick()
+    dispatch('c')
+    expect(create).not.toHaveBeenCalled()
+    dialog.remove()
+    wrapper.unmount()
+  })
 })

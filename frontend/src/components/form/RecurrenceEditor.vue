@@ -117,6 +117,19 @@ function onUntilInput(value: string | number): void {
       </Select>
     </div>
 
+    <label
+      v-if="freq !== 'none' && freq !== 'custom'"
+      class="flex items-center gap-2 text-sm"
+    >
+      {{ t('form.recurrence.interval') }}
+      <Input
+        type="number"
+        min="1"
+        :model-value="state.interval"
+        @update:model-value="patch({ interval: Number(String($event)) || 1 })"
+      />
+    </label>
+
     <div v-if="freq === 'weekly'" class="flex flex-wrap gap-1">
       <Button
         v-for="day in WEEKDAYS"
@@ -131,6 +144,9 @@ function onUntilInput(value: string | number): void {
         {{ t(`form.recurrence.weekdays.${day}`) }}
       </Button>
     </div>
+    <p v-if="freq === 'weekly' && state.byDay.length === 0" class="text-content-muted text-xs">
+      {{ t('form.recurrence.impliedWeekStart') }}
+    </p>
 
     <div v-if="freq === 'monthly'" class="flex flex-col gap-1">
       <Label>{{ t('form.recurrence.byMonthDay') }}</Label>
@@ -173,7 +189,8 @@ function onUntilInput(value: string | number): void {
 
     <div v-if="freq === 'custom'" class="flex flex-col gap-1">
       <Label>{{ t('form.recurrence.customRule') }}</Label>
-      <Input :model-value="state.raw ?? ''" @update:model-value="patch({ raw: String($event), freq: 'custom' })" />
+      <Input :model-value="state.raw ?? ''" readonly disabled />
+      <p class="text-content-muted text-xs">{{ t('form.recurrence.otherClient') }}</p>
     </div>
   </div>
 </template>

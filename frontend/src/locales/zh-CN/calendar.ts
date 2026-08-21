@@ -17,6 +17,7 @@ export default {
     month: '这一个月没有安排',
     day: '这一天没有安排',
     agenda: '这段时间没有安排',
+    filtered: '筛选把日历藏起来了',
     action: '新建事件',
   },
   untitled: '无标题',
@@ -37,6 +38,9 @@ export default {
   details: {
     title: '事件详情',
     time: '时间',
+    rrule: '重复',
+    reminder: '提醒',
+    timezone: '时区',
   },
   editor: {
     createTitle: '新建事件',
@@ -67,6 +71,8 @@ export default {
     discard: '放弃',
     description: '描述',
     location: '地点',
+    titleRequired: '请填写标题',
+    endBeforeStart: '结束时间必须晚于开始时间',
   },
   scope: {
     title: '这次改动应用到哪些事件？',
@@ -79,6 +85,7 @@ export default {
   },
   copy: {
     title: '复制到我的日历',
+    description: '选择要写入的日历',
     confirm: '复制',
     empty: '没有可写入的日历',
   },
@@ -87,9 +94,11 @@ export default {
     missing: '找不到该事件，已打开这一天',
   },
   deleted: '事件已移到回收站',
+  deletedThis: '已删除这一次。系列仍在，无法从回收站整条恢复。',
   copied: '已复制到我的日历',
   created: '已创建事件',
   saved: '已保存',
+  moved: '已更新时间',
   readonlyLock: '只读日历',
   noWritable: '没有可写入的日历，无法新建事件',
 }

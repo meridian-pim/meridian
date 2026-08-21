@@ -25,7 +25,7 @@ const emit = defineEmits<{
 const { t, locale } = useI18n()
 
 const readOnly = computed(() =>
-  props.collection ? isReadonlyCollection(props.collection) : false,
+  props.collection ? isReadonlyCollection(props.collection) : true,
 )
 
 const when = computed(() =>
@@ -42,7 +42,7 @@ const when = computed(() =>
 <template>
   <div class="flex flex-col gap-3" data-testid="event-preview">
     <div class="flex items-start justify-between gap-2">
-      <h3 class="text-content min-w-0 text-sm font-medium">
+      <h3 class="text-content min-w-0 break-words text-sm font-medium whitespace-normal">
         {{ occurrence.summary || t('app.calendar.untitled') }}
       </h3>
       <Lock

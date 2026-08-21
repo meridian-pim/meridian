@@ -1,5 +1,6 @@
 import { isReadonlyCollection, type Collection } from '@/api/collections'
 import type { EventOccurrenceOut, EventOut } from '@/api/events'
+import { eventDayKey } from '@/lib/datetime'
 
 import type { CalendarEvent } from './types'
 
@@ -26,12 +27,18 @@ export function occurrenceToCalendarEvent(
   collection: Collection | undefined,
   options?: { highlighted?: boolean },
 ): CalendarEvent {
-  const readOnly = collection ? isReadonlyCollection(collection) : false
+  const readOnly = collection ? isReadonlyCollection(collection) : true
+  const start = occ.is_all_day ? eventDayKey(occ.instance_start, true, 'UTC') : occ.instance_start
+  const end = occ.instance_end
+    ? occ.is_all_day
+      ? eventDayKey(occ.instance_end, true, 'UTC')
+      : occ.instance_end
+    : undefined
   return {
     id: occurrenceEventId(occ),
     title: occ.summary ?? '',
-    start: occ.instance_start,
-    end: occ.instance_end,
+    start,
+    end,
     allDay: occ.is_all_day,
     color: occ.collection_color ?? collection?.color ?? undefined,
     calendarId: String(occ.collection_id),

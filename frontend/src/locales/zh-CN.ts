@@ -266,6 +266,8 @@ export default {
       endUntil: '结束于日期',
       endCount: '重复若干次后结束',
       customRule: 'RRULE',
+      impliedWeekStart: '未选星期时，按事件开始日重复',
+      otherClient: '此规则由其它客户端设置，这里不能改',
       weekdays: {
         MO: '一',
         TU: '二',

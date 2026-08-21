@@ -232,4 +232,36 @@ describe('hitTo', () => {
       params: { id: '3' },
     })
   })
+
+  it('formats a timed UTC evening instance onto the next civil day in Asia/Shanghai', () => {
+    expect(
+      hitTo(
+        searchHit({
+          kind: 'event',
+          id: 42,
+          instance_start: '2026-08-19T16:30:00.000Z',
+        }),
+        'Asia/Shanghai',
+      ),
+    ).toEqual({
+      name: 'app-calendar',
+      query: { view: 'day', date: '2026-08-20', id: '42' },
+    })
+  })
+
+  it('keeps an all-day DATE on that calendar day in America/Los_Angeles', () => {
+    expect(
+      hitTo(
+        searchHit({
+          kind: 'event',
+          id: 42,
+          instance_start: '2026-08-20',
+        }),
+        'America/Los_Angeles',
+      ),
+    ).toEqual({
+      name: 'app-calendar',
+      query: { view: 'day', date: '2026-08-20', id: '42' },
+    })
+  })
 })

@@ -36,10 +36,12 @@ import {
   calendarQuery,
   addDaysYmd,
   formatCivilDateLabel,
+  parseCalendarDate,
   parseCalendarEventId,
   parseCalendarQuery,
   todayInZone,
 } from '@/components/calendar/date'
+import { eventDayKey } from '@/lib/datetime'
 import { firstVisibleWritableCalendarId } from '@/components/calendar/eventCreate'
 import {
   rangeCoversAnchorDate,
@@ -71,7 +73,6 @@ import {
 } from '@/components/calendar'
 import EmptyState from '@/components/common/EmptyState.vue'
 import ErrorState from '@/components/common/ErrorState.vue'
-import ListSkeleton from '@/components/common/ListSkeleton.vue'
 import RefreshingFrame from '@/components/common/RefreshingFrame.vue'
 import ResponsiveDetailPanel from '@/components/common/ResponsiveDetailPanel.vue'
 import HistoryDrawer from '@/components/history/HistoryDrawer.vue'
@@ -156,6 +157,12 @@ const historyOpen = ref(false)
 const copyOpen = ref(false)
 const copyTarget = ref<number | null>(null)
 const lastEventEl = ref<HTMLElement | null>(null)
+
+watch(timeZone, (tz) => {
+  if (parseCalendarDate(route.query.date)) return
+  const next = todayInZone(tz)
+  if (date.value !== next) date.value = next
+})
 
 watch([() => editorOpen.value || detailOpen.value, useSplitDetail], () => {
   void nextTick(() => engineRef.value?.updateSize())
@@ -295,6 +302,7 @@ function tryApplyEventDeepLink(): void {
     anchorDate: date.value,
     occurrences: occurrences.value,
     isCollectionVisible: (collectionId) => filter.isVisible(collectionId),
+    timeZone: timeZone.value,
   })
 
   pendingEventId.value = null
@@ -427,13 +435,27 @@ function onNext(): void {
 }
 
 useHotkeys({
-  viewMonth: () => setView('month'),
-  viewWeek: () => setView('week'),
-  viewDay: () => setView('day'),
-  viewAgenda: () => setView('agenda'),
-  prev: () => onPrev(),
-  next: () => onNext(),
-  today: () => onToday(),
+  viewMonth: () => {
+    if (!calendarNavLocked()) setView('month')
+  },
+  viewWeek: () => {
+    if (!calendarNavLocked()) setView('week')
+  },
+  viewDay: () => {
+    if (!calendarNavLocked()) setView('day')
+  },
+  viewAgenda: () => {
+    if (!calendarNavLocked()) setView('agenda')
+  },
+  prev: () => {
+    if (!calendarNavLocked()) onPrev()
+  },
+  next: () => {
+    if (!calendarNavLocked()) onNext()
+  },
+  today: () => {
+    if (!calendarNavLocked()) onToday()
+  },
   create: () => openCreate(),
   escape: () => {
     if (!(editorOpen.value || detailOpen.value)) return false
@@ -464,6 +486,7 @@ function onSelect(rangeInfo: CalendarSelectRange): void {
   quickTimePreset.value = null
   quickCalendarId.value = defaultWritableCalendarId()
   previewOpen.value = false
+  if (detailOpen.value) closeDetails()
   quickOpen.value = true
 }
 
@@ -494,16 +517,25 @@ function collectionOf(occ: EventOccurrenceOut | null): Collection | undefined {
 }
 
 function isOccReadonly(occ: EventOccurrenceOut | null): boolean {
+  if (!occ) return true
   const collection = collectionOf(occ)
-  return collection ? isReadonlyCollection(collection) : false
+  return collection ? isReadonlyCollection(collection) : true
+}
+
+function calendarNavLocked(): boolean {
+  return editorOpen.value || detailOpen.value || quickOpen.value
 }
 
 function onEventClick(click: CalendarEventClick): void {
   const occ = occurrenceByEventId(click.id)
   if (!occ) return
   lastEventEl.value = click.el
-  clearEventHighlight()
   setAnchor(click.jsEvent)
+  if (detailOpen.value && detailOcc.value && occurrenceEventId(detailOcc.value) === click.id) return
+  if (previewOpen.value && previewOcc.value && occurrenceEventId(previewOcc.value) === click.id) {
+    return
+  }
+  clearEventHighlight()
   previewOcc.value = occ
   detailOpen.value = false
   quickOpen.value = false
@@ -796,6 +828,7 @@ async function applyTimeChange(change: CalendarEventChange): Promise<void> {
       etag,
     )
     await queryClient.invalidateQueries({ queryKey: queryKeys.events.all })
+    toasts.success(t('app.calendar.moved'))
   } catch (error) {
     change.revert()
     if (isApiError(error) && error.isConflict) {
@@ -812,7 +845,7 @@ async function applyTimeChange(change: CalendarEventChange): Promise<void> {
 }
 
 async function onDelete(): Promise<void> {
-  const occ = previewOcc.value
+  const occ = previewOcc.value ?? detailOcc.value
   if (!occ || isOccReadonly(occ) || !occ.etag) return
   const scopeResult = await promptRecurrenceScopeIfNeeded(occ.is_recurring)
   if (scopeResult === null) return
@@ -823,6 +856,7 @@ async function onDelete(): Promise<void> {
       recurrenceId: scope === 'all' ? null : occ.recurrence_id,
     })
     previewOpen.value = false
+    closeDetails()
     await queryClient.invalidateQueries({ queryKey: queryKeys.events.all })
     if (scope === 'all') {
       const id = occ.id
@@ -835,7 +869,7 @@ async function onDelete(): Promise<void> {
         },
       })
     } else {
-      toasts.success(t('app.calendar.deleted'))
+      toasts.success(t('app.calendar.deletedThis'))
     }
   } catch (error) {
     toasts.error(error instanceof Error ? error.message : t('common.error.generic'))
@@ -845,7 +879,7 @@ async function onDelete(): Promise<void> {
 function openInDay(): void {
   const occ = previewOcc.value
   if (!occ) return
-  const day = occ.instance_start.slice(0, 10)
+  const day = eventDayKey(occ.instance_start, occ.is_all_day, timeZone.value)
   previewOpen.value = false
   date.value = day
   setView('day')
@@ -865,7 +899,7 @@ function openCopy(): void {
 }
 
 async function confirmCopy(): Promise<void> {
-  const occ = previewOcc.value
+  const occ = previewOcc.value ?? detailOcc.value
   const to = copyTarget.value
   if (!occ || to === null) return
   try {
@@ -879,13 +913,33 @@ async function confirmCopy(): Promise<void> {
   }
 }
 
+function openHistory(): void {
+  editorOpen.value = false
+  historyOpen.value = true
+}
+
+function keepPreviewOnEventPointer(event: Event): void {
+  const detail = 'detail' in event ? event.detail : undefined
+  const original =
+    detail && typeof detail === 'object' && 'originalEvent' in detail
+      ? (detail as { originalEvent?: Event }).originalEvent
+      : event
+  const target = original?.target ?? event.target
+  if (target instanceof Element && target.closest('.meridian-event')) event.preventDefault()
+}
+
 watch(editorOpen, (open, wasOpen) => {
   if (wasOpen && !open) {
     requestAnimationFrame(() => lastEventEl.value?.focus())
   }
 })
 
+const collectionsAllHidden = computed(
+  () => collections.value.length > 0 && collections.value.every((item) => !filter.isVisible(item.id)),
+)
+
 const emptyDescription = computed(() => {
+  if (collectionsAllHidden.value) return t('app.calendar.empty.filtered')
   if (view.value === 'month') return t('app.calendar.empty.month')
   if (view.value === 'day') return t('app.calendar.empty.day')
   if (view.value === 'agenda') return t('app.calendar.empty.agenda')
@@ -896,8 +950,7 @@ const showEmpty = computed(
   () =>
     !eventsQuery.isPending.value &&
     !eventsQuery.isError.value &&
-    calendarEvents.value.length === 0 &&
-    view.value === 'agenda',
+    calendarEvents.value.length === 0,
 )
 </script>
 
@@ -905,8 +958,8 @@ const showEmpty = computed(
   <div ref="layoutRef" class="flex h-full min-h-0 flex-col">
     <ContentToolbar class="px-2">
       <CalendarToolbar
-        v-if="engineRef"
-        :controller="engineRef.controller"
+        :controller="engineRef?.controller"
+        :view="view"
         :labels="toolbarLabels"
         @change-view="setView"
         @today="onToday"
@@ -935,17 +988,33 @@ const showEmpty = computed(
           />
         </RefreshingFrame>
 
-        <div v-if="eventsPending && !eventsHasData" class="sr-only">
-          <ListSkeleton :rows="8" />
+        <div
+          v-if="eventsPending && !eventsHasData"
+          class="absolute inset-0 grid grid-cols-7 grid-rows-6 gap-px p-2"
+          aria-busy="true"
+          :aria-label="t('common.loading')"
+        >
+          <div v-for="cell in 42" :key="cell" class="bg-surface-sunken rounded-sm" />
+        </div>
+        <div
+          v-if="eventsError && eventsHasData"
+          class="bg-surface-sunken absolute inset-x-0 top-0 z-10 flex items-center justify-between gap-2 px-3 py-2"
+          role="alert"
+        >
+          <p class="text-danger text-sm">{{ eventsErrorMessage }}</p>
+          <Button type="button" variant="outline" size="sm" @click="eventsQuery.refetch()">
+            {{ t('common.action.retry') }}
+          </Button>
         </div>
         <ErrorState
-          v-if="eventsError"
+          v-else-if="eventsError"
           class="absolute inset-0"
           :message="eventsErrorMessage"
           @retry="eventsQuery.refetch()"
         />
         <EmptyState
           v-if="showEmpty"
+          class="absolute inset-0"
           :icon="CalendarDays"
           :description="emptyDescription"
           :action-label="t('app.calendar.empty.action')"
@@ -979,7 +1048,7 @@ const showEmpty = computed(
           :conflict-draft="conflictDraft"
           :submitting="editorSaving"
           @save="onEditorSave"
-          @history="historyOpen = true"
+          @history="openHistory"
         />
         <template v-else-if="detailOcc">
           <div class="flex h-full min-h-0 flex-col">
@@ -995,6 +1064,8 @@ const showEmpty = computed(
                 :collection="collectionOf(detailOcc)"
                 :time-zone="timeZone"
                 @edit="editFromDetails"
+                @delete="onDelete"
+                @copy="openCopy"
               />
             </div>
           </div>
@@ -1061,7 +1132,12 @@ const showEmpty = computed(
           :style="{ left: `${anchor.x}px`, top: `${anchor.y}px` }"
         />
       </PopoverAnchor>
-      <PopoverContent v-if="previewOcc" class="w-80" align="start">
+      <PopoverContent
+        v-if="previewOcc"
+        class="w-80"
+        align="start"
+        @pointer-down-outside="keepPreviewOnEventPointer"
+      >
         <EventPreview
           :occurrence="previewOcc"
           :collection="collectionOf(previewOcc)"
@@ -1109,7 +1185,7 @@ const showEmpty = computed(
       <DialogContent class="z-overlay">
         <DialogHeader>
           <DialogTitle>{{ t('app.calendar.copy.title') }}</DialogTitle>
-          <DialogDescription>{{ t('app.calendar.copy.title') }}</DialogDescription>
+          <DialogDescription>{{ t('app.calendar.copy.description') }}</DialogDescription>
         </DialogHeader>
         <CollectionPicker
           v-if="writableCalendars.length > 0"

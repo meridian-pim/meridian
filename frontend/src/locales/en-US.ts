@@ -263,6 +263,8 @@ const enUS: typeof zhCN = {
       endUntil: 'Ends on a date',
       endCount: 'Ends after a number of times',
       customRule: 'RRULE',
+      impliedWeekStart: 'With no weekday selected, it repeats on the event’s start day',
+      otherClient: 'This rule was set by another client and cannot be edited here',
       weekdays: {
         MO: 'Mon',
         TU: 'Tue',

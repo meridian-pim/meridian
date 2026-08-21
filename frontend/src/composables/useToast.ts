@@ -3,6 +3,8 @@ import type { ExternalToast } from 'vue-sonner'
 
 /** 瞬时错误 Toast 停留 5 秒（docs/11-ui-design.md 7.7）。 */
 const DEFAULT_DURATION_MS = 5000
+/** 可撤销删除：默认 15 秒，够点「撤销」。 */
+const UNDO_DURATION_MS = 15000
 const NETWORK_ERROR_TOAST_ID = 'api-network-error'
 
 export function showNetworkErrorToast(message: string) {
@@ -40,7 +42,7 @@ export function useToast() {
      */
     undo(message: string, action: { label: string; onClick: () => void }, options?: ExternalToast) {
       return toast(message, {
-        duration: DEFAULT_DURATION_MS,
+        duration: UNDO_DURATION_MS,
         action,
         ...options,
       })

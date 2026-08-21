@@ -21,7 +21,7 @@ const props = defineProps<{
   timeZone: string
 }>()
 
-const emit = defineEmits<{ edit: [] }>()
+const emit = defineEmits<{ edit: []; delete: []; copy: [] }>()
 const { t, locale } = useI18n()
 
 const eventQuery = useQuery({
@@ -29,7 +29,9 @@ const eventQuery = useQuery({
   queryFn: ({ signal }) => fetchEvent(props.occurrence.id, signal),
 })
 
-const readOnly = computed(() => (props.collection ? isReadonlyCollection(props.collection) : false))
+const readOnly = computed(() =>
+  props.collection ? isReadonlyCollection(props.collection) : true,
+)
 const event = computed(() => eventQuery.data.value ?? null)
 const pending = computed(() => eventQuery.isPending.value)
 const error = computed(() => eventQuery.error.value)
@@ -42,6 +44,23 @@ const when = computed(() =>
     locale.value,
   ),
 )
+
+function statusLabel(status: string): string {
+  const key = status.toUpperCase()
+  if (key === 'CONFIRMED') return t('app.calendar.editor.statusConfirmed')
+  if (key === 'TENTATIVE') return t('app.calendar.editor.statusTentative')
+  if (key === 'CANCELLED') return t('app.calendar.editor.statusCancelled')
+  return status
+}
+
+function reminderLabel(): string {
+  const loaded = event.value
+  if (!loaded) return t('form.reminder.none')
+  if (loaded.alarm_complexity === 'complex') return t('form.reminder.complexHint')
+  if (loaded.reminder_minutes == null) return t('form.reminder.none')
+  if (loaded.reminder_minutes === 0) return t('form.reminder.onTime')
+  return t('form.reminder.minutesBefore', { n: loaded.reminder_minutes })
+}
 </script>
 
 <template>
@@ -53,17 +72,25 @@ const when = computed(() =>
   />
   <div v-else-if="event" class="flex flex-col gap-4">
     <div class="flex items-start justify-between gap-3">
-      <h3 class="text-content text-lg font-semibold">
+      <h3 class="text-content min-w-0 text-lg font-semibold break-words">
         <LinkedText
           :text="event.summary || t('app.calendar.untitled')"
           resource-kind="event"
         />
       </h3>
-      <Lock v-if="readOnly" class="text-readonly size-4 shrink-0" />
+      <Lock
+        v-if="readOnly"
+        class="text-readonly size-4 shrink-0"
+        :aria-label="t('app.calendar.readonlyLock')"
+      />
     </div>
     <dl class="grid grid-cols-[auto_1fr] gap-x-3 gap-y-2 text-sm">
       <dt class="text-content-muted">{{ t('app.calendar.details.time') }}</dt>
       <dd class="text-content tabular-nums">{{ when }}</dd>
+      <template v-if="!occurrence.is_all_day && (event.tzid || occurrence.tzid)">
+        <dt class="text-content-muted">{{ t('app.calendar.details.timezone') }}</dt>
+        <dd class="text-content">{{ event.tzid || occurrence.tzid }}</dd>
+      </template>
       <template v-if="collection">
         <dt class="text-content-muted">{{ t('app.calendar.preview.calendar') }}</dt>
         <dd class="text-content">{{ collection.name }}</dd>
@@ -74,8 +101,12 @@ const when = computed(() =>
       </template>
       <template v-if="event.status">
         <dt class="text-content-muted">{{ t('app.calendar.editor.status') }}</dt>
-        <dd class="text-content">{{ event.status }}</dd>
+        <dd class="text-content">{{ statusLabel(event.status) }}</dd>
       </template>
+      <dt class="text-content-muted">{{ t('app.calendar.details.rrule') }}</dt>
+      <dd class="text-content break-all">{{ event.rrule || t('form.recurrence.none') }}</dd>
+      <dt class="text-content-muted">{{ t('app.calendar.details.reminder') }}</dt>
+      <dd class="text-content">{{ reminderLabel() }}</dd>
     </dl>
     <div v-if="event.tags.length" class="flex flex-wrap gap-1">
       <RouterLink
@@ -89,8 +120,18 @@ const when = computed(() =>
     <div v-if="event.description" class="bg-surface-sunken text-content rounded-lg p-3 text-sm">
       <LinkedText :text="event.description" resource-kind="event" multiline />
     </div>
-    <Button v-if="!readOnly" type="button" class="self-start" @click="emit('edit')">
-      {{ t('app.calendar.preview.edit') }}
-    </Button>
+    <div class="flex flex-wrap gap-2">
+      <template v-if="!readOnly">
+        <Button type="button" @click="emit('edit')">
+          {{ t('app.calendar.preview.edit') }}
+        </Button>
+        <Button type="button" variant="destructive" @click="emit('delete')">
+          {{ t('app.calendar.preview.delete') }}
+        </Button>
+      </template>
+      <Button type="button" variant="outline" @click="emit('copy')">
+        {{ t('app.calendar.preview.copy') }}
+      </Button>
+    </div>
   </div>
 </template>

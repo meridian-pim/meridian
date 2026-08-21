@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import type { EventOut } from '@/api/events'
 
-import { eventToOccurrence } from '../occurrence'
+import { eventToOccurrence, occurrenceToCalendarEvent } from '../occurrence'
 
 function event(over: Partial<EventOut> = {}): EventOut {
   return {
@@ -62,5 +62,23 @@ describe('eventToOccurrence', () => {
     expect(occ.is_all_day).toBe(true)
     expect(occ.has_alarms).toBe(false)
     expect(occ.instance_end).toBe('2026-08-22')
+  })
+})
+
+describe('occurrenceToCalendarEvent', () => {
+  it('全天开始结束用 DATE 前缀，未知日历只读', () => {
+    const occ = eventToOccurrence(
+      event({
+        time_type: 'date',
+        dtstart: '2026-08-20T00:00:00.000Z',
+        dtend: '2026-08-21T00:00:00.000Z',
+        tzid: null,
+      }),
+    )
+    const mapped = occurrenceToCalendarEvent(occ, undefined)
+    expect(mapped.start).toBe('2026-08-20')
+    expect(mapped.end).toBe('2026-08-21')
+    expect(mapped.allDay).toBe(true)
+    expect(mapped.readOnly).toBe(true)
   })
 })

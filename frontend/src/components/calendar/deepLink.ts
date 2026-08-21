@@ -1,16 +1,19 @@
 import type { EventOccurrenceOut } from '@/api/events'
+import { eventDayKey } from '@/lib/datetime'
 
 import { formatYmdInZone, parseCalendarEventId } from './date'
 
 /**
  * 搜索命中给的是资源 id，日历画的是 occurrence。
- * 锚点日用 instance_start 的 `YYYY-MM-DD` 前缀，与 SearchResults 写入 URL 的 date 同一套编码。
+ * 锚点日与 SearchResults 写入 URL 的 date 同一套编码（用户时区 / 全天 DATE 前缀）。
  */
 export function occurrenceOnAnchorDate(
   instanceStart: string,
   anchorDate: string,
+  timeZone: string,
+  isAllDay = false,
 ): boolean {
-  return instanceStart.slice(0, 10) === anchorDate
+  return eventDayKey(instanceStart, isAllDay, timeZone) === anchorDate
 }
 
 /** FullCalendar 的 activeEnd 是开区间；锚点日落在窗口内才去解析深链，避免用上一屏的缓存数据误判 miss。 */
@@ -38,11 +41,14 @@ export type EventDeepLinkResolution =
 export function resolveEventDeepLink(input: {
   eventId: number
   anchorDate: string
+  timeZone: string
   occurrences: readonly EventOccurrenceOut[]
   isCollectionVisible: (collectionId: number) => boolean
 }): EventDeepLinkResolution {
   const onDay = input.occurrences.filter(
-    (occ) => occ.id === input.eventId && occurrenceOnAnchorDate(occ.instance_start, input.anchorDate),
+    (occ) =>
+      occ.id === input.eventId &&
+      occurrenceOnAnchorDate(occ.instance_start, input.anchorDate, input.timeZone, occ.is_all_day),
   )
   if (onDay.length === 0) return { status: 'miss' }
 

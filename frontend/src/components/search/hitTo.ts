@@ -1,5 +1,6 @@
 import type { SearchHitOut } from '@/api/search'
 import { calendarQuery, parseCalendarDate, parseCalendarEventId } from '@/components/calendar/date'
+import { eventDayKey } from '@/lib/datetime'
 
 export type SearchHitLocation = {
   name: string
@@ -7,8 +8,8 @@ export type SearchHitLocation = {
   query?: { view?: string; date?: string; id?: string }
 }
 
-/** 搜索结果跳到对应视图。事件带上 `id`，date 仍按 instance_start 的锚点日。 */
-export function hitTo(hit: SearchHitOut): SearchHitLocation {
+/** 搜索结果跳到对应视图。事件带上 `id`，date 按用户时区的锚点日。 */
+export function hitTo(hit: SearchHitOut, timeZone = 'UTC'): SearchHitLocation {
   if (hit.kind === 'contact') {
     return { name: 'app-contacts', params: { id: String(hit.id) } }
   }
@@ -16,7 +17,10 @@ export function hitTo(hit: SearchHitOut): SearchHitLocation {
     return { name: 'app-tasks', query: { id: String(hit.id) } }
   }
   const eventId = parseCalendarEventId(hit.id)
-  const date = hit.instance_start ? parseCalendarDate(hit.instance_start.slice(0, 10)) : null
+  // ponytail: SearchHitOut has no is_all_day; DATE vs datetime via `T`. Use the field when the API adds it.
+  const date = hit.instance_start
+    ? parseCalendarDate(eventDayKey(hit.instance_start, !hit.instance_start.includes('T'), timeZone))
+    : null
   if (date) {
     return { name: 'app-calendar', query: calendarQuery('day', date, eventId) }
   }

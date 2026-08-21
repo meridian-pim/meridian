@@ -22,6 +22,7 @@ import classicTheme from '@fullcalendar/vue3/themes/classic'
 import timeGridPlugin from '@fullcalendar/vue3/timegrid'
 import { useMutationObserver, useMediaQuery } from '@vueuse/core'
 import { computed, nextTick, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 
 import { weekStartToFirstDay } from '@/lib/datetime'
 import { cn } from '@/lib/utils'
@@ -76,12 +77,14 @@ const emit = defineEmits<{
   'update:date': [date: string]
 }>()
 
+const { t } = useI18n()
 const controller = useCalendarController()
 const fcRef = ref<{
   getApi: () => {
     unselect: () => void
     updateSize: () => void
     select: (start: Date | string, end?: Date | string) => void
+    scrollToTime?: (time: string) => void
   }
 } | null>(null)
 const isDark = ref(document.documentElement.classList.contains('dark'))
@@ -198,6 +201,7 @@ function onDatesSet(info: DatesSetInfo): void {
   emit('update:view', view)
   if (suppressDateEmit) return
   if (nextDate !== props.date) emit('update:date', nextDate)
+  void nextTick(() => scrollNearNowIfToday())
 }
 
 function eventClass(info: EventDisplayInfo): string {
@@ -226,7 +230,7 @@ function eventDidMount(info: MountInfo<EventDisplayInfo>): void {
   info.el.setAttribute('role', 'button')
   info.el.setAttribute('tabindex', '0')
   const title = info.event.title || ''
-  if (title) info.el.setAttribute('aria-label', title)
+  info.el.setAttribute('aria-label', title || t('app.calendar.untitled'))
   if (info.event.extendedProps.highlighted === true) {
     info.el.setAttribute('aria-current', 'true')
   }
@@ -254,12 +258,31 @@ function applyView(view: CalendarViewName): void {
   emit('update:view', view)
 }
 
+function nowScrollTime(timeZone: string, now = new Date()): string {
+  const raw = new Intl.DateTimeFormat('en-US', {
+    timeZone,
+    hour: '2-digit',
+    hour12: false,
+    hourCycle: 'h23',
+  }).format(now)
+  const hour = Number.parseInt(raw, 10)
+  if (!Number.isFinite(hour)) return '08:00:00'
+  return `${String(Math.max(0, hour - 1)).padStart(2, '0')}:00:00`
+}
+
+function scrollNearNowIfToday(): void {
+  if (props.view !== 'week' && props.view !== 'day') return
+  if (props.date !== todayInZone(props.timeZone)) return
+  fcRef.value?.getApi().scrollToTime?.(nowScrollTime(props.timeZone))
+}
+
 function goToday(): void {
   holdDateEmit()
   const today = todayInZone(props.timeZone)
   emit('update:date', today)
   controller.today()
   controller.gotoDate(today)
+  void nextTick(() => scrollNearNowIfToday())
 }
 
 function goPrev(): void {
@@ -312,6 +335,7 @@ watch(
     if (formatYmdInZone(current, props.timeZone) === date) return
     holdDateEmit()
     controller.gotoDate(date)
+    void nextTick(() => scrollNearNowIfToday())
   },
 )
 
@@ -356,7 +380,8 @@ const calendarOptions = computed<CalendarOptions>(() => ({
   eventLongPressDelay: 400,
   selectLongPressDelay: 400,
   eventResizableFromStart: true,
-  scrollTime: '08:00:00',
+  scrollTime:
+    props.date === todayInZone(props.timeZone) ? nowScrollTime(props.timeZone) : '08:00:00',
   eventTimeFormat: { hour: '2-digit', minute: '2-digit', hour12: false },
   displayEventEnd: false,
   className: 'meridian-calendar',

@@ -17,6 +17,7 @@ export default {
     month: 'Nothing scheduled this month',
     day: 'Nothing scheduled today',
     agenda: 'Nothing scheduled in this range',
+    filtered: 'Filters are hiding every calendar',
     action: 'New event',
   },
   untitled: 'Untitled',
@@ -37,6 +38,9 @@ export default {
   details: {
     title: 'Event details',
     time: 'Time',
+    rrule: 'Repeats',
+    reminder: 'Reminder',
+    timezone: 'Time zone',
   },
   editor: {
     createTitle: 'New event',
@@ -67,6 +71,8 @@ export default {
     discard: 'Discard',
     description: 'Description',
     location: 'Location',
+    titleRequired: 'Enter a title',
+    endBeforeStart: 'End must be after start',
   },
   scope: {
     title: 'Which events should this change apply to?',
@@ -80,6 +86,7 @@ export default {
   },
   copy: {
     title: 'Copy to my calendar',
+    description: 'Choose a writable calendar',
     confirm: 'Copy',
     empty: 'No writable calendar',
   },
@@ -88,9 +95,11 @@ export default {
     missing: 'Event not found. Showing this day instead.',
   },
   deleted: 'Event moved to trash',
+  deletedThis: 'Deleted this occurrence. The series remains and cannot be restored from trash as a whole.',
   copied: 'Copied to my calendar',
   created: 'Event created',
   saved: 'Saved',
+  moved: 'Time updated',
   readonlyLock: 'Read-only calendar',
   noWritable: 'No writable calendar to create an event in',
 }

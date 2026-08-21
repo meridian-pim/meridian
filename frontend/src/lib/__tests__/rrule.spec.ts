@@ -22,6 +22,13 @@ describe('parseRRule / formatRRule', () => {
     expect(formatRRule(parsed)).toBe('FREQ=WEEKLY;BYDAY=MO,WE')
   })
 
+  it('每周未选星期仍是 FREQ=WEEKLY，不编 BYDAY', () => {
+    const parsed = parseRRule('FREQ=WEEKLY')
+    expect(parsed.freq).toBe('weekly')
+    expect(parsed.byDay).toEqual([])
+    expect(formatRRule(parsed)).toBe('FREQ=WEEKLY')
+  })
+
   it('每月带日期往返', () => {
     const parsed = parseRRule('FREQ=MONTHLY;BYMONTHDAY=7')
     expect(parsed.freq).toBe('monthly')
@@ -46,7 +53,7 @@ describe('parseRRule / formatRRule', () => {
     expect(formatRRule(parsed)).toBe('FREQ=WEEKLY;UNTIL=20260820')
   })
 
-  it('INTERVAL≠1 或序数 BYDAY 落进自定义并保留原文', () => {
+  it('INTERVAL≠1 仍是预设；序数 BYDAY 落进自定义', () => {
     const interval = parseRRule('FREQ=DAILY;INTERVAL=2')
     expect(interval.freq).toBe('daily')
     expect(interval.interval).toBe(2)

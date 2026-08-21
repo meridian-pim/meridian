@@ -76,6 +76,20 @@ const FieldsStub = defineComponent({
           },
           'restore',
         ),
+        (props.fieldErrors as Record<string, string>).summary
+          ? h(
+              'p',
+              { 'data-testid': 'error-summary', role: 'alert' },
+              (props.fieldErrors as Record<string, string>).summary,
+            )
+          : null,
+        (props.fieldErrors as Record<string, string>).end
+          ? h(
+              'p',
+              { 'data-testid': 'error-end', role: 'alert' },
+              (props.fieldErrors as Record<string, string>).end,
+            )
+          : null,
       ])
   },
 })
@@ -383,6 +397,70 @@ describe('EventEditor save loading', () => {
     const save = wrapper.get('button[aria-keyshortcuts="Control+S Meta+S"]')
     await save.trigger('click')
     await save.trigger('click')
+    expect(wrapper.emitted('save')).toHaveLength(1)
+    wrapper.unmount()
+  })
+})
+
+describe('EventEditor validate', () => {
+  beforeEach(() => {
+    fetchEventMock.mockReset()
+    toastConflict.mockReset()
+  })
+
+  it('shows 请填写标题 when summary is empty', async () => {
+    const { wrapper } = mountEditor({
+      mode: 'create',
+      resourceId: null,
+      defaults: {
+        start: '2026-08-21T09:00',
+        end: '2026-08-21T10:00',
+        calendarId: 1,
+      },
+    })
+    await flushPromises()
+    await wrapper.get('button[aria-keyshortcuts="Control+S Meta+S"]').trigger('click')
+    await nextTick()
+    expect(wrapper.get('[data-testid="error-summary"]').text()).toBe('请填写标题')
+    expect(wrapper.emitted('save')).toBeUndefined()
+    wrapper.unmount()
+  })
+
+  it('rejects timed end at or before start', async () => {
+    const { wrapper } = mountEditor({
+      mode: 'create',
+      resourceId: null,
+      defaults: {
+        summary: 'Meet',
+        start: '2026-08-21T10:00',
+        end: '2026-08-21T10:00',
+        calendarId: 1,
+      },
+    })
+    await flushPromises()
+    await wrapper.get('button[aria-keyshortcuts="Control+S Meta+S"]').trigger('click')
+    await nextTick()
+    expect(wrapper.get('[data-testid="error-end"]').text()).toBe('结束时间必须晚于开始时间')
+    expect(wrapper.emitted('save')).toBeUndefined()
+    wrapper.unmount()
+  })
+
+  it('allows all-day events that start and end on the same day', async () => {
+    const { wrapper } = mountEditor({
+      mode: 'create',
+      resourceId: null,
+      defaults: {
+        summary: 'Meet',
+        allDay: true,
+        start: '2026-08-21',
+        end: '2026-08-21',
+        calendarId: 1,
+      },
+    })
+    await flushPromises()
+    await wrapper.get('button[aria-keyshortcuts="Control+S Meta+S"]').trigger('click')
+    await nextTick()
+    expect(wrapper.find('[data-testid="error-end"]').exists()).toBe(false)
     expect(wrapper.emitted('save')).toHaveLength(1)
     wrapper.unmount()
   })

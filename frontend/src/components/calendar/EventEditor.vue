@@ -259,10 +259,16 @@ async function requestClose(): Promise<void> {
 
 function validate(): boolean {
   const errors: Record<string, string> = {}
-  if (!form.summary.trim()) errors.summary = t('app.calendar.quickAdd.placeholder')
+  if (!form.summary.trim()) errors.summary = t('app.calendar.editor.titleRequired')
   if (form.calendarId === null) errors.calendarId = t('form.collection.placeholder')
   if (!form.start) errors.start = t('app.calendar.editor.start')
   if (!form.end) errors.end = t('app.calendar.editor.end')
+  if (form.start && form.end) {
+    const endTooSoon = form.allDay
+      ? form.end.slice(0, 10) < form.start.slice(0, 10)
+      : form.end <= form.start
+    if (endTooSoon) errors.end = t('app.calendar.editor.endBeforeStart')
+  }
   fieldErrors.value = errors
   const ok = Object.keys(errors).length === 0
   if (!ok) void nextTick(() => focusFirstInvalid())

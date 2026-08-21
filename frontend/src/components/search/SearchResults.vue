@@ -57,7 +57,7 @@ const groupTitleKey: Record<SearchKind, string> = {
       <ul>
         <li v-for="hit in group.hits" :key="`${hit.kind}:${hit.id}:${hit.instance_start ?? ''}`">
           <RouterLink
-            :to="hitTo(hit)"
+            :to="hitTo(hit, auth.user?.default_tzid ?? 'UTC')"
             :data-kind="hit.kind"
             class="hover:bg-surface-sunken flex h-10 items-center gap-3 px-4"
           >

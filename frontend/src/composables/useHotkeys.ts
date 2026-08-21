@@ -128,6 +128,8 @@ function onKeyDown(event: KeyboardEvent): void {
     return
   }
 
+  if (isOverlayLayerOpen()) return
+
   const handler = handlerFor(id)
   if (!handler) return
   event.preventDefault()

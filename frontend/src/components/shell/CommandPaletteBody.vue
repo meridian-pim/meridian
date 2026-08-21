@@ -154,7 +154,7 @@ function goNew(kind: CreateKind): void {
 }
 
 function openHit(hit: SearchHitOut): void {
-  closeAndPush(hitTo(hit))
+  closeAndPush(hitTo(hit, auth.user?.default_tzid ?? 'UTC'))
 }
 
 function openAllResults(): void {

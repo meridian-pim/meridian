@@ -38,6 +38,7 @@ describe('resolveEventDeepLink', () => {
     const result = resolveEventDeepLink({
       eventId: 42,
       anchorDate: '2026-08-19',
+      timeZone: 'UTC',
       occurrences: [target],
       isCollectionVisible: (id) => id !== 8,
     })
@@ -53,6 +54,7 @@ describe('resolveEventDeepLink', () => {
     const result = resolveEventDeepLink({
       eventId: 42,
       anchorDate: '2026-08-19',
+      timeZone: 'UTC',
       occurrences: [target],
       isCollectionVisible: () => true,
     })
@@ -65,6 +67,7 @@ describe('resolveEventDeepLink', () => {
       resolveEventDeepLink({
         eventId: 42,
         anchorDate: '2026-08-19',
+        timeZone: 'UTC',
         occurrences: [],
         isCollectionVisible: () => true,
       }),
@@ -74,6 +77,7 @@ describe('resolveEventDeepLink', () => {
       resolveEventDeepLink({
         eventId: 99,
         anchorDate: '2026-08-19',
+        timeZone: 'UTC',
         occurrences: [occ({ id: 42 })],
         isCollectionVisible: () => true,
       }),
@@ -83,6 +87,7 @@ describe('resolveEventDeepLink', () => {
       resolveEventDeepLink({
         eventId: 42,
         anchorDate: '2026-08-19',
+        timeZone: 'UTC',
         occurrences: [occ({ instance_start: '2026-08-20T09:00:00+00:00' })],
         isCollectionVisible: () => true,
       }),
@@ -112,6 +117,7 @@ describe('resolveEventDeepLink', () => {
     const result = resolveEventDeepLink({
       eventId: 42,
       anchorDate: '2026-08-19',
+      timeZone: 'UTC',
       occurrences: [tuesday, wednesday, thursday],
       isCollectionVisible: () => true,
     })
@@ -122,6 +128,55 @@ describe('resolveEventDeepLink', () => {
     expect(occurrenceEventId(result.occurrence)).toBe('42::20260819T090000Z')
     expect(occurrenceEventId(result.occurrence)).not.toBe(occurrenceEventId(tuesday))
     expect(occurrenceEventId(result.occurrence)).not.toBe(occurrenceEventId(thursday))
+  })
+
+  it('hits the next civil day in Asia/Shanghai for a UTC evening instance', () => {
+    const target = occ({
+      instance_start: '2026-08-19T16:30:00.000Z',
+      instance_end: '2026-08-19T17:30:00.000Z',
+      is_all_day: false,
+    })
+    const result = resolveEventDeepLink({
+      eventId: 42,
+      anchorDate: '2026-08-20',
+      timeZone: 'Asia/Shanghai',
+      occurrences: [target],
+      isCollectionVisible: () => true,
+    })
+    expect(result).toEqual({
+      status: 'hit',
+      occurrence: target,
+      revealCollection: false,
+    })
+  })
+
+  it('keeps an all-day DATE on that calendar day in America/Los_Angeles', () => {
+    const target = occ({
+      instance_start: '2026-08-20',
+      instance_end: '2026-08-21',
+      is_all_day: true,
+      time_type: 'date',
+    })
+    const result = resolveEventDeepLink({
+      eventId: 42,
+      anchorDate: '2026-08-20',
+      timeZone: 'America/Los_Angeles',
+      occurrences: [target],
+      isCollectionVisible: () => true,
+    })
+    expect(result.status).toBe('hit')
+    if (result.status !== 'hit') return
+    expect(result.occurrence).toBe(target)
+
+    expect(
+      resolveEventDeepLink({
+        eventId: 42,
+        anchorDate: '2026-08-19',
+        timeZone: 'America/Los_Angeles',
+        occurrences: [target],
+        isCollectionVisible: () => true,
+      }),
+    ).toEqual({ status: 'miss' })
   })
 })
 

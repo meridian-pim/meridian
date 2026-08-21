@@ -49,7 +49,7 @@ function onSelect(zone: string): void {
 <template>
   <div class="flex flex-col gap-1">
     <Label :for="triggerId">{{ t('form.timezone.label') }}</Label>
-    <Popover v-model:open="open">
+    <Popover v-model:open="open" modal>
       <PopoverTrigger as-child>
         <Button :id="triggerId" type="button" variant="outline" class="w-full justify-between font-normal">
           <span class="truncate">{{ tzid || t('form.timezone.placeholder') }}</span>
