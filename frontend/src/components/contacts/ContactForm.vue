@@ -105,6 +105,14 @@ function addSmartTag(name: string): void {
   if (!normalized || draft.value.tags.some((item) => normalizeTagName(item) === normalized)) return
   draft.value = { ...draft.value, tags: [...draft.value.tags, name] }
 }
+
+function removeSmartTag(name: string): void {
+  const normalized = normalizeTagName(name)
+  draft.value = {
+    ...draft.value,
+    tags: draft.value.tags.filter((item) => normalizeTagName(item) !== normalized),
+  }
+}
 </script>
 
 <template>
@@ -136,6 +144,7 @@ function addSmartTag(name: string): void {
         @update:model-value="draft = { ...draft, fn: String($event) }"
         @blur="draft.fn = draft.fn.trim()"
         @tag="addSmartTag"
+        @remove-tag="removeSmartTag"
       />
       <p v-if="fnError" id="contact-fn-error" class="text-danger text-xs" role="alert">
         {{ fnError }}
@@ -207,6 +216,7 @@ function addSmartTag(name: string): void {
         :aria-label="t('app.contacts.notes')"
         @update:model-value="draft = { ...draft, notes: String($event) }"
         @tag="addSmartTag"
+        @remove-tag="removeSmartTag"
       />
     </div>
 

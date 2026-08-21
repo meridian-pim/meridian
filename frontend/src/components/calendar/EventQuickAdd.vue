@@ -4,6 +4,7 @@ import { useI18n } from 'vue-i18n'
 
 import { Button } from '@/components/ui/button'
 import SmartTextInput from '@/components/form/SmartTextInput.vue'
+import { normalizeTagName } from '@/lib/tags'
 import type { EventTimePreset } from './eventTimePresets'
 
 const title = defineModel<string>({ default: '' })
@@ -24,6 +25,11 @@ const emit = defineEmits<{
 const { t } = useI18n()
 const inputRef = ref<{ focus: () => void } | null>(null)
 
+function removeTag(name: string): void {
+  const normalized = normalizeTagName(name)
+  tags.value = tags.value.filter((item) => normalizeTagName(item) !== normalized)
+}
+
 onMounted(async () => {
   await nextTick()
   inputRef.value?.focus()
@@ -40,6 +46,7 @@ onMounted(async () => {
       :placeholder="t('app.calendar.quickAdd.placeholder')"
       :aria-label="t('app.calendar.quickAdd.placeholder')"
       @tag="emit('tag', $event)"
+      @remove-tag="removeTag"
     />
     <div class="flex flex-wrap items-center gap-1" :aria-label="t('app.calendar.editor.commonTimes')">
       <Button

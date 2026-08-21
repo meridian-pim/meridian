@@ -70,6 +70,11 @@ function addSmartTag(name: string): void {
   form.value.tags = [...form.value.tags, name]
 }
 
+function removeSmartTag(name: string): void {
+  const normalized = normalizeTagName(name)
+  form.value.tags = form.value.tags.filter((item) => normalizeTagName(item) !== normalized)
+}
+
 const lastTimedClock = ref({ start: '09:00', end: '10:00' })
 
 function onAllDayChange(next: boolean): void {
@@ -120,6 +125,7 @@ defineExpose({ isReminderDirty, markReminderPristine })
         :aria-invalid="Boolean(fieldErrors.summary)"
         :aria-describedby="fieldErrors.summary ? summaryErrorId : undefined"
         @tag="addSmartTag"
+        @remove-tag="removeSmartTag"
       />
       <p v-if="fieldErrors.summary" :id="summaryErrorId" class="text-danger text-xs" role="alert">
         {{ fieldErrors.summary }}
@@ -204,6 +210,7 @@ defineExpose({ isReminderDirty, markReminderPristine })
         multiline
         :selected-tags="form.tags"
         @tag="addSmartTag"
+        @remove-tag="removeSmartTag"
       />
     </div>
     <TagInput v-model="form.tags" />

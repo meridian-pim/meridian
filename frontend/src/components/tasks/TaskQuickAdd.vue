@@ -48,6 +48,11 @@ function addTag(name: string): void {
   extractedTags.value = [...extractedTags.value, name]
 }
 
+function removeTag(name: string): void {
+  const normalized = normalizeTagName(name)
+  extractedTags.value = extractedTags.value.filter((item) => normalizeTagName(item) !== normalized)
+}
+
 function submit(): void {
   if (props.submitting || !canSubmit.value || defaultCalendarId.value == null) return
   const parsed = parseQuickAdd(title.value)
@@ -77,6 +82,7 @@ function submit(): void {
         :aria-label="t('app.tasks.quickAdd')"
         :disabled="!canSubmit || submitting"
         @tag="addTag"
+        @remove-tag="removeTag"
       />
       <p v-if="!canSubmit" class="text-content-muted text-xs">{{ t('app.tasks.quickAddNeedCalendar') }}</p>
     </div>

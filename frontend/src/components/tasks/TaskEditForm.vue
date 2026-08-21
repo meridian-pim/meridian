@@ -241,6 +241,11 @@ function addSmartTag(name: string): void {
   tags.value = [...tags.value, name]
 }
 
+function removeSmartTag(name: string): void {
+  const normalized = normalizeTagName(name)
+  tags.value = tags.value.filter((item) => normalizeTagName(item) !== normalized)
+}
+
 function onKeydown(event: KeyboardEvent): void {
   if (
     (event.metaKey || event.ctrlKey) &&
@@ -267,6 +272,7 @@ function onKeydown(event: KeyboardEvent): void {
           :aria-invalid="Boolean(titleError)"
           :aria-describedby="titleError ? 'task-title-error' : undefined"
           @tag="addSmartTag"
+          @remove-tag="removeSmartTag"
         />
         <p v-if="titleError" id="task-title-error" class="text-danger text-xs" role="alert">
           {{ titleError }}
@@ -305,6 +311,7 @@ function onKeydown(event: KeyboardEvent): void {
           :placeholder="t('app.tasks.form.descriptionPlaceholder')"
           :disabled="!canEdit"
           @tag="addSmartTag"
+          @remove-tag="removeSmartTag"
         />
       </div>
       <RecurrenceEditor v-model="rrule" />

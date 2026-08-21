@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, useAttrs, useId } from 'vue'
 import { useQuery } from '@tanstack/vue-query'
-import { CalendarDays, Hash, ListTodo, Plus, Tags, UserRound } from '@lucide/vue'
+import { CalendarDays, Hash, ListTodo, Plus, Tags, UserRound, X } from '@lucide/vue'
 import { useI18n } from 'vue-i18n'
 
 import { queryKeys } from '@/api/queryKeys'
@@ -9,6 +9,7 @@ import { fetchSearch, type SearchHitOut } from '@/api/search'
 import { fetchTags } from '@/api/tags'
 import { Badge } from '@/components/ui/badge'
 import { Input } from '@/components/ui/input'
+import { Popover, PopoverAnchor, PopoverContent } from '@/components/ui/popover'
 import { Textarea } from '@/components/ui/textarea'
 import { normalizeTagName } from '@/lib/tags'
 
@@ -51,6 +52,7 @@ const props = withDefaults(
 const model = defineModel<string>({ default: '' })
 const emit = defineEmits<{
   tag: [name: string]
+  'remove-tag': [name: string]
 }>()
 
 const attrs = useAttrs()
@@ -61,6 +63,12 @@ const selectedIndex = ref(0)
 const dismissedTriggerKey = ref('')
 const activeElement = ref<HTMLInputElement | HTMLTextAreaElement | null>(null)
 const rootRef = ref<HTMLElement | null>(null)
+
+const fieldAttrs = computed(() => {
+  const rest = { ...attrs }
+  delete rest.onBlur
+  return rest
+})
 
 const tagsQuery = useQuery({
   queryKey: queryKeys.tags.all,
@@ -237,6 +245,46 @@ function selectSuggestion(item: Suggestion): void {
   if (item.kind === 'tag') emit('tag', item.value)
 }
 
+function dismissList(): void {
+  active.value = null
+}
+
+function onPopoverOpenChange(next: boolean): void {
+  if (!next) dismissList()
+}
+
+function originalEventTarget(event: Event): EventTarget | null {
+  const detail = 'detail' in event ? event.detail : undefined
+  if (detail && typeof detail === 'object' && detail && 'originalEvent' in detail) {
+    const original = (detail as { originalEvent?: Event }).originalEvent
+    return original?.target ?? event.target
+  }
+  return event.target
+}
+
+function preventDismissInsideRoot(event: Event): void {
+  const target = originalEventTarget(event)
+  if (target instanceof Node && rootRef.value?.contains(target)) event.preventDefault()
+}
+
+function callAttrListener(listener: unknown, event: Event): void {
+  if (typeof listener === 'function') {
+    listener(event)
+    return
+  }
+  if (Array.isArray(listener)) {
+    for (const item of listener) {
+      if (typeof item === 'function') item(event)
+    }
+  }
+}
+
+function onFieldBlur(event: FocusEvent): void {
+  const next = event.relatedTarget
+  if (!(next instanceof Node && rootRef.value?.contains(next))) dismissList()
+  callAttrListener(attrs.onBlur, event)
+}
+
 function onKeydown(event: KeyboardEvent): void {
   activeElement.value = event.currentTarget instanceof HTMLInputElement || event.currentTarget instanceof HTMLTextAreaElement
     ? event.currentTarget
@@ -248,7 +296,7 @@ function onKeydown(event: KeyboardEvent): void {
   }
   if (event.key === 'Escape' && active.value) {
     event.preventDefault()
-    active.value = null
+    dismissList()
     return
   }
   if (!open.value) return
@@ -277,69 +325,90 @@ defineExpose({ focus })
 
 <template>
   <div ref="rootRef" class="relative min-w-0">
-    <Textarea
-      v-if="multiline"
-      v-bind="attrs"
-      :model-value="model"
-      role="combobox"
-      aria-autocomplete="list"
-      :aria-expanded="open"
-      :aria-controls="open ? listboxId : undefined"
-      :aria-activedescendant="open ? `${listboxId}-${selectedIndex}` : undefined"
-      @update:model-value="onUpdate"
-      @keydown="onKeydown"
-      @click="refresh($event.currentTarget)"
-      @keyup="refresh($event.currentTarget)"
-      @focus="refresh($event.currentTarget)"
-    />
-    <Input
-      v-else
-      v-bind="attrs"
-      :model-value="model"
-      role="combobox"
-      aria-autocomplete="list"
-      :aria-expanded="open"
-      :aria-controls="open ? listboxId : undefined"
-      :aria-activedescendant="open ? `${listboxId}-${selectedIndex}` : undefined"
-      @update:model-value="onUpdate"
-      @keydown="onKeydown"
-      @click="refresh($event.currentTarget)"
-      @keyup="refresh($event.currentTarget)"
-      @focus="refresh($event.currentTarget)"
-    />
-
-    <div
-      v-if="open"
-      :id="listboxId"
-      class="bg-surface border-border-subtle absolute top-full right-0 left-0 z-dropdown mt-1 max-h-64 overflow-y-auto rounded-lg border p-1 shadow-overlay"
-      role="listbox"
-    >
-      <button
-        v-for="(item, index) in suggestions"
-        :key="item.key"
-        :id="`${listboxId}-${index}`"
-        type="button"
-        class="flex w-full items-center gap-2 rounded-md px-2 py-2 text-left text-sm"
-        :class="index === selectedIndex ? 'bg-surface-sunken text-content' : 'text-content-muted'"
-        role="option"
-        :aria-selected="index === selectedIndex"
-        @mouseenter="selectedIndex = index"
-        @mousedown.prevent="selectSuggestion(item)"
+    <Popover :open="open" :modal="false" @update:open="onPopoverOpenChange">
+      <PopoverAnchor as-child>
+        <div class="min-w-0">
+          <Textarea
+            v-if="multiline"
+            v-bind="fieldAttrs"
+            :model-value="model"
+            role="combobox"
+            aria-autocomplete="list"
+            :aria-expanded="open"
+            :aria-controls="open ? listboxId : undefined"
+            :aria-activedescendant="open ? `${listboxId}-${selectedIndex}` : undefined"
+            @update:model-value="onUpdate"
+            @keydown="onKeydown"
+            @click="refresh($event.currentTarget)"
+            @keyup="refresh($event.currentTarget)"
+            @focus="refresh($event.currentTarget)"
+            @blur="onFieldBlur"
+          />
+          <Input
+            v-else
+            v-bind="fieldAttrs"
+            :model-value="model"
+            role="combobox"
+            aria-autocomplete="list"
+            :aria-expanded="open"
+            :aria-controls="open ? listboxId : undefined"
+            :aria-activedescendant="open ? `${listboxId}-${selectedIndex}` : undefined"
+            @update:model-value="onUpdate"
+            @keydown="onKeydown"
+            @click="refresh($event.currentTarget)"
+            @keyup="refresh($event.currentTarget)"
+            @focus="refresh($event.currentTarget)"
+            @blur="onFieldBlur"
+          />
+        </div>
+      </PopoverAnchor>
+      <PopoverContent
+        align="start"
+        class="bg-surface text-content border-border-subtle w-(--reka-popover-trigger-width) max-h-64 overflow-y-auto rounded-lg p-1 shadow-overlay"
+        @open-auto-focus.prevent
+        @close-auto-focus.prevent
+        @pointer-down-outside="preventDismissInsideRoot"
+        @focus-outside="preventDismissInsideRoot"
+        @interact-outside="preventDismissInsideRoot"
       >
-        <Plus v-if="item.isNew" class="size-4 shrink-0" />
-        <Hash v-else-if="item.kind === 'tag'" class="size-4 shrink-0" />
-        <CalendarDays v-else-if="item.resourceKind === 'event'" class="size-4 shrink-0" />
-        <UserRound v-else-if="item.resourceKind === 'contact'" class="size-4 shrink-0" />
-        <ListTodo v-else class="size-4 shrink-0" />
-        <span class="min-w-0 flex-1 truncate">{{ item.label }}</span>
-        <span v-if="item.description" class="text-content-muted shrink-0 text-xs">{{ item.description }}</span>
-      </button>
-      <p class="text-content-muted px-2 py-1 text-[11px]">{{ t('form.smart.keyboardHint') }}</p>
-    </div>
+        <div :id="listboxId" role="listbox">
+          <button
+            v-for="(item, index) in suggestions"
+            :key="item.key"
+            :id="`${listboxId}-${index}`"
+            type="button"
+            tabindex="-1"
+            class="flex w-full items-center gap-2 rounded-md px-2 py-2 text-left text-sm"
+            :class="index === selectedIndex ? 'bg-surface-sunken text-content' : 'text-content-muted'"
+            role="option"
+            :aria-selected="index === selectedIndex"
+            @mouseenter="selectedIndex = index"
+            @mousedown.prevent="selectSuggestion(item)"
+          >
+            <Plus v-if="item.isNew" class="size-4 shrink-0" />
+            <Hash v-else-if="item.kind === 'tag'" class="size-4 shrink-0" />
+            <CalendarDays v-else-if="item.resourceKind === 'event'" class="size-4 shrink-0" />
+            <UserRound v-else-if="item.resourceKind === 'contact'" class="size-4 shrink-0" />
+            <ListTodo v-else class="size-4 shrink-0" />
+            <span class="min-w-0 flex-1 truncate">{{ item.label }}</span>
+            <span v-if="item.description" class="text-content-muted shrink-0 text-xs">{{ item.description }}</span>
+          </button>
+          <p class="text-content-muted px-2 py-1 text-[11px]">{{ t('form.smart.keyboardHint') }}</p>
+        </div>
+      </PopoverContent>
+    </Popover>
 
     <div v-if="showSelectedTags && selectedTags.length" class="mt-1 flex flex-wrap gap-1">
       <Badge v-for="tag in selectedTags" :key="normalizeTagName(tag)" variant="secondary" class="gap-1">
         <Tags class="size-3" /> #{{ tag }}
+        <button
+          type="button"
+          class="text-content-muted hover:text-content rounded-sm"
+          :aria-label="t('form.tags.remove', { name: tag })"
+          @click="emit('remove-tag', tag)"
+        >
+          <X class="size-3" />
+        </button>
       </Badge>
     </div>
   </div>
