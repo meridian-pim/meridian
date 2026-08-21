@@ -42,7 +42,7 @@ export function isTaskOverdue(
   return due != null && due < today
 }
 
-function inTodayWindow(
+export function inTodayWindow(
   item: TaskOccurrenceOut,
   today: string,
 ): boolean {

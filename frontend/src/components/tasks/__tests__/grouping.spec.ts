@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import type { TaskOccurrenceOut } from '@/api/tasks'
-import { groupTasks, isTaskOverdue } from '@/components/tasks/grouping'
+import { groupTasks, inTodayWindow, isTaskOverdue } from '@/components/tasks/grouping'
 
 function task(overrides: Partial<TaskOccurrenceOut> = {}): TaskOccurrenceOut {
   return {
@@ -99,6 +99,30 @@ describe('task grouping / overdue', () => {
     expect(isTaskOverdue(inbox, '2026-08-19')).toBe(false)
     expect(groups.map((group) => group.kind)).toEqual(['dated', 'undated'])
     expect(groups[1]?.items.map((item) => item.id)).toEqual([9])
+  })
+
+  it('inTodayWindow 含逾期与今日，不含无日期、明日、已完成逾期', () => {
+    const overdue = task({ id: 1, due: '2026-08-01T00:00:00+00:00' })
+    const dueToday = task({ id: 2, due: '2026-08-19T00:00:00+00:00' })
+    const undated = task({
+      id: 3,
+      due: null,
+      instance_start: null,
+      instance_end: null,
+      undated: true,
+    })
+    const tomorrow = task({ id: 4, due: '2026-08-20T00:00:00+00:00' })
+    const completedOverdue = task({
+      id: 5,
+      due: '2026-08-01T00:00:00+00:00',
+      status: 'COMPLETED',
+      percent_complete: 100,
+    })
+    expect(inTodayWindow(overdue, '2026-08-19')).toBe(true)
+    expect(inTodayWindow(dueToday, '2026-08-19')).toBe(true)
+    expect(inTodayWindow(undated, '2026-08-19')).toBe(false)
+    expect(inTodayWindow(tomorrow, '2026-08-19')).toBe(false)
+    expect(inTodayWindow(completedOverdue, '2026-08-19')).toBe(false)
   })
 
   it('已完成视图里无日期待办进 undated 组', () => {

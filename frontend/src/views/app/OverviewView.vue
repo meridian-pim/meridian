@@ -11,8 +11,9 @@ import { fetchHighlights, type HighlightOccurrenceOut } from '@/api/highlights'
 import { queryKeys } from '@/api/queryKeys'
 import { fetchTasks, type TaskOccurrenceOut } from '@/api/tasks'
 import OverviewPanel from '@/components/overview/OverviewPanel.vue'
+import { selectRecentTasks } from '@/components/overview/recentTasks'
 import { addDaysYmd, dayBoundsIso, eventDayKey, todayInZone } from '@/components/overview/window'
-import { isTaskCompleted, occurrenceDueKey } from '@/components/tasks/grouping'
+import { overdueWindowStart } from '@/components/tasks/dates'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Spinner } from '@/components/ui/spinner'
@@ -54,18 +55,23 @@ const eventsQuery = useQuery({
   placeholderData: keepPreviousData,
 })
 
+const tasksWindow = computed(() => ({
+  start: overdueWindowStart(),
+  end: recentWindow.value.end,
+}))
+
 const tasksQuery = useQuery({
   queryKey: computed(() =>
     queryKeys.tasks.list({
       view: 'all',
-      start: recentWindow.value.start,
-      end: recentWindow.value.end,
+      start: tasksWindow.value.start,
+      end: tasksWindow.value.end,
       filters: {},
     }),
   ),
   queryFn: ({ signal }) =>
     fetchTasks(
-      { view: 'all', start: recentWindow.value.start, end: recentWindow.value.end, limit: 200 },
+      { view: 'all', start: tasksWindow.value.start, end: tasksWindow.value.end, limit: 200 },
       signal,
     ),
   placeholderData: keepPreviousData,
@@ -118,19 +124,8 @@ const nextEvent = computed(() => {
   return upcoming[0] ?? null
 })
 
-const allTasks = computed(() =>
-  (tasksQuery.data.value?.items ?? []).filter(
-    (item) => !isTaskCompleted(item) && (item.status ?? '').toUpperCase() !== 'CANCELLED',
-  ),
-)
 const recentTasks = computed(() =>
-  firstPopulatedDay(allTasks.value, (item) => {
-    const due = item.due ?? item.instance_start
-    if (!due || item.undated) return null
-    return item.is_all_day
-      ? occurrenceDueKey(item)
-      : eventDayKey(due, false, timeZone.value)
-  }),
+  selectRecentTasks(tasksQuery.data.value?.items ?? [], todayYmd.value, recentDayKeys.value),
 )
 const highlights = computed(() => flattenPages(highlightsQuery.data.value?.pages))
 
