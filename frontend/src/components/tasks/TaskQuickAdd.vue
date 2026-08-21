@@ -4,15 +4,15 @@ import { useI18n } from 'vue-i18n'
 
 import { isReadonlyCollection, type Collection } from '@/api/collections'
 import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
 import { Spinner } from '@/components/ui/spinner'
 import NaturalDateInput from '@/components/form/NaturalDateInput.vue'
+import SmartTextInput from '@/components/form/SmartTextInput.vue'
 import { parseQuickAdd } from '@/components/tasks/quickAdd'
+import { normalizeTagName } from '@/lib/tags'
 
 const props = defineProps<{
   calendars: Collection[]
   submitting: boolean
-  weekStart?: number
 }>()
 
 const emit = defineEmits<{
@@ -22,7 +22,8 @@ const emit = defineEmits<{
 const { t } = useI18n()
 const title = ref('')
 const due = ref<string | null>(null)
-const inputRef = ref<{ $el?: HTMLInputElement } | null>(null)
+const extractedTags = ref<string[]>([])
+const inputRef = ref<{ focus: () => void } | null>(null)
 
 const writableCalendars = computed(() =>
   props.calendars.filter(
@@ -36,18 +37,15 @@ const defaultCalendarId = computed(() => writableCalendars.value[0]?.id ?? null)
 const canSubmit = computed(() => defaultCalendarId.value != null)
 
 function focus(): void {
-  const root = inputRef.value as unknown as { $el?: HTMLElement } | HTMLElement | null
-  const el = root && '$el' in (root as object) ? (root as { $el?: HTMLElement }).$el : (root as HTMLElement | null)
-  const input = el instanceof HTMLElement ? el.querySelector('input') ?? el : null
-  if (input instanceof HTMLInputElement) input.focus()
+  inputRef.value?.focus()
 }
 
 defineExpose({ focus })
 
-function onEnter(event: KeyboardEvent): void {
-  if (event.isComposing) return
-  event.preventDefault()
-  submit()
+function addTag(name: string): void {
+  const normalized = normalizeTagName(name)
+  if (!normalized || extractedTags.value.some((item) => normalizeTagName(item) === normalized)) return
+  extractedTags.value = [...extractedTags.value, name]
 }
 
 function submit(): void {
@@ -57,30 +55,33 @@ function submit(): void {
   if (!summary) return
   emit('submit', {
     summary,
-    tags: parsed.tags,
-    due: due.value ?? parsed.due,
+    tags: [...new Map([...parsed.tags, ...extractedTags.value].map((tag) => [normalizeTagName(tag), tag])).values()],
+    due: due.value,
     calendarId: defaultCalendarId.value,
   })
   title.value = ''
   due.value = null
+  extractedTags.value = []
 }
 </script>
 
 <template>
   <form class="flex flex-col gap-3 px-4 py-3 md:flex-row md:items-end" @submit.prevent="submit">
     <div class="flex min-w-0 flex-1 flex-col gap-1">
-      <Input
+      <SmartTextInput
         ref="inputRef"
         v-model="title"
+        :selected-tags="extractedTags"
+        show-selected-tags
         :placeholder="t('app.tasks.quickAddPlaceholder')"
         :aria-label="t('app.tasks.quickAdd')"
         :disabled="!canSubmit || submitting"
-        @keydown.enter="onEnter"
+        @tag="addTag"
       />
       <p v-if="!canSubmit" class="text-content-muted text-xs">{{ t('app.tasks.quickAddNeedCalendar') }}</p>
     </div>
     <div class="md:w-56">
-      <NaturalDateInput v-model="due" :week-start="weekStart" />
+      <NaturalDateInput v-model="due" />
     </div>
     <Button type="submit" :disabled="!canSubmit || submitting || !title.trim()">
       <Spinner v-if="submitting" class="size-4" />

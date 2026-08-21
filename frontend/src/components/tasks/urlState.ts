@@ -11,6 +11,7 @@ export interface TaskUrlState {
   priorities: PriorityBand[]
   overdue: boolean
   taskId: number | null
+  recurrenceId: string | null
   focusQuickAdd: boolean
 }
 
@@ -77,6 +78,7 @@ export function parseTaskSearch(query: Record<string, unknown>): TaskUrlState {
     priorities: uniqueSortedPriorities(allQueryValues(query.priority)),
     overdue: overdueRaw === '1' || overdueRaw === 'true',
     taskId: parsePositiveInt(firstQueryValue(query.id) ?? '') ?? null,
+    recurrenceId: firstQueryValue(query.rid) || null,
     focusQuickAdd: newRaw === '1',
   }
 }
@@ -90,6 +92,7 @@ export function serializeTaskSearch(state: TaskUrlState): Record<string, string 
   if (state.priorities.length > 0) query.priority = uniqueSortedPriorities(state.priorities)
   if (state.overdue) query.overdue = '1'
   if (state.taskId != null) query.id = String(state.taskId)
+  if (state.recurrenceId) query.rid = state.recurrenceId
   return query
 }
 

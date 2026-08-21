@@ -47,6 +47,7 @@ export default {
     error: {
       conflict: '这条数据已被其它设备修改',
       generic: '操作失败',
+      network: '无法连接服务器，请检查网络后重试',
       notFound: '页面不存在',
     },
     placeholder: {
@@ -156,14 +157,21 @@ export default {
     overview: {
       title: '今日',
       events: '今日日程',
+      eventsForDay: '{day}日程',
       nextEvent: '下一项',
       tasks: '今日待办',
+      tasksForDay: '{day}待办',
+      today: '今日',
+      tomorrow: '明日',
+      dayAfterTomorrow: '后日',
       highlights: '即将到来的重要日期',
       untitled: '无标题',
       allDay: '全天',
       emptyEvents: '今天没有安排',
+      emptyRecentEvents: '暂无最近日程',
       emptyEventsAction: '新建事件',
       emptyTasks: '今天没有到期的待办',
+      emptyRecentTasks: '暂无最近待办',
       emptyTasksAction: '新建待办',
       emptyHighlights: '未来 7 天没有生日或纪念日',
       emptyHighlightsAction: '打开联系人',
@@ -218,6 +226,20 @@ export default {
   admin,
   widget,
   form: {
+    smart: {
+      newTag: '新建标签',
+      resource: {
+        event: '日程 · event.{collection}.{id}',
+        task: '待办 · task.{collection}.{id}',
+        contact: '联系人 · contact.{collection}.{id}',
+      },
+      untitled: {
+        event: '无标题日程',
+        task: '无标题待办',
+        contact: '未命名联系人',
+      },
+      keyboardHint: 'Enter 选择 · → 保留为正文',
+    },
     recurrence: {
       label: '重复',
       none: '不重复',
@@ -281,9 +303,12 @@ export default {
     },
     naturalDate: {
       label: '日期',
-      placeholder: '明天、下周一、9月7日',
-      invalid: '无法识别这个日期',
-      parsedAs: '将保存为 {date}',
+      presets: '常用日期',
+      today: '今天',
+      tomorrow: '明天',
+      dayAfterTomorrow: '后天',
+      nextWeek: '下周',
+      clear: '清除日期',
     },
   },
   history: {

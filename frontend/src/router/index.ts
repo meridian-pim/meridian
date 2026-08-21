@@ -6,6 +6,8 @@ import {
 } from 'vue-router'
 
 import { queryKeys } from '@/api/queryKeys'
+import { isNetworkError } from '@/api/client'
+import { showNetworkErrorToast } from '@/composables/useToast'
 import { queryClient } from '@/lib/query'
 import { getNeedsSetup } from '@/api/setup'
 import { adminRoutes } from '@/router/admin.routes'
@@ -68,7 +70,13 @@ function needsAdmin(to: RouteLocationNormalized): boolean {
 }
 
 router.beforeEach(async (to) => {
-  const needsSetup = await getNeedsSetup()
+  let needsSetup: boolean
+  try {
+    needsSetup = await getNeedsSetup()
+  } catch (error) {
+    if (isNetworkError(error)) showNetworkErrorToast(error.message)
+    return false
+  }
   if (needsSetup) {
     if (to.name === 'setup') return true
     return { name: 'setup' }

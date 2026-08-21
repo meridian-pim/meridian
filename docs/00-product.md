@@ -489,6 +489,21 @@ CATEGORIES = STUDY,AMC
 
 但 `#tag` 不作为真正协议存储格式。
 
+## 4. `@关联项` 快捷输入
+
+Web UI 的事件、待办和联系人文本字段可通过 `@` 调用全局搜索，同时关联日程、待办或联系人。
+日历/通讯录集合本身不是可关联资源。选中后按纯文本写入原字段：
+
+```text
+@项目评审 (event.1.42)
+@提交材料 (task.1.87)
+@张三 (contact.3.16)
+```
+
+标识格式是 `<resource_kind>.<collection_id>.<resource_id>`。名称允许重名且可以被以后修改；
+跳转与消歧只依赖括号内标识。该语法是 Web UI 增强，不增加 iCalendar/vCard 私有字段，
+因此其它 DAV 客户端仍会看到并完整保留可读纯文本。
+
 ---
 
 # 八、Full DAV 与 Compatibility DAV

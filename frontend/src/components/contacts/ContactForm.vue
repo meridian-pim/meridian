@@ -18,12 +18,13 @@ import {
   type ContactDraft,
 } from '@/components/contacts/fields'
 import CollectionPicker from '@/components/form/CollectionPicker.vue'
+import SmartTextInput from '@/components/form/SmartTextInput.vue'
 import TagInput from '@/components/form/TagInput.vue'
 import { Button } from '@/components/ui/button'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { Textarea } from '@/components/ui/textarea'
+import { normalizeTagName } from '@/lib/tags'
 import { useUiStore } from '@/stores/ui'
 
 const draft = defineModel<ContactDraft>({ required: true })
@@ -79,7 +80,10 @@ const stashOpen = computed({
 })
 
 function onFormKeydown(event: KeyboardEvent): void {
-  if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') {
+  if (
+    (event.metaKey || event.ctrlKey) &&
+    (event.key === 'Enter' || event.key.toLowerCase() === 's')
+  ) {
     event.preventDefault()
     emit('submit')
   }
@@ -92,6 +96,13 @@ function onPendingPhoto(blob: Blob | null): void {
 function onRemovePhoto(): void {
   draft.value = { ...draft.value, pendingPhoto: null, removePhoto: true }
 }
+
+function addSmartTag(name: string): void {
+  const normalized = normalizeTagName(name)
+  if (!normalized || draft.value.tags.some((item) => normalizeTagName(item) === normalized)) return
+  draft.value = { ...draft.value, tags: [...draft.value.tags, name] }
+}
+
 </script>
 
 <template>
@@ -113,14 +124,17 @@ function onRemovePhoto(): void {
 
     <div class="flex flex-col gap-1">
       <Label for="contact-fn">{{ t('app.contacts.name') }}</Label>
-      <Input
+      <SmartTextInput
         id="contact-fn"
         :model-value="draft.fn"
+        :selected-tags="draft.tags"
+        show-selected-tags
         :placeholder="t('app.contacts.namePlaceholder')"
         :aria-invalid="Boolean(fnError)"
         :aria-describedby="fnError ? 'contact-fn-error' : undefined"
         @update:model-value="draft = { ...draft, fn: String($event) }"
         @blur="draft.fn = draft.fn.trim()"
+        @tag="addSmartTag"
       />
       <p v-if="fnError" id="contact-fn-error" class="text-danger text-xs" role="alert">{{ fnError }}</p>
     </div>
@@ -247,10 +261,13 @@ function onRemovePhoto(): void {
 
         <div class="flex flex-col gap-1">
           <Label>{{ t('app.contacts.notes') }}</Label>
-          <Textarea
+          <SmartTextInput
             :model-value="draft.notes"
+            multiline
+            :selected-tags="draft.tags"
             :aria-label="t('app.contacts.notes')"
             @update:model-value="draft = { ...draft, notes: String($event) }"
+            @tag="addSmartTag"
           />
         </div>
 

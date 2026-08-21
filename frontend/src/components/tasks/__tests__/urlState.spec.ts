@@ -27,6 +27,7 @@ describe('task URL state', () => {
       tag: 'study',
       overdue: '1',
       id: '9',
+      rid: '20260820T090000Z',
       new: '1',
     })
     expect(parsed.view).toBe('upcoming')
@@ -35,6 +36,7 @@ describe('task URL state', () => {
     expect(parsed.priorities).toEqual([])
     expect(parsed.overdue).toBe(true)
     expect(parsed.taskId).toBe(9)
+    expect(parsed.recurrenceId).toBe('20260820T090000Z')
     expect(parsed.focusQuickAdd).toBe(true)
     expect(serializeTaskSearch({ ...parsed, focusQuickAdd: false })).toEqual({
       view: 'upcoming',
@@ -42,6 +44,7 @@ describe('task URL state', () => {
       tag: ['study'],
       overdue: '1',
       id: '9',
+      rid: '20260820T090000Z',
     })
   })
 

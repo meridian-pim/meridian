@@ -3,7 +3,7 @@ import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 
-import { ApiError } from '@/api/client'
+import { ApiError, isNetworkError } from '@/api/client'
 import { completeSetup, fetchSetupStatus } from '@/api/setup'
 import { TimezonePicker } from '@/components/form'
 import { ISO_WEEK_STARTS } from '@/components/settings/weekStart'
@@ -12,6 +12,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Spinner } from '@/components/ui/spinner'
+import { showNetworkErrorToast } from '@/composables/useToast'
 import { useAuthStore } from '@/stores/auth'
 
 const { t } = useI18n()
@@ -50,8 +51,9 @@ onMounted(async () => {
     tzid.value = browserTimeZone() || status.defaults.tzid
     weekStart.value = status.defaults.week_start
     if (!baseUrl.value) baseUrl.value = status.defaults.base_url
-  } catch {
-    errorMessage.value = t('common.error.generic')
+  } catch (error) {
+    errorMessage.value = messageFromError(error)
+    if (isNetworkError(error)) showNetworkErrorToast(error.message)
   } finally {
     loading.value = false
   }
@@ -87,6 +89,7 @@ async function onSubmit(): Promise<void> {
     await router.replace('/app')
   } catch (error) {
     errorMessage.value = messageFromError(error)
+    if (isNetworkError(error)) showNetworkErrorToast(error.message)
   } finally {
     submitting.value = false
   }
@@ -96,8 +99,8 @@ const formInvalid = computed(() => errorMessage.value !== null)
 </script>
 
 <template>
-  <div class="bg-surface flex min-h-dvh items-center justify-center p-8">
-    <Card class="w-full max-w-md shadow-raised">
+  <div class="bg-surface flex h-dvh overflow-y-auto p-8">
+    <Card class="m-auto w-full max-w-md shadow-raised">
       <CardHeader>
         <CardTitle class="text-xl font-semibold">{{ t('auth.setup.title') }}</CardTitle>
         <CardDescription>{{ t('auth.setup.description') }}</CardDescription>

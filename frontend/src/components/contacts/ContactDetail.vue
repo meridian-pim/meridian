@@ -8,6 +8,7 @@ import type { ContactDateIn, ContactOut } from '@/api/contacts'
 import { contactPhotoPath } from '@/api/contacts'
 import { isReadonlyCollection, type Collection } from '@/api/collections'
 import OtherInfoSection from '@/components/contacts/OtherInfoSection.vue'
+import LinkedText from '@/components/common/LinkedText.vue'
 import { decodeTypeLabel, displayCustomFieldName, editableCustomFields, typeMapsFromI18n } from '@/components/contacts/fields'
 import { contactInitials } from '@/components/contacts/grouping'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
@@ -109,7 +110,12 @@ function kindLabel(kind: ContactDateIn['kind']): string {
           <AvatarFallback>{{ contactInitials(contact.display_name ?? contact.fn) }}</AvatarFallback>
         </Avatar>
         <div class="min-w-0">
-          <h2 class="text-xl font-semibold">{{ contact.display_name || contact.fn || t('app.contacts.title') }}</h2>
+          <h2 class="text-xl font-semibold">
+            <LinkedText
+              :text="contact.display_name || contact.fn || t('app.contacts.title')"
+              resource-kind="contact"
+            />
+          </h2>
           <p v-if="contact.organization" class="text-content-muted text-sm">
             {{ contact.job_title ? `${contact.job_title} · ${contact.organization}` : contact.organization }}
           </p>
@@ -183,14 +189,18 @@ function kindLabel(kind: ContactDateIn['kind']): string {
         </template>
         <template v-if="contact.notes">
           <dt class="text-content-muted text-xs">{{ t('app.contacts.notes') }}</dt>
-          <dd class="whitespace-pre-wrap">{{ contact.notes }}</dd>
+          <dd><LinkedText :text="contact.notes" resource-kind="contact" multiline /></dd>
         </template>
       </dl>
 
       <div v-if="contact.categories.length" class="mt-4 flex flex-wrap gap-1">
-        <Badge v-for="tag in contact.categories" :key="tag" variant="secondary">
-          {{ tag.startsWith('#') ? tag : `#${tag}` }}
-        </Badge>
+        <RouterLink
+          v-for="tag in contact.categories"
+          :key="tag"
+          :to="{ name: 'app-contacts', query: { tag: tag.replace(/^#/, '') } }"
+        >
+          <Badge variant="secondary">{{ tag.startsWith('#') ? tag : `#${tag}` }}</Badge>
+        </RouterLink>
       </div>
 
       <dl v-if="customFields.length" class="mt-6 flex flex-col gap-2 text-sm" :aria-label="t('app.contacts.customFields')">

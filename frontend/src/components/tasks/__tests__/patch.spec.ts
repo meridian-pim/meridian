@@ -1,4 +1,5 @@
 import { nextTick } from 'vue'
+import { VueQueryPlugin } from '@tanstack/vue-query'
 import { mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { describe, expect, it } from 'vitest'
@@ -6,6 +7,7 @@ import { describe, expect, it } from 'vitest'
 import type { TaskOut } from '@/api/tasks'
 import TaskEditForm from '@/components/tasks/TaskEditForm.vue'
 import { buildTaskPatch, patchHasWritableFields, type TaskPatchDraft } from '@/components/tasks/patch'
+import { createQueryClient } from '@/lib/query'
 
 function draft(overrides: Partial<TaskPatchDraft> = {}): TaskPatchDraft {
   return {
@@ -33,6 +35,12 @@ function draft(overrides: Partial<TaskPatchDraft> = {}): TaskPatchDraft {
 }
 
 describe('buildTaskPatch reminder_minutes', () => {
+  it('清空截止日期时不发送后端拒绝的 null time_type', () => {
+    const body = buildTaskPatch(draft({ due: null, originalDue: '2026-08-19' }))
+    expect(body.due).toBeNull()
+    expect(body).not.toHaveProperty('time_type')
+  })
+
   it('没动过提醒控件时 PATCH 不含 reminder_minutes（改标题也不带）', () => {
     const body = buildTaskPatch(draft({ reminderDirty: false, reminderMinutes: 15, alarmComplexity: 'simple' }))
     expect(body.summary).toBe('Rename me')
@@ -105,7 +113,7 @@ describe('TaskEditForm reminder PATCH', () => {
         submitting: false,
       },
       global: {
-        plugins: [createPinia()],
+        plugins: [createPinia(), [VueQueryPlugin, { queryClient: createQueryClient() }]],
         stubs: {
           CollectionPicker: true,
           RecurrenceEditor: true,

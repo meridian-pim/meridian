@@ -1,4 +1,4 @@
-import { api } from '@/api/client'
+import { api, isNetworkError } from '@/api/client'
 import type { components } from '@/api/generated/schema'
 import type { AuthSession } from '@/api/types'
 
@@ -16,14 +16,15 @@ export function markSetupComplete(): void {
   cachedNeedsSetup = false
 }
 
-/** 探测失败不当成「需要向导」，避免把已有实例锁在 /setup。错误不缓存，以便重试。 */
+/** 业务错误不当成「需要向导」；断网向上抛给路由显示提示。所有失败都不缓存。 */
 export async function getNeedsSetup(): Promise<boolean> {
   if (cachedNeedsSetup !== undefined) return cachedNeedsSetup
   try {
     const status = await api.get<SetupStatus>('/setup', { skipUnauthorizedHandler: true })
     cachedNeedsSetup = status.needs_setup
     return cachedNeedsSetup
-  } catch {
+  } catch (error) {
+    if (isNetworkError(error)) throw error
     return false
   }
 }

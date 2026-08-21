@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { useDebounceFn, useMediaQuery } from '@vueuse/core'
+import { useDebounceFn, useElementSize } from '@vueuse/core'
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/vue-query'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
@@ -24,11 +24,17 @@ import EmptyState from '@/components/common/EmptyState.vue'
 import ErrorState from '@/components/common/ErrorState.vue'
 import ListSkeleton from '@/components/common/ListSkeleton.vue'
 import RefreshingFrame from '@/components/common/RefreshingFrame.vue'
+import ResponsiveDetailPanel from '@/components/common/ResponsiveDetailPanel.vue'
 import HistoryDrawer from '@/components/history/HistoryDrawer.vue'
 import ContentToolbar from '@/components/shell/ContentToolbar.vue'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import {
+  DrawerDescription,
+  DrawerHeader,
+  DrawerTitle,
+} from '@/components/ui/drawer'
 import {
   Select,
   SelectContent,
@@ -45,7 +51,9 @@ const route = useRoute()
 const router = useRouter()
 const toasts = useToast()
 const queryClient = useQueryClient()
-const isSplit = useMediaQuery('(min-width: 1280px)')
+const layoutRef = ref<HTMLElement | null>(null)
+const { width: layoutWidth } = useElementSize(layoutRef)
+const useSplitDetail = computed(() => layoutWidth.value >= 1200)
 
 const searchDraft = ref(typeof route.query.q === 'string' ? route.query.q : '')
 const editorOpen = ref(false)
@@ -79,7 +87,8 @@ const tagFilter = computed(() => {
 
 const listParams = computed(() => ({
   addressbooks: addressbookFilter.value != null ? [addressbookFilter.value] : undefined,
-  q: searchParam.value || tagFilter.value || undefined,
+  q: searchParam.value,
+  tags_any: tagFilter.value ? [tagFilter.value] : undefined,
 }))
 
 const addressbooksQuery = useQuery({
@@ -143,9 +152,6 @@ const selectedCollection = computed(() => {
   if (collectionId == null) return undefined
   return collections.value.find((item) => item.id === collectionId)
 })
-
-const showList = computed(() => isSplit.value || selectedId.value == null)
-const showDetail = computed(() => isSplit.value || selectedId.value != null)
 
 const addressbookLabel = computed(() => {
   if (addressbookFilter.value == null) return t('app.contacts.addressbookAll')
@@ -212,6 +218,10 @@ function clearSelection(): void {
   void router.replace({ name: 'app-contacts', params: {}, query: route.query })
 }
 
+function onDetailOpenChange(open: boolean): void {
+  if (!open) clearSelection()
+}
+
 function onAddressbook(value: unknown): void {
   if (typeof value !== 'string') return
   replaceQuery({ addressbook: value === 'all' ? undefined : value })
@@ -260,7 +270,7 @@ useHotkeys({
 </script>
 
 <template>
-  <div class="flex h-full min-h-0 flex-col">
+  <div ref="layoutRef" class="flex h-full min-h-0 flex-col">
     <ContentToolbar>
       <Input
         class="h-8 max-w-xs"
@@ -304,8 +314,7 @@ useHotkeys({
 
     <div class="flex min-h-0 flex-1">
       <section
-        v-show="showList"
-        class="border-border-subtle flex min-h-0 w-full min-w-0 flex-col xl:w-80 xl:shrink-0 xl:border-r"
+        class="flex min-h-0 w-full min-w-0 flex-1 flex-col"
         :aria-label="t('app.contacts.listLabel')"
       >
         <ListSkeleton v-if="listPending" :rows="8" />
@@ -353,33 +362,34 @@ useHotkeys({
         </RefreshingFrame>
       </section>
 
-      <section v-show="showDetail" class="min-h-0 min-w-0 flex-1">
-        <EmptyState
-          v-if="selectedId == null"
-          :description="t('app.contacts.selectPrompt')"
-          :action-label="t('app.contacts.create')"
-          kbd="c"
-          :icon="UserPlus"
-          @action="openCreate"
-        />
-        <ListSkeleton v-else-if="detailPending" :rows="8" />
+      <ResponsiveDetailPanel
+        :open="selectedId != null"
+        :split="useSplitDetail"
+        :aria-label="t('app.contacts.detailsTitle')"
+        @update:open="onDetailOpenChange"
+      >
+        <DrawerHeader class="sr-only">
+          <DrawerTitle>{{ t('app.contacts.detailsTitle') }}</DrawerTitle>
+          <DrawerDescription>{{ t('app.contacts.detailsTitle') }}</DrawerDescription>
+        </DrawerHeader>
+        <ListSkeleton v-if="detailPending" :rows="8" />
         <ErrorState
           v-else-if="detailError"
           :message="detailErr instanceof Error ? detailErr.message : t('common.error.generic')"
           @retry="detailQuery.refetch()"
         />
-        <RefreshingFrame v-else-if="detail" :refreshing="detailRefreshing">
+        <RefreshingFrame v-else-if="detail" class="min-h-0 flex-1" :refreshing="detailRefreshing">
           <ContactDetail
             :contact="detail"
             :collection="selectedCollection"
-            :show-back="!isSplit"
+            show-back
             @edit="openEdit"
             @delete="onDelete"
             @history="historyOpen = true"
             @back="clearSelection"
           />
         </RefreshingFrame>
-      </section>
+      </ResponsiveDetailPanel>
     </div>
 
     <ContactEditor

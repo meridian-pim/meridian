@@ -3,6 +3,15 @@ import type { ExternalToast } from 'vue-sonner'
 
 /** 瞬时错误 Toast 停留 5 秒（docs/11-ui-design.md 7.7）。 */
 const DEFAULT_DURATION_MS = 5000
+const NETWORK_ERROR_TOAST_ID = 'api-network-error'
+
+export function showNetworkErrorToast(message: string) {
+  return toast.error(message, {
+    id: NETWORK_ERROR_TOAST_ID,
+    duration: DEFAULT_DURATION_MS,
+    closeButton: true,
+  })
+}
 
 export function useToast() {
   return {

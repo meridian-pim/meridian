@@ -77,7 +77,7 @@ const emit = defineEmits<{
 }>()
 
 const controller = useCalendarController()
-const fcRef = ref<{ getApi: () => { unselect: () => void } } | null>(null)
+const fcRef = ref<{ getApi: () => { unselect: () => void; updateSize: () => void } } | null>(null)
 const isDark = ref(document.documentElement.classList.contains('dark'))
 const isNarrow = useMediaQuery('(max-width: 767px)')
 let lastView: CalendarViewName | undefined
@@ -266,6 +266,10 @@ function unselect(): void {
   fcRef.value?.getApi().unselect()
 }
 
+function updateSize(): void {
+  fcRef.value?.getApi().updateSize()
+}
+
 watch(
   () => props.view,
   (view) => {
@@ -357,6 +361,7 @@ defineExpose({
   goPrev,
   goNext,
   unselect,
+  updateSize,
 })
 </script>
 

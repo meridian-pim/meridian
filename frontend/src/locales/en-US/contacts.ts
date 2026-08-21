@@ -2,6 +2,7 @@
 
 export default {
   title: 'Contacts',
+  detailsTitle: 'Contact details',
   quickAdd: 'Add a contact',
   otherInfo: {
     title: 'Other information (read-only)',

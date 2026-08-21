@@ -3,45 +3,82 @@ import { nextTick, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
+import SmartTextInput from '@/components/form/SmartTextInput.vue'
+import type { EventTimePreset } from './eventTimePresets'
 
 const title = defineModel<string>({ default: '' })
+const tags = defineModel<string[]>('tags', { default: () => [] })
 
 defineProps<{
   submitting?: boolean
+  activeTimePreset?: EventTimePreset | null
 }>()
 
 const emit = defineEmits<{
   save: []
   more: []
+  timePreset: [value: EventTimePreset]
+  tag: [name: string]
 }>()
 
 const { t } = useI18n()
-const inputRef = ref<{ $el?: HTMLInputElement } | HTMLInputElement | null>(null)
+const inputRef = ref<{ focus: () => void } | null>(null)
 
 onMounted(async () => {
   await nextTick()
-  const el = inputRef.value
-  const node = el && '$el' in el ? el.$el : el
-  if (node instanceof HTMLInputElement) node.focus()
+  inputRef.value?.focus()
 })
-
-function onEnter(event: KeyboardEvent): void {
-  if (event.isComposing) return
-  event.preventDefault()
-  emit('save')
-}
 </script>
 
 <template>
   <form class="flex flex-col gap-3" @submit.prevent="emit('save')">
-    <Input
+    <SmartTextInput
       ref="inputRef"
       v-model="title"
+      :selected-tags="tags"
+      show-selected-tags
       :placeholder="t('app.calendar.quickAdd.placeholder')"
       :aria-label="t('app.calendar.quickAdd.placeholder')"
-      @keydown.enter="onEnter"
+      @tag="emit('tag', $event)"
     />
+    <div class="flex flex-wrap items-center gap-1" :aria-label="t('app.calendar.editor.commonTimes')">
+      <Button
+        type="button"
+        :variant="activeTimePreset === 'todayMorning' ? 'secondary' : 'ghost'"
+        size="xs"
+        :aria-pressed="activeTimePreset === 'todayMorning'"
+        @click="emit('timePreset', 'todayMorning')"
+      >
+        {{ t('app.calendar.editor.todayMorning') }}
+      </Button>
+      <Button
+        type="button"
+        :variant="activeTimePreset === 'todayAfternoon' ? 'secondary' : 'ghost'"
+        size="xs"
+        :aria-pressed="activeTimePreset === 'todayAfternoon'"
+        @click="emit('timePreset', 'todayAfternoon')"
+      >
+        {{ t('app.calendar.editor.todayAfternoon') }}
+      </Button>
+      <Button
+        type="button"
+        :variant="activeTimePreset === 'tomorrowMorning' ? 'secondary' : 'ghost'"
+        size="xs"
+        :aria-pressed="activeTimePreset === 'tomorrowMorning'"
+        @click="emit('timePreset', 'tomorrowMorning')"
+      >
+        {{ t('app.calendar.editor.tomorrowMorning') }}
+      </Button>
+      <Button
+        type="button"
+        :variant="activeTimePreset === 'tomorrowAfternoon' ? 'secondary' : 'ghost'"
+        size="xs"
+        :aria-pressed="activeTimePreset === 'tomorrowAfternoon'"
+        @click="emit('timePreset', 'tomorrowAfternoon')"
+      >
+        {{ t('app.calendar.editor.tomorrowAfternoon') }}
+      </Button>
+    </div>
     <div class="flex justify-end gap-2">
       <Button type="button" variant="ghost" size="sm" @click="emit('more')">
         {{ t('app.calendar.quickAdd.more') }}

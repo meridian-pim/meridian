@@ -53,7 +53,7 @@ export function buildTaskPatch(draft: TaskPatchDraft): TaskPatchIn {
   }
   if (dueChanged(draft)) {
     body.due = draft.due
-    body.time_type = draft.due ? 'date' : null
+    if (draft.due) body.time_type = 'date'
   }
   if (draft.priority !== draft.originalPriority) body.priority = draft.priority
   if (!sameTags(draft.tags, draft.originalTags)) body.categories = draft.tags

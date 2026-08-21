@@ -17,7 +17,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   edit: []
   delete: []
-  open: []
+  details: []
   copy: []
   'view-source': []
 }>()
@@ -59,15 +59,15 @@ const when = computed(() =>
       {{ t('app.calendar.preview.calendar') }}: {{ collection.name }}
     </p>
     <div class="flex flex-wrap gap-2">
+      <Button type="button" size="sm" variant="outline" @click="emit('details')">
+        {{ t('app.calendar.preview.details') }}
+      </Button>
       <template v-if="!readOnly">
         <Button type="button" size="sm" @click="emit('edit')">
           {{ t('app.calendar.preview.edit') }}
         </Button>
         <Button type="button" size="sm" variant="destructive" @click="emit('delete')">
           {{ t('app.calendar.preview.delete') }}
-        </Button>
-        <Button type="button" size="sm" variant="outline" @click="emit('open')">
-          {{ t('app.calendar.preview.open') }}
         </Button>
       </template>
       <template v-else>

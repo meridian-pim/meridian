@@ -7,6 +7,7 @@ import {
   CollectionPicker,
   RecurrenceEditor,
   ReminderSelector,
+  SmartTextInput,
   TagInput,
   TimezonePicker,
 } from '@/components/form'
@@ -22,10 +23,11 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { Switch } from '@/components/ui/switch'
-import { Textarea } from '@/components/ui/textarea'
 import type { AlarmComplexity } from '@/lib/reminder'
+import { normalizeTagName } from '@/lib/tags'
 
 import type { EventEditorDraft } from './eventForm'
+import { eventTimePresetValue, type EventTimePreset } from './eventTimePresets'
 
 const moreOpen = defineModel<boolean>('moreOpen', { default: false })
 const form = defineModel<EventEditorDraft>('form', { required: true })
@@ -62,6 +64,19 @@ function markReminderPristine(): void {
   reminderRef.value?.markPristine()
 }
 
+function addSmartTag(name: string): void {
+  const normalized = normalizeTagName(name)
+  if (!normalized || form.value.tags.some((item) => normalizeTagName(item) === normalized)) return
+  form.value.tags = [...form.value.tags, name]
+}
+
+function applyTimePreset(preset: EventTimePreset): void {
+  const value = eventTimePresetValue(preset, new Date(), form.value.tzid)
+  form.value.allDay = false
+  form.value.start = value.start
+  form.value.end = value.end
+}
+
 defineExpose({ isReminderDirty, markReminderPristine })
 </script>
 
@@ -77,12 +92,14 @@ defineExpose({ isReminderDirty, markReminderPristine })
     </Collapsible>
     <div class="flex flex-col gap-1">
       <Label :for="summaryId">{{ t('app.calendar.quickAdd.placeholder') }}</Label>
-      <Input
+      <SmartTextInput
         :id="summaryId"
-        :model-value="form.summary"
+        v-model="form.summary"
+        :selected-tags="form.tags"
+        show-selected-tags
         :aria-invalid="Boolean(fieldErrors.summary)"
         :aria-describedby="fieldErrors.summary ? summaryErrorId : undefined"
-        @update:model-value="form.summary = String($event)"
+        @tag="addSmartTag"
       />
       <p v-if="fieldErrors.summary" :id="summaryErrorId" class="text-danger text-xs" role="alert">
         {{ fieldErrors.summary }}
@@ -122,6 +139,21 @@ defineExpose({ isReminderDirty, markReminderPristine })
         </p>
       </div>
     </div>
+    <div v-if="!form.allDay" class="flex flex-wrap items-center gap-1">
+      <span class="text-content-muted mr-1 text-xs">{{ t('app.calendar.editor.commonTimes') }}</span>
+      <Button type="button" variant="ghost" size="xs" @click="applyTimePreset('todayMorning')">
+        {{ t('app.calendar.editor.todayMorning') }}
+      </Button>
+      <Button type="button" variant="ghost" size="xs" @click="applyTimePreset('todayAfternoon')">
+        {{ t('app.calendar.editor.todayAfternoon') }}
+      </Button>
+      <Button type="button" variant="ghost" size="xs" @click="applyTimePreset('tomorrowMorning')">
+        {{ t('app.calendar.editor.tomorrowMorning') }}
+      </Button>
+      <Button type="button" variant="ghost" size="xs" @click="applyTimePreset('tomorrowAfternoon')">
+        {{ t('app.calendar.editor.tomorrowAfternoon') }}
+      </Button>
+    </div>
     <TimezonePicker v-if="!form.allDay" v-model="form.tzid" />
     <CollectionPicker
       v-model="form.calendarId"
@@ -156,10 +188,12 @@ defineExpose({ isReminderDirty, markReminderPristine })
         <TagInput v-model="form.tags" />
         <div class="flex flex-col gap-1">
           <Label :for="descriptionId">{{ t('app.calendar.editor.description') }}</Label>
-          <Textarea
+          <SmartTextInput
             :id="descriptionId"
-            :model-value="form.description"
-            @update:model-value="form.description = String($event)"
+            v-model="form.description"
+            multiline
+            :selected-tags="form.tags"
+            @tag="addSmartTag"
           />
         </div>
         <div class="flex flex-col gap-1">

@@ -9,25 +9,17 @@ import { queryKeys } from '@/api/queryKeys'
 import { fetchTask, patchTask, deleteTask, restoreTaskFromTrash, type TaskOccurrenceOut } from '@/api/tasks'
 import ErrorState from '@/components/common/ErrorState.vue'
 import ListSkeleton from '@/components/common/ListSkeleton.vue'
+import ResponsiveDetailPanel from '@/components/common/ResponsiveDetailPanel.vue'
 import HistoryDrawer from '@/components/history/HistoryDrawer.vue'
 import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog'
-import {
-  Drawer,
-  DrawerContent,
   DrawerDescription,
   DrawerHeader,
   DrawerTitle,
 } from '@/components/ui/drawer'
-import { ScrollArea } from '@/components/ui/scroll-area'
 import { confirm } from '@/composables/useConfirm'
 import { useToast } from '@/composables/useToast'
 import TaskEditForm from '@/components/tasks/TaskEditForm.vue'
+import TaskDetailSummary from '@/components/tasks/TaskDetailSummary.vue'
 import { buildTaskPatch, patchHasWritableFields, type TaskPatchDraft } from '@/components/tasks/patch'
 import { askRecurrenceScope } from '@/components/tasks/useRecurrenceScope'
 
@@ -37,8 +29,7 @@ const props = defineProps<{
   taskId: number | null
   occurrence: TaskOccurrenceOut | null
   writable: boolean
-  presentation: 'side' | 'dialog' | 'drawer'
-  weekStart?: number
+  split: boolean
 }>()
 
 const emit = defineEmits<{
@@ -72,6 +63,12 @@ const taskWritable = computed(() => {
   const collection = calendarsQuery.data.value?.items.find((item) => item.id === current.collection_id)
   if (!collection) return props.writable
   return !isReadonlyCollection(collection)
+})
+
+const taskCollection = computed(() => {
+  const current = taskQuery.data.value
+  if (!current) return null
+  return calendarsQuery.data.value?.items.find((item) => item.id === current.collection_id) ?? null
 })
 
 const errorMessage = computed(() => {
@@ -125,7 +122,12 @@ const saveMutation = useMutation({
       return
     }
     toasts.success(t('app.tasks.toast.saved'))
-    await queryClient.invalidateQueries({ queryKey: queryKeys.tasks.all })
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: queryKeys.tasks.all }),
+      props.taskId == null
+        ? Promise.resolve()
+        : queryClient.invalidateQueries({ queryKey: queryKeys.tasks.detail(props.taskId) }),
+    ])
     close()
   },
   onError: (error, draft) => {
@@ -180,6 +182,7 @@ const deleteMutation = useMutation({
       toasts.success(t('app.tasks.toast.deleted'))
     }
     await queryClient.invalidateQueries({ queryKey: queryKeys.tasks.all })
+    queryClient.removeQueries({ queryKey: queryKeys.tasks.detail(id) })
     close()
   },
   onError: (error) => {
@@ -206,102 +209,50 @@ const title = computed(() =>
 )
 
 const saving = computed(() => saveMutation.isPending.value || deleteMutation.isPending.value)
+function onSave(draft: Omit<TaskPatchDraft, 'scope'>): void {
+  if (saving.value || !taskWritable.value) return
+  saveMutation.mutate(draft)
+}
 </script>
 
 <template>
-  <aside
-    v-if="presentation === 'side' && open"
-    class="border-border-subtle bg-surface flex w-96 shrink-0 flex-col border-l"
+  <ResponsiveDetailPanel
+    :open="open"
+    :split="split"
+    :aria-label="title"
+    @update:open="onOpenChange"
   >
-    <div class="flex h-(--toolbar-height) items-center justify-between px-4">
-      <h2 class="text-base font-medium">{{ title }}</h2>
-      <button type="button" class="text-content-muted text-sm" @click="() => void maybeClose()">
+    <DrawerHeader class="flex-row items-center">
+      <DrawerTitle>{{ title }}</DrawerTitle>
+      <DrawerDescription class="sr-only">{{ title }}</DrawerDescription>
+      <button type="button" class="text-content-muted ml-auto text-sm" @click="() => void maybeClose()">
         {{ t('common.action.close') }}
       </button>
+    </DrawerHeader>
+    <div class="min-h-0 flex-1 overflow-y-auto px-4 pb-4">
+      <ListSkeleton v-if="taskPending" :rows="6" />
+      <ErrorState
+        v-else-if="errorMessage"
+        :message="errorMessage"
+        @retry="taskQuery.refetch()"
+      />
+      <template v-else-if="task">
+        <TaskDetailSummary :task="task" :occurrence="occurrence" :collection-name="taskCollection?.name" />
+        <TaskEditForm
+          :key="`${task.id}-${formEpoch}`"
+          ref="formRef"
+          :task="task"
+          :occurrence="occurrence"
+          :writable="taskWritable"
+          :submitting="saving"
+          :your-changes="yourChanges"
+          @save="onSave"
+          @delete="deleteMutation.mutate"
+          @history="historyOpen = true"
+        />
+      </template>
     </div>
-    <ScrollArea class="min-h-0 flex-1 px-4 pb-4">
-      <ListSkeleton v-if="taskPending" :rows="6" />
-      <ErrorState
-        v-else-if="errorMessage"
-        :message="errorMessage"
-        @retry="taskQuery.refetch()"
-      />
-      <TaskEditForm
-        v-else-if="task"
-        :key="`${task.id}-${formEpoch}`"
-        ref="formRef"
-        :task="task"
-        :occurrence="occurrence"
-        :writable="taskWritable"
-        :submitting="saving"
-        :week-start="weekStart"
-        :your-changes="yourChanges"
-        @save="saveMutation.mutate"
-        @delete="deleteMutation.mutate"
-        @history="historyOpen = true"
-      />
-    </ScrollArea>
-  </aside>
-
-  <Dialog v-else-if="presentation === 'dialog'" :open="open" @update:open="onOpenChange">
-    <DialogContent class="z-overlay max-h-[90dvh] overflow-y-auto sm:max-w-xl">
-      <DialogHeader>
-        <DialogTitle>{{ title }}</DialogTitle>
-        <DialogDescription class="sr-only">{{ title }}</DialogDescription>
-      </DialogHeader>
-      <ListSkeleton v-if="taskPending" :rows="6" />
-      <ErrorState
-        v-else-if="errorMessage"
-        :message="errorMessage"
-        @retry="taskQuery.refetch()"
-      />
-      <TaskEditForm
-        v-else-if="task"
-        :key="`${task.id}-${formEpoch}`"
-        ref="formRef"
-        :task="task"
-        :occurrence="occurrence"
-        :writable="taskWritable"
-        :submitting="saving"
-        :week-start="weekStart"
-        :your-changes="yourChanges"
-        @save="saveMutation.mutate"
-        @delete="deleteMutation.mutate"
-        @history="historyOpen = true"
-      />
-    </DialogContent>
-  </Dialog>
-
-  <Drawer v-else-if="presentation === 'drawer'" :open="open" @update:open="onOpenChange">
-    <DrawerContent class="z-overlay flex max-h-[90dvh] flex-col">
-      <DrawerHeader>
-        <DrawerTitle>{{ title }}</DrawerTitle>
-        <DrawerDescription class="sr-only">{{ title }}</DrawerDescription>
-      </DrawerHeader>
-      <div class="overflow-y-auto px-4 pb-4">
-      <ListSkeleton v-if="taskPending" :rows="6" />
-      <ErrorState
-        v-else-if="errorMessage"
-        :message="errorMessage"
-        @retry="taskQuery.refetch()"
-      />
-      <TaskEditForm
-        v-else-if="task"
-        :key="`${task.id}-${formEpoch}`"
-        ref="formRef"
-        :task="task"
-        :occurrence="occurrence"
-        :writable="taskWritable"
-        :submitting="saving"
-        :week-start="weekStart"
-        :your-changes="yourChanges"
-        @save="saveMutation.mutate"
-        @delete="deleteMutation.mutate"
-        @history="historyOpen = true"
-      />
-      </div>
-    </DrawerContent>
-  </Drawer>
+  </ResponsiveDetailPanel>
 
   <HistoryDrawer
     v-if="taskId != null"

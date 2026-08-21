@@ -42,6 +42,7 @@ const enUS: typeof zhCN = {
     error: {
       conflict: 'This record was changed on another device',
       generic: 'Something went wrong',
+      network: 'Unable to reach the server. Check your connection and try again.',
       notFound: 'Page not found',
     },
     placeholder: {
@@ -151,14 +152,21 @@ const enUS: typeof zhCN = {
     overview: {
       title: 'Today',
       events: 'Today’s events',
+      eventsForDay: '{day} events',
       nextEvent: 'Up next',
       tasks: 'Due today',
+      tasksForDay: '{day} tasks',
+      today: "Today's",
+      tomorrow: "Tomorrow's",
+      dayAfterTomorrow: 'Day-after-tomorrow',
       highlights: 'Upcoming dates',
       untitled: 'Untitled',
       allDay: 'All day',
       emptyEvents: 'Nothing scheduled today',
+      emptyRecentEvents: 'No events in the next three days',
       emptyEventsAction: 'New event',
       emptyTasks: 'No tasks due today',
+      emptyRecentTasks: 'No tasks due in the next three days',
       emptyTasksAction: 'New task',
       emptyHighlights: 'No birthdays or anniversaries in the next 7 days',
       emptyHighlightsAction: 'Open contacts',
@@ -214,6 +222,20 @@ const enUS: typeof zhCN = {
   admin,
   widget,
   form: {
+    smart: {
+      newTag: 'Create tag',
+      resource: {
+        event: 'Event · event.{collection}.{id}',
+        task: 'Task · task.{collection}.{id}',
+        contact: 'Contact · contact.{collection}.{id}',
+      },
+      untitled: {
+        event: 'Untitled event',
+        task: 'Untitled task',
+        contact: 'Unnamed contact',
+      },
+      keyboardHint: 'Enter to select · → to keep as text',
+    },
     recurrence: {
       label: 'Repeat',
       none: 'Does not repeat',
@@ -277,9 +299,12 @@ const enUS: typeof zhCN = {
     },
     naturalDate: {
       label: 'Date',
-      placeholder: 'tomorrow, next Monday, Sep 7',
-      invalid: 'Could not parse this date',
-      parsedAs: 'Will save as {date}',
+      presets: 'Common dates',
+      today: 'Today',
+      tomorrow: 'Tomorrow',
+      dayAfterTomorrow: 'In 2 days',
+      nextWeek: 'Next week',
+      clear: 'Clear date',
     },
   },
   history: {

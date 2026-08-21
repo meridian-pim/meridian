@@ -28,11 +28,15 @@ export default {
   preview: {
     edit: '编辑',
     delete: '删除',
-    open: '在日历中打开',
+    details: '查看详情',
     copy: '复制到我的日历',
     viewSource: '在原日历查看',
     location: '地点',
     calendar: '日历',
+  },
+  details: {
+    title: '事件详情',
+    time: '时间',
   },
   editor: {
     createTitle: '新建事件',
@@ -40,6 +44,11 @@ export default {
     allDay: '全天',
     start: '开始',
     end: '结束',
+    commonTimes: '常用时段',
+    todayMorning: '今天 09:00',
+    todayAfternoon: '今天 14:00',
+    tomorrowMorning: '明天 09:00',
+    tomorrowAfternoon: '明天 14:00',
     more: '更多选项',
     status: '状态',
     statusConfirmed: '已确认',

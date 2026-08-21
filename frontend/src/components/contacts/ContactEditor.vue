@@ -212,7 +212,12 @@ async function save(): Promise<void> {
         <Button type="button" variant="outline" :disabled="submitting" @click="onOpenChange(false)">
           {{ t('common.action.cancel') }}
         </Button>
-        <Button type="button" :disabled="submitting" @click="save">
+        <Button
+          type="button"
+          :disabled="submitting"
+          aria-keyshortcuts="Control+S Meta+S"
+          @click="save"
+        >
           <Spinner v-if="submitting" />
           {{ t('common.action.save') }}
         </Button>
@@ -239,7 +244,12 @@ async function save(): Promise<void> {
         <Button type="button" variant="outline" :disabled="submitting" @click="onOpenChange(false)">
           {{ t('common.action.cancel') }}
         </Button>
-        <Button type="button" :disabled="submitting" @click="save">
+        <Button
+          type="button"
+          :disabled="submitting"
+          aria-keyshortcuts="Control+S Meta+S"
+          @click="save"
+        >
           <Spinner v-if="submitting" />
           {{ t('common.action.save') }}
         </Button>

@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, onMounted, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, nextTick, onMounted, ref, watch } from 'vue'
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/vue-query'
-import { useMediaQuery } from '@vueuse/core'
+import { useElementSize, useMediaQuery } from '@vueuse/core'
 import { CalendarDays } from '@lucide/vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
@@ -12,6 +12,7 @@ import {
   copyEvent,
   createEvent,
   deleteEvent,
+  fetchEvent,
   fetchEventOccurrences,
   patchEvent,
   restoreDeletedEvent,
@@ -20,8 +21,10 @@ import {
 import { queryKeys } from '@/api/queryKeys'
 import CalendarToolbar from '@/components/calendar/CalendarToolbar.vue'
 import EventEditor from '@/components/calendar/EventEditor.vue'
+import EventDetails from '@/components/calendar/EventDetails.vue'
 import type { EditorSavePayload } from '@/components/calendar/EventEditor.vue'
 import type { EventEditorDraft } from '@/components/calendar/eventForm'
+import { eventTimePresetValue, type EventTimePreset } from '@/components/calendar/eventTimePresets'
 import EventPreview from '@/components/calendar/EventPreview.vue'
 import EventQuickAdd from '@/components/calendar/EventQuickAdd.vue'
 import RecurrenceScopeDialog from '@/components/calendar/RecurrenceScopeDialog.vue'
@@ -33,6 +36,7 @@ import {
 } from '@/components/calendar/date'
 import { rangeCoversAnchorDate, resolveEventDeepLink } from '@/components/calendar/deepLink'
 import { fcRangeToTimeFields } from '@/components/calendar/eventPatch'
+import { isoToDateInput } from '@/components/calendar/eventTime'
 import {
   occurrenceEventId,
   occurrenceToCalendarEvent,
@@ -52,6 +56,7 @@ import EmptyState from '@/components/common/EmptyState.vue'
 import ErrorState from '@/components/common/ErrorState.vue'
 import ListSkeleton from '@/components/common/ListSkeleton.vue'
 import RefreshingFrame from '@/components/common/RefreshingFrame.vue'
+import ResponsiveDetailPanel from '@/components/common/ResponsiveDetailPanel.vue'
 import HistoryDrawer from '@/components/history/HistoryDrawer.vue'
 import ContentToolbar from '@/components/shell/ContentToolbar.vue'
 import { Button } from '@/components/ui/button'
@@ -76,6 +81,7 @@ import { useHotkeys } from '@/composables/useHotkeys'
 import { useToast } from '@/composables/useToast'
 import { useAuthStore } from '@/stores/auth'
 import { useCalendarFilterStore } from '@/stores/calendarFilter'
+import { normalizeTagName } from '@/lib/tags'
 
 const CalendarEngine = defineAsyncComponent(() => loadCalendarEngine())
 
@@ -87,6 +93,9 @@ const filter = useCalendarFilterStore()
 const toasts = useToast()
 const queryClient = useQueryClient()
 const isMobile = useMediaQuery('(max-width: 767px)')
+const layoutRef = ref<HTMLElement | null>(null)
+const { width: layoutWidth } = useElementSize(layoutRef)
+const useSplitDetail = computed(() => layoutWidth.value >= 1200)
 
 const timeZone = computed(() => auth.user?.default_tzid ?? 'UTC')
 const weekStart = computed(() => auth.user?.week_start ?? 1)
@@ -105,13 +114,18 @@ const engineRef = ref<{
   goPrev: () => void
   goNext: () => void
   unselect: () => void
+  updateSize: () => void
 } | null>(null)
 
 const quickOpen = ref(false)
 const quickTitle = ref('')
+const quickTags = ref<string[]>([])
+const quickTimePreset = ref<EventTimePreset | null>(null)
 const quickRange = ref<CalendarSelectRange | null>(null)
 const previewOpen = ref(false)
 const previewOcc = ref<EventOccurrenceOut | null>(null)
+const detailOpen = ref(false)
+const detailOcc = ref<EventOccurrenceOut | null>(null)
 const anchor = ref({ x: 0, y: 0 })
 const editorOpen = ref(false)
 const editorMode = ref<'create' | 'edit'>('create')
@@ -122,6 +136,10 @@ const historyOpen = ref(false)
 const copyOpen = ref(false)
 const copyTarget = ref<number | null>(null)
 const lastEventEl = ref<HTMLElement | null>(null)
+
+watch([detailOpen, useSplitDetail], () => {
+  void nextTick(() => engineRef.value?.updateSize())
+})
 
 const calendarsQuery = useQuery({
   queryKey: queryKeys.collections.calendar,
@@ -238,6 +256,10 @@ function tryApplyEventDeepLink(): void {
     toasts.info(t('app.calendar.deepLink.revealed'))
   }
   highlightedOccurrenceId.value = occurrenceEventId(result.occurrence)
+  previewOcc.value = result.occurrence
+  detailOcc.value = result.occurrence
+  previewOpen.value = false
+  detailOpen.value = true
 }
 
 watch(
@@ -247,11 +269,40 @@ watch(
     if (next.view !== view.value) view.value = next.view
     if (next.date !== date.value) date.value = next.date
     if (next.eventId != null) {
+      if (query.date == null) {
+        void resolveEventReference(next.eventId)
+        return
+      }
       pendingEventId.value = next.eventId
       highlightedOccurrenceId.value = null
     }
     if (query.new === '1' || query.new === 'true') openCreate()
   },
+)
+
+async function resolveEventReference(id: number): Promise<void> {
+  pendingEventId.value = null
+  try {
+    const event = await fetchEvent(id)
+    if (!event.dtstart) throw new Error('missing event start')
+    const eventDate = isoToDateInput(event.dtstart, timeZone.value)
+    date.value = eventDate
+    pendingEventId.value = id
+    replaceQuery(view.value, eventDate, id)
+  } catch {
+    toasts.info(t('app.calendar.deepLink.missing'))
+  }
+}
+
+watch(
+  () => [route.query.calendar, collections.value] as const,
+  ([raw, currentCollections]) => {
+    const value = Array.isArray(raw) ? raw[0] : raw
+    const id = typeof value === 'string' ? Number(value) : NaN
+    if (!Number.isInteger(id) || !currentCollections.some((item) => item.id === id)) return
+    for (const item of currentCollections) filter.setVisible(item.id, item.id === id)
+  },
+  { immediate: true },
 )
 
 watch([view, date], ([nextView, nextDate]) => {
@@ -273,7 +324,11 @@ watch(
 )
 
 onMounted(() => {
-  replaceQuery(view.value, date.value, pendingEventId.value)
+  if (pendingEventId.value != null && route.query.date == null) {
+    void resolveEventReference(pendingEventId.value)
+  } else {
+    replaceQuery(view.value, date.value, pendingEventId.value)
+  }
   if (route.query.new === '1' || route.query.new === 'true') openCreate()
 })
 
@@ -332,6 +387,8 @@ function onSelect(rangeInfo: CalendarSelectRange): void {
   setAnchor(rangeInfo.jsEvent)
   quickRange.value = rangeInfo
   quickTitle.value = ''
+  quickTags.value = []
+  quickTimePreset.value = null
   previewOpen.value = false
   quickOpen.value = true
 }
@@ -339,6 +396,14 @@ function onSelect(rangeInfo: CalendarSelectRange): void {
 function closeQuick(): void {
   quickOpen.value = false
   engineRef.value?.unselect()
+}
+
+function onQuickOpenChange(open: boolean): void {
+  if (open) {
+    quickOpen.value = true
+    return
+  }
+  closeQuick()
 }
 
 function occurrenceByEventId(eventId: string): EventOccurrenceOut | undefined {
@@ -366,8 +431,23 @@ function onEventClick(click: CalendarEventClick): void {
   clearEventHighlight()
   setAnchor(click.jsEvent)
   previewOcc.value = occ
+  detailOpen.value = false
   quickOpen.value = false
   previewOpen.value = true
+}
+
+function openDetails(): void {
+  if (!previewOcc.value) return
+  detailOcc.value = previewOcc.value
+  previewOpen.value = false
+  detailOpen.value = true
+}
+
+function editFromDetails(): void {
+  if (!detailOcc.value) return
+  previewOcc.value = detailOcc.value
+  detailOpen.value = false
+  openEdit()
 }
 
 function openCreate(defaults?: Partial<EventEditorDraft>): void {
@@ -413,6 +493,7 @@ function openFromQuickMore(): void {
   closeQuick()
   openCreate({
     summary: title,
+    tags: [...quickTags.value],
     allDay: selected?.allDay ?? false,
     start: selected
       ? selected.allDay
@@ -427,6 +508,20 @@ function openFromQuickMore(): void {
     tzid: timeZone.value,
     calendarId: writableCalendars.value[0]?.id ?? null,
   })
+}
+
+function addQuickTag(name: string): void {
+  const normalized = normalizeTagName(name)
+  if (!normalized || quickTags.value.some((item) => normalizeTagName(item) === normalized)) return
+  quickTags.value = [...quickTags.value, name]
+}
+
+function applyQuickTimePreset(preset: EventTimePreset): void {
+  const selected = quickRange.value
+  if (!selected) return
+  const value = eventTimePresetValue(preset, new Date(), timeZone.value)
+  quickTimePreset.value = preset
+  quickRange.value = { ...selected, allDay: false, start: value.start, end: value.end }
 }
 
 const createMutation = useMutation({
@@ -468,6 +563,7 @@ async function saveQuick(): Promise<void> {
     dtend: times.dtend,
     time_type: times.time_type ?? (selected.allDay ? 'date' : 'zoned'),
     tzid: times.tzid,
+    categories: quickTags.value,
   })
 }
 
@@ -496,7 +592,12 @@ async function onEditorSave(payload: EditorSavePayload): Promise<void> {
     if (payload.resourceId === null || !payload.etag) return
     await patchEvent(payload.resourceId, payload.body as Parameters<typeof patchEvent>[1], payload.etag)
     toasts.success(t('app.calendar.saved'))
-    await queryClient.invalidateQueries({ queryKey: queryKeys.events.all })
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: queryKeys.events.all }),
+      queryClient.invalidateQueries({
+        queryKey: queryKeys.events.detail(payload.resourceId),
+      }),
+    ])
     editorOpen.value = false
   } catch (error) {
     if (isApiError(error) && error.isConflict) {
@@ -594,9 +695,7 @@ function openInDay(): void {
 function viewSource(): void {
   const occ = previewOcc.value
   if (!occ) return
-  filter.hiddenIds = collections.value
-    .map((item) => item.id)
-    .filter((id) => id !== occ.collection_id)
+  filter.setVisible(occ.collection_id, true)
   openInDay()
 }
 
@@ -644,7 +743,7 @@ const showEmpty = computed(
 </script>
 
 <template>
-  <div class="flex h-full min-h-0 flex-col">
+  <div ref="layoutRef" class="flex h-full min-h-0 flex-col">
     <ContentToolbar class="px-2">
       <CalendarToolbar
         v-if="engineRef"
@@ -656,44 +755,72 @@ const showEmpty = computed(
         @next="onNext"
       />
     </ContentToolbar>
-    <RefreshingFrame class="min-h-0 flex-1" :refreshing="eventsRefreshing">
-      <CalendarEngine
-        ref="engineRef"
-        v-model:view="view"
-        v-model:date="date"
-        :events="calendarEvents"
-        :time-zone="timeZone"
-        :week-start="weekStart"
-        :editable="writableCalendars.length > 0"
-        :selectable="writableCalendars.length > 0"
-        :locale="fcLocale"
-        @dates-set="onDatesSet"
-        @select="onSelect"
-        @event-click="onEventClick"
-        @event-drop="applyTimeChange"
-        @event-resize="applyTimeChange"
-      />
-    </RefreshingFrame>
+    <div class="flex min-h-0 flex-1">
+      <div class="relative min-h-0 min-w-0 flex-1">
+        <RefreshingFrame class="h-full min-h-0" :refreshing="eventsRefreshing">
+          <CalendarEngine
+            ref="engineRef"
+            v-model:view="view"
+            v-model:date="date"
+            :events="calendarEvents"
+            :time-zone="timeZone"
+            :week-start="weekStart"
+            :editable="writableCalendars.length > 0"
+            :selectable="writableCalendars.length > 0"
+            :locale="fcLocale"
+            @dates-set="onDatesSet"
+            @select="onSelect"
+            @event-click="onEventClick"
+            @event-drop="applyTimeChange"
+            @event-resize="applyTimeChange"
+          />
+        </RefreshingFrame>
 
-    <div v-if="eventsPending && !eventsHasData" class="sr-only">
-      <ListSkeleton :rows="8" />
+        <div v-if="eventsPending && !eventsHasData" class="sr-only">
+          <ListSkeleton :rows="8" />
+        </div>
+        <ErrorState
+          v-if="eventsError"
+          class="absolute inset-0"
+          :message="eventsErrorMessage"
+          @retry="eventsQuery.refetch()"
+        />
+        <EmptyState
+          v-if="showEmpty"
+          :icon="CalendarDays"
+          :description="emptyDescription"
+          :action-label="t('app.calendar.empty.action')"
+          kbd="c"
+          @action="openCreate()"
+        />
+      </div>
+
+      <ResponsiveDetailPanel
+        v-if="detailOcc"
+        :open="detailOpen"
+        :split="useSplitDetail"
+        :aria-label="t('app.calendar.details.title')"
+        @update:open="detailOpen = $event"
+      >
+        <DrawerHeader class="flex-row items-center">
+          <DrawerTitle>{{ t('app.calendar.details.title') }}</DrawerTitle>
+          <DrawerDescription class="sr-only">{{ t('app.calendar.details.title') }}</DrawerDescription>
+          <Button type="button" variant="ghost" size="sm" class="ml-auto" @click="detailOpen = false">
+            {{ t('common.action.close') }}
+          </Button>
+        </DrawerHeader>
+        <div class="min-h-0 flex-1 overflow-y-auto px-4 pb-4">
+          <EventDetails
+            :occurrence="detailOcc"
+            :collection="collectionOf(detailOcc)"
+            :time-zone="timeZone"
+            @edit="editFromDetails"
+          />
+        </div>
+      </ResponsiveDetailPanel>
     </div>
-    <ErrorState
-      v-if="eventsError"
-      class="absolute inset-0"
-      :message="eventsErrorMessage"
-      @retry="eventsQuery.refetch()"
-    />
-    <EmptyState
-      v-if="showEmpty"
-      :icon="CalendarDays"
-      :description="emptyDescription"
-      :action-label="t('app.calendar.empty.action')"
-      kbd="c"
-      @action="openCreate()"
-    />
 
-    <Popover :open="quickOpen && !isMobile" @update:open="quickOpen = $event">
+    <Popover :open="quickOpen && !isMobile" @update:open="onQuickOpenChange">
       <PopoverAnchor as-child>
         <div
           class="pointer-events-none fixed size-0"
@@ -703,14 +830,18 @@ const showEmpty = computed(
       <PopoverContent class="w-80" align="start">
         <EventQuickAdd
           v-model="quickTitle"
+          v-model:tags="quickTags"
           :submitting="creating"
+          :active-time-preset="quickTimePreset"
           @save="saveQuick"
           @more="openFromQuickMore"
+          @tag="addQuickTag"
+          @time-preset="applyQuickTimePreset"
         />
       </PopoverContent>
     </Popover>
 
-    <Drawer :open="quickOpen && isMobile" @update:open="quickOpen = $event">
+    <Drawer :open="quickOpen && isMobile" @update:open="onQuickOpenChange">
       <DrawerContent class="z-overlay">
         <DrawerHeader>
           <DrawerTitle>{{ t('app.calendar.editor.createTitle') }}</DrawerTitle>
@@ -719,9 +850,13 @@ const showEmpty = computed(
         <div class="px-4 pb-4">
           <EventQuickAdd
             v-model="quickTitle"
+            v-model:tags="quickTags"
             :submitting="creating"
+            :active-time-preset="quickTimePreset"
             @save="saveQuick"
             @more="openFromQuickMore"
+            @tag="addQuickTag"
+            @time-preset="applyQuickTimePreset"
           />
         </div>
       </DrawerContent>
@@ -741,7 +876,7 @@ const showEmpty = computed(
           :time-zone="timeZone"
           @edit="openEdit"
           @delete="onDelete"
-          @open="openInDay"
+          @details="openDetails"
           @copy="openCopy"
           @view-source="viewSource"
         />
@@ -761,7 +896,7 @@ const showEmpty = computed(
             :time-zone="timeZone"
             @edit="openEdit"
             @delete="onDelete"
-            @open="openInDay"
+            @details="openDetails"
             @copy="openCopy"
             @view-source="viewSource"
           />

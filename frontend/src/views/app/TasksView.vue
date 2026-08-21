@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
 import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/vue-query'
-import { useMediaQuery } from '@vueuse/core'
+import { useElementSize } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 
@@ -36,26 +36,20 @@ import {
 import { useHotkeys } from '@/composables/useHotkeys'
 import { useOptimisticMutation } from '@/composables/useOptimisticMutation'
 import { useToast } from '@/composables/useToast'
-import { useAuthStore } from '@/stores/auth'
 import { useUiStore } from '@/stores/ui'
 
 const { t } = useI18n()
 const route = useRoute()
 const router = useRouter()
-const auth = useAuthStore()
 const ui = useUiStore()
 const toasts = useToast()
 const queryClient = useQueryClient()
 const quickAddRef = ref<{ focus: () => void } | null>(null)
 const selectedOccurrence = ref<TaskOccurrenceOut | null>(null)
+const layoutRef = ref<HTMLElement | null>(null)
+const { width: layoutWidth } = useElementSize(layoutRef)
 
-const isMobile = useMediaQuery('(max-width: 767px)')
-const isXl = useMediaQuery('(min-width: 1280px)')
-const presentation = computed(() => {
-  if (isMobile.value) return 'drawer' as const
-  if (isXl.value) return 'side' as const
-  return 'dialog' as const
-})
+const useSplitDetail = computed(() => layoutWidth.value >= 1200)
 
 const urlState = computed(() => parseTaskSearch(route.query))
 
@@ -69,7 +63,7 @@ const panelOpen = computed({
   set: (open: boolean) => {
     if (!open) {
       selectedOccurrence.value = null
-      replaceState({ taskId: null })
+      replaceState({ taskId: null, recurrenceId: null })
     }
   },
 })
@@ -180,7 +174,7 @@ async function onToggle(item: TaskOccurrenceOut, completed: boolean): Promise<vo
 
 function onOpen(item: TaskOccurrenceOut): void {
   selectedOccurrence.value = item
-  replaceState({ taskId: item.id })
+  replaceState({ taskId: item.id, recurrenceId: item.recurrence_id })
 }
 
 function focusQuickAdd(): void {
@@ -241,21 +235,26 @@ const listLoadingMore = computed(() => listQuery.isFetchingNextPage.value)
 const creating = computed(() => createMutation.isPending.value)
 
 watch(
-  () => urlState.value.taskId,
-  (id) => {
+  () => [urlState.value.taskId, urlState.value.recurrenceId, items.value] as const,
+  ([id, recurrenceId, currentItems]) => {
     if (id == null) {
       selectedOccurrence.value = null
       return
     }
-    if (selectedOccurrence.value?.id === id) return
-    const match = items.value.find((item) => item.id === id)
+    if (
+      selectedOccurrence.value?.id === id &&
+      (selectedOccurrence.value.recurrence_id ?? null) === recurrenceId
+    ) return
+    const match = currentItems.find(
+      (item) => item.id === id && (item.recurrence_id ?? null) === recurrenceId,
+    )
     if (match) selectedOccurrence.value = match
   },
 )
 </script>
 
 <template>
-  <div class="flex h-full min-h-0 min-w-0 flex-1 flex-col">
+  <div ref="layoutRef" class="flex h-full min-h-0 min-w-0 flex-1 flex-col">
     <ContentToolbar>
       <TaskFilters
         :view="urlState.view"
@@ -276,7 +275,6 @@ watch(
           ref="quickAddRef"
           :calendars="calendars"
           :submitting="creating"
-          :week-start="auth.user?.week_start"
           @submit="onQuickAdd"
         />
         <TaskList
@@ -302,8 +300,7 @@ watch(
         :task-id="urlState.taskId"
         :occurrence="selectedOccurrence"
         :writable="selectedWritable"
-        :presentation="presentation"
-        :week-start="auth.user?.week_start"
+        :split="useSplitDetail"
       />
     </div>
     <RecurrenceScopeDialog />

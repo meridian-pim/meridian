@@ -4,7 +4,7 @@ import { useI18n } from 'vue-i18n'
 import { Button } from '@/components/ui/button'
 
 defineProps<{
-  /** 后端 `error.message`，已经是中文。 */
+  /** API 层已归一化、按当前界面语言生成的错误信息。 */
   message: string
 }>()
 

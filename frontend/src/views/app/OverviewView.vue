@@ -11,13 +11,15 @@ import { fetchHighlights, type HighlightOccurrenceOut } from '@/api/highlights'
 import { queryKeys } from '@/api/queryKeys'
 import { fetchTasks, type TaskOccurrenceOut } from '@/api/tasks'
 import OverviewPanel from '@/components/overview/OverviewPanel.vue'
-import { dayBoundsIso, eventDayKey, todayInZone } from '@/components/overview/window'
+import { addDaysYmd, dayBoundsIso, eventDayKey, todayInZone } from '@/components/overview/window'
+import { isTaskCompleted, occurrenceDueKey } from '@/components/tasks/grouping'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Spinner } from '@/components/ui/spinner'
 import { useAuthStore } from '@/stores/auth'
 
 const HIGHLIGHT_DAYS = 7
+const RECENT_DAYS = 3
 
 const { t, locale } = useI18n()
 const auth = useAuthStore()
@@ -27,6 +29,10 @@ const timeZone = computed(() => auth.user?.default_tzid || 'UTC')
 const todayYmd = computed(() => todayInZone(timeZone.value))
 const highlightWindow = computed(() => dayBoundsIso(todayYmd.value, timeZone.value, HIGHLIGHT_DAYS))
 const weekWindow = computed(() => dayBoundsIso(todayYmd.value, timeZone.value, HIGHLIGHT_DAYS))
+const recentWindow = computed(() => dayBoundsIso(todayYmd.value, timeZone.value, RECENT_DAYS))
+const recentDayKeys = computed(() =>
+  Array.from({ length: RECENT_DAYS }, (_, offset) => addDaysYmd(todayYmd.value, offset)),
+)
 
 const calendarsQuery = useQuery({
   queryKey: queryKeys.collections.calendar,
@@ -49,8 +55,19 @@ const eventsQuery = useQuery({
 })
 
 const tasksQuery = useQuery({
-  queryKey: queryKeys.tasks.list({ view: 'today', filters: {} }),
-  queryFn: ({ signal }) => fetchTasks({ view: 'today' }, signal),
+  queryKey: computed(() =>
+    queryKeys.tasks.list({
+      view: 'all',
+      start: recentWindow.value.start,
+      end: recentWindow.value.end,
+      filters: {},
+    }),
+  ),
+  queryFn: ({ signal }) =>
+    fetchTasks(
+      { view: 'all', start: recentWindow.value.start, end: recentWindow.value.end, limit: 200 },
+      signal,
+    ),
   placeholderData: keepPreviousData,
 })
 
@@ -68,11 +85,19 @@ const highlightsQuery = useInfiniteQuery({
 })
 
 const allEvents = computed(() => eventsQuery.data.value ?? [])
-const todayEvents = computed(() =>
-  allEvents.value.filter((item) => {
-    if (generatedIds.value.has(item.collection_id)) return false
-    return eventDayKey(item.instance_start, item.is_all_day, timeZone.value) === todayYmd.value
-  }),
+function firstPopulatedDay<T>(items: T[], dayKey: (item: T) => string | null) {
+  for (const [offset, date] of recentDayKeys.value.entries()) {
+    const matches = items.filter((item) => dayKey(item) === date)
+    if (matches.length > 0) return { offset, date, items: matches }
+  }
+  return { offset: 0, date: todayYmd.value, items: [] as T[] }
+}
+
+const recentEvents = computed(() =>
+  firstPopulatedDay(
+    allEvents.value.filter((item) => !generatedIds.value.has(item.collection_id)),
+    (item) => eventDayKey(item.instance_start, item.is_all_day, timeZone.value),
+  ),
 )
 
 const eventTitleByKey = computed(() => {
@@ -87,14 +112,40 @@ const eventTitleByKey = computed(() => {
 
 const nextEvent = computed(() => {
   const now = Date.now()
-  const upcoming = todayEvents.value
+  const upcoming = recentEvents.value.items
     .filter((item) => !item.is_all_day && new Date(item.instance_start).getTime() >= now)
     .sort((a, b) => new Date(a.instance_start).getTime() - new Date(b.instance_start).getTime())
   return upcoming[0] ?? null
 })
 
-const tasks = computed(() => tasksQuery.data.value?.items ?? [])
+const allTasks = computed(() =>
+  (tasksQuery.data.value?.items ?? []).filter(
+    (item) => !isTaskCompleted(item) && (item.status ?? '').toUpperCase() !== 'CANCELLED',
+  ),
+)
+const recentTasks = computed(() =>
+  firstPopulatedDay(allTasks.value, (item) => {
+    const due = item.due ?? item.instance_start
+    if (!due || item.undated) return null
+    return item.is_all_day
+      ? occurrenceDueKey(item)
+      : eventDayKey(due, false, timeZone.value)
+  }),
+)
 const highlights = computed(() => flattenPages(highlightsQuery.data.value?.pages))
+
+function relativeDayLabel(offset: number): string {
+  if (offset === 1) return t('app.overview.tomorrow')
+  if (offset === 2) return t('app.overview.dayAfterTomorrow')
+  return t('app.overview.today')
+}
+
+const eventsTitle = computed(() =>
+  t('app.overview.eventsForDay', { day: relativeDayLabel(recentEvents.value.offset) }),
+)
+const tasksTitle = computed(() =>
+  t('app.overview.tasksForDay', { day: relativeDayLabel(recentTasks.value.offset) }),
+)
 
 function queryError(error: unknown, isError: boolean): string | null {
   if (!isError) return null
@@ -149,16 +200,25 @@ function highlightTitle(item: HighlightOccurrenceOut): string {
 
 function openEvent(item: EventOccurrenceOut): void {
   const date = eventDayKey(item.instance_start, item.is_all_day, timeZone.value)
-  void router.push({ name: 'app-calendar', query: { view: 'day', date } })
+  void router.push({ name: 'app-calendar', query: { view: 'day', date, id: String(item.id) } })
 }
 
 function openTask(item: TaskOccurrenceOut): void {
-  void router.push({ name: 'app-tasks', query: { id: String(item.id) } })
+  void router.push({
+    name: 'app-tasks',
+    query: {
+      id: String(item.id),
+      ...(item.recurrence_id ? { rid: item.recurrence_id } : {}),
+    },
+  })
 }
 
 function openHighlight(item: HighlightOccurrenceOut): void {
   const date = eventDayKey(item.instance_start, true, timeZone.value)
-  void router.push({ name: 'app-calendar', query: { view: 'day', date } })
+  void router.push({
+    name: 'app-calendar',
+    query: { view: 'day', date, id: String(item.resource_id) },
+  })
 }
 </script>
 
@@ -168,18 +228,18 @@ function openHighlight(item: HighlightOccurrenceOut): void {
       <h1 class="text-content px-0 text-xl font-semibold">{{ t('app.overview.title') }}</h1>
 
       <OverviewPanel
-        :title="t('app.overview.events')"
+        :title="eventsTitle"
         :pending="eventsPending"
         :refreshing="eventsRefreshing"
         :error-message="eventsError"
-        :empty="todayEvents.length === 0"
-        :empty-description="t('app.overview.emptyEvents')"
+        :empty="recentEvents.items.length === 0"
+        :empty-description="t('app.overview.emptyRecentEvents')"
         :empty-action-label="t('app.overview.emptyEventsAction')"
         :empty-to="{ name: 'app-calendar', query: { new: '1' } }"
         @retry="eventsQuery.refetch()"
       >
         <li
-          v-for="item in todayEvents"
+          v-for="item in recentEvents.items"
           :key="`${item.id}:${item.recurrence_id ?? ''}`"
           class="border-border-subtle flex h-10 items-center gap-3 border-b px-4 last:border-b-0"
         >
@@ -198,18 +258,18 @@ function openHighlight(item: HighlightOccurrenceOut): void {
       </OverviewPanel>
 
       <OverviewPanel
-        :title="t('app.overview.tasks')"
+        :title="tasksTitle"
         :pending="tasksPending"
         :refreshing="tasksRefreshing"
         :error-message="tasksError"
-        :empty="tasks.length === 0"
-        :empty-description="t('app.overview.emptyTasks')"
+        :empty="recentTasks.items.length === 0"
+        :empty-description="t('app.overview.emptyRecentTasks')"
         :empty-action-label="t('app.overview.emptyTasksAction')"
         :empty-to="{ name: 'app-tasks', query: { new: '1' } }"
         @retry="tasksQuery.refetch()"
       >
         <li
-          v-for="item in tasks"
+          v-for="item in recentTasks.items"
           :key="`${item.id}:${item.recurrence_id ?? ''}`"
           class="border-border-subtle flex h-10 items-center gap-3 border-b px-4 last:border-b-0"
         >

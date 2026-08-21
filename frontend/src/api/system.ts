@@ -3,6 +3,8 @@
  * 因此直接用 fetch 而不走 client.ts 的 BASE 前缀。
  */
 
+import { normalizeFetchError } from '@/api/client'
+
 export interface VersionInfo {
   name: string
   version: string
@@ -10,7 +12,12 @@ export interface VersionInfo {
 }
 
 export async function fetchVersion(): Promise<VersionInfo> {
-  const response = await fetch('/version', { headers: { Accept: 'application/json' } })
+  let response: Response
+  try {
+    response = await fetch('/version', { headers: { Accept: 'application/json' } })
+  } catch (error) {
+    throw normalizeFetchError(error)
+  }
   if (!response.ok) throw new Error(`无法获取版本信息（HTTP ${response.status}）`)
   return (await response.json()) as VersionInfo
 }

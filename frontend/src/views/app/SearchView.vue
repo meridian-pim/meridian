@@ -59,7 +59,7 @@ const searchKey = computed(() =>
 
 const searchQuery = useInfiniteQuery({
   queryKey: searchKey,
-  enabled: computed(() => urlState.value.q.length > 0),
+  enabled: computed(() => urlState.value.q.length > 0 || urlState.value.tags.length > 0),
   queryFn: ({ pageParam, signal }) =>
     fetchSearch(
       {
@@ -83,6 +83,10 @@ const events = computed(() => mergeHits((page) => page.events))
 const tasks = computed(() => mergeHits((page) => page.tasks))
 const contacts = computed(() => mergeHits((page) => page.contacts))
 const hasHits = computed(() => events.value.length + tasks.value.length + contacts.value.length > 0)
+const hasSearchCriteria = computed(() => urlState.value.q.length > 0 || urlState.value.tags.length > 0)
+const searchDescription = computed(() =>
+  urlState.value.q || urlState.value.tags.map((tag) => `#${tag}`).join(' '),
+)
 
 const errorMessage = computed(() => {
   if (!searchQuery.isError.value) return null
@@ -90,7 +94,12 @@ const errorMessage = computed(() => {
   return isApiError(err) ? err.message : t('common.error.generic')
 })
 
-const pending = computed(() => urlState.value.q.length > 0 && searchQuery.isPending.value && !hasHits.value)
+const pending = computed(
+  () =>
+    (urlState.value.q.length > 0 || urlState.value.tags.length > 0) &&
+    searchQuery.isPending.value &&
+    !hasHits.value,
+)
 const refreshing = computed(() => searchQuery.isFetching.value && hasHits.value)
 const hasMore = computed(() => Boolean(searchQuery.hasNextPage.value))
 const loadingMore = computed(() => searchQuery.isFetchingNextPage.value)
@@ -121,7 +130,7 @@ const appendMessage = usePoliteAppend(hitCount, loadingMore)
 
     <div class="min-h-0 flex-1 overflow-y-auto">
       <EmptyState
-        v-if="urlState.q.length === 0"
+        v-if="!hasSearchCriteria"
         :description="t('app.search.emptyIdle')"
         :action-label="t('app.search.emptyIdleAction')"
         :action-to="{ name: 'app-calendar' }"
@@ -137,10 +146,10 @@ const appendMessage = usePoliteAppend(hitCount, loadingMore)
         <EmptyState
           v-if="!hasHits"
           :description="t('app.search.noResults')"
-          :search-query="t('common.empty.searchQuery', { query: urlState.q })"
+          :search-query="t('common.empty.searchQuery', { query: searchDescription })"
           :search-syntax="t('common.empty.searchSyntax')"
           :action-label="t('common.action.clear')"
-          @action="replaceState({ q: '' }); draft = ''"
+          @action="replaceState({ q: '', tags: [] }); draft = ''"
         />
         <div v-else>
           <p class="sr-only" aria-live="polite">{{ appendMessage }}</p>

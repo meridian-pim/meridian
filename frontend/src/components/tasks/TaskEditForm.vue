@@ -9,12 +9,11 @@ import NaturalDateInput from '@/components/form/NaturalDateInput.vue'
 import RecurrenceEditor from '@/components/form/RecurrenceEditor.vue'
 import ReminderSelector from '@/components/form/ReminderSelector.vue'
 import TagInput from '@/components/form/TagInput.vue'
+import SmartTextInput from '@/components/form/SmartTextInput.vue'
 import { Button } from '@/components/ui/button'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
-import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Spinner } from '@/components/ui/spinner'
-import { Textarea } from '@/components/ui/textarea'
 import {
   Select,
   SelectContent,
@@ -27,6 +26,7 @@ import { priorityBand, priorityToIcal, type PriorityBand } from '@/components/ta
 import type { TaskPatchDraft } from '@/components/tasks/patch'
 import { focusFirstInvalid } from '@/lib/focusInvalid'
 import { useUiStore } from '@/stores/ui'
+import { normalizeTagName } from '@/lib/tags'
 import type { AcceptableValue } from 'reka-ui'
 
 const props = defineProps<{
@@ -34,7 +34,6 @@ const props = defineProps<{
   occurrence: TaskOccurrenceOut | null
   writable: boolean
   submitting: boolean
-  weekStart?: number
   yourChanges?: { summary: string; due: string | null; description: string } | null
 }>()
 
@@ -177,8 +176,17 @@ function onPriority(value: AcceptableValue): void {
   }
 }
 
+function addSmartTag(name: string): void {
+  const normalized = normalizeTagName(name)
+  if (!normalized || tags.value.some((item) => normalizeTagName(item) === normalized)) return
+  tags.value = [...tags.value, name]
+}
+
 function onKeydown(event: KeyboardEvent): void {
-  if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') {
+  if (
+    (event.metaKey || event.ctrlKey) &&
+    (event.key === 'Enter' || event.key.toLowerCase() === 's')
+  ) {
     event.preventDefault()
     onSave()
   }
@@ -191,17 +199,20 @@ function onKeydown(event: KeyboardEvent): void {
     <div class="flex flex-col gap-4" :class="!writable && 'pointer-events-none opacity-60'">
     <div class="flex flex-col gap-1">
       <Label for="task-title">{{ t('app.tasks.form.title') }}</Label>
-      <Input
+      <SmartTextInput
         id="task-title"
         v-model="summary"
+        :selected-tags="tags"
+        show-selected-tags
         :placeholder="t('app.tasks.form.titlePlaceholder')"
         :disabled="!writable"
         :aria-invalid="Boolean(titleError)"
         :aria-describedby="titleError ? 'task-title-error' : undefined"
+        @tag="addSmartTag"
       />
       <p v-if="titleError" id="task-title-error" class="text-danger text-xs" role="alert">{{ titleError }}</p>
     </div>
-    <NaturalDateInput v-model="due" :week-start="weekStart" />
+    <NaturalDateInput v-model="due" />
     <Collapsible v-model:open="moreOpen">
       <CollapsibleTrigger as-child>
         <Button type="button" variant="ghost" size="sm" class="gap-2 px-0">
@@ -234,11 +245,14 @@ function onKeydown(event: KeyboardEvent): void {
         </div>
         <div class="flex flex-col gap-1">
           <Label for="task-notes">{{ t('app.tasks.form.description') }}</Label>
-          <Textarea
+          <SmartTextInput
             id="task-notes"
             v-model="description"
+            multiline
+            :selected-tags="tags"
             :placeholder="t('app.tasks.form.descriptionPlaceholder')"
             :disabled="!writable"
+            @tag="addSmartTag"
           />
         </div>
       </CollapsibleContent>
@@ -258,7 +272,12 @@ function onKeydown(event: KeyboardEvent): void {
       </CollapsibleContent>
     </Collapsible>
     <div class="flex flex-wrap items-center gap-2">
-      <Button v-if="writable" type="submit" :disabled="submitting">
+      <Button
+        v-if="writable"
+        type="submit"
+        :disabled="submitting"
+        aria-keyshortcuts="Control+S Meta+S"
+      >
         <Spinner v-if="submitting" class="size-4" />
         {{ t('app.tasks.form.save') }}
       </Button>

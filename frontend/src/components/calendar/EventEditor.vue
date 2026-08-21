@@ -347,7 +347,10 @@ async function submit(): Promise<void> {
 }
 
 function onKeydown(event: KeyboardEvent): void {
-  if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
+  if (
+    (event.metaKey || event.ctrlKey) &&
+    (event.key === 'Enter' || event.key.toLowerCase() === 's')
+  ) {
     event.preventDefault()
     void submit()
   }
@@ -399,7 +402,9 @@ const eventErrorMessage = computed(() =>
         <Button type="button" variant="outline" @click="requestClose">
           {{ t('common.action.cancel') }}
         </Button>
-        <Button type="button" @click="submit">{{ t('common.action.save') }}</Button>
+        <Button type="button" aria-keyshortcuts="Control+S Meta+S" @click="submit">
+          {{ t('common.action.save') }}
+        </Button>
       </DrawerFooter>
     </DrawerContent>
   </Drawer>
@@ -416,7 +421,7 @@ const eventErrorMessage = computed(() =>
         :message="eventErrorMessage"
         @retry="eventQuery.refetch()"
       />
-      <div v-else class="max-h-[70dvh] overflow-auto" @keydown="onKeydown">
+      <div v-else class="max-h-[70dvh] overflow-auto">
         <EventEditorFields
           ref="fieldsRef"
           v-model:form="form"
@@ -434,7 +439,9 @@ const eventErrorMessage = computed(() =>
         <Button type="button" variant="outline" @click="requestClose">
           {{ t('common.action.cancel') }}
         </Button>
-        <Button type="button" @click="submit">{{ t('common.action.save') }}</Button>
+        <Button type="button" aria-keyshortcuts="Control+S Meta+S" @click="submit">
+          {{ t('common.action.save') }}
+        </Button>
       </DialogFooter>
     </DialogContent>
   </Dialog>

@@ -2,6 +2,7 @@
 
 export default {
   title: '联系人',
+  detailsTitle: '联系人详情',
   quickAdd: '添加联系人',
   /** 见 11-ui-design 第 10.5 节：来自其它客户端、我们只保留不解析的属性。 */
   otherInfo: {

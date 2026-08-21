@@ -28,11 +28,15 @@ export default {
   preview: {
     edit: 'Edit',
     delete: 'Delete',
-    open: 'Open in calendar',
+    details: 'View details',
     copy: 'Copy to my calendar',
     viewSource: 'View in source calendar',
     location: 'Location',
     calendar: 'Calendar',
+  },
+  details: {
+    title: 'Event details',
+    time: 'Time',
   },
   editor: {
     createTitle: 'New event',
@@ -40,6 +44,11 @@ export default {
     allDay: 'All day',
     start: 'Start',
     end: 'End',
+    commonTimes: 'Common times',
+    todayMorning: 'Today 9:00',
+    todayAfternoon: 'Today 14:00',
+    tomorrowMorning: 'Tomorrow 9:00',
+    tomorrowAfternoon: 'Tomorrow 14:00',
     more: 'More options',
     status: 'Status',
     statusConfirmed: 'Confirmed',

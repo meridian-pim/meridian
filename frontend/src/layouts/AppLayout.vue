@@ -1,11 +1,17 @@
 <script setup lang="ts">
+import { computed } from 'vue'
+import { useRoute } from 'vue-router'
+
 import CalendarCollectionNav from '@/components/calendar/CalendarCollectionNav.vue'
 import AppShell from '@/components/shell/AppShell.vue'
+
+const route = useRoute()
+const showCalendarCollections = computed(() => route.name === 'app-calendar')
 </script>
 
 <template>
   <AppShell variant="app">
-    <template #collections>
+    <template v-if="showCalendarCollections" #collections>
       <CalendarCollectionNav />
     </template>
     <RouterView />
