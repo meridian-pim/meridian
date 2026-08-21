@@ -3,7 +3,7 @@ import { useI18n } from 'vue-i18n'
 import { Plus, X } from '@lucide/vue'
 
 import type { ContactDateKind } from '@/api/contacts'
-import type { DateRow } from '@/components/contacts/fields'
+import { dateRowError, emptyDate, type DateRow } from '@/components/contacts/fields'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
@@ -18,7 +18,15 @@ import {
 
 const items = defineModel<DateRow[]>({ required: true })
 
+const props = defineProps<{
+  error?: string
+}>()
+
 const { t } = useI18n()
+
+function rowInvalid(row: DateRow): boolean {
+  return Boolean(props.error) && dateRowError(row) != null
+}
 
 const kinds: ContactDateKind[] = ['birthday', 'anniversary', 'custom']
 
@@ -38,10 +46,7 @@ function removeRow(id: string): void {
 }
 
 function addRow(): void {
-  items.value = [
-    ...items.value,
-    { id: crypto.randomUUID(), kind: 'custom', year: null, month: null, day: null, label: '' },
-  ]
+  items.value = [...items.value, emptyDate()]
 }
 
 function kindLabel(kind: ContactDateKind): string {
@@ -95,6 +100,8 @@ function toggleOmitYear(row: DateRow, checked: boolean | 'indeterminate'): void 
             type="number"
             :model-value="row.year ?? ''"
             :aria-label="t('app.contacts.year')"
+            :aria-invalid="rowInvalid(row) ? true : undefined"
+            :aria-describedby="rowInvalid(row) ? 'contact-date-error' : undefined"
             @update:model-value="patch(row.id, { year: parseIntOrNull($event) })"
           />
         </div>
@@ -106,6 +113,8 @@ function toggleOmitYear(row: DateRow, checked: boolean | 'indeterminate'): void 
             max="12"
             :model-value="row.month ?? ''"
             :aria-label="t('app.contacts.month')"
+            :aria-invalid="rowInvalid(row) ? true : undefined"
+            :aria-describedby="rowInvalid(row) ? 'contact-date-error' : undefined"
             @update:model-value="patch(row.id, { month: parseIntOrNull($event) })"
           />
         </div>
@@ -117,6 +126,8 @@ function toggleOmitYear(row: DateRow, checked: boolean | 'indeterminate'): void 
             max="31"
             :model-value="row.day ?? ''"
             :aria-label="t('app.contacts.day')"
+            :aria-invalid="rowInvalid(row) ? true : undefined"
+            :aria-describedby="rowInvalid(row) ? 'contact-date-error' : undefined"
             @update:model-value="patch(row.id, { day: parseIntOrNull($event) })"
           />
         </div>
@@ -136,6 +147,9 @@ function toggleOmitYear(row: DateRow, checked: boolean | 'indeterminate'): void 
         @update:model-value="patch(row.id, { label: String($event) })"
       />
     </div>
+    <p v-if="error" id="contact-date-error" class="text-danger text-xs" role="alert">
+      {{ error }}
+    </p>
     <Button type="button" variant="ghost" size="sm" class="w-fit" @click="addRow">
       <Plus class="size-4" />
       {{ t('app.contacts.addDate') }}

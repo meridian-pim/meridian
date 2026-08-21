@@ -316,4 +316,21 @@ describe('ContactEditor duplicate-create guards', () => {
     expect(wrapper.emitted('update:open')?.[0]).toEqual([false])
     wrapper.unmount()
   })
+
+  it('month-only date does not call createContact/patchContact', async () => {
+    const wrapper = mountEditor({ mode: 'create' })
+    await flushPromises()
+    await fillName(wrapper, 'Ada')
+    const form = wrapper.getComponent(ContactForm)
+    const current = form.props('modelValue') as ContactDraft
+    await form.setValue({
+      ...current,
+      dates: [{ id: 'd1', kind: 'birthday', year: 2026, month: 3, day: null, label: '' }],
+    })
+    await clickSave(wrapper)
+    await flushPromises()
+    expect(createContactMock).not.toHaveBeenCalled()
+    expect(patchContactMock).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
 })

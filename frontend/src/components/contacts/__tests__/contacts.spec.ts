@@ -8,9 +8,12 @@ import MultiValueField from '@/components/contacts/MultiValueField.vue'
 import OtherInfoSection from '@/components/contacts/OtherInfoSection.vue'
 import {
   customFieldsPatch,
+  datePayload,
+  dateRowError,
   displayCustomFieldName,
   draftToPatch,
   editableCustomFields,
+  emptyDate,
   emptyDraft,
   toMeridianCustomKey,
   typeMapsFromI18n,
@@ -168,5 +171,36 @@ describe('MultiValueField', () => {
     await nextTick()
     expect(wrapper.findAll('input')).toHaveLength(0)
     expect(wrapper.findAll('button')).toHaveLength(1)
+  })
+})
+
+describe('datePayload / dateRowError', () => {
+  it('incomplete month is an error, not silently included', () => {
+    const row = { id: '1', kind: 'birthday' as const, year: 2026, month: 3, day: null, label: '' }
+    expect(dateRowError(row)).toBe('incomplete')
+    expect(datePayload([row])).toEqual([])
+  })
+
+  it('Feb 31 is invalid', () => {
+    const row = { id: '1', kind: 'birthday' as const, year: 2026, month: 2, day: 31, label: '' }
+    expect(dateRowError(row)).toBe('invalid')
+    expect(datePayload([row])).toEqual([])
+  })
+
+  it('complete date is included', () => {
+    const row = { id: '1', kind: 'birthday' as const, year: 1990, month: 3, day: 15, label: '' }
+    expect(dateRowError(row)).toBeNull()
+    expect(datePayload([row])).toEqual([
+      { kind: 'birthday', month: 3, day: 15, year: 1990, label: null },
+    ])
+    const omitYear = { id: '2', kind: 'birthday' as const, year: null, month: 2, day: 29, label: '' }
+    expect(dateRowError(omitYear)).toBeNull()
+    expect(datePayload([omitYear])).toEqual([
+      { kind: 'birthday', month: 2, day: 29, year: null, label: null },
+    ])
+  })
+
+  it('emptyDate has a year', () => {
+    expect(emptyDate().year).toBe(new Date().getFullYear())
   })
 })

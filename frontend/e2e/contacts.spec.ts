@@ -46,6 +46,7 @@ test('自定义字段在改其它字段后仍然保留', async ({ page, isMobile
       timeout: 15_000,
     })
     await create.getByLabel('姓名').fill(name)
+    await create.getByRole('button', { name: '添加更多信息' }).click()
     await create.getByRole('button', { name: '添加字段' }).click()
     const custom = create.getByRole('region', { name: '自定义字段' })
     await custom.getByLabel('字段名').fill('e2e-fidelity')

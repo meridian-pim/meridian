@@ -3,6 +3,8 @@
  * 见 docs/11-ui-design.md §10.4 / §10.5。
  */
 
+import { CalendarDate } from '@internationalized/date'
+
 import type {
   ContactAddressIn,
   ContactCreateIn,
@@ -134,7 +136,7 @@ export function emptyAddress(): AddressRow {
 }
 
 export function emptyDate(kind: DateRow['kind'] = 'custom'): DateRow {
-  return { id: newRowId(), kind, year: null, month: null, day: null, label: '' }
+  return { id: newRowId(), kind, year: new Date().getFullYear(), month: null, day: null, label: '' }
 }
 
 export function emptyCustomField(): CustomFieldRow {
@@ -281,17 +283,24 @@ function addressPayload(rows: AddressRow[], tokenToLabel: Record<string, string>
     }))
 }
 
-function datePayload(rows: DateRow[]): ContactDateIn[] {
+export function dateRowError(row: DateRow): 'incomplete' | 'invalid' | null {
+  if (row.month == null && row.day == null && row.year == null && !row.label.trim()) return null
+  if (row.month == null || row.day == null) return 'incomplete'
+  const year = row.year ?? 2000
+  const date = new CalendarDate(year, row.month, row.day)
+  if (date.month !== row.month || date.day !== row.day) return 'invalid'
+  if (row.year != null && date.year !== row.year) return 'invalid'
+  return null
+}
+
+export function datePayload(rows: DateRow[]): ContactDateIn[] {
   const items: ContactDateIn[] = []
   for (const row of rows) {
-    const month = row.month
-    const day = row.day
-    if (month == null || day == null) continue
-    if (month < 1 || month > 12 || day < 1 || day > 31) continue
+    if (dateRowError(row) || row.month == null || row.day == null) continue
     items.push({
       kind: row.kind,
-      month,
-      day,
+      month: row.month,
+      day: row.day,
       year: row.year,
       label: trimOrNull(row.label),
     })

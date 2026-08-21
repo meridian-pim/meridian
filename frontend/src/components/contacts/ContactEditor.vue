@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { useQueryClient } from '@tanstack/vue-query'
 import { useI18n } from 'vue-i18n'
 
@@ -10,6 +10,7 @@ import { queryKeys } from '@/api/queryKeys'
 import ContactForm from '@/components/contacts/ContactForm.vue'
 import {
   contactToDraft,
+  dateRowError,
   draftToCreate,
   draftToPatch,
   emptyDraft,
@@ -22,6 +23,7 @@ import { DrawerFooter, DrawerHeader } from '@/components/ui/drawer'
 import { Spinner } from '@/components/ui/spinner'
 import { confirm } from '@/composables/useConfirm'
 import { useToast } from '@/composables/useToast'
+import { focusFirstInvalid } from '@/lib/focusInvalid'
 
 const open = defineModel<boolean>('open', { default: false })
 
@@ -42,6 +44,7 @@ const queryClient = useQueryClient()
 const draft = ref<ContactDraft>(emptyDraft())
 const baseline = ref('')
 const fnError = ref('')
+const dateError = ref('')
 const stash = ref('')
 const submitting = ref(false)
 /** 本次打开期间已创建成功的联系人。头像失败后也切到编辑，避免再点保存又建一条。 */
@@ -76,6 +79,7 @@ function resetToCreate(): void {
   draft.value = emptyDraft(props.defaultAddressbookId ?? null, defaultPhoneLabel.value)
   baseline.value = snapshot(draft.value)
   fnError.value = ''
+  dateError.value = ''
 }
 
 function resetFromProps(): void {
@@ -87,6 +91,7 @@ function resetFromProps(): void {
   }
   baseline.value = snapshot(draft.value)
   fnError.value = ''
+  dateError.value = ''
 }
 
 const dirty = computed(() => snapshot(draft.value) !== baseline.value)
@@ -115,6 +120,8 @@ watch(
     }
     draft.value = contactToDraft(props.contact, typeMaps.value, defaultPhoneLabel.value)
     baseline.value = snapshot(draft.value)
+    fnError.value = ''
+    dateError.value = ''
   },
 )
 
@@ -230,6 +237,17 @@ async function save(): Promise<void> {
       return
     }
     fnError.value = ''
+    const dateIssue = draft.value.dates.map(dateRowError).find((item) => item != null)
+    if (dateIssue) {
+      dateError.value =
+        dateIssue === 'incomplete'
+          ? t('app.contacts.dateIncomplete')
+          : t('app.contacts.dateInvalid')
+      await nextTick()
+      focusFirstInvalid()
+      return
+    }
+    dateError.value = ''
 
     if (creating) {
       const created = await createContact(draftToCreate(draft.value, typeMaps.value))
@@ -291,8 +309,12 @@ async function save(): Promise<void> {
 </script>
 
 <template>
-  <div class="flex h-full min-h-0 flex-col" data-testid="item-editor" @keydown="onEditorKeydown">
-    <DrawerHeader class="flex-row items-center">
+  <div
+    class="flex h-full min-h-0 flex-col overflow-hidden"
+    data-testid="item-editor"
+    @keydown="onEditorKeydown"
+  >
+    <DrawerHeader class="shrink-0 flex-row items-center">
       <h2 class="text-foreground font-semibold">{{ title }}</h2>
       <Button
         type="button"
@@ -311,12 +333,13 @@ async function save(): Promise<void> {
         :mode="effectiveMode"
         :contact="formContact"
         :fn-error="fnError"
+        :date-error="dateError"
         :stash="stash"
         :submitting="submitting"
         @submit="save"
       />
     </div>
-    <DrawerFooter class="flex-row justify-end">
+    <DrawerFooter class="shrink-0 flex-row justify-end">
       <Button type="button" variant="outline" :disabled="submitting" @click="requestClose">
         {{ t('common.action.cancel') }}
       </Button>
