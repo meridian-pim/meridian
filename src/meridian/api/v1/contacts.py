@@ -35,6 +35,8 @@ from meridian.domain.contacts.schemas import (
 )
 from meridian.domain.contacts.service import ContactService
 from meridian.domain.contacts.write import ContactWriteService
+from meridian.domain.tags.schemas import normalize_tag_name
+from meridian.domain.tags.service import TagService
 from meridian.formats.vcard.parse import parse as parse_vcard
 from meridian.formats.vcard.parse import unstructured_properties
 
@@ -236,6 +238,7 @@ async def list_contacts(
     user: ApiUser,
     addressbooks: list[int] | None = Query(default=None),
     q: str | None = Query(default=None),
+    tags_any: list[str] | None = Query(default=None),
     limit: int | None = Query(default=None),
     cursor: str | None = Query(default=None),
 ) -> PageOut[ContactListItemOut]:
@@ -247,6 +250,17 @@ async def list_contacts(
             rows.extend(await contacts.search(session, collection_id, q))
         else:
             rows.extend(await contacts.list_for_collection(session, collection_id))
+    wanted_tags = {normalize_tag_name(tag) for tag in (tags_any or []) if tag.strip()}
+    if wanted_tags and rows:
+        tag_map = await TagService().list_for_resources(
+            session,
+            list(dict.fromkeys(int(row.resource_id) for row in rows)),
+        )
+        rows = [
+            row
+            for row in rows
+            if wanted_tags & {tag.name for tag in tag_map.get(int(row.resource_id), [])}
+        ]
     rows.sort(key=_keyset)
     key = _cursor_key(decode_cursor(cursor))
     if key is not None:

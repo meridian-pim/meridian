@@ -17,6 +17,7 @@ export type ResourceAckOut = components['schemas']['ResourceAckOut']
 export interface ContactListParams {
   addressbooks?: readonly number[]
   q?: string
+  tags_any?: readonly string[]
   cursor?: string
   limit?: number
 }
@@ -25,6 +26,7 @@ function contactsListPath(params: ContactListParams): string {
   const qs = new URLSearchParams()
   for (const id of params.addressbooks ?? []) qs.append('addressbooks', String(id))
   if (params.q) qs.set('q', params.q)
+  for (const tag of params.tags_any ?? []) qs.append('tags_any', tag)
   if (params.cursor) qs.set('cursor', params.cursor)
   if (params.limit != null) qs.set('limit', String(params.limit))
   const suffix = qs.toString()
