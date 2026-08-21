@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 
 import { ApiError, isNetworkError } from '@/api/client'
 import { completeSetup, fetchSetupStatus } from '@/api/setup'
 import { TimezonePicker } from '@/components/form'
+import { validationFields } from '@/components/settings/formErrors'
 import { ISO_WEEK_STARTS } from '@/components/settings/weekStart'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
@@ -28,6 +29,7 @@ const baseUrl = ref('')
 const submitting = ref(false)
 const loading = ref(true)
 const errorMessage = ref<string | null>(null)
+const fieldErrors = ref<Record<string, string>>({})
 
 const errorId = 'setup-error'
 
@@ -76,6 +78,7 @@ async function onSubmit(): Promise<void> {
   if (submitting.value) return
   submitting.value = true
   errorMessage.value = null
+  fieldErrors.value = {}
   try {
     const session = await completeSetup({
       username: username.value.trim(),
@@ -88,14 +91,13 @@ async function onSubmit(): Promise<void> {
     auth.applySession(session)
     await router.replace('/app')
   } catch (error) {
+    fieldErrors.value = validationFields(error)
     errorMessage.value = messageFromError(error)
     if (isNetworkError(error)) showNetworkErrorToast(error.message)
   } finally {
     submitting.value = false
   }
 }
-
-const formInvalid = computed(() => errorMessage.value !== null)
 </script>
 
 <template>
@@ -132,7 +134,7 @@ const formInvalid = computed(() => errorMessage.value !== null)
                 autocapitalize="none"
                 spellcheck="false"
                 autofocus
-                :aria-invalid="formInvalid"
+                :aria-invalid="Boolean(fieldErrors.username)"
                 :aria-describedby="errorMessage ? errorId : undefined"
               />
             </div>
@@ -144,6 +146,7 @@ const formInvalid = computed(() => errorMessage.value !== null)
                 name="displayName"
                 type="text"
                 autocomplete="name"
+                :aria-invalid="Boolean(fieldErrors.display_name)"
               />
             </div>
             <div class="space-y-2">
@@ -154,7 +157,7 @@ const formInvalid = computed(() => errorMessage.value !== null)
                 name="password"
                 type="password"
                 autocomplete="new-password"
-                :aria-invalid="formInvalid"
+                :aria-invalid="Boolean(fieldErrors.password)"
                 :aria-describedby="errorMessage ? errorId : undefined"
               />
             </div>
@@ -186,6 +189,7 @@ const formInvalid = computed(() => errorMessage.value !== null)
                 name="baseUrl"
                 type="url"
                 autocomplete="url"
+                :aria-invalid="Boolean(fieldErrors.base_url)"
               />
               <p class="text-content-muted text-xs">{{ t('auth.setup.baseUrlHint') }}</p>
             </div>

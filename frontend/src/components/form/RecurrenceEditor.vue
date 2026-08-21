@@ -13,6 +13,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
+import { todayInZone } from '@/lib/datetime'
 import {
   WEEKDAYS,
   formatRRule,
@@ -23,10 +24,12 @@ import {
   type RecurrenceValue,
   type Weekday,
 } from '@/lib/rrule'
+import { useAuthStore } from '@/stores/auth'
 
 const rrule = defineModel<string | null>({ default: null })
 
 const { t } = useI18n()
+const auth = useAuthStore()
 const freqId = useId()
 
 const state = computed({
@@ -75,11 +78,7 @@ function onEnd(next: RecurrenceEnd): void {
 }
 
 function untilFromToday(): string {
-  const now = new Date()
-  const y = now.getFullYear()
-  const m = String(now.getMonth() + 1).padStart(2, '0')
-  const d = String(now.getDate()).padStart(2, '0')
-  return `${y}${m}${d}`
+  return todayInZone(auth.user?.default_tzid ?? 'UTC').replaceAll('-', '')
 }
 
 function untilInput(until: string | null): string {

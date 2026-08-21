@@ -6,12 +6,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createMemoryHistory, createRouter } from 'vue-router'
 
 import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
+import AppShell from '@/components/shell/AppShell.vue'
 import AppTopbar from '@/components/shell/AppTopbar.vue'
 import CreateFab from '@/components/shell/CreateFab.vue'
 import { APP_FOOTER_NAV, APP_PRIMARY_NAV, MOBILE_TAB_NAV } from '@/components/shell/nav'
 import ShellSidebarProvider from '@/components/shell/ShellSidebarProvider.vue'
 import AppLayout from '@/layouts/AppLayout.vue'
 import { confirm } from '@/composables/useConfirm'
+import { resetHotkeysForTests } from '@/composables/useHotkeys'
 import { createQueryClient } from '@/lib/query'
 import { appRoutes } from '@/router/app.routes'
 import { useUiStore } from '@/stores/ui'
@@ -92,7 +94,7 @@ describe('AppLayout mobile sidebar', () => {
       .find((btn) => btn.attributes('aria-label') === '打开侧边栏')
     const theme = wrapper
       .findAll('button')
-      .find((btn) => btn.attributes('aria-label') === '切换主题')
+      .find((btn) => btn.attributes('aria-label') === '跟随系统')
     const search = wrapper
       .findAll('button')
       .find((btn) => btn.attributes('aria-label') === '打开命令面板')
@@ -123,6 +125,62 @@ describe('app nav placement', () => {
     expect(APP_PRIMARY_NAV.map((item) => item.name)).not.toContain('app-search')
     expect(MOBILE_TAB_NAV.map((item) => item.name)).not.toContain('app-search')
     expect(APP_FOOTER_NAV.map((item) => item.name)).toContain('app-search')
+  })
+})
+
+describe('mobile more tab', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    mockMobile()
+  })
+
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  async function mountLayout(path: string) {
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [appRoutes],
+    })
+    await router.push(path)
+    await router.isReady()
+    const pinia = createPinia()
+    setActivePinia(pinia)
+    const queryClient = createQueryClient()
+    const wrapper = mount(AppLayout, {
+      attachTo: document.body,
+      global: {
+        plugins: [pinia, router, [VueQueryPlugin, { queryClient }]],
+        stubs: { teleport: false },
+      },
+    })
+    await nextTick()
+    return wrapper
+  }
+
+  it('次级页「更多」高亮，主 Tab 不高亮', async () => {
+    const wrapper = await mountLayout('/app/settings')
+    const tabNav = wrapper.get('[aria-label="主导航"]')
+    const more = tabNav.findAll('button').find((btn) => btn.text().includes('更多'))
+    expect(more?.attributes('aria-current')).toBe('page')
+    expect(more?.classes()).toContain('text-brand')
+    const today = tabNav.findAll('a').find((a) => a.text().includes('今日'))
+    const calendar = tabNav.findAll('a').find((a) => a.text().includes('日历'))
+    expect(today?.attributes('aria-current')).toBeUndefined()
+    expect(calendar?.attributes('aria-current')).toBeUndefined()
+    wrapper.unmount()
+  })
+
+  it('命令面板打开时「更多」高亮', async () => {
+    const wrapper = await mountLayout('/app')
+    useUiStore().commandPaletteOpen = true
+    await nextTick()
+    const tabNav = wrapper.get('[aria-label="主导航"]')
+    const more = tabNav.findAll('button').find((btn) => btn.text().includes('更多'))
+    expect(more?.attributes('aria-current')).toBe('page')
+    expect(more?.classes()).toContain('text-brand')
+    wrapper.unmount()
   })
 })
 
@@ -162,6 +220,7 @@ describe('create menu', () => {
     await router.isReady()
     const pinia = createPinia()
     setActivePinia(pinia)
+    const queryClient = createQueryClient()
     wrapper = mount(
       {
         components: { ShellSidebarProvider, AppTopbar, CreateFab },
@@ -175,7 +234,7 @@ describe('create menu', () => {
       {
         attachTo: document.body,
         global: {
-          plugins: [pinia, router],
+          plugins: [pinia, router, [VueQueryPlugin, { queryClient }]],
           stubs: { teleport: false },
         },
       },
@@ -228,5 +287,61 @@ describe('create menu', () => {
       '任务',
       '联系人',
     ])
+  })
+})
+
+describe('AppShell', () => {
+  let wrapper: ReturnType<typeof mount> | undefined
+
+  afterEach(() => {
+    wrapper?.unmount()
+    wrapper = undefined
+    resetHotkeysForTests()
+    vi.restoreAllMocks()
+  })
+
+  async function mountApp(path: string) {
+    const page = { template: '<div />' }
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [
+        { path: '/app', name: 'app-overview', component: page },
+        { path: '/app/calendar', name: 'app-calendar', component: page },
+        { path: '/app/tasks', name: 'app-tasks', component: page },
+        { path: '/app/contacts', name: 'app-contacts', component: page },
+        { path: '/app/search', name: 'app-search', component: page },
+        { path: '/app/trash', name: 'app-trash', component: page },
+        { path: '/app/settings', name: 'app-settings', component: page },
+      ],
+    })
+    await router.push(path)
+    await router.isReady()
+    const pinia = createPinia()
+    setActivePinia(pinia)
+    const queryClient = createQueryClient()
+    wrapper = mount(AppShell, {
+      props: { variant: 'app' },
+      attachTo: document.body,
+      global: {
+        plugins: [pinia, router, [VueQueryPlugin, { queryClient }]],
+        stubs: { teleport: false },
+      },
+    })
+    await nextTick()
+    return { router }
+  }
+
+  it('用户侧没有面包屑导航', async () => {
+    await mountApp('/app')
+    expect(wrapper!.find('[aria-label="面包屑导航"]').exists()).toBe(false)
+  })
+
+  it('t 跳到日历只带 date，不带搜索 q', async () => {
+    const { router } = await mountApp('/app/search?q=hello')
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 't', bubbles: true }))
+    await vi.waitFor(() => {
+      expect(router.currentRoute.value.name).toBe('app-calendar')
+      expect(router.currentRoute.value.query).toEqual({ date: expect.any(String) })
+    })
   })
 })

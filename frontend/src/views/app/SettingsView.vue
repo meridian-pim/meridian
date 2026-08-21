@@ -38,6 +38,7 @@ const themes: { value: Theme; labelKey: string }[] = [
           {{ t(item.labelKey) }}
         </button>
       </div>
+      <p class="text-content-muted mt-2 text-xs">{{ t('app.settings.appearanceHint') }}</p>
     </div>
 
     <SettingsProfileForm />

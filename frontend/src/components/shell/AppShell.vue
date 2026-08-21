@@ -25,6 +25,8 @@ import {
 import type { ShellNavItem } from '@/components/shell/nav'
 import { SidebarInset } from '@/components/ui/sidebar'
 import { useHotkeys } from '@/composables/useHotkeys'
+import { todayInZone } from '@/lib/datetime'
+import { useAuthStore } from '@/stores/auth'
 import { useUiStore } from '@/stores/ui'
 
 const props = defineProps<{
@@ -32,6 +34,7 @@ const props = defineProps<{
 }>()
 
 const ui = useUiStore()
+const auth = useAuthStore()
 const route = useRoute()
 const router = useRouter()
 const queryClient = useQueryClient()
@@ -81,14 +84,6 @@ const shellOffset = computed(() => {
   return 'calc(var(--topbar-height) + var(--safe-top))'
 })
 
-function isoToday(): string {
-  const now = new Date()
-  const y = now.getFullYear()
-  const m = String(now.getMonth() + 1).padStart(2, '0')
-  const d = String(now.getDate()).padStart(2, '0')
-  return `${y}-${m}-${d}`
-}
-
 useHotkeys(
   {
     command: () => ui.openCommandPalette(),
@@ -111,7 +106,12 @@ useHotkeys(
       ui.createMenuOpen = true
     },
     today: () => {
-      void router.push({ name: 'app-calendar', query: { ...route.query, date: isoToday() } })
+      const date = todayInZone(auth.user?.default_tzid ?? 'UTC')
+      const view =
+        route.name === 'app-calendar' && typeof route.query.view === 'string'
+          ? route.query.view
+          : undefined
+      void router.push({ name: 'app-calendar', query: view ? { date, view } : { date } })
     },
     refresh: () => {
       void queryClient.invalidateQueries()
@@ -143,7 +143,7 @@ useHotkeys(
         </AppSidebar>
         <SidebarInset class="min-h-0 min-w-0 overflow-hidden">
           <div class="flex min-h-0 flex-1 flex-col overflow-hidden">
-            <div class="px-4 py-2 md:px-6">
+            <div v-if="variant === 'admin'" class="px-4 py-2 md:px-6">
               <AppBreadcrumb />
             </div>
             <slot name="toolbar" />
@@ -151,6 +151,7 @@ useHotkeys(
               id="main-content"
               tabindex="-1"
               class="min-h-0 flex-1 overflow-auto"
+              :class="variant === 'app' && 'pb-[var(--fab-clearance)] md:pb-0'"
             >
               <slot />
             </main>

@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { Moon, PanelLeft, Plus, Search, Sun } from '@lucide/vue'
+import { useQueryClient } from '@tanstack/vue-query'
+import { Monitor, Moon, PanelLeft, Plus, RefreshCw, Search, Sun } from '@lucide/vue'
 
 import CreateMenu from '@/components/shell/CreateMenu.vue'
 import UserMenu from '@/components/shell/UserMenu.vue'
@@ -18,19 +19,28 @@ defineProps<{
 
 const { t } = useI18n()
 const ui = useUiStore()
+const queryClient = useQueryClient()
 const { toggleSidebar, isMobile } = useSidebar()
 
 const sidebarLabel = computed(() =>
   isMobile.value ? t('app.shell.openSidebar') : t('app.shell.toggleSidebar'),
 )
 
-const themeLabel = computed(() => t('app.shell.toggleTheme'))
-const themeIcon = computed(() => (ui.theme === 'light' ? Sun : Moon))
+const themeLabel = computed(() => t(`app.settings.theme.${ui.theme}`))
+const themeIcon = computed(() => {
+  if (ui.theme === 'light') return Sun
+  if (ui.theme === 'dark') return Moon
+  return Monitor
+})
 const searchShortcut = computed(() => '/')
 const sidebarShortcut = computed(() => `${modKeyLabel()}B`)
 
 function openSearch(): void {
   ui.openCommandPalette()
+}
+
+function refresh(): void {
+  void queryClient.invalidateQueries()
 }
 </script>
 
@@ -83,6 +93,17 @@ function openSearch(): void {
           {{ t('app.shell.new') }}
         </Button>
       </CreateMenu>
+
+      <Button
+        variant="ghost"
+        size="icon"
+        class="size-8"
+        :aria-label="t('app.shell.refresh')"
+        aria-keyshortcuts="r"
+        @click="refresh"
+      >
+        <RefreshCw class="size-4" />
+      </Button>
 
       <Button
         variant="ghost"

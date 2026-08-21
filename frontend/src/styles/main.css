@@ -97,6 +97,8 @@
   --sidebar-width: 15rem; /* 240px */
   --sidebar-width-icon: 3.5rem; /* 56px */
   --mobile-tabbar-height: 3.5rem; /* 56px */
+  --fab-size: 3rem; /* 48px, matches CreateFab size-12 */
+  --fab-clearance: calc(var(--fab-size) + 1rem);
 
   --safe-top: env(safe-area-inset-top, 0px);
   --safe-bottom: env(safe-area-inset-bottom, 0px);

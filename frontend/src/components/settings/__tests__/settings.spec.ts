@@ -3,18 +3,35 @@ import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createMemoryHistory, createRouter } from 'vue-router'
 
-import { setUnauthorizedHandler } from '@/api/client'
-import { changeMyPassword } from '@/api/me'
+import { ApiError, setUnauthorizedHandler } from '@/api/client'
+import { changeMyPassword, updateMe } from '@/api/me'
 import SettingsPasswordForm from '@/components/settings/SettingsPasswordForm.vue'
+import SettingsProfileForm from '@/components/settings/SettingsProfileForm.vue'
 import { weekPreviewOrder } from '@/components/settings/weekStart'
 import { useAuthStore } from '@/stores/auth'
+import SettingsView from '@/views/app/SettingsView.vue'
 
 vi.mock('@/api/me', () => ({
   updateMe: vi.fn(),
   changeMyPassword: vi.fn(),
 }))
 
+const toastConflict = vi.hoisted(() => vi.fn())
+
+vi.mock('@/composables/useToast', () => ({
+  useToast: () => ({
+    success: vi.fn(),
+    error: vi.fn(),
+    warning: vi.fn(),
+    info: vi.fn(),
+    conflict: toastConflict,
+    undo: vi.fn(),
+  }),
+  showNetworkErrorToast: vi.fn(),
+}))
+
 const changePasswordMock = vi.mocked(changeMyPassword)
+const updateMeMock = vi.mocked(updateMe)
 
 const user = {
   id: 1,
@@ -97,6 +114,74 @@ describe('password change stays signed in', () => {
     expect(auth.isAuthenticated).toBe(true)
     expect(auth.user?.display_name).toBe('Loong')
     expect(router.currentRoute.value.name).toBe('app-settings')
+    wrapper.unmount()
+  })
+})
+
+describe('settings profile chrome', () => {
+  beforeEach(() => {
+    updateMeMock.mockReset()
+    toastConflict.mockReset()
+  })
+
+  it('用户名旁说明不可改，外观标明立即生效', async () => {
+    const pinia = createPinia()
+    setActivePinia(pinia)
+    const auth = useAuthStore()
+    auth.applySession({ user, csrf_token: 'csrf' })
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [{ path: '/app/settings', name: 'app-settings', component: SettingsView }],
+    })
+    await router.push({ name: 'app-settings' })
+    await router.isReady()
+    const wrapper = mount(SettingsView, {
+      global: { plugins: [pinia, router], stubs: { TimezonePicker: true } },
+    })
+    expect(wrapper.text()).toContain('登录名不可改')
+    expect(wrapper.text()).toContain('立即生效')
+    wrapper.unmount()
+  })
+
+  it('冲突稿可以填回', async () => {
+    const pinia = createPinia()
+    setActivePinia(pinia)
+    const auth = useAuthStore()
+    auth.applySession({ user, csrf_token: 'csrf' })
+    vi.spyOn(auth, 'fetchMe').mockImplementation(async () => {
+      auth.applySession({
+        user: {
+          ...user,
+          display_name: 'Server',
+          email: 's@e.com',
+          default_tzid: 'UTC',
+          week_start: 7,
+        },
+        csrf_token: 'csrf',
+      })
+      return auth.user
+    })
+    toastConflict.mockImplementation((_message: string, action: { onClick: () => void }) => {
+      action.onClick()
+    })
+    updateMeMock.mockRejectedValue(new ApiError(412, 'conflict', 'conflict'))
+
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [{ path: '/app/settings', name: 'app-settings', component: SettingsProfileForm }],
+    })
+    await router.push({ name: 'app-settings' })
+    await router.isReady()
+    const wrapper = mount(SettingsProfileForm, {
+      global: { plugins: [pinia, router], stubs: { TimezonePicker: true } },
+    })
+    await wrapper.get('#settings-display-name').setValue('Mine')
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+
+    expect(wrapper.get('#settings-display-name').element).toMatchObject({ value: 'Server' })
+    await wrapper.get('[data-testid="restore-profile-conflict"]').trigger('click')
+    expect(wrapper.get('#settings-display-name').element).toMatchObject({ value: 'Mine' })
     wrapper.unmount()
   })
 })

@@ -6,6 +6,8 @@ import { CalendarDays, X } from '@lucide/vue'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { addDaysYmd, todayInZone } from '@/lib/datetime'
+import { useAuthStore } from '@/stores/auth'
 
 const isoDate = defineModel<string | null>({ default: null })
 
@@ -15,20 +17,11 @@ const props = defineProps<{
 
 const { t } = useI18n()
 const inputId = useId()
-
-function formatLocalDate(value: Date): string {
-  return [
-    value.getFullYear(),
-    String(value.getMonth() + 1).padStart(2, '0'),
-    String(value.getDate()).padStart(2, '0'),
-  ].join('-')
-}
+const auth = useAuthStore()
 
 function dateAfter(days: number): string {
-  const value = props.now ? new Date(props.now) : new Date()
-  value.setHours(12, 0, 0, 0)
-  value.setDate(value.getDate() + days)
-  return formatLocalDate(value)
+  const tz = auth.user?.default_tzid ?? 'UTC'
+  return addDaysYmd(todayInZone(tz, props.now ?? new Date()), days)
 }
 
 const presets = computed(() => [
@@ -51,7 +44,7 @@ function onInput(value: string | number): void {
       <Input
         :id="inputId"
         type="date"
-        class="pr-10 pl-9"
+        class="pr-10 pl-9 [&::-webkit-calendar-picker-indicator]:hidden"
         :model-value="isoDate ?? ''"
         @update:model-value="onInput"
       />
@@ -60,7 +53,7 @@ function onInput(value: string | number): void {
         type="button"
         variant="ghost"
         size="icon-xs"
-        class="absolute top-1/2 right-7 -translate-y-1/2"
+        class="absolute top-1/2 right-2 -translate-y-1/2"
         :aria-label="t('form.naturalDate.clear')"
         @click="isoDate = null"
       >

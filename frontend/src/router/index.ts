@@ -52,7 +52,11 @@ const routes: RouteRecordRaw[] = [
 export const router = createRouter({
   history: createWebHistory(),
   routes,
-  scrollBehavior: (_to, _from, saved) => saved ?? { top: 0 },
+  scrollBehavior(_to, _from, saved) {
+    const main = typeof document !== 'undefined' ? document.getElementById('main-content') : null
+    if (main && !saved) main.scrollTop = 0
+    return saved ?? { top: 0 }
+  },
 })
 
 function isPublic(to: RouteLocationNormalized): boolean {

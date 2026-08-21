@@ -5,6 +5,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { completeSetup, fetchSetupStatus } from '@/api/setup'
+import { ApiError } from '@/api/client'
 import SetupView from '@/views/SetupView.vue'
 
 vi.mock('@/api/setup', async (importOriginal) => {
@@ -75,5 +76,41 @@ describe('SetupView', () => {
     expect(body?.username).toBe('owner')
     expect(body?.password).toBe('owner-pass')
     expect(router.currentRoute.value.path).toBe('/app')
+  })
+
+  it('422 只标出错字段', async () => {
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [
+        { path: '/setup', name: 'setup', component: SetupView },
+        { path: '/app', name: 'app', component: { template: '<div>app</div>' } },
+        { path: '/login', name: 'login', component: { template: '<div>login</div>' } },
+      ],
+    })
+    await router.push('/setup')
+    await router.isReady()
+    mockedComplete.mockRejectedValue(
+      new ApiError(422, 'validation_error', '校验失败', { fields: { username: '已占用' } }),
+    )
+
+    const pinia = createPinia()
+    setActivePinia(pinia)
+    const wrapper = mount(SetupView, {
+      global: {
+        plugins: [pinia, router],
+        stubs: { TimezonePicker: true },
+      },
+    })
+    await flushPromises()
+    await nextTick()
+
+    await wrapper.get('#setup-username').setValue('owner')
+    await wrapper.get('#setup-password').setValue('owner-pass')
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+
+    expect(wrapper.get('#setup-username').attributes('aria-invalid')).toBe('true')
+    expect(wrapper.get('#setup-password').attributes('aria-invalid')).not.toBe('true')
+    wrapper.unmount()
   })
 })

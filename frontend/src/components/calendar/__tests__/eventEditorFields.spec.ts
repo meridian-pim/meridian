@@ -1,6 +1,7 @@
 import { defineComponent, h, nextTick, reactive } from 'vue'
 import { mount, type Stubs } from '@vue/test-utils'
 import { VueQueryPlugin } from '@tanstack/vue-query'
+import { createPinia } from 'pinia'
 import { describe, expect, it } from 'vitest'
 
 import type { Collection } from '@/api/collections'
@@ -66,7 +67,7 @@ function mountFields(
       conflictDraft: extra.conflictDraft ?? null,
     },
     global: {
-      plugins: [[VueQueryPlugin, { queryClient: createQueryClient() }]],
+      plugins: [createPinia(), [VueQueryPlugin, { queryClient: createQueryClient() }]],
       stubs: extra.stubs,
     },
   })

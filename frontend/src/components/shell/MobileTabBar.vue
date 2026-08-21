@@ -5,10 +5,12 @@ import { useI18n } from 'vue-i18n'
 import { Ellipsis } from '@lucide/vue'
 
 import { useSidebar } from '@/components/ui/sidebar'
-import { MOBILE_TAB_NAV } from '@/components/shell/nav'
+import { APP_FOOTER_NAV, MOBILE_TAB_NAV } from '@/components/shell/nav'
+import { useUiStore } from '@/stores/ui'
 
 const { t } = useI18n()
 const route = useRoute()
+const ui = useUiStore()
 const { setOpenMobile } = useSidebar()
 
 const items = MOBILE_TAB_NAV
@@ -16,6 +18,10 @@ const items = MOBILE_TAB_NAV
 function isActive(name: string): boolean {
   return route.name === name
 }
+
+const moreActive = computed(
+  () => APP_FOOTER_NAV.some((item) => item.name === route.name) || ui.commandPaletteOpen,
+)
 
 const moreLabel = computed(() => t('common.more'))
 </script>
@@ -39,7 +45,9 @@ const moreLabel = computed(() => t('common.more'))
     <button
       type="button"
       class="text-content-muted flex flex-1 flex-col items-center justify-center gap-1 text-xs"
+      :class="moreActive && 'text-brand'"
       :aria-label="moreLabel"
+      :aria-current="moreActive ? 'page' : undefined"
       @click="setOpenMobile(true)"
     >
       <Ellipsis class="size-4" />

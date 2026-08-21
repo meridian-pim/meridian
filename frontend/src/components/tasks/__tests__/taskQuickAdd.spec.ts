@@ -1,6 +1,7 @@
 import { nextTick } from 'vue'
 import { mount } from '@vue/test-utils'
 import { VueQueryPlugin } from '@tanstack/vue-query'
+import { createPinia } from 'pinia'
 import { describe, expect, it } from 'vitest'
 
 import type { Collection } from '@/api/collections'
@@ -37,7 +38,7 @@ function mountQuickAdd(props: Record<string, unknown> = {}) {
       ...props,
     },
     global: {
-      plugins: [[VueQueryPlugin, { queryClient: createQueryClient() }]],
+      plugins: [createPinia(), [VueQueryPlugin, { queryClient: createQueryClient() }]],
     },
   })
 }

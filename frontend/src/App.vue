@@ -25,7 +25,9 @@ const toasterTheme = computed(() => {
     position="bottom-right"
     :duration="5000"
     :container-aria-label="t('common.toast.container')"
-    :mobile-offset="{ bottom: 72 }"
+    :mobile-offset="{
+      bottom: 'calc(var(--mobile-tabbar-height) + var(--safe-bottom) + var(--fab-clearance) + 0.75rem)',
+    }"
     :style="{ zIndex: 'var(--z-toast)' }"
     :toast-options="{
       classes: { toast: 'duration-base' },

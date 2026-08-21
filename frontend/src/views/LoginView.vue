@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 
@@ -49,8 +49,6 @@ async function onSubmit(): Promise<void> {
     submitting.value = false
   }
 }
-
-const usernameInvalid = computed(() => errorMessage.value !== null)
 </script>
 
 <template>
@@ -83,7 +81,6 @@ const usernameInvalid = computed(() => errorMessage.value !== null)
                 autocapitalize="none"
                 spellcheck="false"
                 autofocus
-                :aria-invalid="usernameInvalid"
                 :aria-describedby="errorMessage ? errorId : undefined"
               />
             </div>
@@ -95,7 +92,7 @@ const usernameInvalid = computed(() => errorMessage.value !== null)
                 name="password"
                 type="password"
                 autocomplete="current-password"
-                :aria-invalid="usernameInvalid"
+                :aria-invalid="errorMessage !== null"
                 :aria-describedby="errorMessage ? errorId : undefined"
               />
             </div>

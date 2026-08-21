@@ -97,6 +97,7 @@ const enUS: typeof zhCN = {
       newContact: 'Contact',
       theme: 'Theme',
       toggleTheme: 'Toggle theme',
+      refresh: 'Refresh',
       userMenu: 'User menu',
       calendars: 'My calendars',
       command: {
@@ -176,6 +177,7 @@ const enUS: typeof zhCN = {
     settings: {
       title: 'Settings',
       appearance: 'Appearance',
+      appearanceHint: 'Applies immediately',
       theme: {
         auto: 'System',
         light: 'Light',
@@ -183,6 +185,7 @@ const enUS: typeof zhCN = {
       },
       profile: 'Profile',
       username: 'Username',
+      usernameHint: 'Sign-in name cannot be changed',
       displayName: 'Display name',
       email: 'Email',
       weekStart: 'Start of week',
@@ -208,6 +211,11 @@ const enUS: typeof zhCN = {
       saveProfile: 'Save profile',
       profileSaved: 'Profile saved',
       yourChanges: 'Your changes',
+      yourChangesHint: 'Kept after reload; not applied automatically',
+      restoreChanges: 'Fill the form with my edits',
+      unsavedTitle: 'Discard unsaved profile changes?',
+      unsavedBody: 'Time zone and other profile fields will not be saved. Appearance already applies immediately.',
+      leave: 'Leave',
       password: 'Password',
       currentPassword: 'Current password',
       newPassword: 'New password',

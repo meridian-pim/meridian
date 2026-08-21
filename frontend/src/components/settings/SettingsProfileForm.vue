@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { onBeforeRouteLeave } from 'vue-router'
 
 import { ApiError } from '@/api/client'
 import { updateMe, type AuthSessionOut, type MeUpdateIn } from '@/api/me'
@@ -12,6 +13,7 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/component
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Spinner } from '@/components/ui/spinner'
+import { confirm } from '@/composables/useConfirm'
 import { useToast } from '@/composables/useToast'
 import { useAuthStore } from '@/stores/auth'
 import type { CurrentUser } from '@/api/types'
@@ -51,10 +53,26 @@ function weekdayLabel(key: WeekdayKey): string {
   return t(`app.settings.weekday.${key}`)
 }
 
+function emailOrNull(value: string | null | undefined): string | null {
+  const trimmed = value?.trim() ?? ''
+  return trimmed === '' ? null : trimmed
+}
+
+function isDirty(): boolean {
+  const user = auth.user
+  if (!user) return false
+  return (
+    displayName.value.trim() !== user.display_name ||
+    emailOrNull(email.value) !== emailOrNull(user.email) ||
+    tzid.value !== user.default_tzid ||
+    weekStart.value !== user.week_start
+  )
+}
+
 function bodyFromDraft(): MeUpdateIn {
   return {
     display_name: displayName.value.trim(),
-    email: email.value.trim() === '' ? null : email.value.trim(),
+    email: emailOrNull(email.value),
     default_tzid: tzid.value,
     week_start: weekStart.value,
   }
@@ -65,6 +83,25 @@ async function reloadKeepingDraft(): Promise<void> {
   await auth.fetchMe()
   fromUser(auth.user)
 }
+
+function restoreConflict(): void {
+  const draft = conflictDraft.value
+  if (!draft) return
+  displayName.value = draft.display_name ?? ''
+  email.value = draft.email ?? ''
+  if (draft.default_tzid) tzid.value = draft.default_tzid
+  if (draft.week_start != null) weekStart.value = draft.week_start
+}
+
+onBeforeRouteLeave(async () => {
+  if (!isDirty()) return true
+  return confirm({
+    title: t('app.settings.unsavedTitle'),
+    description: t('app.settings.unsavedBody'),
+    confirmLabel: t('app.settings.leave'),
+    cancelLabel: t('common.action.cancel'),
+  })
+})
 
 async function onSave(): Promise<void> {
   fieldErrors.value = {}
@@ -101,6 +138,7 @@ async function onSave(): Promise<void> {
     <div class="flex flex-col gap-1">
       <Label for="settings-username">{{ t('app.settings.username') }}</Label>
       <Input id="settings-username" :model-value="auth.user?.username ?? ''" disabled />
+      <p class="text-content-muted text-xs">{{ t('app.settings.usernameHint') }}</p>
     </div>
 
     <div class="flex flex-col gap-1">
@@ -163,12 +201,23 @@ async function onSave(): Promise<void> {
         <Button type="button" variant="ghost" size="sm">{{ t('app.settings.yourChanges') }}</Button>
       </CollapsibleTrigger>
       <CollapsibleContent class="text-content-muted flex flex-col gap-1 py-2 text-xs">
+        <p>{{ t('app.settings.yourChangesHint') }}</p>
         <p>{{ conflictDraft.display_name }}</p>
         <p>{{ conflictDraft.email }}</p>
         <p>{{ conflictDraft.default_tzid }}</p>
         <p v-if="conflictDraft.week_start">
           {{ t(`app.settings.weekStartOption.${conflictDraft.week_start}`) }}
         </p>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          class="mt-1 w-fit"
+          data-testid="restore-profile-conflict"
+          @click="restoreConflict"
+        >
+          {{ t('app.settings.restoreChanges') }}
+        </Button>
       </CollapsibleContent>
     </Collapsible>
 

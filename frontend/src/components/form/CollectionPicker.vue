@@ -43,6 +43,10 @@ const items = computed(() => props.collections ?? query.data.value?.items ?? [])
 
 const selected = computed(() => items.value.find((item) => item.id === selectedId.value) ?? null)
 
+const showReadonlyHint = computed(
+  () => items.value.some(isReadonlyCollection) || (selected.value != null && isReadonlyCollection(selected.value)),
+)
+
 const fieldLabel = computed(() =>
   props.kind === 'calendar' ? t('form.collection.label') : t('form.collection.addressbookLabel'),
 )
@@ -113,6 +117,6 @@ function onSelect(collection: Collection): void {
         </Command>
       </PopoverContent>
     </Popover>
-    <p class="text-content-muted text-xs">{{ t('form.collection.readonlyHint') }}</p>
+    <p v-if="showReadonlyHint" class="text-content-muted text-xs">{{ t('form.collection.readonlyHint') }}</p>
   </div>
 </template>

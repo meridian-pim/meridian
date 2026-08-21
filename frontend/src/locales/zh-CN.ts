@@ -102,6 +102,7 @@ export default {
       newContact: '联系人',
       theme: '主题',
       toggleTheme: '切换主题',
+      refresh: '刷新',
       userMenu: '用户菜单',
       calendars: '我的日历',
       command: {
@@ -180,6 +181,7 @@ export default {
     settings: {
       title: '设置',
       appearance: '外观',
+      appearanceHint: '立即生效',
       theme: {
         auto: '跟随系统',
         light: '浅色',
@@ -187,6 +189,7 @@ export default {
       },
       profile: '个人资料',
       username: '用户名',
+      usernameHint: '登录名不可改',
       displayName: '显示名称',
       email: '邮箱',
       weekStart: '一周的第一天',
@@ -212,6 +215,11 @@ export default {
       saveProfile: '保存资料',
       profileSaved: '资料已保存',
       yourChanges: '你的修改',
+      yourChangesHint: '重新载入后保留的未保存内容，不会自动覆盖当前表单',
+      restoreChanges: '用我的修改填回',
+      unsavedTitle: '放弃未保存的资料？',
+      unsavedBody: '时区和其他资料不会写入。外观已经立即生效。',
+      leave: '离开',
       password: '密码',
       currentPassword: '当前密码',
       newPassword: '新密码',
