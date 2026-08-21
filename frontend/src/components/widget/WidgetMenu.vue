@@ -4,7 +4,7 @@ import { useI18n } from 'vue-i18n'
 
 import type { Theme } from '@/stores/ui'
 
-const props = defineProps<{
+defineProps<{
   hidden: boolean
   canOpenApp: boolean
 }>()
