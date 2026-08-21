@@ -49,6 +49,7 @@ import {
 import { useHotkeys } from '@/composables/useHotkeys'
 import { useOptimisticMutation } from '@/composables/useOptimisticMutation'
 import { useToast } from '@/composables/useToast'
+import { isPlaceholderRefreshing } from '@/lib/query'
 import { useUiStore } from '@/stores/ui'
 
 const { t } = useI18n()
@@ -334,7 +335,7 @@ const selectedWritable = computed(() => {
 })
 
 const listPending = computed(() => listQuery.isPending.value)
-const listRefreshing = computed(() => listQuery.isFetching.value && !listQuery.isPending.value)
+const listRefreshing = computed(() => isPlaceholderRefreshing(listQuery))
 const listHasMore = computed(() => Boolean(listQuery.hasNextPage.value))
 const listLoadingMore = computed(() => listQuery.isFetchingNextPage.value)
 const creating = computed(() => createMutation.isPending.value)

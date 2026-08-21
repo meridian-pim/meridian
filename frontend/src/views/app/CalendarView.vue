@@ -77,6 +77,7 @@ import { useHotkeys } from '@/composables/useHotkeys'
 import { useToast } from '@/composables/useToast'
 import { useAuthStore } from '@/stores/auth'
 import { useCalendarFilterStore } from '@/stores/calendarFilter'
+import { isPlaceholderRefreshing } from '@/lib/query'
 import { normalizeTagName } from '@/lib/tags'
 
 const CalendarEngine = defineAsyncComponent(() => loadCalendarEngine())
@@ -538,9 +539,7 @@ const createMutation = useMutation({
 
 const creating = computed(() => createMutation.isPending.value)
 const eventsPending = computed(() => eventsQuery.isPending.value)
-const eventsRefreshing = computed(
-  () => eventsQuery.isFetching.value && !eventsQuery.isPending.value,
-)
+const eventsRefreshing = computed(() => isPlaceholderRefreshing(eventsQuery))
 const eventsError = computed(() => eventsQuery.isError.value)
 const eventsErrorMessage = computed(() =>
   eventsQuery.error.value instanceof Error

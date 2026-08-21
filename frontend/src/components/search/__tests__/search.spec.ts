@@ -45,7 +45,7 @@ async function mountSearch(query: SearchMountQuery = {}) {
     },
   })
   await flushPromises()
-  return wrapper
+  return { wrapper, router }
 }
 
 const idleEmptyText = '输入关键词搜索事件、待办和联系人'
@@ -66,7 +66,7 @@ describe('SearchView no-results', () => {
   })
 
   it('无结果时回显检索词并提示搜索语法', async () => {
-    const wrapper = await mountSearch('unicorn-xyz')
+    const { wrapper } = await mountSearch('unicorn-xyz')
     const text = wrapper.text()
     expect(text).toContain('unicorn-xyz')
     expect(text).toContain('没有与「unicorn-xyz」匹配的结果')
@@ -94,7 +94,7 @@ describe('SearchView kinds-only and idle', () => {
   })
 
   it('只勾类型、无关键词时会请求搜索且不显示引导空态', async () => {
-    const wrapper = await mountSearch({ kind: 'event' })
+    const { wrapper } = await mountSearch({ kind: 'event' })
     expect(wrapper.text()).not.toContain(idleEmptyText)
     expect(fetchSearchMock).toHaveBeenCalled()
     const query = fetchSearchMock.mock.calls[0]?.[0]
@@ -104,14 +104,14 @@ describe('SearchView kinds-only and idle', () => {
   })
 
   it('无关键词、无标签、无类型时显示引导空态且不请求', async () => {
-    const wrapper = await mountSearch({})
+    const { wrapper } = await mountSearch({})
     expect(wrapper.text()).toContain(idleEmptyText)
     expect(fetchSearchMock).not.toHaveBeenCalled()
     wrapper.unmount()
   })
 
   it('引导空态主操作是按钮，点击后聚焦搜索框', async () => {
-    const wrapper = await mountSearch({})
+    const { wrapper } = await mountSearch({})
     const action = wrapper.findAll('button').find((btn) => btn.text() === '开始搜索')
     expect(action).toBeDefined()
     expect(action!.element.tagName).toBe('BUTTON')
@@ -123,7 +123,7 @@ describe('SearchView kinds-only and idle', () => {
   })
 
   it('进入搜索页后搜索框获得焦点', async () => {
-    const wrapper = await mountSearch({})
+    const { wrapper } = await mountSearch({})
     const input = wrapper.get('input[type="search"]').element
     expect(document.activeElement).toBe(input)
     wrapper.unmount()
@@ -142,6 +142,62 @@ function searchHit(overrides: Partial<SearchHitOut> & Pick<SearchHitOut, 'kind' 
     ...overrides,
   }
 }
+
+function emptySearch(overrides: Partial<{
+  events: SearchHitOut[]
+  tasks: SearchHitOut[]
+  contacts: SearchHitOut[]
+}> = {}) {
+  return {
+    events: overrides.events ?? [],
+    tasks: overrides.tasks ?? [],
+    contacts: overrides.contacts ?? [],
+    items: [...(overrides.events ?? []), ...(overrides.tasks ?? []), ...(overrides.contacts ?? [])],
+    next_cursor: null,
+  }
+}
+
+describe('SearchView query transitions', () => {
+  const standup = searchHit({ kind: 'event', id: 42, summary: 'Standup' })
+
+  beforeEach(() => {
+    resetHotkeysForTests()
+    fetchSearchMock.mockReset()
+    fetchTagsMock.mockReset()
+    fetchTagsMock.mockResolvedValue({ items: [], next_cursor: null })
+  })
+
+  it('换检索词时显示骨架而不是上一轮结果，且不禁点', async () => {
+    fetchSearchMock.mockResolvedValueOnce(emptySearch({ events: [standup] }))
+    fetchSearchMock.mockImplementation(() => new Promise(() => {}))
+
+    const { wrapper, router } = await mountSearch('alpha')
+    expect(wrapper.text()).toContain('Standup')
+
+    await router.replace({ name: 'app-search', query: { q: 'beta' } })
+    await flushPromises()
+
+    expect(wrapper.text()).not.toContain('Standup')
+    expect(wrapper.find('[aria-label="加载中"]').exists()).toBe(true)
+    expect(wrapper.find('.pointer-events-none').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('只改类型筛选时保留上一轮结果并就地淡化', async () => {
+    fetchSearchMock.mockResolvedValueOnce(emptySearch({ events: [standup] }))
+    fetchSearchMock.mockImplementation(() => new Promise(() => {}))
+
+    const { wrapper, router } = await mountSearch('alpha')
+    expect(wrapper.text()).toContain('Standup')
+
+    await router.replace({ name: 'app-search', query: { q: 'alpha', kind: 'event' } })
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('Standup')
+    expect(wrapper.find('.pointer-events-none').exists()).toBe(true)
+    wrapper.unmount()
+  })
+})
 
 describe('hitTo', () => {
   it('emits calendar query.id for an event, keeping the instance_start day', () => {

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
-import { keepPreviousData, useInfiniteQuery } from '@tanstack/vue-query'
+import { useInfiniteQuery } from '@tanstack/vue-query'
 import { useDebounceFn } from '@vueuse/core'
 import { Search } from '@lucide/vue'
 import { useI18n } from 'vue-i18n'
@@ -22,6 +22,7 @@ import { Input } from '@/components/ui/input'
 import { Spinner } from '@/components/ui/spinner'
 import { useHotkeys } from '@/composables/useHotkeys'
 import { usePoliteAppend } from '@/composables/usePoliteAppend'
+import { isPlaceholderRefreshing, keepPreviousDataWhen } from '@/lib/query'
 
 const { t } = useI18n()
 const route = useRoute()
@@ -65,6 +66,14 @@ const searchKey = computed(() =>
   }),
 )
 
+function searchQueryQ(queryKey: readonly unknown[]): string | undefined {
+  const params = queryKey[1]
+  if (params && typeof params === 'object' && 'q' in params && typeof params.q === 'string') {
+    return params.q
+  }
+  return undefined
+}
+
 const searchQuery = useInfiniteQuery({
   queryKey: searchKey,
   enabled: hasSearchCriteria,
@@ -80,7 +89,9 @@ const searchQuery = useInfiniteQuery({
     ),
   initialPageParam: undefined as string | undefined,
   getNextPageParam: (lastPage: SearchOut) => lastPage.next_cursor ?? undefined,
-  placeholderData: keepPreviousData,
+  placeholderData: keepPreviousDataWhen(
+    (previousQueryKey) => searchQueryQ(previousQueryKey) === urlState.value.q,
+  ),
 })
 
 function mergeHits(picker: (page: SearchOut) => SearchHitOut[]): SearchHitOut[] {
@@ -103,13 +114,18 @@ const errorMessage = computed(() => {
   return isApiError(err) ? err.message : t('common.error.generic')
 })
 
+const hitCount = computed(() => events.value.length + tasks.value.length + contacts.value.length)
+const skeletonRows = ref(8)
+watch(hitCount, (count) => {
+  if (count > 0) skeletonRows.value = Math.min(count, 12)
+})
+
 const pending = computed(
   () => hasSearchCriteria.value && searchQuery.isPending.value && !hasHits.value,
 )
-const refreshing = computed(() => searchQuery.isFetching.value && hasHits.value)
+const refreshing = computed(() => isPlaceholderRefreshing(searchQuery) && hasHits.value)
 const hasMore = computed(() => Boolean(searchQuery.hasNextPage.value))
 const loadingMore = computed(() => searchQuery.isFetchingNextPage.value)
-const hitCount = computed(() => events.value.length + tasks.value.length + contacts.value.length)
 const appendMessage = usePoliteAppend(hitCount, loadingMore)
 
 const inputRef = ref<{ $el: HTMLInputElement } | null>(null)
@@ -162,7 +178,7 @@ onMounted(() => {
         kbd="/"
         @action="focusInput"
       />
-      <ListSkeleton v-else-if="pending" />
+      <ListSkeleton v-else-if="pending" :rows="skeletonRows" />
       <ErrorState
         v-else-if="errorMessage && !hasHits"
         :message="errorMessage"
