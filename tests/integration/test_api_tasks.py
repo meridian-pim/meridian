@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, datetime, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -393,7 +393,7 @@ def test_undated_task_detail_and_views(
         int(item["id"])
         for item in api_client.get("/api/v1/tasks", params={"view": "today"}).json()["items"]
     }
-    assert open_id not in today_ids
+    assert open_id in today_ids
     assert done_id not in today_ids
     assert dated_id in today_ids
 
@@ -518,3 +518,97 @@ def test_undated_task_filters_tags_priority_and_q(
     )
     assert match_id in _ids(excluded)
     assert all(int(item["id"]) != match_id or item["undated"] is True for item in excluded["items"])
+
+
+def _local_today() -> date:
+    return datetime.now(tz=ZoneInfo("Asia/Shanghai")).date()
+
+
+def test_list_tasks_today_excludes_old_completed_from_first_page(
+    api_client: TestClient, api_account: tuple[str, str]
+) -> None:
+    headers = login(api_client, api_account)
+    calendar_id = _calendar_id(api_client)
+    today = _local_today()
+    old_due = (today - timedelta(days=40)).isoformat()
+    completed_ids = [
+        _create_task(
+            api_client,
+            headers,
+            calendar_id,
+            summary=f"old-done-{index}",
+            due=old_due,
+            status="COMPLETED",
+        )
+        for index in range(8)
+    ]
+    overdue_id = _create_task(
+        api_client,
+        headers,
+        calendar_id,
+        summary="overdue-open",
+        due=(today - timedelta(days=1)).isoformat(),
+    )
+    today_id = _create_task(
+        api_client,
+        headers,
+        calendar_id,
+        summary="due-today",
+        due=today.isoformat(),
+    )
+    listed = api_client.get("/api/v1/tasks", params={"view": "today", "limit": 5})
+    assert listed.status_code == 200, listed.text
+    payload = listed.json()
+    first_ids = _ids(payload)
+    ours = {overdue_id, today_id, *completed_ids}
+    assert overdue_id in first_ids
+    assert today_id in first_ids
+    assert not set(completed_ids) & set(first_ids)
+    if not (set(first_ids) - ours):
+        assert set(first_ids) == {overdue_id, today_id}
+        assert payload["next_cursor"] is None
+
+
+def test_list_tasks_today_includes_overdue_excludes_tomorrow(
+    api_client: TestClient, api_account: tuple[str, str]
+) -> None:
+    headers = login(api_client, api_account)
+    calendar_id = _calendar_id(api_client)
+    today = _local_today()
+    yesterday_id = _create_task(
+        api_client,
+        headers,
+        calendar_id,
+        summary="due-yesterday",
+        due=(today - timedelta(days=1)).isoformat(),
+    )
+    tomorrow_id = _create_task(
+        api_client,
+        headers,
+        calendar_id,
+        summary="due-tomorrow",
+        due=(today + timedelta(days=1)).isoformat(),
+    )
+    today_ids = {
+        int(item["id"])
+        for item in api_client.get("/api/v1/tasks", params={"view": "today"}).json()["items"]
+    }
+    assert yesterday_id in today_ids
+    assert tomorrow_id not in today_ids
+
+
+def test_list_tasks_all_default_window_includes_far_future(
+    api_client: TestClient, api_account: tuple[str, str]
+) -> None:
+    headers = login(api_client, api_account)
+    calendar_id = _calendar_id(api_client)
+    far_id = _create_task(
+        api_client,
+        headers,
+        calendar_id,
+        summary="due-next-year",
+        due=(_local_today() + timedelta(days=400)).isoformat(),
+    )
+    listed = api_client.get("/api/v1/tasks", params={"view": "all"})
+    assert listed.status_code == 200, listed.text
+    assert far_id in _ids(listed.json())

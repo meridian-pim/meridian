@@ -13,6 +13,9 @@ export interface CompleteVariables {
 
 export type TaskInfiniteData = InfiniteData<Page<TaskOccurrenceOut>, string | undefined>
 
+/** 完成行留在原组、以及带撤销 Toast 的停留时间（与 `useToast` 默认 5s 一致）。 */
+export const COMPLETE_HOLD_MS = 5000
+
 export function occurrenceRowKey(item: Pick<TaskOccurrenceOut, 'id' | 'recurrence_id'>): string {
   return `${item.id}:${item.recurrence_id ?? ''}`
 }

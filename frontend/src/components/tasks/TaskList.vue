@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { SquareCheckBig } from '@lucide/vue'
 
@@ -27,6 +27,7 @@ const props = defineProps<{
   hasMore: boolean
   loadingMore: boolean
   now?: Date
+  heldKeys?: ReadonlySet<string>
 }>()
 
 const emit = defineEmits<{
@@ -44,6 +45,7 @@ const groups = computed(() =>
     view: props.view,
     now: props.now,
     overdueFilter: props.overdueFilter,
+    heldKeys: props.heldKeys,
   }),
 )
 
@@ -55,6 +57,19 @@ const emptyDescription = computed(() => {
 const appendMessage = usePoliteAppend(
   () => props.items.length,
   () => props.loadingMore,
+)
+
+watch(
+  () =>
+    groups.value.length === 0 &&
+    props.hasMore &&
+    !props.loadingMore &&
+    !props.pending &&
+    !props.errorMessage,
+  (shouldLoad) => {
+    if (shouldLoad) emit('loadMore')
+  },
+  { immediate: true },
 )
 </script>
 
@@ -70,23 +85,21 @@ const appendMessage = usePoliteAppend(
       kbd="c"
       @action="emit('emptyAction')"
     />
-    <div v-else>
-      <p class="sr-only" aria-live="polite">{{ appendMessage }}</p>
-      <TaskGroup
-        v-for="group in groups"
-        :key="group.id"
-        :group="group"
-        :readonly-ids="readonlyIds"
-        :now="now"
-        @toggle="(item, completed) => emit('toggle', item, completed)"
-        @open="emit('open', $event)"
-      />
-      <div v-if="hasMore" class="flex justify-center py-4">
-        <Button type="button" variant="outline" :disabled="loadingMore" :aria-busy="loadingMore" @click="emit('loadMore')">
-          <Spinner v-if="loadingMore" class="size-4" />
-          {{ t('common.action.loadMore') }}
-        </Button>
-      </div>
+    <p v-if="groups.length > 0" class="sr-only" aria-live="polite">{{ appendMessage }}</p>
+    <TaskGroup
+      v-for="group in groups"
+      :key="group.id"
+      :group="group"
+      :readonly-ids="readonlyIds"
+      :now="now"
+      @toggle="(item, completed) => emit('toggle', item, completed)"
+      @open="emit('open', $event)"
+    />
+    <div v-if="hasMore" class="flex justify-center py-4">
+      <Button type="button" variant="outline" :disabled="loadingMore" :aria-busy="loadingMore" @click="emit('loadMore')">
+        <Spinner v-if="loadingMore" class="size-4" />
+        {{ t('common.action.loadMore') }}
+      </Button>
     </div>
   </RefreshingFrame>
 </template>

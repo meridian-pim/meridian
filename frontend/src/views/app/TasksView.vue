@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, nextTick, onUnmounted, ref, watch } from 'vue'
 import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/vue-query'
 import { useElementSize } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
@@ -24,8 +24,14 @@ import TaskEditPanel from '@/components/tasks/TaskEditPanel.vue'
 import TaskFilters from '@/components/tasks/TaskFilters.vue'
 import TaskList from '@/components/tasks/TaskList.vue'
 import TaskQuickAdd from '@/components/tasks/TaskQuickAdd.vue'
-import { applyCompleteOptimistic, type CompleteVariables, type TaskInfiniteData } from '@/components/tasks/complete'
-import { overdueWindowStart } from '@/components/tasks/dates'
+import {
+  applyCompleteOptimistic,
+  COMPLETE_HOLD_MS,
+  occurrenceRowKey,
+  type CompleteVariables,
+  type TaskInfiniteData,
+} from '@/components/tasks/complete'
+import { viewForCreatedTask } from '@/components/tasks/grouping'
 import { askRecurrenceScope } from '@/components/tasks/useRecurrenceScope'
 import {
   parseTaskSearch,
@@ -94,14 +100,7 @@ const readonlyIds = computed(() => {
   return ids
 })
 
-const listQueryInput = computed((): TaskListQuery => {
-  const state = urlState.value
-  const query: TaskListQuery = { ...taskApiQuery(state) }
-  if (state.view !== 'completed' && (state.view === 'today' || state.view === 'all' || state.overdue)) {
-    query.start = overdueWindowStart()
-  }
-  return query
-})
+const listQueryInput = computed((): TaskListQuery => taskApiQuery(urlState.value))
 
 const listKey = computed(() =>
   queryKeys.tasks.list({ view: urlState.value.view, filters: taskListFilters(urlState.value) }),
@@ -114,7 +113,65 @@ const listQuery = useInfiniteQuery({
   ...cursorPagination<TaskOccurrenceOut>(),
 })
 
-const items = computed(() => flattenPages(listQuery.data.value?.pages))
+const heldKeys = ref<Set<string>>(new Set())
+const heldSnapshots = ref(new Map<string, TaskOccurrenceOut>())
+const holdTimers = new Map<string, ReturnType<typeof setTimeout>>()
+
+function releaseHold(key: string): void {
+  const timer = holdTimers.get(key)
+  if (timer != null) {
+    clearTimeout(timer)
+    holdTimers.delete(key)
+  }
+  if (heldKeys.value.has(key)) {
+    const next = new Set(heldKeys.value)
+    next.delete(key)
+    heldKeys.value = next
+  }
+  if (heldSnapshots.value.has(key)) {
+    const nextSnapshots = new Map(heldSnapshots.value)
+    nextSnapshots.delete(key)
+    heldSnapshots.value = nextSnapshots
+  }
+}
+
+function holdCompleted(item: TaskOccurrenceOut): void {
+  const key = occurrenceRowKey(item)
+  const existing = holdTimers.get(key)
+  if (existing != null) clearTimeout(existing)
+  const nextKeys = new Set(heldKeys.value)
+  nextKeys.add(key)
+  heldKeys.value = nextKeys
+  const nextSnapshots = new Map(heldSnapshots.value)
+  nextSnapshots.set(key, { ...item, status: 'COMPLETED', percent_complete: 100 })
+  heldSnapshots.value = nextSnapshots
+  holdTimers.set(
+    key,
+    setTimeout(() => {
+      holdTimers.delete(key)
+      releaseHold(key)
+    }, COMPLETE_HOLD_MS),
+  )
+}
+
+onUnmounted(() => {
+  for (const timer of holdTimers.values()) clearTimeout(timer)
+  holdTimers.clear()
+})
+
+const fetchedItems = computed(() => flattenPages(listQuery.data.value?.pages))
+const items = computed(() => {
+  const fetched = fetchedItems.value
+  if (heldKeys.value.size === 0) return fetched
+  const seen = new Set(fetched.map((item) => occurrenceRowKey(item)))
+  const extras: TaskOccurrenceOut[] = []
+  for (const key of heldKeys.value) {
+    if (seen.has(key)) continue
+    const snapshot = heldSnapshots.value.get(key)
+    if (snapshot) extras.push(snapshot)
+  }
+  return extras.length === 0 ? fetched : [...fetched, ...extras]
+})
 const listError = computed(() => {
   if (!listQuery.isError.value) return null
   const err = listQuery.error.value
@@ -164,12 +221,30 @@ async function onToggle(item: TaskOccurrenceOut, completed: boolean): Promise<vo
     if (!chosen) return
     scope = chosen
   }
-  completeMutation.mutate({
+  const key = occurrenceRowKey(item)
+  if (completed) holdCompleted(item)
+  else releaseHold(key)
+  const variables: CompleteVariables = {
     id: item.id,
     recurrenceId: item.recurrence_id,
     completed,
     scope,
     etag: item.etag,
+  }
+  completeMutation.mutate(variables, {
+    onSuccess: () => {
+      if (!completed) return
+      toasts.undo(t('app.tasks.toast.completed'), {
+        label: t('common.action.undo'),
+        onClick: () => {
+          releaseHold(key)
+          completeMutation.mutate({ ...variables, completed: false })
+        },
+      })
+    },
+    onError: () => {
+      releaseHold(key)
+    },
   })
 }
 
@@ -184,9 +259,14 @@ function focusQuickAdd(): void {
 
 const createMutation = useMutation({
   mutationFn: (body: TaskCreateIn) => createTask(body),
-  onSuccess: async () => {
+  onSuccess: async (created, body) => {
     toasts.success(t('app.tasks.toast.created'))
     await queryClient.invalidateQueries({ queryKey: queryKeys.tasks.all })
+    const current = urlState.value.view
+    const next = viewForCreatedTask(current, body.due ?? null, new Date())
+    if (next !== current) {
+      replaceState({ view: next, taskId: created.id, recurrenceId: null })
+    }
   },
   onError: (error) => {
     toasts.error(error instanceof ApiError ? error.message : t('common.error.generic'))
@@ -289,6 +369,7 @@ watch(
           :has-active-filters="hasActiveFilters"
           :has-more="listHasMore"
           :loading-more="listLoadingMore"
+          :held-keys="heldKeys"
           @toggle="onToggle"
           @open="onOpen"
           @retry="listQuery.refetch()"

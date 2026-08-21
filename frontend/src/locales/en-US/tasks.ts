@@ -23,7 +23,7 @@ export default {
     tomorrow: 'Tomorrow',
   },
   empty: {
-    today: 'Nothing due today',
+    today: 'Nothing due today, overdue, or without a date',
     upcoming: 'Nothing coming up',
     all: 'No tasks yet',
     completed: 'No completed tasks',

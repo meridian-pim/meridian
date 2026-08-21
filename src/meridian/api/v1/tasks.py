@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime, timedelta
+from typing import Any
 
 from fastapi import APIRouter, Query, Request, Response
 
@@ -43,7 +44,7 @@ from meridian.domain.tasks.write import TaskWriteService
 router = APIRouter(prefix="/tasks", tags=["tasks"])
 
 _VIEWS = frozenset({"today", "upcoming", "all", "completed"})
-_UNDATED_VIEWS = frozenset({"all", "completed"})
+_UNDATED_VIEWS = frozenset({"all", "completed", "today"})
 
 
 def today_window(tzid: str) -> tuple[datetime, datetime]:
@@ -51,18 +52,55 @@ def today_window(tzid: str) -> tuple[datetime, datetime]:
     return start, start + timedelta(days=1)
 
 
+def keep_today_occurrence(
+    row: Any,
+    packed: dict[str, Any] | None,
+    *,
+    today_start: datetime,
+    today_end: datetime,
+) -> bool:
+    """今日视图：未完成逾期、与今日重叠、未完成无日期；已取消一律丢弃。"""
+    status = ("" if packed is None else str(packed.get("status") or "")).upper()
+    if status == "CANCELLED":
+        return False
+    completed = status == "COMPLETED" or (
+        packed is not None and packed.get("percent_complete") == 100
+    )
+    start = row.instance_start
+    end = row.instance_end
+    if start is None and end is None:
+        return not completed
+    inst_start = start if start is not None else today_start
+    inst_end = end if end is not None else inst_start
+    if inst_start == inst_end:
+        in_today = today_start <= inst_start < today_end
+    else:
+        in_today = inst_start < today_end and inst_end > today_start
+    if in_today:
+        return True
+    marker = start if start is not None and end is not None and start == end else end or start
+    if marker is not None and marker < today_start:
+        return not completed
+    return False
+
+
 def _task_window(
     view: str,
     start: datetime | None,
     end: datetime | None,
     tzid: str,
+    *,
+    past_window_days: int,
+    future_window_days: int,
 ) -> tuple[datetime, datetime, frozenset[str] | None, str | None]:
     if view not in _VIEWS:
         raise InvalidPayloadError("非法 view", view=view)
     clock = get_clock()
     now = clock.now()
     if view == "today":
-        default_start, default_end = today_window(tzid)
+        today_start, today_end = today_window(tzid)
+        default_start = today_start - timedelta(days=past_window_days)
+        default_end = today_end
         extra_status = None
         exclude: frozenset[str] | None = None
     elif view == "upcoming":
@@ -74,7 +112,8 @@ def _task_window(
         extra_status = "COMPLETED"
         exclude = None
     else:
-        default_start, default_end = now - timedelta(days=30), now + timedelta(days=180)
+        default_start = now - timedelta(days=30)
+        default_end = now + timedelta(days=future_window_days)
         extra_status = None
         exclude = None
     window_start = default_start if start is None else require_aware_dt("start", start)
@@ -116,13 +155,19 @@ async def list_tasks(
     limit: int | None = Query(default=None),
     cursor: str | None = Query(default=None),
 ) -> PageOut[TaskOccurrenceOut]:
+    runtime: RuntimeSettings = request.state.runtime
+    today_start, today_end = today_window(user.default_tzid)
     window_start, window_end, exclude, view_status = _task_window(
-        view, start, end, user.default_tzid
+        view,
+        start,
+        end,
+        user.default_tzid,
+        past_window_days=runtime.occurrence.past_window_days,
+        future_window_days=runtime.occurrence.future_window_days,
     )
     collection_ids = await resolve_calendar_ids(session, user, calendars, component="VTODO")
     if not collection_ids:
         return PageOut[TaskOccurrenceOut](items=[], next_cursor=None)
-    runtime: RuntimeSettings = request.state.runtime
     occurrences = await TaskService(EventService(runtime)).list_occurrences(
         session,
         collection_ids,
@@ -146,6 +191,15 @@ async def list_tasks(
         exclude_statuses=exclude,
         priority=priority,
         item_model=TaskOccurrenceOut,
+        keep=(
+            (
+                lambda row, packed: keep_today_occurrence(
+                    row, packed, today_start=today_start, today_end=today_end
+                )
+            )
+            if view == "today"
+            else None
+        ),
     )
 
 

@@ -23,7 +23,7 @@ export default {
     tomorrow: '明天',
   },
   empty: {
-    today: '今天没有待办',
+    today: '今天没有到期、逾期或未设日期的待办',
     upcoming: '接下来没有待办',
     all: '还没有待办',
     completed: '还没有已完成的待办',

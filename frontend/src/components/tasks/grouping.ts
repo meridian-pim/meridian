@@ -1,6 +1,8 @@
 import type { TaskOccurrenceOut } from '@/api/tasks'
+import { occurrenceRowKey } from '@/components/tasks/complete'
 import { calendarDateKey, isCancelledStatus, isCompletedStatus, todayKey } from '@/components/tasks/dates'
 import type { TaskView } from '@/components/tasks/urlState'
+import { addDaysYmd } from '@/lib/datetime'
 
 export type TaskGroupKind = 'overdue' | 'dated' | 'undated' | 'completed'
 
@@ -16,7 +18,15 @@ export interface GroupTasksOptions {
   view: TaskView
   now?: Date
   overdueFilter?: boolean
+  heldKeys?: ReadonlySet<string>
 }
+
+/** 将至视图的前瞻天数（含第 N 天）。 */
+export const UPCOMING_DAYS = 90
+/** 「全部」相对今天的过去窗口（天）。 */
+export const ALL_PAST_DAYS = 30
+/** 「全部」相对今天的未来窗口（天）。 */
+export const ALL_FUTURE_DAYS = 730
 
 export function occurrenceDueKey(
   item: Pick<TaskOccurrenceOut, 'due' | 'instance_start' | 'is_all_day' | 'undated'>,
@@ -51,14 +61,60 @@ export function inTodayWindow(
   return due === today
 }
 
-function applyView(items: TaskOccurrenceOut[], view: TaskView, today: string): TaskOccurrenceOut[] {
+function createdDueDateKey(due: string | null): string | null {
+  if (due == null || due === '') return null
+  const isDateOnly = /^\d{4}-\d{2}-\d{2}$/.test(due)
+  return calendarDateKey(due, isDateOnly)
+}
+
+export function createdTaskVisibleInView(view: TaskView, due: string | null, now: Date): boolean {
+  if (view === 'completed') return false
+  const today = todayKey(now)
+  const dueKey = createdDueDateKey(due)
+  if (view === 'today') {
+    return dueKey == null || dueKey <= today
+  }
+  if (view === 'upcoming') {
+    if (dueKey == null || dueKey <= today) return false
+    return dueKey <= addDaysYmd(today, UPCOMING_DAYS)
+  }
+  if (dueKey == null) return true
+  const start = addDaysYmd(today, -ALL_PAST_DAYS)
+  const end = addDaysYmd(today, ALL_FUTURE_DAYS)
+  return dueKey >= start && dueKey <= end
+}
+
+export function viewForCreatedTask(current: TaskView, due: string | null, now: Date): TaskView {
+  if (createdTaskVisibleInView(current, due, now)) return current
+  const dueKey = createdDueDateKey(due)
+  const today = todayKey(now)
+  if (dueKey == null || dueKey <= today) return 'today'
+  return 'all'
+}
+
+function isHeld(item: Pick<TaskOccurrenceOut, 'id' | 'recurrence_id'>, heldKeys: ReadonlySet<string>): boolean {
+  return heldKeys.has(occurrenceRowKey(item))
+}
+
+function applyView(
+  items: TaskOccurrenceOut[],
+  view: TaskView,
+  today: string,
+  heldKeys: ReadonlySet<string>,
+): TaskOccurrenceOut[] {
   if (view === 'completed') return items.filter((item) => isTaskCompleted(item))
   if (view === 'today') {
-    return items.filter(
-      (item) => inTodayWindow(item, today) || (isTaskCompleted(item) && occurrenceDueKey(item) === today),
-    )
+    return items.filter((item) => {
+      if (isHeld(item, heldKeys)) return true
+      if (inTodayWindow(item, today)) return true
+      if (isTaskCompleted(item) && occurrenceDueKey(item) === today) return true
+      if (!isTaskCompleted(item) && occurrenceDueKey(item) == null) return true
+      return false
+    })
   }
-  if (view === 'upcoming') return items.filter((item) => !isTaskCompleted(item))
+  if (view === 'upcoming') {
+    return items.filter((item) => !isTaskCompleted(item) || isHeld(item, heldKeys))
+  }
   return items
 }
 
@@ -71,17 +127,32 @@ function sortItems(items: TaskOccurrenceOut[]): TaskOccurrenceOut[] {
   })
 }
 
+function isPastDue(
+  item: Pick<TaskOccurrenceOut, 'due' | 'instance_start' | 'is_all_day' | 'undated'>,
+  today: string,
+): boolean {
+  const due = occurrenceDueKey(item)
+  return due != null && due < today
+}
+
 /**
  * 逾期一组（默认展开）；按到期日分组；无日期一组；已完成默认折叠。
  * 已完成视图里按日期分组，不做逾期强调。
+ * 刚勾选完成的行（heldKeys）仍按到期日落在逾期/按日/无日期组，不进折叠的已完成组。
  */
 export function groupTasks(items: TaskOccurrenceOut[], options: GroupTasksOptions): TaskGroup[] {
   const now = options.now ?? new Date()
   const today = todayKey(now)
   const overdueOnly = options.overdueFilter === true
+  const heldKeys = options.heldKeys ?? new Set<string>()
 
-  let filtered = applyView(items, options.view, today)
-  if (overdueOnly) filtered = filtered.filter((item) => isTaskOverdue(item, today))
+  let filtered = applyView(items, options.view, today, heldKeys)
+  if (overdueOnly) {
+    filtered = filtered.filter((item) => {
+      if (isTaskOverdue(item, today)) return true
+      return isHeld(item, heldKeys) && isPastDue(item, today)
+    })
+  }
 
   if (options.view === 'completed') {
     const byDate = new Map<string, TaskOccurrenceOut[]>()
@@ -121,11 +192,11 @@ export function groupTasks(items: TaskOccurrenceOut[], options: GroupTasksOption
   const byDate = new Map<string, TaskOccurrenceOut[]>()
 
   for (const item of sortItems(filtered)) {
-    if (isTaskCompleted(item)) {
+    if (isTaskCompleted(item) && !isHeld(item, heldKeys)) {
       completed.push(item)
       continue
     }
-    if (isTaskOverdue(item, today)) {
+    if (isTaskOverdue(item, today) || (isHeld(item, heldKeys) && isPastDue(item, today))) {
       overdue.push(item)
       continue
     }

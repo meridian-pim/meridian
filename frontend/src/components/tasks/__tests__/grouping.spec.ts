@@ -1,7 +1,18 @@
 import { describe, expect, it } from 'vitest'
 
 import type { TaskOccurrenceOut } from '@/api/tasks'
-import { groupTasks, inTodayWindow, isTaskOverdue } from '@/components/tasks/grouping'
+import { occurrenceRowKey } from '@/components/tasks/complete'
+import {
+  ALL_FUTURE_DAYS,
+  ALL_PAST_DAYS,
+  createdTaskVisibleInView,
+  groupTasks,
+  inTodayWindow,
+  isTaskOverdue,
+  UPCOMING_DAYS,
+  viewForCreatedTask,
+} from '@/components/tasks/grouping'
+import { addDaysYmd } from '@/lib/datetime'
 
 function task(overrides: Partial<TaskOccurrenceOut> = {}): TaskOccurrenceOut {
   return {
@@ -123,6 +134,108 @@ describe('task grouping / overdue', () => {
     expect(inTodayWindow(undated, '2026-08-19')).toBe(false)
     expect(inTodayWindow(tomorrow, '2026-08-19')).toBe(false)
     expect(inTodayWindow(completedOverdue, '2026-08-19')).toBe(false)
+  })
+
+  it('今天视图把未完成无日期待办放进 undated 组', () => {
+    const inbox = task({
+      id: 9,
+      summary: 'Inbox',
+      due: null,
+      instance_start: null,
+      instance_end: null,
+      undated: true,
+      is_all_day: false,
+    })
+    const groups = groupTasks([inbox], { view: 'today', now })
+    expect(groups).toHaveLength(1)
+    expect(groups[0]?.kind).toBe('undated')
+    expect(groups[0]?.items.map((item) => item.id)).toEqual([9])
+  })
+
+  it('今天视图不含已完成的无日期待办', () => {
+    const done = task({
+      id: 9,
+      due: null,
+      instance_start: null,
+      instance_end: null,
+      undated: true,
+      status: 'COMPLETED',
+      percent_complete: 100,
+    })
+    expect(groupTasks([done], { view: 'today', now })).toEqual([])
+  })
+
+  it('刚完成的逾期行在 hold 期间留在 overdue 组', () => {
+    const overdue = task({
+      id: 1,
+      summary: 'Late',
+      due: '2026-08-01T00:00:00+00:00',
+      status: 'COMPLETED',
+      percent_complete: 100,
+    })
+    const groups = groupTasks([overdue], {
+      view: 'today',
+      now,
+      heldKeys: new Set([occurrenceRowKey(overdue)]),
+    })
+    expect(groups).toHaveLength(1)
+    expect(groups[0]?.kind).toBe('overdue')
+    expect(groups[0]?.items.map((item) => item.id)).toEqual([1])
+  })
+
+  it('没有 hold 时已完成逾期不出现在今天', () => {
+    const overdue = task({
+      id: 1,
+      due: '2026-08-01T00:00:00+00:00',
+      status: 'COMPLETED',
+      percent_complete: 100,
+    })
+    expect(groupTasks([overdue], { view: 'today', now })).toEqual([])
+  })
+
+  it('将至丢掉已完成，hold 期间仍留在原组', () => {
+    const soon = task({
+      id: 8,
+      summary: 'Soon',
+      due: '2026-08-20T00:00:00+00:00',
+      status: 'COMPLETED',
+      percent_complete: 100,
+    })
+    expect(groupTasks([soon], { view: 'upcoming', now })).toEqual([])
+    const held = groupTasks([soon], {
+      view: 'upcoming',
+      now,
+      heldKeys: new Set([occurrenceRowKey(soon)]),
+    })
+    expect(held).toHaveLength(1)
+    expect(held[0]?.kind).toBe('dated')
+    expect(held[0]?.items.map((item) => item.id)).toEqual([8])
+  })
+
+  it('createdTaskVisibleInView / viewForCreatedTask 按视图窗口切换', () => {
+    const today = '2026-08-19'
+    expect(UPCOMING_DAYS).toBe(90)
+    expect(ALL_PAST_DAYS).toBe(30)
+    expect(ALL_FUTURE_DAYS).toBe(730)
+
+    expect(createdTaskVisibleInView('today', null, now)).toBe(true)
+    expect(viewForCreatedTask('today', null, now)).toBe('today')
+
+    expect(createdTaskVisibleInView('upcoming', null, now)).toBe(false)
+    expect(viewForCreatedTask('upcoming', null, now)).toBe('today')
+
+    const nextYear = '2027-08-19'
+    expect(createdTaskVisibleInView('today', nextYear, now)).toBe(false)
+    expect(viewForCreatedTask('today', nextYear, now)).toBe('all')
+
+    const tomorrow = addDaysYmd(today, 1)
+    expect(createdTaskVisibleInView('upcoming', tomorrow, now)).toBe(true)
+    expect(viewForCreatedTask('upcoming', tomorrow, now)).toBe('upcoming')
+
+    const in400 = addDaysYmd(today, 400)
+    expect(400).toBeLessThan(ALL_FUTURE_DAYS)
+    expect(createdTaskVisibleInView('all', in400, now)).toBe(true)
+    expect(viewForCreatedTask('all', in400, now)).toBe('all')
   })
 
   it('已完成视图里无日期待办进 undated 组', () => {

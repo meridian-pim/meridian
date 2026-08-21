@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from collections.abc import Callable
 from datetime import UTC, date, datetime
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -461,6 +462,7 @@ async def list_occurrence_page[T: EventOccurrenceOut](
     exclude_statuses: frozenset[str] | None = None,
     priority: list[PriorityBandIn] | None = None,
     item_model: type[T],
+    keep: Callable[[Any, dict[str, Any] | None], bool] | None = None,
 ) -> PageOut[T]:
     any_set = _norm_tag_set(tags_any)
     all_set = _norm_tag_set(tags_all)
@@ -507,6 +509,8 @@ async def list_occurrence_page[T: EventOccurrenceOut](
             ).casefold()
             if needle not in blob:
                 continue
+        if keep is not None and not keep(row, packed):
+            continue
         filtered.append(row)
 
     cap = clamp_limit(limit)

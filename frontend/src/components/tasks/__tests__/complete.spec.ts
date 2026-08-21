@@ -84,6 +84,7 @@ describe('optimistic task completion', () => {
     })
     expect(next?.pages[0]?.items[0]?.status).toBe('COMPLETED')
     expect(next?.pages[0]?.items[0]?.percent_complete).toBe(100)
+    expect(next?.pages[0]?.items).toHaveLength(1)
     expect(current.pages[0]?.items[0]?.status).toBe('NEEDS-ACTION')
   })
 
