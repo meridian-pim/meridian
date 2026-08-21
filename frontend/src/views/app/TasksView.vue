@@ -17,6 +17,7 @@ import {
   type TaskListQuery,
   type TaskOccurrenceOut,
 } from '@/api/tasks'
+import { omitNewQuery } from '@/components/shell/createNav'
 import ContentToolbar from '@/components/shell/ContentToolbar.vue'
 import RecurrenceScopeDialog from '@/components/tasks/RecurrenceScopeDialog.vue'
 import TaskEditPanel from '@/components/tasks/TaskEditPanel.vue'
@@ -72,7 +73,7 @@ watch(
   () => urlState.value.focusQuickAdd,
   async (focus) => {
     if (!focus) return
-    replaceState({})
+    void router.replace({ query: omitNewQuery(route.query) })
     await nextTick()
     quickAddRef.value?.focus()
   },

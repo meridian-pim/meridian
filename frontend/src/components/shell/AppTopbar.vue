@@ -1,18 +1,12 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { useRouter } from 'vue-router'
-import { CalendarPlus, Moon, PanelLeft, Plus, Search, SquareCheckBig, Sun, UserPlus } from '@lucide/vue'
+import { Moon, PanelLeft, Plus, Search, Sun } from '@lucide/vue'
 
+import CreateMenu from '@/components/shell/CreateMenu.vue'
 import UserMenu from '@/components/shell/UserMenu.vue'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu'
 import { Kbd } from '@/components/ui/kbd'
 import { useSidebar } from '@/components/ui/sidebar'
 import { modKeyLabel } from '@/composables/useHotkeys'
@@ -23,7 +17,6 @@ defineProps<{
 }>()
 
 const { t } = useI18n()
-const router = useRouter()
 const ui = useUiStore()
 const { toggleSidebar, isMobile } = useSidebar()
 
@@ -38,15 +31,6 @@ const sidebarShortcut = computed(() => `${modKeyLabel()}B`)
 
 function openSearch(): void {
   ui.openCommandPalette()
-}
-
-function goNew(kind: 'event' | 'task' | 'contact'): void {
-  const map = {
-    event: { name: 'app-calendar', query: { new: '1' } },
-    task: { name: 'app-tasks', query: { new: '1' } },
-    contact: { name: 'app-contacts', query: { new: '1' } },
-  } as const
-  void router.push(map[kind])
 }
 </script>
 
@@ -93,30 +77,20 @@ function goNew(kind: 'event' | 'task' | 'contact'): void {
         <Search class="size-4" />
       </Button>
 
-      <DropdownMenu v-if="variant === 'app'" v-model:open="ui.createMenuOpen">
-        <DropdownMenuTrigger as-child>
-          <Button size="sm" class="hidden gap-1 md:inline-flex">
-            <Plus class="size-4" />
-            {{ t('app.shell.new') }}
-          </Button>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="end">
-          <DropdownMenuItem @select="goNew('event')">
-            <CalendarPlus class="size-4" />
-            {{ t('app.shell.newEvent') }}
-          </DropdownMenuItem>
-          <DropdownMenuItem @select="goNew('task')">
-            <SquareCheckBig class="size-4" />
-            {{ t('app.shell.newTask') }}
-          </DropdownMenuItem>
-          <DropdownMenuItem @select="goNew('contact')">
-            <UserPlus class="size-4" />
-            {{ t('app.shell.newContact') }}
-          </DropdownMenuItem>
-        </DropdownMenuContent>
-      </DropdownMenu>
+      <CreateMenu v-if="variant === 'app'" surface="desktop">
+        <Button size="sm" class="gap-1">
+          <Plus class="size-4" />
+          {{ t('app.shell.new') }}
+        </Button>
+      </CreateMenu>
 
-      <Button variant="ghost" size="icon" class="size-8" :aria-label="themeLabel" @click="ui.cycleTheme()">
+      <Button
+        variant="ghost"
+        size="icon"
+        class="size-8"
+        :aria-label="themeLabel"
+        @click="ui.cycleTheme()"
+      >
         <component :is="themeIcon" class="size-4" />
       </Button>
 

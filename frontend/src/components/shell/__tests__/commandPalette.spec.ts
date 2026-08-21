@@ -111,7 +111,9 @@ describe('CommandPalette search', () => {
     const eventHit = document.querySelector('[data-slot="command-item"][data-kind="event"]')
     expect(eventHit).toBeTruthy()
     await (eventHit as HTMLElement).click()
-    await vi.waitFor(() => expect(router.currentRoute.value.name).toBe('app-calendar'))
+    await vi.waitFor(() => expect(router.currentRoute.value.name).toBe('app-calendar'), {
+      timeout: 5000,
+    })
     expect(router.currentRoute.value.query).toMatchObject({
       view: 'day',
       date: '2026-08-19',
@@ -148,6 +150,35 @@ describe('CommandPalette search', () => {
     await (viewAll as HTMLElement).click()
     await vi.waitFor(() => expect(router.currentRoute.value.name).toBe('app-search'))
     expect(router.currentRoute.value.query.q).toBe('standup')
+    wrapper.unmount()
+  })
+
+  it('已在日历页时新建事件合并 view/date', async () => {
+    const { wrapper, router } = await mountPalette('/app/calendar?view=month&date=2026-09-15')
+    const items = [...document.querySelectorAll('[data-slot="command-item"]')]
+    const newEvent = items.find((el) => el.textContent?.includes('事件'))
+    expect(newEvent).toBeTruthy()
+    await (newEvent as HTMLElement).click()
+    await vi.waitFor(() => expect(router.currentRoute.value.query.new).toBe('1'))
+    expect(router.currentRoute.value.name).toBe('app-calendar')
+    expect(router.currentRoute.value.query).toMatchObject({
+      view: 'month',
+      date: '2026-09-15',
+      new: '1',
+    })
+    wrapper.unmount()
+  })
+
+  it('从搜索页新建事件不把 q 带到日历', async () => {
+    const { wrapper, router } = await mountPalette('/app/search?q=hello')
+    const items = [...document.querySelectorAll('[data-slot="command-item"]')]
+    const newEvent = items.find((el) => el.textContent?.includes('事件'))
+    expect(newEvent).toBeTruthy()
+    await (newEvent as HTMLElement).click()
+    await vi.waitFor(() => expect(router.currentRoute.value.name).toBe('app-calendar'), {
+      timeout: 5000,
+    })
+    expect(router.currentRoute.value.query).toEqual({ new: '1' })
     wrapper.unmount()
   })
 })

@@ -58,6 +58,7 @@ import ListSkeleton from '@/components/common/ListSkeleton.vue'
 import RefreshingFrame from '@/components/common/RefreshingFrame.vue'
 import ResponsiveDetailPanel from '@/components/common/ResponsiveDetailPanel.vue'
 import HistoryDrawer from '@/components/history/HistoryDrawer.vue'
+import { omitNewQuery } from '@/components/shell/createNav'
 import ContentToolbar from '@/components/shell/ContentToolbar.vue'
 import { Button } from '@/components/ui/button'
 import { CollectionPicker } from '@/components/form'
@@ -276,7 +277,10 @@ watch(
       pendingEventId.value = next.eventId
       highlightedOccurrenceId.value = null
     }
-    if (query.new === '1' || query.new === 'true') openCreate()
+    if (query.new === '1' || query.new === 'true') {
+      openCreate()
+      void router.replace({ query: omitNewQuery(query) })
+    }
   },
 )
 

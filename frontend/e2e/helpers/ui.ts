@@ -9,9 +9,8 @@ export async function openNewItem(
   page: Page,
   kind: '事件' | '任务' | '联系人',
 ): Promise<void> {
-  // 顶栏和手机 FAB 共用 createMenuOpen，会同时挂两份菜单，后一份容易挡住点击。
   await page.getByRole('button', { name: '新建', exact: true }).click()
-  await page.getByRole('menuitem', { name: kind, exact: true }).last().click({ force: true })
+  await page.getByRole('menuitem', { name: kind, exact: true }).click()
 }
 
 /** 日历页的 c 快捷键与「新建 → 事件」一样走 openCreate，避开双菜单。 */

@@ -11,6 +11,7 @@ import AppSidebar from '@/components/shell/AppSidebar.vue'
 import AppTopbar from '@/components/shell/AppTopbar.vue'
 import CommandPalette from '@/components/shell/CommandPalette.vue'
 import CreateFab from '@/components/shell/CreateFab.vue'
+import { isCreatePageRoute } from '@/components/shell/createNav'
 import MobileTabBar from '@/components/shell/MobileTabBar.vue'
 import PendingRestartBanner from '@/components/shell/PendingRestartBanner.vue'
 import ShellSidebarProvider from '@/components/shell/ShellSidebarProvider.vue'
@@ -100,7 +101,10 @@ useHotkeys(
       if (ui.createMenuOpen) ui.createMenuOpen = false
     },
     create: () => {
-      if (props.variant === 'app') ui.createMenuOpen = true
+      if (props.variant !== 'app') return
+      // 日历 / 待办 / 联系人由页面覆盖 create，直接建当前类型。
+      if (isCreatePageRoute(route.name)) return
+      ui.createMenuOpen = true
     },
     today: () => {
       void router.push({ name: 'app-calendar', query: { ...route.query, date: isoToday() } })

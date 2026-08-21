@@ -6,7 +6,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createMemoryHistory, createRouter } from 'vue-router'
 
 import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
+import AppTopbar from '@/components/shell/AppTopbar.vue'
+import CreateFab from '@/components/shell/CreateFab.vue'
 import { APP_FOOTER_NAV, APP_PRIMARY_NAV, MOBILE_TAB_NAV } from '@/components/shell/nav'
+import ShellSidebarProvider from '@/components/shell/ShellSidebarProvider.vue'
 import AppLayout from '@/layouts/AppLayout.vue'
 import { confirm } from '@/composables/useConfirm'
 import { createQueryClient } from '@/lib/query'
@@ -120,5 +123,110 @@ describe('app nav placement', () => {
     expect(APP_PRIMARY_NAV.map((item) => item.name)).not.toContain('app-search')
     expect(MOBILE_TAB_NAV.map((item) => item.name)).not.toContain('app-search')
     expect(APP_FOOTER_NAV.map((item) => item.name)).toContain('app-search')
+  })
+})
+
+function mockViewport(desktop: boolean): void {
+  window.matchMedia = vi.fn((query: string) => ({
+    matches: desktop ? query.includes('min-width: 768px') : query.includes('max-width: 767px'),
+    media: query,
+    onchange: null,
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+    addListener: vi.fn(),
+    removeListener: vi.fn(),
+    dispatchEvent: vi.fn(),
+  })) as unknown as typeof window.matchMedia
+}
+
+describe('create menu', () => {
+  let wrapper: ReturnType<typeof mount> | undefined
+
+  afterEach(() => {
+    wrapper?.unmount()
+    wrapper = undefined
+    vi.restoreAllMocks()
+  })
+
+  async function mountChrome(path: string) {
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [
+        { path: '/app', name: 'app-overview', component: { template: '<div />' } },
+        { path: '/app/calendar', name: 'app-calendar', component: { template: '<div />' } },
+        { path: '/app/tasks', name: 'app-tasks', component: { template: '<div />' } },
+        { path: '/app/contacts', name: 'app-contacts', component: { template: '<div />' } },
+      ],
+    })
+    await router.push(path)
+    await router.isReady()
+    const pinia = createPinia()
+    setActivePinia(pinia)
+    wrapper = mount(
+      {
+        components: { ShellSidebarProvider, AppTopbar, CreateFab },
+        template: `
+          <ShellSidebarProvider>
+            <AppTopbar variant="app" />
+            <CreateFab />
+          </ShellSidebarProvider>
+        `,
+      },
+      {
+        attachTo: document.body,
+        global: {
+          plugins: [pinia, router],
+          stubs: { teleport: false },
+        },
+      },
+    )
+    await nextTick()
+    return { router }
+  }
+
+  it('桌面打开新建菜单只有一份，点事件合并当前日历 query', async () => {
+    mockViewport(true)
+    const { router } = await mountChrome('/app/calendar?view=month&date=2026-09-15')
+    const ui = useUiStore()
+    ui.createMenuOpen = true
+    await nextTick()
+    const triggers = wrapper!
+      .findAll('button')
+      .filter((btn) => btn.text().includes('新建') || btn.attributes('aria-label') === '新建')
+    expect(triggers).toHaveLength(1)
+    expect(triggers[0]?.text()).toContain('新建')
+    const items = [...document.querySelectorAll('[role="menuitem"]')]
+    expect(items.map((el) => el.textContent?.replace(/\s+/g, '').trim())).toEqual([
+      '事件',
+      '任务',
+      '联系人',
+    ])
+    await (items[0] as HTMLElement).click()
+    await vi.waitFor(() =>
+      expect(router.currentRoute.value.query).toEqual({
+        view: 'month',
+        date: '2026-09-15',
+        new: '1',
+      }),
+    )
+  })
+
+  it('手机打开新建菜单也只有一份', async () => {
+    mockViewport(false)
+    await mountChrome('/app')
+    const ui = useUiStore()
+    ui.createMenuOpen = true
+    await nextTick()
+    const triggers = wrapper!
+      .findAll('button')
+      .filter((btn) => btn.text().includes('新建') || btn.attributes('aria-label') === '新建')
+    expect(triggers).toHaveLength(1)
+    expect(triggers[0]?.text().trim()).toBe('')
+    const items = [...document.querySelectorAll('[role="menuitem"]')]
+    expect(items.map((el) => el.textContent?.replace(/\s+/g, '').trim())).toEqual([
+      '事件',
+      '任务',
+      '联系人',
+    ])
   })
 })

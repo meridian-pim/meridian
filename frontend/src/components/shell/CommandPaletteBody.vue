@@ -20,6 +20,7 @@ import { isApiError } from '@/api/client'
 import { queryKeys } from '@/api/queryKeys'
 import { fetchSearch, type SearchHitOut, type SearchKind } from '@/api/search'
 import { hitTo } from '@/components/search/hitTo'
+import { goNewItem, type CreateKind } from '@/components/shell/createNav'
 import { APP_FOOTER_NAV, APP_PRIMARY_NAV, ADMIN_PRIMARY_NAV } from '@/components/shell/nav'
 import {
   CommandEmpty,
@@ -143,8 +144,13 @@ function closeAndPush(to: RouteLocationRaw): void {
   void router.push(to)
 }
 
-function go(name: string, query?: Record<string, string>): void {
-  closeAndPush({ name, query })
+function go(name: string): void {
+  closeAndPush({ name })
+}
+
+function goNew(kind: CreateKind): void {
+  ui.closeCommandPalette()
+  void goNewItem(router, route, kind)
 }
 
 function openHit(hit: SearchHitOut): void {
@@ -225,15 +231,15 @@ function setTheme(theme: Theme): void {
     <CommandSeparator />
 
     <CommandGroup :heading="t('app.shell.command.actions')">
-      <CommandItem value="new-event" @select="go('app-calendar', { new: '1' })">
+      <CommandItem value="new-event" @select="goNew('event')">
         <CalendarPlus class="size-4" />
         {{ t('app.shell.newEvent') }}
       </CommandItem>
-      <CommandItem value="new-task" @select="go('app-tasks', { new: '1' })">
+      <CommandItem value="new-task" @select="goNew('task')">
         <SquareCheckBig class="size-4" />
         {{ t('app.shell.newTask') }}
       </CommandItem>
-      <CommandItem value="new-contact" @select="go('app-contacts', { new: '1' })">
+      <CommandItem value="new-contact" @select="goNew('contact')">
         <UserPlus class="size-4" />
         {{ t('app.shell.newContact') }}
       </CommandItem>
