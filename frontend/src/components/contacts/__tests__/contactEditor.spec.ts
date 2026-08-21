@@ -130,6 +130,7 @@ function mountEditor(
   props: {
     mode: 'create' | 'edit'
     contact?: ContactOut | null
+    defaultAddressbookId?: number | null
   } = { mode: 'create' },
 ): VueWrapper {
   const pinia = createPinia()
@@ -137,7 +138,8 @@ function mountEditor(
   return mount(ContactEditor, {
     props: {
       open: true,
-      defaultAddressbookId: 1,
+      defaultAddressbookId:
+        props.defaultAddressbookId === undefined ? 1 : props.defaultAddressbookId,
       contact: props.contact ?? null,
       mode: props.mode,
     },
@@ -331,6 +333,29 @@ describe('ContactEditor duplicate-create guards', () => {
     await flushPromises()
     expect(createContactMock).not.toHaveBeenCalled()
     expect(patchContactMock).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
+  it('dirty 时同一联系人 etag 变化不重置草稿', async () => {
+    const wrapper = mountEditor({ mode: 'edit', contact: makeContact() })
+    await flushPromises()
+    await fillName(wrapper, 'Ada Lovelace')
+    await wrapper.setProps({
+      contact: makeContact({ etag: '"etag-2"' }),
+    })
+    await nextTick()
+    expect((wrapper.get('#contact-fn').element as HTMLInputElement).value).toBe('Ada Lovelace')
+    wrapper.unmount()
+  })
+
+  it('通讯录未选时错误不打在姓名上且保存禁用', async () => {
+    const wrapper = mountEditor({ mode: 'create', defaultAddressbookId: null })
+    await flushPromises()
+    await fillName(wrapper, 'Ada')
+    const save = wrapper.get('[aria-keyshortcuts="Control+S Meta+S"]')
+    expect((save.element as HTMLButtonElement).disabled).toBe(true)
+    expect(wrapper.find('#contact-fn-error').exists()).toBe(false)
+    expect(wrapper.get('#contact-addressbook-error').text()).toBe('请选择要写入的通讯录')
     wrapper.unmount()
   })
 })

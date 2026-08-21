@@ -158,6 +158,7 @@ def _list_item(row: Any) -> ContactListItemOut:
         sort_name=row.sort_name,
         organization=row.organization,
         has_photo=row.has_photo,
+        photo_hash=row.photo_hash,
         collection_id=row.collection_id,
     )
 

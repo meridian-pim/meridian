@@ -155,6 +155,12 @@ const defaultAddressbookId = computed(() => {
   return writableAddressbooks.value[0]?.id ?? null
 })
 
+const emptyAddressbookWritable = computed(
+  () =>
+    addressbookFilter.value != null &&
+    writableAddressbooks.value.some((item) => item.id === addressbookFilter.value),
+)
+
 const selectedCollection = computed(() => {
   const collectionId = detailQuery.data.value?.collection_id
   if (collectionId == null) return undefined
@@ -255,8 +261,19 @@ function toggleTag(name: string): void {
 
 function clearFilters(): void {
   searchDraft.value = ''
-  replaceQuery({ q: undefined, tag: undefined })
+  replaceQuery({ q: undefined, tag: undefined, addressbook: undefined })
 }
+
+watch(
+  [selectedId, items],
+  () => {
+    const id = selectedId.value
+    if (id == null) return
+    if (!items.value.some((row) => row.id === id)) return
+    document.getElementById(`contact-row-${id}`)?.scrollIntoView({ block: 'nearest' })
+  },
+  { flush: 'post' },
+)
 
 async function onDelete(): Promise<void> {
   const contact = detailQuery.data.value
@@ -365,6 +382,20 @@ useHotkeys({
           @action="clearFilters"
         />
         <EmptyState
+          v-else-if="items.length === 0 && addressbookFilter != null && emptyAddressbookWritable"
+          :description="t('app.contacts.emptyAddressbook')"
+          :action-label="t('app.contacts.emptyAction')"
+          kbd="c"
+          :icon="UserPlus"
+          @action="openCreate"
+        />
+        <EmptyState
+          v-else-if="items.length === 0 && addressbookFilter != null"
+          :description="t('app.contacts.emptyAddressbook')"
+          :action-label="t('common.action.clear')"
+          @action="clearFilters"
+        />
+        <EmptyState
           v-else-if="items.length === 0"
           :description="t('app.contacts.empty')"
           :action-label="t('app.contacts.emptyAction')"
@@ -374,6 +405,12 @@ useHotkeys({
         />
         <RefreshingFrame v-else :refreshing="listRefreshing">
           <div class="flex min-h-0 flex-1 flex-col">
+            <p
+              v-if="useSplitDetail && selectedId == null && !editorOpen"
+              class="text-content-muted px-4 py-2 text-sm"
+            >
+              {{ t('app.contacts.selectPrompt') }}
+            </p>
             <p class="sr-only" aria-live="polite">{{ appendMessage }}</p>
             <ContactsList
               :items="items"

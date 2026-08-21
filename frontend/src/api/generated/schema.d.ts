@@ -2234,6 +2234,8 @@ export interface components {
             organization: string | null;
             /** Has Photo */
             has_photo: boolean;
+            /** Photo Hash */
+            photo_hash?: string | null;
             /** Collection Id */
             collection_id: number;
         };

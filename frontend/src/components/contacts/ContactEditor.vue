@@ -95,6 +95,11 @@ function resetFromProps(): void {
 }
 
 const dirty = computed(() => snapshot(draft.value) !== baseline.value)
+const addressbookError = computed(() =>
+  effectiveMode.value === 'create' && draft.value.addressbookId == null
+    ? t('app.contacts.addressbookRequired')
+    : '',
+)
 
 watch(
   () => [open.value, props.mode] as const,
@@ -110,7 +115,7 @@ watch(
 
 watch(
   () => [props.contact?.id, props.contact?.etag] as const,
-  () => {
+  ([id], prev) => {
     if (!open.value || effectiveMode.value !== 'edit' || !props.contact) return
     if (bound.value) {
       if (bound.value.id === props.contact.id) {
@@ -118,6 +123,7 @@ watch(
       }
       return
     }
+    if (prev?.[0] === id && dirty.value) return
     draft.value = contactToDraft(props.contact, typeMaps.value, defaultPhoneLabel.value)
     baseline.value = snapshot(draft.value)
     fnError.value = ''
@@ -233,7 +239,6 @@ async function save(): Promise<void> {
     }
     const creating = effectiveMode.value === 'create'
     if (creating && draft.value.addressbookId == null) {
-      fnError.value = t('app.contacts.noWritableAddressbook')
       return
     }
     fnError.value = ''
@@ -333,6 +338,7 @@ async function save(): Promise<void> {
         :mode="effectiveMode"
         :contact="formContact"
         :fn-error="fnError"
+        :addressbook-error="addressbookError"
         :date-error="dateError"
         :stash="stash"
         :submitting="submitting"
@@ -345,7 +351,7 @@ async function save(): Promise<void> {
       </Button>
       <Button
         type="button"
-        :disabled="submitting"
+        :disabled="submitting || (effectiveMode === 'create' && draft.addressbookId == null)"
         aria-keyshortcuts="Control+S Meta+S"
         @click="save"
       >

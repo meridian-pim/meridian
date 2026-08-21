@@ -95,6 +95,7 @@ class ContactListItemOut(BaseModel):
     sort_name: str | None
     organization: str | None
     has_photo: bool
+    photo_hash: str | None = None
     collection_id: int
 
 

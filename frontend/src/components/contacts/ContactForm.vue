@@ -34,6 +34,7 @@ const props = withDefaults(
     mode: 'create' | 'edit'
     contact?: ContactOut | null
     fnError?: string
+    addressbookError?: string
     dateError?: string
     stash?: string
     submitting?: boolean
@@ -170,7 +171,21 @@ function removeSmartTag(name: string): void {
     </div>
 
     <div v-if="mode === 'create'" class="flex flex-col gap-1">
-      <CollectionPicker v-model="draft.addressbookId" kind="addressbook" mode="write" />
+      <CollectionPicker
+        v-model="draft.addressbookId"
+        kind="addressbook"
+        mode="write"
+        :invalid="Boolean(addressbookError)"
+        :described-by="addressbookError ? 'contact-addressbook-error' : undefined"
+      />
+      <p
+        v-if="addressbookError"
+        id="contact-addressbook-error"
+        class="text-danger text-xs"
+        role="alert"
+      >
+        {{ addressbookError }}
+      </p>
     </div>
 
     <div class="flex flex-col gap-1">

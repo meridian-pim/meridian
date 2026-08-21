@@ -15,6 +15,7 @@ import {
   editableCustomFields,
   emptyDate,
   emptyDraft,
+  formatDraftStash,
   toMeridianCustomKey,
   typeMapsFromI18n,
 } from '@/components/contacts/fields'
@@ -98,8 +99,11 @@ describe('custom vs unstructured split', () => {
       },
     })
     await nextTick()
+    const other = wrapper.get('[data-section="other-info"]')
+    await other.get('button').trigger('click')
+    await nextTick()
     expect(wrapper.text().match(/X-SOCIALPROFILE/g)?.length ?? 0).toBe(1)
-    expect(wrapper.get('[data-section="other-info"]').text()).toContain('X-SOCIALPROFILE')
+    expect(other.text()).toContain('X-SOCIALPROFILE')
     expect(wrapper.get('[data-section="custom-fields"]').text()).not.toContain('X-SOCIALPROFILE')
     const nameInput = wrapper
       .findAll('input')
@@ -152,16 +156,23 @@ describe('MultiValueField', () => {
     const add = wrapper.get('button')
     expect(add.text()).toContain('添加电话')
     await add.trigger('click')
-    const added = wrapper.emitted('update:modelValue')?.at(-1)?.[0] as Array<{ id: string; label: string; value: string }>
+    const added = wrapper.emitted('update:modelValue')?.at(-1)?.[0] as Array<{
+      id: string
+      label: string
+      value: string
+    }>
     expect(added).toHaveLength(1)
     expect(added[0]?.label).toBe('手机')
     expect(added[0]?.value).toBe('')
 
     await wrapper.setProps({ modelValue: added })
     await nextTick()
-    expect(wrapper.findAll('input')).toHaveLength(2)
+    expect(wrapper.findAll('input')).toHaveLength(1)
+    expect(wrapper.findAll('[data-slot="select-trigger"]')).toHaveLength(1)
 
-    const remove = wrapper.findAll('button').find((btn) => btn.attributes('aria-label') === '删除这一行')
+    const remove = wrapper
+      .findAll('button')
+      .find((btn) => btn.attributes('aria-label') === '删除这一行')
     expect(remove).toBeTruthy()
     await remove!.trigger('click')
     const afterRemove = wrapper.emitted('update:modelValue')?.at(-1)?.[0] as unknown[]
@@ -171,6 +182,36 @@ describe('MultiValueField', () => {
     await nextTick()
     expect(wrapper.findAll('input')).toHaveLength(0)
     expect(wrapper.findAll('button')).toHaveLength(1)
+  })
+
+  it('preferred 星标只标一行，再点取消', async () => {
+    const rows = [
+      { id: 'a', label: '手机', value: '1', preferred: false },
+      { id: 'b', label: '工作', value: '2', preferred: false },
+    ]
+    const wrapper = mount(MultiValueField, {
+      props: {
+        modelValue: rows,
+        typeOptions: options,
+        addLabel: '添加电话',
+      },
+    })
+    const stars = wrapper.findAll('button').filter((btn) => btn.attributes('aria-label') === '常用')
+    expect(stars).toHaveLength(2)
+    await stars[0]!.trigger('click')
+    const preferred = wrapper.emitted('update:modelValue')?.at(-1)?.[0] as Array<{
+      id: string
+      preferred?: boolean
+    }>
+    expect(preferred[0]?.preferred).toBe(true)
+    expect(preferred[1]?.preferred).toBe(false)
+
+    await wrapper.setProps({ modelValue: preferred })
+    await stars[0]!.trigger('click')
+    const cleared = wrapper.emitted('update:modelValue')?.at(-1)?.[0] as Array<{
+      preferred?: boolean
+    }>
+    expect(cleared.every((row) => !row.preferred)).toBe(true)
   })
 })
 
@@ -193,7 +234,14 @@ describe('datePayload / dateRowError', () => {
     expect(datePayload([row])).toEqual([
       { kind: 'birthday', month: 3, day: 15, year: 1990, label: null },
     ])
-    const omitYear = { id: '2', kind: 'birthday' as const, year: null, month: 2, day: 29, label: '' }
+    const omitYear = {
+      id: '2',
+      kind: 'birthday' as const,
+      year: null,
+      month: 2,
+      day: 29,
+      label: '',
+    }
     expect(dateRowError(omitYear)).toBeNull()
     expect(datePayload([omitYear])).toEqual([
       { kind: 'birthday', month: 2, day: 29, year: null, label: null },
@@ -202,5 +250,26 @@ describe('datePayload / dateRowError', () => {
 
   it('emptyDate has a year', () => {
     expect(emptyDate().year).toBe(new Date().getFullYear())
+  })
+})
+
+describe('formatDraftStash', () => {
+  it('includes a tag and an address', () => {
+    const draft = emptyDraft(1)
+    draft.tags = ['同事']
+    draft.addresses = [
+      {
+        id: 'a1',
+        label: '住宅',
+        street: '主街 1 号',
+        locality: '城',
+        region: '',
+        postal_code: '',
+        country: '',
+      },
+    ]
+    const text = formatDraftStash(draft)
+    expect(text).toContain('同事')
+    expect(text).toContain('主街 1 号')
   })
 })

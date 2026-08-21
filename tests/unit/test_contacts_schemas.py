@@ -27,6 +27,7 @@ def test_contact_list_item_dump_matches_legacy_dict() -> None:
         organization=None,
         has_photo=False,
         collection_id=3,
+        photo_hash=None,
     )
     dumped = _list_item(row).model_dump()
     assert dumped == {
@@ -35,6 +36,7 @@ def test_contact_list_item_dump_matches_legacy_dict() -> None:
         "sort_name": "lovelace",
         "organization": None,
         "has_photo": False,
+        "photo_hash": None,
         "collection_id": 3,
     }
 
@@ -46,6 +48,7 @@ def test_contact_page_dump_preserves_cursor_envelope() -> None:
         sort_name=None,
         organization=None,
         has_photo=True,
+        photo_hash="abc",
         collection_id=2,
     )
     page = PageOut[ContactListItemOut](items=[item], next_cursor="abc")
@@ -57,6 +60,7 @@ def test_contact_page_dump_preserves_cursor_envelope() -> None:
                 "sort_name": None,
                 "organization": None,
                 "has_photo": True,
+                "photo_hash": "abc",
                 "collection_id": 2,
             }
         ],

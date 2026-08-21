@@ -1,17 +1,9 @@
 <script setup lang="ts">
-import { onUnmounted, ref, watch } from 'vue'
+import { nextTick, onUnmounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Minus, Plus } from '@lucide/vue'
 
 import { Button } from '@/components/ui/button'
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog'
 
 const open = defineModel<boolean>('open', { default: false })
 
@@ -35,6 +27,13 @@ const scale = ref(1)
 const offset = ref({ x: 0, y: 0 })
 const dragging = ref(false)
 const lastPointer = ref({ x: 0, y: 0 })
+const panelRef = ref<HTMLElement | null>(null)
+
+watch(open, async (isOpen) => {
+  if (!isOpen) return
+  await nextTick()
+  panelRef.value?.focus()
+})
 
 watch(
   () => props.source,
@@ -133,62 +132,82 @@ async function confirm(): Promise<void> {
 </script>
 
 <template>
-  <Dialog v-model:open="open">
-    <DialogContent class="z-overlay sm:max-w-xl">
-      <DialogHeader>
-        <DialogTitle>{{ t('app.contacts.photoCropTitle') }}</DialogTitle>
-        <DialogDescription>{{ t('app.contacts.photoCropHint') }}</DialogDescription>
-      </DialogHeader>
-      <div class="flex flex-col items-center gap-3">
-        <div
-          class="bg-surface-sunken relative size-64 overflow-hidden rounded-full"
-          @pointerdown="onPointerDown"
-          @pointermove="onPointerMove"
-          @pointerup="onPointerUp"
-          @pointercancel="onPointerUp"
-          @wheel="onWheel"
-        >
-          <img
-            v-if="objectUrl"
-            :src="objectUrl"
-            alt=""
-            draggable="false"
-            class="pointer-events-none absolute top-1/2 left-1/2 max-w-none origin-center select-none"
-            :style="{
-              width: `${natural.w}px`,
-              height: `${natural.h}px`,
-              transform: `translate(-50%, -50%) translate(${offset.x}px, ${offset.y}px) scale(${scale})`,
-            }"
-            @load="onImageLoad"
-          />
+  <Teleport to="body">
+    <div
+      v-if="open"
+      class="fixed inset-0 z-[60] flex items-center justify-center bg-black/80"
+      @pointerdown.stop
+      @pointermove.stop
+      @pointerup.stop
+      @click.self="open = false"
+    >
+      <div
+        ref="panelRef"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="avatar-crop-title"
+        tabindex="-1"
+        class="bg-background grid w-full max-h-[calc(100dvh-2rem)] max-w-[calc(100%-2rem)] gap-4 overflow-y-auto rounded-lg border p-6 shadow-lg outline-none sm:max-w-xl"
+        @click.stop
+        @keydown.escape="open = false"
+      >
+        <div class="flex flex-col gap-2 text-center sm:text-left">
+          <h2 id="avatar-crop-title" class="text-lg leading-none font-semibold">
+            {{ t('app.contacts.photoCropTitle') }}
+          </h2>
+          <p class="text-muted-foreground text-sm">{{ t('app.contacts.photoCropHint') }}</p>
         </div>
-        <div class="flex items-center gap-2">
-          <Button
-            type="button"
-            variant="outline"
-            size="icon-sm"
-            :aria-label="t('app.contacts.zoomOut')"
-            @click="setScale(scale * 0.92)"
+        <div class="flex flex-col items-center gap-3">
+          <div
+            class="bg-surface-sunken relative size-64 overflow-hidden rounded-full"
+            @pointerdown="onPointerDown"
+            @pointermove="onPointerMove"
+            @pointerup="onPointerUp"
+            @pointercancel="onPointerUp"
+            @wheel="onWheel"
           >
-            <Minus class="size-4" />
+            <img
+              v-if="objectUrl"
+              :src="objectUrl"
+              alt=""
+              draggable="false"
+              class="pointer-events-none absolute top-1/2 left-1/2 max-w-none origin-center select-none"
+              :style="{
+                width: `${natural.w}px`,
+                height: `${natural.h}px`,
+                transform: `translate(-50%, -50%) translate(${offset.x}px, ${offset.y}px) scale(${scale})`,
+              }"
+              @load="onImageLoad"
+            />
+          </div>
+          <div class="flex items-center gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="icon-sm"
+              :aria-label="t('app.contacts.zoomOut')"
+              @click="setScale(scale * 0.92)"
+            >
+              <Minus class="size-4" />
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="icon-sm"
+              :aria-label="t('app.contacts.zoomIn')"
+              @click="setScale(scale * 1.08)"
+            >
+              <Plus class="size-4" />
+            </Button>
+          </div>
+        </div>
+        <div class="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+          <Button type="button" variant="outline" @click="open = false">
+            {{ t('common.action.cancel') }}
           </Button>
-          <Button
-            type="button"
-            variant="outline"
-            size="icon-sm"
-            :aria-label="t('app.contacts.zoomIn')"
-            @click="setScale(scale * 1.08)"
-          >
-            <Plus class="size-4" />
-          </Button>
+          <Button type="button" @click="confirm">{{ t('app.contacts.photoConfirm') }}</Button>
         </div>
       </div>
-      <DialogFooter>
-        <Button type="button" variant="outline" @click="open = false">
-          {{ t('common.action.cancel') }}
-        </Button>
-        <Button type="button" @click="confirm">{{ t('app.contacts.photoConfirm') }}</Button>
-      </DialogFooter>
-    </DialogContent>
-  </Dialog>
+    </div>
+  </Teleport>
 </template>

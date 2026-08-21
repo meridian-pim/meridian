@@ -15,6 +15,7 @@ _LIST_KEYS = {
     "sort_name",
     "organization",
     "has_photo",
+    "photo_hash",
     "collection_id",
 }
 _WRITE_KEYS = {"id", "href", "etag", "uid"}

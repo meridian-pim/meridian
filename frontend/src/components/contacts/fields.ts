@@ -76,7 +76,9 @@ export function isMeridianCustomKey(name: string): boolean {
 }
 
 /** 可编辑的自定义字段 = custom_fields 里仅 X-MERIDIAN-CUSTOM-*。其它前缀不渲染。 */
-export function editableCustomFields(customFields: Record<string, string> | undefined): CustomFieldRow[] {
+export function editableCustomFields(
+  customFields: Record<string, string> | undefined,
+): CustomFieldRow[] {
   const rows: CustomFieldRow[] = []
   for (const [key, value] of Object.entries(customFields ?? {})) {
     if (!isMeridianCustomKey(key)) continue
@@ -94,7 +96,9 @@ export function otherInfoProperties(
 
 export function displayCustomFieldName(key: string): string {
   const upper = key.toUpperCase()
-  const slug = upper.startsWith(MERIDIAN_CUSTOM_PREFIX) ? key.slice(MERIDIAN_CUSTOM_PREFIX.length) : key
+  const slug = upper.startsWith(MERIDIAN_CUSTOM_PREFIX)
+    ? key.slice(MERIDIAN_CUSTOM_PREFIX.length)
+    : key
   if (!slug) return key
   if (/^[\x20-\x7E]+$/.test(slug)) {
     return slug
@@ -143,7 +147,10 @@ export function emptyCustomField(): CustomFieldRow {
   return { key: '', name: '', value: '' }
 }
 
-export function emptyDraft(addressbookId: number | null = null, defaultPhoneLabel = ''): ContactDraft {
+export function emptyDraft(
+  addressbookId: number | null = null,
+  defaultPhoneLabel = '',
+): ContactDraft {
   return {
     fn: '',
     family_name: '',
@@ -270,7 +277,10 @@ function addressEmpty(row: AddressRow): boolean {
   )
 }
 
-function addressPayload(rows: AddressRow[], tokenToLabel: Record<string, string>): ContactAddressIn[] {
+function addressPayload(
+  rows: AddressRow[],
+  tokenToLabel: Record<string, string>,
+): ContactAddressIn[] {
   return rows
     .filter((row) => !addressEmpty(row))
     .map((row) => ({
@@ -331,8 +341,10 @@ export function customFieldsPatch(
   for (const [key, value] of Object.entries(original ?? {})) {
     if (isMeridianCustomKey(key)) originalEditable[key] = value
   }
-  const sameKeys = Object.keys(next).sort().join('\0') === Object.keys(originalEditable).sort().join('\0')
-  const sameValues = sameKeys && Object.keys(next).every((key) => next[key] === originalEditable[key])
+  const sameKeys =
+    Object.keys(next).sort().join('\0') === Object.keys(originalEditable).sort().join('\0')
+  const sameValues =
+    sameKeys && Object.keys(next).every((key) => next[key] === originalEditable[key])
   if (sameValues) return undefined
   const patch: Record<string, string> = { ...next }
   for (const key of Object.keys(originalEditable)) {
@@ -344,20 +356,20 @@ export function customFieldsPatch(
 export function draftHasExtraValues(draft: ContactDraft, hasPhoto: boolean): boolean {
   return Boolean(
     draft.emails.some((row) => row.value.trim()) ||
-      draft.addresses.some((row) => !addressEmpty(row)) ||
-      draft.dates.length > 0 ||
-      draft.customFields.some((row) => row.name.trim() || row.value.trim()) ||
-      draft.organization.trim() ||
-      draft.job_title.trim() ||
-      draft.nickname.trim() ||
-      draft.notes.trim() ||
-      draft.family_name.trim() ||
-      draft.given_name.trim() ||
-      draft.additional.trim() ||
-      draft.prefix.trim() ||
-      draft.suffix.trim() ||
-      hasPhoto ||
-      draft.pendingPhoto,
+    draft.addresses.some((row) => !addressEmpty(row)) ||
+    draft.dates.length > 0 ||
+    draft.customFields.some((row) => row.name.trim() || row.value.trim()) ||
+    draft.organization.trim() ||
+    draft.job_title.trim() ||
+    draft.nickname.trim() ||
+    draft.notes.trim() ||
+    draft.family_name.trim() ||
+    draft.given_name.trim() ||
+    draft.additional.trim() ||
+    draft.prefix.trim() ||
+    draft.suffix.trim() ||
+    hasPhoto ||
+    draft.pendingPhoto,
   )
 }
 
@@ -451,25 +463,58 @@ export function formatDraftStash(draft: ContactDraft): string {
     if (value.trim()) lines.push(`${label}: ${value.trim()}`)
   }
   push('FN', draft.fn)
-  for (const row of draft.phones) if (row.value.trim()) push('TEL', `${row.label} ${row.value}`.trim())
-  for (const row of draft.emails) if (row.value.trim()) push('EMAIL', `${row.label} ${row.value}`.trim())
+  push('PREFIX', draft.prefix)
+  push('GIVEN', draft.given_name)
+  push('ADDITIONAL', draft.additional)
+  push('FAMILY', draft.family_name)
+  push('SUFFIX', draft.suffix)
+  for (const row of draft.phones)
+    if (row.value.trim()) push('TEL', `${row.label} ${row.value}`.trim())
+  for (const row of draft.emails)
+    if (row.value.trim()) push('EMAIL', `${row.label} ${row.value}`.trim())
   push('ORG', draft.organization)
   push('TITLE', draft.job_title)
   push('NOTE', draft.notes)
+  for (const tag of draft.tags) push('CATEGORIES', tag)
+  for (const row of draft.addresses) {
+    push(
+      'ADR',
+      [row.label, row.street, row.locality, row.region, row.postal_code, row.country]
+        .filter((part) => part.trim())
+        .join(', '),
+    )
+  }
+  for (const row of draft.dates) {
+    const ymd = [row.year, row.month, row.day].filter((part) => part != null).join('-')
+    push('DATE', `${row.kind} ${ymd}`.trim())
+  }
   for (const row of draft.customFields) {
     if (row.name.trim() || row.value.trim()) push(row.name || 'FIELD', row.value)
   }
   return lines.join('\n')
 }
 
-export const PHONE_TYPE_TOKENS = ['cell', 'home', 'work', 'fax', 'pager', 'voice', 'text', 'other'] as const
+export const PHONE_TYPE_TOKENS = [
+  'cell',
+  'home',
+  'work',
+  'fax',
+  'pager',
+  'voice',
+  'text',
+  'other',
+] as const
 export const EMAIL_TYPE_TOKENS = ['home', 'work', 'other'] as const
 export const ADDRESS_TYPE_TOKENS = ['home', 'work', 'other'] as const
 
 export function typeMapsFromI18n(t: (key: string) => string): TypeMaps {
   return {
-    phone: Object.fromEntries(PHONE_TYPE_TOKENS.map((token) => [token, t(`app.contacts.types.${token}`)])),
-    email: Object.fromEntries(EMAIL_TYPE_TOKENS.map((token) => [token, t(`app.contacts.emailTypes.${token}`)])),
+    phone: Object.fromEntries(
+      PHONE_TYPE_TOKENS.map((token) => [token, t(`app.contacts.types.${token}`)]),
+    ),
+    email: Object.fromEntries(
+      EMAIL_TYPE_TOKENS.map((token) => [token, t(`app.contacts.emailTypes.${token}`)]),
+    ),
     address: Object.fromEntries(
       ADDRESS_TYPE_TOKENS.map((token) => [token, t(`app.contacts.addressTypes.${token}`)]),
     ),

@@ -12,7 +12,12 @@ import { queryKeys } from '@/api/queryKeys'
 import { calendarQuery } from '@/components/calendar/date'
 import OtherInfoSection from '@/components/contacts/OtherInfoSection.vue'
 import LinkedText from '@/components/common/LinkedText.vue'
-import { decodeTypeLabel, displayCustomFieldName, editableCustomFields, typeMapsFromI18n } from '@/components/contacts/fields'
+import {
+  decodeTypeLabel,
+  displayCustomFieldName,
+  editableCustomFields,
+  typeMapsFromI18n,
+} from '@/components/contacts/fields'
 import { contactInitials } from '@/components/contacts/grouping'
 import { nextHighlightYmd } from '@/components/contacts/highlightDate'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
@@ -42,6 +47,12 @@ const timeZone = computed(() => auth.user?.default_tzid ?? 'UTC')
 const types = computed(() => typeMapsFromI18n(t))
 const readonly = computed(() => (props.collection ? isReadonlyCollection(props.collection) : false))
 const customFields = computed(() => editableCustomFields(props.contact.custom_fields))
+const phones = computed(() =>
+  [...props.contact.phones].sort((a, b) => Number(b.preferred) - Number(a.preferred)),
+)
+const emails = computed(() =>
+  [...props.contact.emails].sort((a, b) => Number(b.preferred) - Number(a.preferred)),
+)
 const photoSrc = computed(() =>
   props.contact.has_photo ? contactPhotoPath(props.contact.id, props.contact.etag) : undefined,
 )
@@ -114,7 +125,7 @@ async function openInCalendar(item: ContactDateIn): Promise<void> {
 
 <template>
   <article class="flex h-full min-h-0 flex-col">
-    <div class="flex items-center gap-2 px-4 py-2">
+    <div class="flex flex-wrap items-center gap-2 px-4 py-2">
       <Button
         v-if="showBack"
         type="button"
@@ -125,7 +136,7 @@ async function openInCalendar(item: ContactDateIn): Promise<void> {
       >
         <ArrowLeft class="size-4" />
       </Button>
-      <div class="ml-auto flex items-center gap-1">
+      <div class="ml-auto flex flex-wrap items-center gap-1">
         <Button
           type="button"
           variant="ghost"
@@ -134,7 +145,7 @@ async function openInCalendar(item: ContactDateIn): Promise<void> {
           @click="emit('history')"
         >
           <History class="size-4" />
-          {{ t('app.contacts.history') }}
+          <span class="hidden sm:inline">{{ t('app.contacts.history') }}</span>
         </Button>
         <template v-if="!readonly">
           <Button type="button" size="sm" @click="emit('edit')">
@@ -172,36 +183,45 @@ async function openInCalendar(item: ContactDateIn): Promise<void> {
               resource-kind="contact"
             />
           </h2>
+          <p v-if="collection?.name" class="text-content-muted text-sm">{{ collection.name }}</p>
           <p v-if="contact.job_title || contact.organization" class="text-content-muted text-sm">
             {{ [contact.job_title, contact.organization].filter(Boolean).join(' · ') }}
           </p>
-          <p v-if="readonly" class="text-content-muted mt-1 text-xs">{{ t('app.contacts.readonlyHint') }}</p>
+          <p v-if="readonly" class="text-content-muted mt-1 text-xs">
+            {{ t('app.contacts.readonlyHint') }}
+          </p>
         </div>
       </div>
 
       <dl class="flex flex-col gap-3 text-sm">
-        <template v-if="contact.phones.length">
+        <template v-if="phones.length">
           <dt class="text-content-muted text-xs">{{ t('app.contacts.phone') }}</dt>
           <dd>
             <ul>
-              <li v-for="(item, index) in contact.phones" :key="`p-${index}`">
+              <li v-for="(item, index) in phones" :key="`p-${index}`">
                 <span class="text-content-muted mr-2 text-xs">{{
                   decodeTypeLabel(item.label, types.phone)
                 }}</span>
                 <a class="text-content" :href="`tel:${item.value}`">{{ item.value }}</a>
+                <span v-if="item.preferred" class="text-content-muted ml-2 text-xs">{{
+                  t('app.contacts.preferred')
+                }}</span>
               </li>
             </ul>
           </dd>
         </template>
-        <template v-if="contact.emails.length">
+        <template v-if="emails.length">
           <dt class="text-content-muted text-xs">{{ t('app.contacts.email') }}</dt>
           <dd>
             <ul>
-              <li v-for="(item, index) in contact.emails" :key="`e-${index}`">
+              <li v-for="(item, index) in emails" :key="`e-${index}`">
                 <span class="text-content-muted mr-2 text-xs">{{
                   decodeTypeLabel(item.label, types.email)
                 }}</span>
                 <a class="text-content" :href="`mailto:${item.value}`">{{ item.value }}</a>
+                <span v-if="item.preferred" class="text-content-muted ml-2 text-xs">{{
+                  t('app.contacts.preferred')
+                }}</span>
               </li>
             </ul>
           </dd>
@@ -231,7 +251,11 @@ async function openInCalendar(item: ContactDateIn): Promise<void> {
           <dt class="text-content-muted text-xs">{{ t('app.contacts.dates') }}</dt>
           <dd>
             <ul class="space-y-1">
-              <li v-for="(item, index) in contact.dates" :key="`d-${index}`" class="flex items-center gap-2">
+              <li
+                v-for="(item, index) in contact.dates"
+                :key="`d-${index}`"
+                class="flex items-center gap-2"
+              >
                 <span>{{ item.label || kindLabel(item.kind) }} · {{ formatDate(item) }}</span>
                 <button type="button" class="text-brand text-xs" @click="openInCalendar(item)">
                   {{ t('app.contacts.openInCalendar') }}
@@ -257,7 +281,11 @@ async function openInCalendar(item: ContactDateIn): Promise<void> {
         </button>
       </div>
 
-      <dl v-if="customFields.length" class="mt-6 flex flex-col gap-2 text-sm" :aria-label="t('app.contacts.customFields')">
+      <dl
+        v-if="customFields.length"
+        class="mt-6 flex flex-col gap-2 text-sm"
+        :aria-label="t('app.contacts.customFields')"
+      >
         <div v-for="field in customFields" :key="field.key">
           <dt class="text-content-muted text-xs">{{ displayCustomFieldName(field.key) }}</dt>
           <dd>{{ field.value }}</dd>

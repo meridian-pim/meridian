@@ -6,7 +6,7 @@ import { Lock } from '@lucide/vue'
 import type { ContactListItemOut } from '@/api/contacts'
 import { contactPhotoPath } from '@/api/contacts'
 import { isReadonlyCollection, type Collection } from '@/api/collections'
-import { groupContacts, contactInitials } from '@/components/contacts/grouping'
+import { groupContacts, contactInitials, LETTER_INDEX } from '@/components/contacts/grouping'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 
 const props = defineProps<{
@@ -21,7 +21,8 @@ const emit = defineEmits<{
 
 const { t } = useI18n()
 const groups = computed(() => groupContacts(props.items))
-const letters = computed(() => groups.value.map((group) => group.letter))
+const presentLetters = computed(() => new Set(groups.value.map((group) => group.letter)))
+const showCollection = computed(() => props.collections.length > 1)
 
 function collectionFor(id: number): Collection | undefined {
   return props.collections.find((item) => item.id === id)
@@ -54,6 +55,7 @@ function displayName(item: ContactListItemOut): string {
         <ul :aria-labelledby="`contact-letter-${group.letter}`">
           <li v-for="item in group.items" :key="item.id">
             <button
+              :id="`contact-row-${item.id}`"
               type="button"
               class="hover:bg-surface-sunken flex h-10 w-full items-center gap-3 px-4 text-left text-sm"
               :class="item.id === selectedId && 'bg-surface-sunken text-brand'"
@@ -62,12 +64,18 @@ function displayName(item: ContactListItemOut): string {
               <Avatar class="size-6">
                 <AvatarImage
                   v-if="item.has_photo"
-                  :src="contactPhotoPath(item.id)"
+                  :src="contactPhotoPath(item.id, item.photo_hash ?? undefined)"
                   :alt="displayName(item)"
                 />
                 <AvatarFallback class="text-xs">{{ contactInitials(item.display_name) }}</AvatarFallback>
               </Avatar>
               <span class="min-w-0 flex-1 truncate">{{ displayName(item) }}</span>
+              <span
+                v-if="showCollection"
+                class="text-content-muted max-w-[40%] shrink-0 truncate text-xs"
+              >
+                {{ collectionFor(item.collection_id)?.name }}
+              </span>
               <Lock v-if="isReadonly(item)" class="text-readonly size-3 shrink-0" />
             </button>
           </li>
@@ -75,15 +83,17 @@ function displayName(item: ContactListItemOut): string {
       </div>
     </div>
     <nav
-      v-if="letters.length > 1"
-      class="text-content-muted flex w-4 shrink-0 flex-col items-center justify-center gap-0 py-2 text-xs"
+      class="text-content-muted flex w-4 min-h-0 max-h-full shrink-0 flex-col items-center gap-0 overflow-y-auto py-2 text-xs"
       :aria-label="t('app.contacts.letterIndex')"
     >
+      <span class="sr-only">{{ t('app.contacts.letterIndexLoaded') }}</span>
       <button
-        v-for="letter in letters"
+        v-for="letter in LETTER_INDEX"
         :key="letter"
         type="button"
         class="leading-tight"
+        :class="!presentLetters.has(letter) && 'text-content-muted/40'"
+        :disabled="!presentLetters.has(letter)"
         @click="scrollToLetter(letter)"
       >
         {{ letter }}
