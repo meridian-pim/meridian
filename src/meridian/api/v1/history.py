@@ -110,15 +110,15 @@ async def get_history_version(
         session, request, user, kind, resource_id, include_deleted=True
     )
     history = HistoryService()
-    await history.list_for_user(session, user.id, resource.id)
-    version = await history.get_version(session, resource.id, version_no)
+    versions = await history.list_for_user(session, user.id, resource.id)
+    version = next((row for row in versions if row.version_no == version_no), None)
+    if version is None:
+        raise NotFoundError("版本不存在", resource_id=resource.id, version_no=version_no)
     parsed = await _parse_raw(version.raw_data, resource.component_type)
-    previous = None
-    if version_no > 1:
-        try:
-            previous = await history.get_version(session, resource.id, version_no - 1)
-        except NotFoundError:
-            previous = None
+    previous = next(
+        (row for row in reversed(versions) if row.version_no < version_no and row.raw_data),
+        None,
+    )
     diff: list[HistoryDiffHunkOut] = []
     if previous is not None and previous.raw_data and version.raw_data:
         diff = [

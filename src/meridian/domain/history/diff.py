@@ -2,15 +2,16 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
+from collections import defaultdict
+from collections.abc import Iterable
 
 from meridian.core.errors import InvalidPayloadError
 from meridian.formats.ical.parse import ParsedCalendarObject
 from meridian.formats.ical.parse import parse as parse_ical
-from meridian.formats.ical.structure import CalComponent
+from meridian.formats.ical.structure import CalComponent, CalProp
 from meridian.formats.vcard.parse import ParsedContact
 from meridian.formats.vcard.parse import parse as parse_vcard
-from meridian.formats.vcard.structure import VCard, VCardProp
+from meridian.formats.vcard.structure import VCardProp
 
 DiffHunk = dict[str, str | None]
 
@@ -18,14 +19,16 @@ _VCARD_KINDS = frozenset({"vcard", "contact", "contacts"})
 _ICAL_KINDS = frozenset(
     {"ical", "event", "events", "task", "tasks", "vevent", "vtodo", "vjournal", "calendar"}
 )
+# 每次保存都会刷新，对比时忽略，否则几乎每版都像「有改动」。
+_ICAL_SKIP = frozenset({"DTSTAMP", "LAST-MODIFIED", "PRODID", "CALSCALE", "VERSION", "SEQUENCE"})
+_VCARD_SKIP = frozenset({"VERSION", "REV", "PRODID", "PHOTO"})
 
 
 def structured_diff(old_raw: str, new_raw: str, component_kind: str) -> list[DiffHunk]:
     """比较两份 raw 的主组件字段，返回 ``[{path, old, new}, ...]``。
 
-    iCalendar：SUMMARY / DESCRIPTION / LOCATION / STATUS / DTSTART / DTEND /
-    CATEGORIES / RRULE，以及新增或删除的 X-* 属性名。
-    vCard：FN / N / EMAIL / TEL / ORG / NOTE / CATEGORIES，以及 X-* 名增减。
+    比较主组件上除时间戳类噪声外的全部属性（含 X-* 取值变化），
+    以及 VALARM 子组件；vCard 的 PHOTO 只比有无 / 内容哈希。
     """
     kind = component_kind.strip().casefold()
     if kind in _VCARD_KINDS:
@@ -36,96 +39,62 @@ def structured_diff(old_raw: str, new_raw: str, component_kind: str) -> list[Dif
 
 
 def _ical_diff(old: ParsedCalendarObject, new: ParsedCalendarObject) -> list[DiffHunk]:
-    hunks = _changed_pairs(
-        [
-            ("SUMMARY", old.summary, new.summary),
-            ("DESCRIPTION", old.description, new.description),
-            ("LOCATION", old.location, new.location),
-            ("STATUS", old.status, new.status),
-            ("DTSTART", _cal_prop(old.master, "DTSTART"), _cal_prop(new.master, "DTSTART")),
-            ("DTEND", _cal_prop(old.master, "DTEND"), _cal_prop(new.master, "DTEND")),
-            ("CATEGORIES", _join(old.categories), _join(new.categories)),
-            ("RRULE", old.rrule, new.rrule),
-        ]
-    )
-    hunks.extend(
-        _x_name_hunks(
-            set(old.x_prop_names),
-            set(new.x_prop_names),
-            _cal_x_value(old.master),
-            _cal_x_value(new.master),
-        )
-    )
+    hunks = _prop_hunks(old.master.props, new.master.props, _ICAL_SKIP)
+    old_alarm = _alarm_blob(old.master)
+    new_alarm = _alarm_blob(new.master)
+    if old_alarm != new_alarm:
+        hunks.append({"path": "VALARM", "old": old_alarm, "new": new_alarm})
     return hunks
 
 
 def _vcard_diff(old: ParsedContact, new: ParsedContact) -> list[DiffHunk]:
-    hunks = _changed_pairs(
-        [
-            ("FN", old.fn, new.fn),
-            ("N", _vcard_value(old.card.get("N")), _vcard_value(new.card.get("N"))),
-            ("EMAIL", _join(f.value for f in old.emails), _join(f.value for f in new.emails)),
-            ("TEL", _join(f.value for f in old.phones), _join(f.value for f in new.phones)),
-            ("ORG", old.organization, new.organization),
-            ("NOTE", old.notes, new.notes),
-            ("CATEGORIES", _join(old.categories), _join(new.categories)),
-        ]
-    )
-    hunks.extend(
-        _x_name_hunks(
-            set(old.x_prop_names),
-            set(new.x_prop_names),
-            _vcard_x_value(old.card),
-            _vcard_x_value(new.card),
-        )
-    )
+    hunks = _prop_hunks(old.card.props, new.card.props, _VCARD_SKIP)
+    old_photo = old.photo_hash if old.has_photo else None
+    new_photo = new.photo_hash if new.has_photo else None
+    if old_photo != new_photo:
+        hunks.append({"path": "PHOTO", "old": old_photo, "new": new_photo})
     return hunks
 
 
-def _changed_pairs(pairs: list[tuple[str, str | None, str | None]]) -> list[DiffHunk]:
-    return [{"path": path, "old": old, "new": new} for path, old, new in pairs if old != new]
-
-
-def _x_name_hunks(
-    old_names: set[str],
-    new_names: set[str],
-    old_value: Mapping[str, str | None],
-    new_value: Mapping[str, str | None],
+def _prop_hunks(
+    old_props: Iterable[CalProp | VCardProp],
+    new_props: Iterable[CalProp | VCardProp],
+    skip: frozenset[str],
 ) -> list[DiffHunk]:
-    hunks: list[DiffHunk] = []
-    for name in sorted(new_names - old_names):
-        hunks.append({"path": name, "old": None, "new": new_value.get(name)})
-    for name in sorted(old_names - new_names):
-        hunks.append({"path": name, "old": old_value.get(name), "new": None})
-    return hunks
+    old_map = _grouped_values(old_props, skip)
+    new_map = _grouped_values(new_props, skip)
+    return [
+        {"path": name, "old": old_map.get(name), "new": new_map.get(name)}
+        for name in sorted(set(old_map) | set(new_map))
+        if old_map.get(name) != new_map.get(name)
+    ]
 
 
-def _join(values: Iterable[str]) -> str | None:
-    items = [item for item in values if item]
-    if not items:
-        return None
-    return ",".join(items)
+def _grouped_values(props: Iterable[CalProp | VCardProp], skip: frozenset[str]) -> dict[str, str]:
+    grouped: dict[str, list[str]] = defaultdict(list)
+    for prop in props:
+        if prop.name in skip:
+            continue
+        grouped[prop.name].append(_fingerprint(prop))
+    return {name: "\n".join(values) for name, values in grouped.items()}
 
 
-def _cal_prop(master: CalComponent, name: str) -> str | None:
-    prop = master.get(name)
-    if prop is None:
-        return None
+def _fingerprint(prop: CalProp | VCardProp) -> str:
     if not prop.params:
         return prop.value
     params = ";".join(f"{key}={value}" for key, value in prop.params)
     return f"{params}:{prop.value}"
 
 
-def _cal_x_value(master: CalComponent) -> dict[str, str | None]:
-    return {prop.name: prop.value for prop in master.props if prop.name.startswith("X-")}
-
-
-def _vcard_x_value(card: VCard) -> dict[str, str | None]:
-    return {prop.name: prop.value for prop in card.props if prop.name.startswith("X-")}
-
-
-def _vcard_value(prop: VCardProp | None) -> str | None:
-    if prop is None:
+def _alarm_blob(master: CalComponent) -> str | None:
+    lines: list[str] = []
+    for component in master.components:
+        if component.name != "VALARM":
+            continue
+        for prop in component.props:
+            if prop.name in _ICAL_SKIP:
+                continue
+            lines.append(f"{prop.name}:{_fingerprint(prop)}")
+    if not lines:
         return None
-    return prop.value
+    return "\n".join(lines)

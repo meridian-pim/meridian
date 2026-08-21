@@ -8,22 +8,32 @@ import {
   fetchHistoryVersion,
   restoreHistoryVersion,
   type HistoryKind,
+  type HistoryVersionDetail,
 } from '@/api/history'
 import { queryKeys } from '@/api/queryKeys'
 import EmptyState from '@/components/common/EmptyState.vue'
 import ErrorState from '@/components/common/ErrorState.vue'
 import ListSkeleton from '@/components/common/ListSkeleton.vue'
+import {
+  changedLines,
+  latestVersion,
+  lineDiff,
+  previousVersion,
+  rawPair,
+  visibleChangedLines,
+} from '@/components/history/diff'
 import { Button } from '@/components/ui/button'
 import {
-  Drawer,
-  DrawerContent,
-  DrawerDescription,
-  DrawerHeader,
-  DrawerTitle,
-} from '@/components/ui/drawer'
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { confirm } from '@/composables/useConfirm'
 import { useToast } from '@/composables/useToast'
+import { cn } from '@/lib/utils'
 
 const open = defineModel<boolean>('open', { default: false })
 
@@ -56,12 +66,18 @@ const {
 })
 
 const versions = computed(() => listData.value?.items ?? [])
+const versionsNewestFirst = computed(() => [...versions.value].reverse())
 
 const {
   data: detail,
   isPending: detailPending,
+  isError: detailError,
+  error: detailErr,
+  refetch: refetchDetail,
 } = useQuery({
-  queryKey: computed(() => ['history', props.kind, props.resourceId, selectedVersion.value] as const),
+  queryKey: computed(
+    () => ['history', props.kind, props.resourceId, selectedVersion.value] as const,
+  ),
   queryFn: ({ signal }) => {
     const version = selectedVersion.value
     if (version === null) throw new Error('missing version')
@@ -83,13 +99,39 @@ const restoreMutation = useMutation({
 })
 
 const restoring = computed(() => restoreMutation.isPending.value)
+const selectedIsFirst = computed(() => {
+  if (selectedVersion.value === null) return false
+  return previousVersion(versions.value, selectedVersion.value) === undefined
+})
+
+const structuredHunks = computed(() => detail.value?.diff ?? [])
+
+const rawChanges = computed(() => {
+  if (selectedVersion.value === null) return []
+  const pair = rawPair(versions.value, selectedVersion.value)
+  if (!pair) return []
+  return changedLines(lineDiff(pair.oldRaw, pair.newRaw))
+})
+const visibleRawChanges = computed(() => visibleChangedLines(rawChanges.value))
+
+const parsedLabel = computed(() => parsedHeadline(detail.value ?? null))
+
+function selectLatest(items: typeof versions.value): void {
+  const latest = latestVersion(items)
+  if (latest) selectedVersion.value = latest.version
+}
 
 watch(open, (value) => {
-  if (!value) selectedVersion.value = null
+  if (!value) {
+    selectedVersion.value = null
+    return
+  }
+  if (versions.value.length) selectLatest(versions.value)
 })
 
 watch(versions, (items) => {
-  if (selectedVersion.value === null && items[0]) selectedVersion.value = items[0].version
+  if (!open.value) return
+  if (selectedVersion.value === null) selectLatest(items)
 })
 
 function formatTime(iso: string | null): string {
@@ -100,6 +142,18 @@ function formatTime(iso: string | null): string {
     dateStyle: 'medium',
     timeStyle: 'short',
   }).format(date)
+}
+
+function parsedHeadline(row: HistoryVersionDetail | null): string | null {
+  const parsed = row?.parsed
+  if (!parsed) return null
+  if ('summary' in parsed) return parsed.summary ?? null
+  if ('fn' in parsed) return parsed.fn ?? null
+  return null
+}
+
+function displayValue(value: string | null | undefined): string {
+  return value == null || value === '' ? t('history.emptyValue') : value
 }
 
 async function onRestore(): Promise<void> {
@@ -116,15 +170,20 @@ async function onRestore(): Promise<void> {
 </script>
 
 <template>
-  <Drawer v-model:open="open" direction="right">
-    <DrawerContent class="flex h-full max-h-dvh w-full flex-col sm:max-w-lg">
-      <DrawerHeader>
-        <DrawerTitle>{{ t('history.title') }}</DrawerTitle>
-        <DrawerDescription>{{ t('history.description') }}</DrawerDescription>
-      </DrawerHeader>
+  <Dialog v-model:open="open">
+    <DialogContent
+      class="z-overlay flex h-[min(42rem,90dvh)] w-full flex-col overflow-hidden sm:max-w-5xl"
+      data-testid="history-dialog"
+    >
+      <DialogHeader class="shrink-0">
+        <DialogTitle>{{ t('history.title') }}</DialogTitle>
+        <DialogDescription>{{ t('history.description') }}</DialogDescription>
+      </DialogHeader>
 
-      <div class="grid min-h-0 flex-1 gap-4 px-4 pb-4 md:grid-cols-2">
-        <ScrollArea class="min-h-0">
+      <div
+        class="grid min-h-0 flex-1 grid-cols-1 gap-4 overflow-hidden md:grid-cols-[16rem_minmax(0,1fr)]"
+      >
+        <ScrollArea class="h-full min-h-0 rounded-md border">
           <ListSkeleton v-if="listPending" :rows="6" />
           <ErrorState
             v-else-if="listError"
@@ -137,48 +196,97 @@ async function onRestore(): Promise<void> {
             :action-label="t('history.emptyAction')"
             @action="open = false"
           />
-          <ol v-else class="flex flex-col">
-            <li v-for="item in versions" :key="item.version">
+          <ol v-else class="flex flex-col p-1">
+            <li v-for="item in versionsNewestFirst" :key="item.version">
               <button
                 type="button"
-                class="hover:bg-surface-sunken flex h-10 w-full items-center justify-between px-2 text-left text-sm"
-                :class="item.version === selectedVersion && 'bg-surface-sunken text-brand'"
+                :class="
+                  cn(
+                    'hover:bg-surface-sunken flex min-h-10 w-full items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left text-sm',
+                    item.version === selectedVersion && 'bg-surface-sunken text-brand',
+                  )
+                "
                 @click="selectedVersion = item.version"
               >
                 <span>{{ t('history.version', { n: item.version }) }}</span>
-                <span class="text-content-muted text-xs tabular-nums">{{ formatTime(item.created_at) }}</span>
+                <span class="text-content-muted text-xs tabular-nums">{{
+                  formatTime(item.created_at)
+                }}</span>
               </button>
             </li>
           </ol>
         </ScrollArea>
 
-        <div class="flex min-h-0 flex-col gap-3">
+        <div class="flex min-h-0 flex-col gap-3 overflow-hidden">
           <p v-if="selectedVersion === null" class="text-content-muted text-sm">
             {{ t('history.selectPrompt') }}
           </p>
           <template v-else>
-            <div class="flex items-center justify-between gap-2">
-              <p class="text-sm font-medium">{{ t('history.version', { n: selectedVersion }) }}</p>
+            <div class="flex shrink-0 items-center justify-between gap-2">
+              <div class="min-w-0">
+                <p class="text-sm font-medium">
+                  {{ t('history.version', { n: selectedVersion }) }}
+                </p>
+                <p v-if="parsedLabel" class="text-content-muted truncate text-xs">
+                  {{ parsedLabel }}
+                </p>
+              </div>
               <Button size="sm" :disabled="restoring" @click="onRestore">
                 {{ t('common.action.restore') }}
               </Button>
             </div>
-            <ListSkeleton v-if="detailPending" :rows="4" />
-            <ul v-else-if="detail?.diff.length" class="space-y-2 text-xs">
-              <li
-                v-for="hunk in detail.diff"
-                :key="hunk.path"
-                class="border-border-subtle rounded-md border p-2 font-mono"
+            <ScrollArea class="min-h-0 flex-1">
+              <ErrorState
+                v-if="
+                  detailError &&
+                  !structuredHunks.length &&
+                  !visibleRawChanges.length &&
+                  !selectedIsFirst
+                "
+                :message="
+                  detailErr instanceof Error ? detailErr.message : t('common.error.generic')
+                "
+                @retry="refetchDetail()"
+              />
+              <ul v-else-if="structuredHunks.length" class="flex flex-col gap-2 pr-3 text-xs">
+                <li
+                  v-for="hunk in structuredHunks"
+                  :key="hunk.path"
+                  class="border-border-subtle rounded-md border p-2 font-mono"
+                >
+                  <p class="font-medium">{{ hunk.path }}</p>
+                  <p class="text-danger whitespace-pre-wrap">- {{ displayValue(hunk.old) }}</p>
+                  <p class="text-success whitespace-pre-wrap">+ {{ displayValue(hunk.new) }}</p>
+                </li>
+              </ul>
+              <p v-else-if="selectedIsFirst" class="text-content-muted text-xs">
+                {{ t('history.firstVersion') }}
+              </p>
+              <ul
+                v-else-if="visibleRawChanges.length"
+                class="border-border-subtle flex flex-col gap-1 rounded-md border p-2 pr-3 font-mono text-xs"
               >
-                <p class="font-medium">{{ hunk.path }}</p>
-                <p class="text-danger">- {{ hunk.old ?? '∅' }}</p>
-                <p class="text-success">+ {{ hunk.new ?? '∅' }}</p>
-              </li>
-            </ul>
-            <p v-else class="text-content-muted text-xs">{{ t('history.noDiff') }}</p>
+                <li
+                  v-for="(hunk, index) in visibleRawChanges"
+                  :key="`${hunk.op}-${index}-${hunk.text}`"
+                >
+                  <p v-if="hunk.op === 'del'" class="text-danger whitespace-pre-wrap">
+                    - {{ hunk.text }}
+                  </p>
+                  <p v-else-if="hunk.op === 'add'" class="text-success whitespace-pre-wrap">
+                    + {{ hunk.text }}
+                  </p>
+                </li>
+              </ul>
+              <ListSkeleton v-else-if="detailPending" :rows="4" />
+              <p v-else-if="rawChanges.length" class="text-content-muted text-xs">
+                {{ t('history.internalOnly') }}
+              </p>
+              <p v-else class="text-content-muted text-xs">{{ t('history.noDiff') }}</p>
+            </ScrollArea>
           </template>
         </div>
       </div>
-    </DrawerContent>
-  </Drawer>
+    </DialogContent>
+  </Dialog>
 </template>
