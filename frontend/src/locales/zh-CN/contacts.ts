@@ -81,6 +81,8 @@ export default {
   filterAddressbook: '按通讯录筛选',
   filterTag: '按标签筛选',
   fnRequired: '请填写姓名',
+  dateIncomplete: '请填完整的月和日',
+  dateInvalid: '日期无效',
   noWritableAddressbook: '没有可写入的通讯录',
   listLabel: '联系人列表',
   letterIndex: '字母索引',

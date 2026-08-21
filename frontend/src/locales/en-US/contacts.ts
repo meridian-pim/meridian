@@ -81,6 +81,8 @@ export default {
   filterAddressbook: 'Filter by address book',
   filterTag: 'Filter by tag',
   fnRequired: 'Name is required',
+  dateIncomplete: 'Enter both month and day',
+  dateInvalid: 'That date is not valid',
   noWritableAddressbook: 'No writable address book',
   listLabel: 'Contact list',
   letterIndex: 'Letter index',

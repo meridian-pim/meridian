@@ -1,7 +1,12 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { useDebounceFn, useElementSize } from '@vueuse/core'
-import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/vue-query'
+import {
+  keepPreviousData,
+  useInfiniteQuery,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/vue-query'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import { Plus, UserPlus } from '@lucide/vue'
@@ -29,6 +34,7 @@ import HistoryDrawer from '@/components/history/HistoryDrawer.vue'
 import ContentToolbar from '@/components/shell/ContentToolbar.vue'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { Skeleton } from '@/components/ui/skeleton'
 import { DrawerHeader } from '@/components/ui/drawer'
 import { Input } from '@/components/ui/input'
 import {
@@ -41,6 +47,7 @@ import {
 import { useHotkeys } from '@/composables/useHotkeys'
 import { usePoliteAppend } from '@/composables/usePoliteAppend'
 import { useToast } from '@/composables/useToast'
+import { isPlaceholderRefreshing } from '@/lib/query'
 
 const { t } = useI18n()
 const route = useRoute()
@@ -105,6 +112,7 @@ const listQuery = useInfiniteQuery({
   queryKey: computed(() => queryKeys.contacts.list(listParams.value)),
   queryFn: ({ pageParam, signal }) =>
     fetchContacts({ ...listParams.value, cursor: pageParam as string | undefined }, signal),
+  placeholderData: keepPreviousData,
   ...cursorPagination<ContactListItemOut>(),
 })
 
@@ -112,6 +120,7 @@ const detailQuery = useQuery({
   queryKey: computed(() => queryKeys.contacts.detail(selectedId.value ?? 0)),
   queryFn: ({ signal }) => fetchContact(selectedId.value ?? 0, signal),
   enabled: computed(() => selectedId.value != null),
+  placeholderData: keepPreviousData,
 })
 
 const collections = computed(() => addressbooksQuery.data.value?.items ?? [])
@@ -123,16 +132,16 @@ const contactTags = computed(() =>
 const listPending = computed(() => listQuery.isPending.value)
 const listError = computed(() => listQuery.isError.value)
 const listErr = computed(() => listQuery.error.value)
-const listRefreshing = computed(() => listQuery.isFetching.value && !listQuery.isPending.value)
+const listRefreshing = computed(() => isPlaceholderRefreshing(listQuery))
 const hasNextPage = computed(() => listQuery.hasNextPage.value)
 const fetchingNext = computed(() => listQuery.isFetchingNextPage.value)
 const appendMessage = usePoliteAppend(() => items.value.length, fetchingNext)
-const detailPending = computed(() => detailQuery.isPending.value)
+const detailPending = computed(
+  () => detailQuery.isPending.value && detailQuery.data.value == null,
+)
 const detailError = computed(() => detailQuery.isError.value)
 const detailErr = computed(() => detailQuery.error.value)
-const detailRefreshing = computed(
-  () => detailQuery.isFetching.value && !detailQuery.isPending.value,
-)
+const detailRefreshing = computed(() => isPlaceholderRefreshing(detailQuery))
 const detail = computed(() => detailQuery.data.value)
 
 const writableAddressbooks = computed(() =>
@@ -424,7 +433,19 @@ useHotkeys({
               </Button>
             </DrawerHeader>
             <div class="flex min-h-0 flex-1 flex-col overflow-hidden">
-              <ListSkeleton v-if="detailPending" :rows="8" />
+              <div
+                v-if="detailPending"
+                class="flex items-center gap-4 px-4 py-4"
+                aria-busy="true"
+                :aria-label="t('common.loading')"
+              >
+                <Skeleton class="size-16 shrink-0 rounded-full" />
+                <div class="flex min-w-0 flex-1 flex-col gap-2">
+                  <Skeleton class="h-5 w-1/3" />
+                  <Skeleton class="h-3 w-1/4" />
+                  <Skeleton class="h-3 w-1/2" />
+                </div>
+              </div>
               <ErrorState
                 v-else-if="detailError"
                 :message="detailErr instanceof Error ? detailErr.message : t('common.error.generic')"
@@ -442,6 +463,7 @@ useHotkeys({
                   @delete="onDelete"
                   @history="historyOpen = true"
                   @back="clearSelection"
+                  @filter-tag="toggleTag"
                 />
               </RefreshingFrame>
             </div>

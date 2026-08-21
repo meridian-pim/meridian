@@ -1,19 +1,25 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import { useQuery } from '@tanstack/vue-query'
 import { useI18n } from 'vue-i18n'
 import { ArrowLeft, History, Lock, Pencil, Trash2 } from '@lucide/vue'
-import { RouterLink } from 'vue-router'
+import { useRouter } from 'vue-router'
 
-import type { ContactDateIn, ContactOut } from '@/api/contacts'
-import { contactPhotoPath } from '@/api/contacts'
-import { isReadonlyCollection, type Collection } from '@/api/collections'
+import { fetchCalendars, isReadonlyCollection, type Collection } from '@/api/collections'
+import { contactPhotoPath, type ContactDateIn, type ContactOut } from '@/api/contacts'
+import { fetchEventOccurrences, type EventOccurrenceOut } from '@/api/events'
+import { queryKeys } from '@/api/queryKeys'
+import { calendarQuery } from '@/components/calendar/date'
 import OtherInfoSection from '@/components/contacts/OtherInfoSection.vue'
 import LinkedText from '@/components/common/LinkedText.vue'
 import { decodeTypeLabel, displayCustomFieldName, editableCustomFields, typeMapsFromI18n } from '@/components/contacts/fields'
 import { contactInitials } from '@/components/contacts/grouping'
+import { nextHighlightYmd } from '@/components/contacts/highlightDate'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { dayBoundsIso, todayInZone } from '@/lib/datetime'
+import { useAuthStore } from '@/stores/auth'
 
 const props = defineProps<{
   contact: ContactOut
@@ -26,15 +32,25 @@ const emit = defineEmits<{
   delete: []
   history: []
   back: []
+  filterTag: [tag: string]
 }>()
 
 const { t, locale } = useI18n()
+const router = useRouter()
+const auth = useAuthStore()
+const timeZone = computed(() => auth.user?.default_tzid ?? 'UTC')
 const types = computed(() => typeMapsFromI18n(t))
 const readonly = computed(() => (props.collection ? isReadonlyCollection(props.collection) : false))
 const customFields = computed(() => editableCustomFields(props.contact.custom_fields))
 const photoSrc = computed(() =>
   props.contact.has_photo ? contactPhotoPath(props.contact.id, props.contact.etag) : undefined,
 )
+
+const calendarsQuery = useQuery({
+  queryKey: queryKeys.collections.calendar,
+  queryFn: ({ signal }) => fetchCalendars(signal),
+  enabled: computed(() => props.contact.dates.length > 0),
+})
 
 function formatDate(item: ContactDateIn): string {
   const year = item.year ?? undefined
@@ -46,13 +62,53 @@ function formatDate(item: ContactDateIn): string {
   }).format(date)
 }
 
-function calendarDate(item: ContactDateIn): string {
-  const year = item.year ?? new Date().getFullYear()
-  return `${year}-${String(item.month).padStart(2, '0')}-${String(item.day).padStart(2, '0')}`
-}
-
 function kindLabel(kind: ContactDateIn['kind']): string {
   return t(`app.contacts.dateKinds.${kind}`)
+}
+
+async function highlightsCollectionId(): Promise<number | undefined> {
+  try {
+    const page = calendarsQuery.data.value ?? (await calendarsQuery.refetch()).data
+    return page?.items.find((item) => item.source_type === 'generated')?.id
+  } catch {
+    return undefined
+  }
+}
+
+function matchHighlightId(
+  occurrences: EventOccurrenceOut[],
+  item: ContactDateIn,
+  year: number,
+  calendarId: number | undefined,
+): number | null {
+  const uid = props.contact.uid
+  const pool =
+    calendarId != null ? occurrences.filter((occ) => occ.collection_id === calendarId) : occurrences
+  if (item.kind === 'birthday' || item.kind === 'anniversary') {
+    return pool.find((occ) => occ.uid === `${item.kind}-${uid}-${year}`)?.id ?? null
+  }
+  const matches = pool.filter((occ) => occ.uid?.startsWith(`customdate-${uid}`))
+  return matches.length === 1 ? (matches[0]?.id ?? null) : null
+}
+
+async function openInCalendar(item: ContactDateIn): Promise<void> {
+  const tz = timeZone.value
+  const ymd = nextHighlightYmd(item.month, item.day, todayInZone(tz))
+  const year = Number(ymd.slice(0, 4))
+  const calendarId = await highlightsCollectionId()
+  let eventId: number | null = null
+  try {
+    const bounds = dayBoundsIso(ymd, tz)
+    const occurrences = await fetchEventOccurrences({ start: bounds.start, end: bounds.end })
+    eventId = matchHighlightId(occurrences, item, year, calendarId)
+  } catch {
+    // still jump to the day
+  }
+  const query = calendarQuery('day', ymd, eventId)
+  void router.push({
+    name: 'app-calendar',
+    query: calendarId != null ? { ...query, calendar: String(calendarId) } : query,
+  })
 }
 </script>
 
@@ -116,8 +172,8 @@ function kindLabel(kind: ContactDateIn['kind']): string {
               resource-kind="contact"
             />
           </h2>
-          <p v-if="contact.organization" class="text-content-muted text-sm">
-            {{ contact.job_title ? `${contact.job_title} · ${contact.organization}` : contact.organization }}
+          <p v-if="contact.job_title || contact.organization" class="text-content-muted text-sm">
+            {{ [contact.job_title, contact.organization].filter(Boolean).join(' · ') }}
           </p>
           <p v-if="readonly" class="text-content-muted mt-1 text-xs">{{ t('app.contacts.readonlyHint') }}</p>
         </div>
@@ -177,12 +233,9 @@ function kindLabel(kind: ContactDateIn['kind']): string {
             <ul class="space-y-1">
               <li v-for="(item, index) in contact.dates" :key="`d-${index}`" class="flex items-center gap-2">
                 <span>{{ item.label || kindLabel(item.kind) }} · {{ formatDate(item) }}</span>
-                <RouterLink
-                  class="text-brand text-xs"
-                  :to="{ name: 'app-calendar', query: { view: 'day', date: calendarDate(item) } }"
-                >
+                <button type="button" class="text-brand text-xs" @click="openInCalendar(item)">
                   {{ t('app.contacts.openInCalendar') }}
-                </RouterLink>
+                </button>
               </li>
             </ul>
           </dd>
@@ -194,13 +247,14 @@ function kindLabel(kind: ContactDateIn['kind']): string {
       </dl>
 
       <div v-if="contact.categories.length" class="mt-4 flex flex-wrap gap-1">
-        <RouterLink
+        <button
           v-for="tag in contact.categories"
           :key="tag"
-          :to="{ name: 'app-contacts', query: { tag: tag.replace(/^#/, '') } }"
+          type="button"
+          @click="emit('filterTag', tag.replace(/^#/, ''))"
         >
           <Badge variant="secondary">{{ tag.startsWith('#') ? tag : `#${tag}` }}</Badge>
-        </RouterLink>
+        </button>
       </div>
 
       <dl v-if="customFields.length" class="mt-6 flex flex-col gap-2 text-sm" :aria-label="t('app.contacts.customFields')">
