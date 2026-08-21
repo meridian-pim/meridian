@@ -12,3 +12,19 @@ export interface EventEditorDraft {
   description: string
   status: string
 }
+
+export function hasEventAdvancedValues(
+  form: Pick<
+    EventEditorDraft,
+    'rrule' | 'tags' | 'location' | 'description' | 'reminderMinutes' | 'status'
+  >,
+): boolean {
+  return (
+    Boolean(form.rrule) ||
+    form.tags.length > 0 ||
+    Boolean(form.location.trim()) ||
+    Boolean(form.description.trim()) ||
+    form.reminderMinutes !== null ||
+    (form.status !== '' && form.status !== 'CONFIRMED')
+  )
+}

@@ -24,23 +24,35 @@ import EventEditor from '@/components/calendar/EventEditor.vue'
 import EventDetails from '@/components/calendar/EventDetails.vue'
 import type { EditorSavePayload } from '@/components/calendar/EventEditor.vue'
 import type { EventEditorDraft } from '@/components/calendar/eventForm'
-import { eventTimePresetValue, type EventTimePreset } from '@/components/calendar/eventTimePresets'
+import {
+  eventTimePresetValueForDate,
+  isYmdToday,
+  type EventTimePreset,
+} from '@/components/calendar/eventTimePresets'
 import EventPreview from '@/components/calendar/EventPreview.vue'
 import EventQuickAdd from '@/components/calendar/EventQuickAdd.vue'
 import RecurrenceScopeDialog from '@/components/calendar/RecurrenceScopeDialog.vue'
 import {
   calendarQuery,
+  addDaysYmd,
+  formatCivilDateLabel,
   parseCalendarEventId,
   parseCalendarQuery,
   todayInZone,
 } from '@/components/calendar/date'
+import { firstVisibleWritableCalendarId } from '@/components/calendar/eventCreate'
 import {
   rangeCoversAnchorDate,
   resolveCalendarOverlayDeepLink,
   resolveEventDeepLink,
 } from '@/components/calendar/deepLink'
 import { fcRangeToFormTimes, fcRangeToTimeFields } from '@/components/calendar/eventPatch'
-import { isoToDateInput } from '@/components/calendar/eventTime'
+import {
+  dateTimeLocalToOffsetIso,
+  formatEventWhen,
+  isoToDateInput,
+  snappedCreateTimes,
+} from '@/components/calendar/eventTime'
 import {
   occurrenceEventId,
   occurrenceToCalendarEvent,
@@ -115,6 +127,7 @@ const engineRef = ref<{
   goPrev: () => void
   goNext: () => void
   unselect: () => void
+  selectRange: (start: string, end: string, allDay: boolean) => void
   updateSize: () => void
 } | null>(null)
 
@@ -123,6 +136,8 @@ const quickTitle = ref('')
 const quickTags = ref<string[]>([])
 const quickTimePreset = ref<EventTimePreset | null>(null)
 const quickRange = ref<CalendarSelectRange | null>(null)
+const quickCalendarId = ref<number | null>(null)
+const editorSaving = ref(false)
 const previewOpen = ref(false)
 const previewOcc = ref<EventOccurrenceOut | null>(null)
 const detailOpen = ref(false)
@@ -161,6 +176,33 @@ const collectionsById = computed(() => {
 const writableCalendars = computed(() =>
   collections.value.filter((item) => !isReadonlyCollection(item)),
 )
+
+function defaultWritableCalendarId(): number | null {
+  return firstVisibleWritableCalendarId(
+    writableCalendars.value.map((item) => item.id),
+    (id) => filter.isVisible(id),
+  )
+}
+
+const quickRangeLabel = computed(() => {
+  const selected = quickRange.value
+  if (!selected) return ''
+  return formatEventWhen(
+    selected.start,
+    selected.end || selected.start,
+    selected.allDay,
+    timeZone.value,
+    locale.value,
+  )
+})
+
+const quickAnchorYmd = computed(() => quickRange.value?.start.slice(0, 10) ?? '')
+const quickAnchorIsToday = computed(() => isYmdToday(quickAnchorYmd.value, timeZone.value))
+const quickNextDayLabel = computed(() => {
+  const ymd = quickAnchorYmd.value
+  if (!ymd) return ''
+  return formatCivilDateLabel(addDaysYmd(ymd, 1), locale.value)
+})
 
 const eventsQuery = useQuery({
   queryKey: computed(() =>
@@ -420,6 +462,7 @@ function onSelect(rangeInfo: CalendarSelectRange): void {
   quickTitle.value = ''
   quickTags.value = []
   quickTimePreset.value = null
+  quickCalendarId.value = defaultWritableCalendarId()
   previewOpen.value = false
   quickOpen.value = true
 }
@@ -497,13 +540,13 @@ function openCreate(defaults?: Partial<EventEditorDraft>): void {
 }
 
 function defaultCreateTimes(): Partial<EventEditorDraft> {
-  const day = date.value
+  const times = snappedCreateTimes(date.value, timeZone.value)
   return {
     allDay: false,
-    start: `${day}T09:00`,
-    end: `${day}T10:00`,
+    start: times.start,
+    end: times.end,
     tzid: timeZone.value,
-    calendarId: writableCalendars.value[0]?.id ?? null,
+    calendarId: defaultWritableCalendarId(),
   }
 }
 
@@ -531,7 +574,7 @@ function openFromQuickMore(): void {
     start: times.start,
     end: times.end,
     tzid: timeZone.value,
-    calendarId: writableCalendars.value[0]?.id ?? null,
+    calendarId: quickCalendarId.value ?? defaultWritableCalendarId(),
   })
 }
 
@@ -544,9 +587,14 @@ function addQuickTag(name: string): void {
 function applyQuickTimePreset(preset: EventTimePreset): void {
   const selected = quickRange.value
   if (!selected) return
-  const value = eventTimePresetValue(preset, new Date(), timeZone.value)
+  const ymd = selected.start.slice(0, 10)
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(ymd)) return
+  const value = eventTimePresetValueForDate(preset, ymd)
+  const start = dateTimeLocalToOffsetIso(value.start, timeZone.value)
+  const end = dateTimeLocalToOffsetIso(value.end, timeZone.value)
   quickTimePreset.value = preset
-  quickRange.value = { ...selected, allDay: false, start: value.start, end: value.end }
+  quickRange.value = { ...selected, allDay: false, start, end }
+  engineRef.value?.selectRange(start, end, false)
 }
 
 const createMutation = useMutation({
@@ -558,6 +606,7 @@ const createMutation = useMutation({
     editorOpen.value = false
   },
   onError: (error) => {
+    if (isApiError(error) && error.isConflict) return
     toasts.error(error instanceof Error ? error.message : t('common.error.generic'))
   },
 })
@@ -576,18 +625,29 @@ const eventsHasData = computed(() => eventsQuery.data.value != null)
 async function saveQuick(): Promise<void> {
   const selected = quickRange.value
   const summary = quickTitle.value.trim()
-  const calendarId = writableCalendars.value[0]?.id
-  if (!selected || !summary || calendarId === undefined) return
+  const calendarId = quickCalendarId.value ?? defaultWritableCalendarId()
+  if (!selected || !summary || calendarId == null || createMutation.isPending.value) return
   const times = fcRangeToTimeFields(selected.start, selected.end, selected.allDay, timeZone.value)
-  await createMutation.mutateAsync({
-    calendar_id: calendarId,
-    summary,
-    dtstart: times.dtstart ?? selected.start,
-    dtend: times.dtend,
-    time_type: times.time_type ?? (selected.allDay ? 'date' : 'zoned'),
-    tzid: times.tzid,
-    categories: quickTags.value,
-  })
+  try {
+    await createMutation.mutateAsync({
+      calendar_id: calendarId,
+      summary,
+      dtstart: times.dtstart ?? selected.start,
+      dtend: times.dtend,
+      time_type: times.time_type ?? (selected.allDay ? 'date' : 'zoned'),
+      tzid: times.tzid,
+      categories: quickTags.value,
+    })
+  } catch (error) {
+    if (isApiError(error) && error.isConflict) {
+      toasts.conflict(t('common.error.conflict'), {
+        label: t('common.action.reload'),
+        onClick: () => {
+          void queryClient.invalidateQueries({ queryKey: queryKeys.events.all })
+        },
+      })
+    }
+  }
 }
 
 function handleConflict(draft: EventEditorDraft): void {
@@ -646,6 +706,8 @@ function onPanelOpenChange(next: boolean): void {
 }
 
 async function onEditorSave(payload: EditorSavePayload): Promise<void> {
+  if (editorSaving.value) return
+  editorSaving.value = true
   try {
     if (payload.mode === 'create') {
       const created = await createEvent(payload.body as Parameters<typeof createEvent>[0])
@@ -700,6 +762,8 @@ async function onEditorSave(payload: EditorSavePayload): Promise<void> {
       return
     }
     toasts.error(error instanceof Error ? error.message : t('common.error.generic'))
+  } finally {
+    editorSaving.value = false
   }
 }
 
@@ -861,7 +925,7 @@ const showEmpty = computed(
             :time-zone="timeZone"
             :week-start="weekStart"
             :editable="writableCalendars.length > 0"
-            :selectable="writableCalendars.length > 0"
+            :selectable="true"
             :locale="fcLocale"
             @dates-set="onDatesSet"
             @select="onSelect"
@@ -913,6 +977,7 @@ const showEmpty = computed(
           :time-zone="timeZone"
           :defaults="editorDefaults"
           :conflict-draft="conflictDraft"
+          :submitting="editorSaving"
           @save="onEditorSave"
           @history="historyOpen = true"
         />
@@ -920,13 +985,7 @@ const showEmpty = computed(
           <div class="flex h-full min-h-0 flex-col">
             <DrawerHeader class="flex-row items-center">
               <h2 class="text-foreground font-semibold">{{ t('app.calendar.details.title') }}</h2>
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                class="ml-auto"
-                @click="closeDetails"
-              >
+              <Button type="button" variant="ghost" size="sm" class="ml-auto" @click="closeDetails">
                 {{ t('common.action.close') }}
               </Button>
             </DrawerHeader>
@@ -954,8 +1013,13 @@ const showEmpty = computed(
         <EventQuickAdd
           v-model="quickTitle"
           v-model:tags="quickTags"
+          v-model:calendar-id="quickCalendarId"
           :submitting="creating"
           :active-time-preset="quickTimePreset"
+          :range-label="quickRangeLabel"
+          :anchor-is-today="quickAnchorIsToday"
+          :next-day-label="quickNextDayLabel"
+          :calendars="writableCalendars"
           @save="saveQuick"
           @more="openFromQuickMore"
           @tag="addQuickTag"
@@ -975,8 +1039,13 @@ const showEmpty = computed(
         <EventQuickAdd
           v-model="quickTitle"
           v-model:tags="quickTags"
+          v-model:calendar-id="quickCalendarId"
           :submitting="creating"
           :active-time-preset="quickTimePreset"
+          :range-label="quickRangeLabel"
+          :anchor-is-today="quickAnchorIsToday"
+          :next-day-label="quickNextDayLabel"
+          :calendars="writableCalendars"
           @save="saveQuick"
           @more="openFromQuickMore"
           @tag="addQuickTag"

@@ -1,6 +1,6 @@
 import { fromDate, parseDateTime, toZoned } from '@internationalized/date'
 
-import { addDaysYmd, formatYmdInZone } from './date'
+import { addDaysYmd, formatYmdInZone, todayInZone } from './date'
 
 function pad2(n: number): string {
   return String(n).padStart(2, '0')
@@ -27,6 +27,24 @@ export function dateTimeLocalToIso(local: string, timeZone: string): string {
   return toZoned(dt, timeZone).toDate().toISOString()
 }
 
+/**
+ * datetime-local → 带偏移的 ISO，开头仍是墙上时间。
+ * FullCalendar 选区和 `slice(0, 16)` 都能对上。
+ */
+export function dateTimeLocalToOffsetIso(local: string, timeZone: string): string {
+  const value = local.length >= 16 ? local.slice(0, 16) : local
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(value)) return local
+  const instant = new Date(dateTimeLocalToIso(value, timeZone))
+  const asUtc = Date.parse(`${value}:00Z`)
+  if (Number.isNaN(instant.getTime()) || Number.isNaN(asUtc)) return `${value}:00`
+  const offsetMin = Math.round((asUtc - instant.getTime()) / 60_000)
+  const sign = offsetMin >= 0 ? '+' : '-'
+  const abs = Math.abs(offsetMin)
+  const hh = String(Math.floor(abs / 60)).padStart(2, '0')
+  const mm = String(abs % 60).padStart(2, '0')
+  return `${value}:00${sign}${hh}:${mm}`
+}
+
 /** 同一瞬间：把 datetime-local 墙钟从 fromTzid 换算到 toTzid。 */
 export function convertDateTimeLocalBetweenZones(
   local: string,
@@ -44,6 +62,31 @@ const FORM_TIME = /^\d{4}-\d{2}-\d{2}T(\d{2}:\d{2})/
 
 export function datePartOfFormTime(value: string): string {
   return FORM_DATE.exec(value)?.[1] ?? ''
+}
+
+/**
+ * `c` / 顶栏新建：锚点日用正在看的那天。
+ * 若锚点就是今天，时刻取现在往后取整到 30 分钟、时长一小时；
+ * 跨过当天则仍用 09:00–10:00，不改 URL 锚点日。
+ */
+export function snappedCreateTimes(
+  anchorDay: string,
+  timeZone: string,
+  now: Date = new Date(),
+): { start: string; end: string } {
+  const fallback = { start: `${anchorDay}T09:00`, end: `${anchorDay}T10:00` }
+  if (!anchorDay || todayInZone(timeZone, now) !== anchorDay) return fallback
+  const zoned = fromDate(now, timeZone)
+  let minutes = zoned.hour * 60 + zoned.minute
+  if (zoned.second > 0 || zoned.millisecond > 0) minutes += 1
+  const slot = Math.ceil(minutes / 30) * 30
+  if (slot + 60 >= 24 * 60) return fallback
+  const pad = (n: number) => String(n).padStart(2, '0')
+  const endSlot = slot + 60
+  return {
+    start: `${anchorDay}T${pad(Math.floor(slot / 60))}:${pad(slot % 60)}`,
+    end: `${anchorDay}T${pad(Math.floor(endSlot / 60))}:${pad(endSlot % 60)}`,
+  }
 }
 
 export function timePartOfFormTime(value: string): string | null {

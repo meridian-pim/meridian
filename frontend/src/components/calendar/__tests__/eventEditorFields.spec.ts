@@ -180,3 +180,44 @@ describe('EventEditorFields conflict stash', () => {
     wrapper.unmount()
   })
 })
+
+describe('EventEditorFields time presets', () => {
+  it('applies 09:00 on the form start date, not system today', async () => {
+    const form = reactive(
+      draft({
+        start: '2099-01-15T14:30',
+        end: '2099-01-15T16:00',
+      }),
+    )
+    const wrapper = mountFields(form)
+    await nextTick()
+    await wrapper.get('[data-testid="time-preset-morning"]').trigger('click')
+    await nextTick()
+    expect(form.allDay).toBe(false)
+    expect(form.start).toBe('2099-01-15T09:00')
+    expect(form.end).toBe('2099-01-15T10:00')
+    wrapper.unmount()
+  })
+})
+
+describe('EventEditorFields more options', () => {
+  it('opens when rrule is set, then stays closed after the user collapses it', async () => {
+    const form = reactive(draft({ rrule: 'FREQ=WEEKLY' }))
+    const wrapper = mountFields(form)
+    await nextTick()
+    const trigger = wrapper.get('[data-testid="event-more"]')
+    expect(trigger.attributes('aria-expanded')).toBe('true')
+    await trigger.trigger('click')
+    await nextTick()
+    expect(trigger.attributes('aria-expanded')).toBe('false')
+    wrapper.unmount()
+  })
+
+  it('starts collapsed for an empty create draft', async () => {
+    const form = reactive(draft())
+    const wrapper = mountFields(form)
+    await nextTick()
+    expect(wrapper.get('[data-testid="event-more"]').attributes('aria-expanded')).toBe('false')
+    wrapper.unmount()
+  })
+})

@@ -2,7 +2,7 @@ import { formatYmdInZone, todayInZone } from '@/lib/datetime'
 
 import type { CalendarViewName } from './types'
 
-export { addDaysYmd, formatYmdInZone, todayInZone } from '@/lib/datetime'
+export { addDaysYmd, formatCivilDateLabel, formatYmdInZone, todayInZone } from '@/lib/datetime'
 
 export const DEFAULT_CALENDAR_VIEW: CalendarViewName = 'week'
 

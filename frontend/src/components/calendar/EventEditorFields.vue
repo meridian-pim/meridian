@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { computed, ref, useId } from 'vue'
+import { computed, ref, useId, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { ChevronDown } from '@lucide/vue'
 
 import type { Collection } from '@/api/collections'
 import {
@@ -26,28 +27,69 @@ import { Switch } from '@/components/ui/switch'
 import type { AlarmComplexity } from '@/lib/reminder'
 import { normalizeTagName } from '@/lib/tags'
 
-import type { EventEditorDraft } from './eventForm'
+import { addDaysYmd, formatCivilDateLabel } from './date'
+import { hasEventAdvancedValues, type EventEditorDraft } from './eventForm'
 import {
   convertDateTimeLocalBetweenZones,
+  datePartOfFormTime,
   eventFormTimesForAllDay,
   timePartOfFormTime,
 } from './eventTime'
-import { eventTimePresetValue, type EventTimePreset } from './eventTimePresets'
+import { eventTimePresetValueForDate, isYmdToday, type EventTimePreset } from './eventTimePresets'
 
 const form = defineModel<EventEditorDraft>('form', { required: true })
 
-const props = defineProps<{
-  fieldErrors: Record<string, string>
-  alarmComplexity: AlarmComplexity
-  conflictDraft?: EventEditorDraft | null
-  collections: Collection[]
-}>()
+const props = withDefaults(
+  defineProps<{
+    fieldErrors: Record<string, string>
+    alarmComplexity: AlarmComplexity
+    conflictDraft?: EventEditorDraft | null
+    collections: Collection[]
+    openNonce?: number
+  }>(),
+  { openNonce: 0 },
+)
 
 const emit = defineEmits<{
   'restore-conflict': []
 }>()
 
-const { t } = useI18n()
+const { t, locale } = useI18n()
+const moreOpen = ref(false)
+
+watch(
+  () => props.openNonce,
+  () => {
+    moreOpen.value = hasEventAdvancedValues(form.value)
+  },
+  { immediate: true },
+)
+
+const anchorYmd = computed(() => datePartOfFormTime(form.value.start))
+const anchorIsToday = computed(() => isYmdToday(anchorYmd.value, form.value.tzid))
+const nextDayLabel = computed(() => {
+  const ymd = anchorYmd.value
+  if (!ymd) return ''
+  return formatCivilDateLabel(addDaysYmd(ymd, 1), locale.value)
+})
+const morningLabel = computed(() =>
+  anchorIsToday.value ? t('app.calendar.editor.todayMorning') : t('app.calendar.editor.morning'),
+)
+const afternoonLabel = computed(() =>
+  anchorIsToday.value
+    ? t('app.calendar.editor.todayAfternoon')
+    : t('app.calendar.editor.afternoon'),
+)
+const nextMorningLabel = computed(() =>
+  anchorIsToday.value
+    ? t('app.calendar.editor.tomorrowMorning')
+    : t('app.calendar.editor.presetAt', { date: nextDayLabel.value, time: '09:00' }),
+)
+const nextAfternoonLabel = computed(() =>
+  anchorIsToday.value
+    ? t('app.calendar.editor.tomorrowAfternoon')
+    : t('app.calendar.editor.presetAt', { date: nextDayLabel.value, time: '14:00' }),
+)
 const reminderRef = ref<{ dirty: { value: boolean } | boolean; markPristine: () => void } | null>(
   null,
 )
@@ -105,7 +147,9 @@ function onAllDayChange(next: boolean): void {
 }
 
 function applyTimePreset(preset: EventTimePreset): void {
-  const value = eventTimePresetValue(preset, new Date(), form.value.tzid)
+  const ymd = datePartOfFormTime(form.value.start)
+  if (!ymd) return
+  const value = eventTimePresetValueForDate(preset, ymd)
   form.value.allDay = false
   form.value.start = value.start
   form.value.end = value.end
@@ -256,17 +300,23 @@ defineExpose({ isReminderDirty, markReminderPristine })
       <span class="text-content-muted mr-1 text-xs">{{
         t('app.calendar.editor.commonTimes')
       }}</span>
-      <Button type="button" variant="ghost" size="xs" @click="applyTimePreset('todayMorning')">
-        {{ t('app.calendar.editor.todayMorning') }}
+      <Button
+        type="button"
+        variant="ghost"
+        size="xs"
+        data-testid="time-preset-morning"
+        @click="applyTimePreset('todayMorning')"
+      >
+        {{ morningLabel }}
       </Button>
       <Button type="button" variant="ghost" size="xs" @click="applyTimePreset('todayAfternoon')">
-        {{ t('app.calendar.editor.todayAfternoon') }}
+        {{ afternoonLabel }}
       </Button>
       <Button type="button" variant="ghost" size="xs" @click="applyTimePreset('tomorrowMorning')">
-        {{ t('app.calendar.editor.tomorrowMorning') }}
+        {{ nextMorningLabel }}
       </Button>
       <Button type="button" variant="ghost" size="xs" @click="applyTimePreset('tomorrowAfternoon')">
-        {{ t('app.calendar.editor.tomorrowAfternoon') }}
+        {{ nextAfternoonLabel }}
       </Button>
     </div>
     <TimezonePicker
@@ -274,47 +324,63 @@ defineExpose({ isReminderDirty, markReminderPristine })
       :model-value="form.tzid"
       @update:model-value="onTzidChange"
     />
-    <div class="flex flex-col gap-1">
-      <Label :for="locationId">{{ t('app.calendar.editor.location') }}</Label>
-      <Input
-        :id="locationId"
-        :model-value="form.location"
-        @update:model-value="form.location = String($event)"
-      />
-    </div>
-    <div class="flex flex-col gap-1">
-      <Label :for="descriptionId">{{ t('app.calendar.editor.description') }}</Label>
-      <SmartTextInput
-        :id="descriptionId"
-        v-model="form.description"
-        multiline
-        :selected-tags="form.tags"
-        @tag="addSmartTag"
-        @remove-tag="removeSmartTag"
-      />
-    </div>
-    <TagInput v-model="form.tags" />
-    <RecurrenceEditor v-model="form.rrule" />
-    <ReminderSelector
-      ref="reminderRef"
-      v-model="form.reminderMinutes"
-      :alarm-complexity="alarmComplexity"
-    />
-    <div class="flex flex-col gap-1">
-      <Label :for="statusId">{{ t('app.calendar.editor.status') }}</Label>
-      <Select
-        :model-value="form.status"
-        @update:model-value="form.status = String($event ?? 'CONFIRMED')"
-      >
-        <SelectTrigger :id="statusId">
-          <SelectValue />
-        </SelectTrigger>
-        <SelectContent>
-          <SelectItem value="CONFIRMED">{{ t('app.calendar.editor.statusConfirmed') }}</SelectItem>
-          <SelectItem value="TENTATIVE">{{ t('app.calendar.editor.statusTentative') }}</SelectItem>
-          <SelectItem value="CANCELLED">{{ t('app.calendar.editor.statusCancelled') }}</SelectItem>
-        </SelectContent>
-      </Select>
-    </div>
+    <Collapsible v-model:open="moreOpen">
+      <CollapsibleTrigger as-child>
+        <Button type="button" variant="ghost" size="sm" class="px-0" data-testid="event-more">
+          <ChevronDown class="size-4 transition-transform" :class="moreOpen && 'rotate-180'" />
+          {{ t('app.calendar.editor.more') }}
+        </Button>
+      </CollapsibleTrigger>
+      <CollapsibleContent class="flex flex-col gap-3">
+        <div class="flex flex-col gap-1">
+          <Label :for="locationId">{{ t('app.calendar.editor.location') }}</Label>
+          <Input
+            :id="locationId"
+            :model-value="form.location"
+            @update:model-value="form.location = String($event)"
+          />
+        </div>
+        <div class="flex flex-col gap-1">
+          <Label :for="descriptionId">{{ t('app.calendar.editor.description') }}</Label>
+          <SmartTextInput
+            :id="descriptionId"
+            v-model="form.description"
+            multiline
+            :selected-tags="form.tags"
+            @tag="addSmartTag"
+            @remove-tag="removeSmartTag"
+          />
+        </div>
+        <TagInput v-model="form.tags" />
+        <RecurrenceEditor v-model="form.rrule" />
+        <ReminderSelector
+          ref="reminderRef"
+          v-model="form.reminderMinutes"
+          :alarm-complexity="alarmComplexity"
+        />
+        <div class="flex flex-col gap-1">
+          <Label :for="statusId">{{ t('app.calendar.editor.status') }}</Label>
+          <Select
+            :model-value="form.status"
+            @update:model-value="form.status = String($event ?? 'CONFIRMED')"
+          >
+            <SelectTrigger :id="statusId">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="CONFIRMED">{{
+                t('app.calendar.editor.statusConfirmed')
+              }}</SelectItem>
+              <SelectItem value="TENTATIVE">{{
+                t('app.calendar.editor.statusTentative')
+              }}</SelectItem>
+              <SelectItem value="CANCELLED">{{
+                t('app.calendar.editor.statusCancelled')
+              }}</SelectItem>
+            </SelectContent>
+          </Select>
+        </div>
+      </CollapsibleContent>
+    </Collapsible>
   </div>
 </template>

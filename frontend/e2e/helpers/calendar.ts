@@ -55,6 +55,13 @@ async function waitForTitleField(page: Page, timeout = 5_000): Promise<boolean> 
   }
 }
 
+async function expandEditorAdvanced(editor: Locator): Promise<void> {
+  const freq = editor.getByRole('combobox', { name: '重复' })
+  if (await freq.isVisible()) return
+  await editor.getByRole('button', { name: '更多选项' }).click()
+  await expect(freq).toBeVisible()
+}
+
 async function openFullEditor(page: Page): Promise<void> {
   const more = page.getByRole('button', { name: '更多选项' })
   if (await more.first().isVisible()) {
@@ -94,6 +101,7 @@ export async function createDailyEvent(page: Page, title: string): Promise<void>
   const editor = page.getByTestId('item-editor')
   await expect(editor.getByRole('heading', { name: '新建事件' })).toBeVisible({ timeout: 20_000 })
   await fillLabeled(editor.getByLabel('添加标题'), title)
+  await expandEditorAdvanced(editor)
 
   const freq = editor.getByRole('combobox', { name: '重复' })
   await expect(freq).toBeVisible()

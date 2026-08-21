@@ -11,6 +11,7 @@ import ErrorState from '@/components/common/ErrorState.vue'
 import ListSkeleton from '@/components/common/ListSkeleton.vue'
 import { Button } from '@/components/ui/button'
 import { DrawerFooter, DrawerHeader } from '@/components/ui/drawer'
+import { Spinner } from '@/components/ui/spinner'
 import { confirm } from '@/composables/useConfirm'
 import { useToast } from '@/composables/useToast'
 import { focusFirstInvalid } from '@/lib/focusInvalid'
@@ -47,6 +48,7 @@ const props = defineProps<{
   timeZone: string
   defaults?: Partial<EventEditorDraft>
   conflictDraft?: EventEditorDraft | null
+  submitting?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -63,6 +65,9 @@ const fieldErrors = ref<Record<string, string>>({})
 const hydratedEtag = ref<string | null>(null)
 const hydratedResourceId = ref<number | null>(null)
 const remoteChangeNotifiedEtag = ref<string | null>(null)
+const fieldsOpenNonce = ref(0)
+const localBusy = ref(false)
+const saveBusy = computed(() => props.submitting === true || localBusy.value)
 
 const form = reactive<EventEditorDraft>({
   summary: '',
@@ -166,6 +171,7 @@ function resetCreate(): void {
   hydratedEtag.value = null
   hydratedResourceId.value = null
   remoteChangeNotifiedEtag.value = null
+  fieldsOpenNonce.value += 1
 }
 
 function eventDisplayZone(event: EventOut): string {
@@ -185,6 +191,7 @@ function hydrateFromServer(): void {
   remoteChangeNotifiedEtag.value = null
   fieldErrors.value = {}
   void nextTick(() => fieldsRef.value?.markReminderPristine())
+  fieldsOpenNonce.value += 1
 }
 
 function reloadFromServer(): void {
@@ -226,18 +233,15 @@ watch(
   { immediate: true },
 )
 
-watch(
-  loaded,
-  (event) => {
-    if (!open.value || props.mode !== 'edit' || !event) return
-    if (hydratedResourceId.value === props.resourceId && event.etag === hydratedEtag.value) return
-    if (hydratedResourceId.value === props.resourceId && dirty.value) {
-      maybeToastRemoteChange(event)
-      return
-    }
-    hydrateFromServer()
-  },
-)
+watch(loaded, (event) => {
+  if (!open.value || props.mode !== 'edit' || !event) return
+  if (hydratedResourceId.value === props.resourceId && event.etag === hydratedEtag.value) return
+  if (hydratedResourceId.value === props.resourceId && dirty.value) {
+    maybeToastRemoteChange(event)
+    return
+  }
+  hydrateFromServer()
+})
 
 async function requestClose(): Promise<void> {
   if (!dirty.value) {
@@ -279,11 +283,13 @@ function toStartEnd(): { dtstart: string; dtend: string } {
 }
 
 async function submit(): Promise<void> {
+  if (saveBusy.value) return
   if (!validate()) return
   const times = toStartEnd()
   const draft = snapshot()
   if (props.mode === 'create') {
     if (form.calendarId === null) return
+    localBusy.value = true
     emit('save', {
       mode: 'create',
       resourceId: null,
@@ -315,6 +321,7 @@ async function submit(): Promise<void> {
     reminderSeriesOnly: reminderChanged,
   })
   if (scopeResult === null) return
+  if (saveBusy.value) return
   const scope: RecurrenceScope = scopeResult === 'not-recurring' ? 'all' : scopeResult
   const base = baseline.value
   const body = buildEventPatch({
@@ -347,6 +354,7 @@ async function submit(): Promise<void> {
     recurrenceId: props.occurrence?.recurrence_id ?? null,
   })
   if (reminderChanged && body.reminder_minutes === undefined) return
+  localBusy.value = true
   emit('save', {
     mode: 'edit',
     resourceId: props.resourceId,
@@ -379,6 +387,17 @@ const eventErrorMessage = computed(() =>
     : t('common.error.generic'),
 )
 
+watch(
+  () => props.submitting,
+  (value, wasSubmitting) => {
+    if (wasSubmitting && !value) localBusy.value = false
+  },
+)
+
+watch(open, (value) => {
+  if (!value) localBusy.value = false
+})
+
 defineExpose({ requestClose, reloadFromServer })
 </script>
 
@@ -405,6 +424,7 @@ defineExpose({ requestClose, reloadFromServer })
         :alarm-complexity="alarmComplexity"
         :conflict-draft="conflictDraft"
         :collections="collections"
+        :open-nonce="fieldsOpenNonce"
         @restore-conflict="restoreConflictDraft"
       />
     </div>
@@ -415,7 +435,14 @@ defineExpose({ requestClose, reloadFromServer })
       <Button type="button" variant="outline" @click="requestClose">
         {{ t('common.action.cancel') }}
       </Button>
-      <Button type="button" aria-keyshortcuts="Control+S Meta+S" @click="submit">
+      <Button
+        type="button"
+        aria-keyshortcuts="Control+S Meta+S"
+        :disabled="saveBusy"
+        :aria-busy="saveBusy"
+        @click="submit"
+      >
+        <Spinner v-if="saveBusy" class="size-4" />
         {{ t('common.action.save') }}
       </Button>
     </DrawerFooter>

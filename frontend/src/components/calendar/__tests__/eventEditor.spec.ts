@@ -174,6 +174,8 @@ function mountEditor(
     conflictDraft?: EventEditorDraft | null
     timeZone?: string
     mode?: 'create' | 'edit'
+    submitting?: boolean
+    defaults?: Partial<EventEditorDraft>
   } = {},
 ) {
   const queryClient = createQueryClient()
@@ -186,6 +188,8 @@ function mountEditor(
       collections: [calendar()],
       timeZone: props.timeZone ?? 'Asia/Shanghai',
       conflictDraft: props.conflictDraft ?? null,
+      submitting: props.submitting,
+      defaults: props.defaults,
     },
     global: {
       plugins: [[VueQueryPlugin, { queryClient }]],
@@ -333,6 +337,53 @@ describe('EventEditor hydrate and dirty refetch', () => {
     expect((wrapper.get('[data-testid="summary"]').element as HTMLInputElement).value).toBe(
       'My title',
     )
+    wrapper.unmount()
+  })
+})
+
+describe('EventEditor save loading', () => {
+  beforeEach(() => {
+    fetchEventMock.mockReset()
+    toastConflict.mockReset()
+    fetchEventMock.mockResolvedValue(makeEvent())
+  })
+
+  it('disables save and shows a busy state while submitting', async () => {
+    const { wrapper } = mountEditor({
+      mode: 'create',
+      resourceId: null,
+      submitting: true,
+      defaults: {
+        start: '2026-08-21T09:00',
+        end: '2026-08-21T10:00',
+        calendarId: 1,
+      },
+    })
+    await flushPromises()
+    const save = wrapper.get('button[aria-keyshortcuts="Control+S Meta+S"]')
+    expect(save.attributes('disabled')).toBeDefined()
+    expect(save.attributes('aria-busy')).toBe('true')
+    wrapper.unmount()
+  })
+
+  it('ignores a second save click after the first emit', async () => {
+    const { wrapper } = mountEditor({
+      mode: 'create',
+      resourceId: null,
+      defaults: {
+        summary: 'New event',
+        start: '2026-08-21T09:00',
+        end: '2026-08-21T10:00',
+        calendarId: 1,
+      },
+    })
+    await flushPromises()
+    await wrapper.get('[data-testid="summary"]').setValue('New event')
+    await nextTick()
+    const save = wrapper.get('button[aria-keyshortcuts="Control+S Meta+S"]')
+    await save.trigger('click')
+    await save.trigger('click')
+    expect(wrapper.emitted('save')).toHaveLength(1)
     wrapper.unmount()
   })
 })

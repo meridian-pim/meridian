@@ -77,11 +77,18 @@ const emit = defineEmits<{
 }>()
 
 const controller = useCalendarController()
-const fcRef = ref<{ getApi: () => { unselect: () => void; updateSize: () => void } } | null>(null)
+const fcRef = ref<{
+  getApi: () => {
+    unselect: () => void
+    updateSize: () => void
+    select: (start: Date | string, end?: Date | string) => void
+  }
+} | null>(null)
 const isDark = ref(document.documentElement.classList.contains('dark'))
 const isNarrow = useMediaQuery('(max-width: 767px)')
 let lastView: CalendarViewName | undefined
 let suppressDateEmit = false
+let suppressSelectEmit = false
 
 function holdDateEmit(): void {
   suppressDateEmit = true
@@ -161,6 +168,7 @@ function onEventClick(info: EventClickInfo): void {
 }
 
 function onSelect(info: DateSelectInfo): void {
+  if (suppressSelectEmit) return
   emit('select', {
     start: info.startStr,
     end: info.endStr || info.startStr,
@@ -266,6 +274,21 @@ function unselect(): void {
   fcRef.value?.getApi().unselect()
 }
 
+function selectRange(start: string, end: string, allDay: boolean): void {
+  const api = fcRef.value?.getApi()
+  if (!api) return
+  suppressSelectEmit = true
+  try {
+    if (allDay) {
+      api.select(start, end)
+    } else {
+      api.select(new Date(start), new Date(end))
+    }
+  } finally {
+    suppressSelectEmit = false
+  }
+}
+
 function updateSize(): void {
   fcRef.value?.getApi().updateSize()
 }
@@ -361,6 +384,7 @@ defineExpose({
   goPrev,
   goNext,
   unselect,
+  selectRange,
   updateSize,
 })
 </script>

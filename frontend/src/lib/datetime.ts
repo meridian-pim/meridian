@@ -45,6 +45,17 @@ export function addDaysYmd(ymd: string, days: number): string {
   return parseDate(ymd).add({ days }).toString()
 }
 
+/** `YYYY-MM-DD` → 短日期（「8月28日」/「Aug 28」），不随浏览器时区错日。 */
+export function formatCivilDateLabel(ymd: string, locale: string): string {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(ymd)) return ymd
+  const [year, month, day] = ymd.split('-').map(Number) as [number, number, number]
+  return new Intl.DateTimeFormat(locale, {
+    month: 'short',
+    day: 'numeric',
+    timeZone: 'UTC',
+  }).format(new Date(Date.UTC(year, month - 1, day, 12)))
+}
+
 /** `[ymd 00:00, ymd+days 00:00)` in `timeZone`, as UTC ISO strings. */
 export function dayBoundsIso(
   ymd: string,
