@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { keepPreviousData, useInfiniteQuery } from '@tanstack/vue-query'
 import { useDebounceFn } from '@vueuse/core'
 import { Search } from '@lucide/vue'
@@ -20,6 +20,7 @@ import ContentToolbar from '@/components/shell/ContentToolbar.vue'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Spinner } from '@/components/ui/spinner'
+import { useHotkeys } from '@/composables/useHotkeys'
 import { usePoliteAppend } from '@/composables/usePoliteAppend'
 
 const { t } = useI18n()
@@ -49,6 +50,13 @@ watch(draft, (value) => {
   applyDraft(value)
 })
 
+const hasSearchCriteria = computed(
+  () =>
+    urlState.value.q.length > 0 ||
+    urlState.value.tags.length > 0 ||
+    urlState.value.kinds.length > 0,
+)
+
 const searchKey = computed(() =>
   queryKeys.search.query({
     q: urlState.value.q,
@@ -59,11 +67,11 @@ const searchKey = computed(() =>
 
 const searchQuery = useInfiniteQuery({
   queryKey: searchKey,
-  enabled: computed(() => urlState.value.q.length > 0 || urlState.value.tags.length > 0),
+  enabled: hasSearchCriteria,
   queryFn: ({ pageParam, signal }) =>
     fetchSearch(
       {
-        q: urlState.value.q,
+        ...(urlState.value.q ? { q: urlState.value.q } : {}),
         ...(urlState.value.kinds.length > 0 ? { kinds: [...urlState.value.kinds] } : {}),
         ...(urlState.value.tags.length > 0 ? { tags_any: [...urlState.value.tags] } : {}),
         cursor: pageParam,
@@ -83,10 +91,11 @@ const events = computed(() => mergeHits((page) => page.events))
 const tasks = computed(() => mergeHits((page) => page.tasks))
 const contacts = computed(() => mergeHits((page) => page.contacts))
 const hasHits = computed(() => events.value.length + tasks.value.length + contacts.value.length > 0)
-const hasSearchCriteria = computed(() => urlState.value.q.length > 0 || urlState.value.tags.length > 0)
-const searchDescription = computed(() =>
-  urlState.value.q || urlState.value.tags.map((tag) => `#${tag}`).join(' '),
-)
+const searchDescription = computed(() => {
+  if (urlState.value.q) return urlState.value.q
+  if (urlState.value.tags.length > 0) return urlState.value.tags.map((tag) => `#${tag}`).join(' ')
+  return urlState.value.kinds.map((kind) => t(`app.search.kind.${kind}`)).join(' ')
+})
 
 const errorMessage = computed(() => {
   if (!searchQuery.isError.value) return null
@@ -95,16 +104,31 @@ const errorMessage = computed(() => {
 })
 
 const pending = computed(
-  () =>
-    (urlState.value.q.length > 0 || urlState.value.tags.length > 0) &&
-    searchQuery.isPending.value &&
-    !hasHits.value,
+  () => hasSearchCriteria.value && searchQuery.isPending.value && !hasHits.value,
 )
 const refreshing = computed(() => searchQuery.isFetching.value && hasHits.value)
 const hasMore = computed(() => Boolean(searchQuery.hasNextPage.value))
 const loadingMore = computed(() => searchQuery.isFetchingNextPage.value)
 const hitCount = computed(() => events.value.length + tasks.value.length + contacts.value.length)
 const appendMessage = usePoliteAppend(hitCount, loadingMore)
+
+const inputRef = ref<{ $el: HTMLInputElement } | null>(null)
+
+function focusInput(): void {
+  const el = inputRef.value?.$el
+  if (el instanceof HTMLElement) el.focus()
+}
+
+function clearSearch(): void {
+  draft.value = ''
+  replaceState({ q: '', tags: [], kinds: [] })
+}
+
+useHotkeys({ commandSlash: () => focusInput() })
+
+onMounted(() => {
+  focusInput()
+})
 </script>
 
 <template>
@@ -112,6 +136,7 @@ const appendMessage = usePoliteAppend(hitCount, loadingMore)
     <ContentToolbar>
       <Search class="text-content-muted size-4 shrink-0" />
       <Input
+        ref="inputRef"
         v-model="draft"
         class="h-8 min-w-0 flex-1"
         :placeholder="t('app.search.placeholder')"
@@ -119,6 +144,7 @@ const appendMessage = usePoliteAppend(hitCount, loadingMore)
         type="search"
         name="q"
         autocomplete="off"
+        autofocus
       />
       <SearchFilters
         :kinds="urlState.kinds"
@@ -133,8 +159,8 @@ const appendMessage = usePoliteAppend(hitCount, loadingMore)
         v-if="!hasSearchCriteria"
         :description="t('app.search.emptyIdle')"
         :action-label="t('app.search.emptyIdleAction')"
-        :action-to="{ name: 'app-calendar' }"
         kbd="/"
+        @action="focusInput"
       />
       <ListSkeleton v-else-if="pending" />
       <ErrorState
@@ -149,7 +175,7 @@ const appendMessage = usePoliteAppend(hitCount, loadingMore)
           :search-query="t('common.empty.searchQuery', { query: searchDescription })"
           :search-syntax="t('common.empty.searchSyntax')"
           :action-label="t('common.action.clear')"
-          @action="replaceState({ q: '', tags: [] }); draft = ''"
+          @action="clearSearch"
         />
         <div v-else>
           <p class="sr-only" aria-live="polite">{{ appendMessage }}</p>

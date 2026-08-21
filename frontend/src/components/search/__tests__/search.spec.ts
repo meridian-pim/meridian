@@ -8,6 +8,7 @@ import { fetchSearch } from '@/api/search'
 import type { SearchHitOut } from '@/api/search'
 import { fetchTags } from '@/api/tags'
 import { hitTo } from '@/components/search/hitTo'
+import { resetHotkeysForTests } from '@/composables/useHotkeys'
 import SearchView from '@/views/app/SearchView.vue'
 import { createQueryClient } from '@/lib/query'
 import { appRoutes } from '@/router/app.routes'
@@ -24,17 +25,21 @@ vi.mock('@/api/tags', () => ({
 const fetchSearchMock = vi.mocked(fetchSearch)
 const fetchTagsMock = vi.mocked(fetchTags)
 
-async function mountSearch(query: string) {
+type SearchMountQuery = string | { q?: string; kind?: string | string[]; tag?: string | string[] }
+
+async function mountSearch(query: SearchMountQuery = {}) {
   const pinia = createPinia()
   setActivePinia(pinia)
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [appRoutes],
   })
-  await router.push({ name: 'app-search', query: { q: query } })
+  const routeQuery = typeof query === 'string' ? { q: query } : query
+  await router.push({ name: 'app-search', query: routeQuery })
   await router.isReady()
   const queryClient = createQueryClient()
   const wrapper = mount(SearchView, {
+    attachTo: document.body,
     global: {
       plugins: [pinia, router, [VueQueryPlugin, { queryClient }]],
     },
@@ -43,8 +48,11 @@ async function mountSearch(query: string) {
   return wrapper
 }
 
+const idleEmptyText = '输入关键词搜索事件、待办和联系人'
+
 describe('SearchView no-results', () => {
   beforeEach(() => {
+    resetHotkeysForTests()
     fetchSearchMock.mockReset()
     fetchTagsMock.mockReset()
     fetchTagsMock.mockResolvedValue({ items: [], next_cursor: null })
@@ -66,6 +74,58 @@ describe('SearchView no-results', () => {
     expect(fetchSearchMock).toHaveBeenCalled()
     const query = fetchSearchMock.mock.calls[0]?.[0]
     expect(query?.q).toBe('unicorn-xyz')
+    wrapper.unmount()
+  })
+})
+
+describe('SearchView kinds-only and idle', () => {
+  beforeEach(() => {
+    resetHotkeysForTests()
+    fetchSearchMock.mockReset()
+    fetchTagsMock.mockReset()
+    fetchTagsMock.mockResolvedValue({ items: [], next_cursor: null })
+    fetchSearchMock.mockResolvedValue({
+      events: [],
+      tasks: [],
+      contacts: [],
+      items: [],
+      next_cursor: null,
+    })
+  })
+
+  it('只勾类型、无关键词时会请求搜索且不显示引导空态', async () => {
+    const wrapper = await mountSearch({ kind: 'event' })
+    expect(wrapper.text()).not.toContain(idleEmptyText)
+    expect(fetchSearchMock).toHaveBeenCalled()
+    const query = fetchSearchMock.mock.calls[0]?.[0]
+    expect(query?.kinds).toEqual(expect.arrayContaining(['event']))
+    expect(query?.q == null || query?.q === '').toBe(true)
+    wrapper.unmount()
+  })
+
+  it('无关键词、无标签、无类型时显示引导空态且不请求', async () => {
+    const wrapper = await mountSearch({})
+    expect(wrapper.text()).toContain(idleEmptyText)
+    expect(fetchSearchMock).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
+  it('引导空态主操作是按钮，点击后聚焦搜索框', async () => {
+    const wrapper = await mountSearch({})
+    const action = wrapper.findAll('button').find((btn) => btn.text() === '开始搜索')
+    expect(action).toBeDefined()
+    expect(action!.element.tagName).toBe('BUTTON')
+    expect(wrapper.find('a').exists()).toBe(false)
+    await action!.trigger('click')
+    const input = wrapper.get('input[type="search"]').element
+    expect(document.activeElement).toBe(input)
+    wrapper.unmount()
+  })
+
+  it('进入搜索页后搜索框获得焦点', async () => {
+    const wrapper = await mountSearch({})
+    const input = wrapper.get('input[type="search"]').element
+    expect(document.activeElement).toBe(input)
     wrapper.unmount()
   })
 })

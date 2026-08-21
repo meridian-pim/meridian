@@ -119,7 +119,7 @@ export default {
       title: '搜索',
       placeholder: '搜索事件、待办、联系人',
       emptyIdle: '输入关键词搜索事件、待办和联系人',
-      emptyIdleAction: '打开日历',
+      emptyIdleAction: '开始搜索',
       noResults: '没有找到匹配的内容',
       untitled: '无标题',
       kindFilter: '按类型筛选',

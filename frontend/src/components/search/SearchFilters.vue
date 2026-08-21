@@ -35,17 +35,12 @@ function isKindOn(kind: SearchKind): boolean {
 }
 
 function toggleKind(kind: SearchKind): void {
-  const current = new Set(kinds.value)
-  if (current.size === 0) {
-    for (const item of SEARCH_KINDS) {
-      if (item !== kind) current.add(item)
-    }
-    kinds.value = [...current]
+  const current = kinds.value
+  if (current.length === 1 && current[0] === kind) {
+    kinds.value = []
     return
   }
-  if (current.has(kind)) current.delete(kind)
-  else current.add(kind)
-  kinds.value = current.size === SEARCH_KINDS.length ? [] : SEARCH_KINDS.filter((item) => current.has(item))
+  kinds.value = SEARCH_KINDS.filter((item) => item === kind)
 }
 
 function toggleTag(name: string, checked: boolean): void {
@@ -77,8 +72,8 @@ const tagLabel = computed(() => {
         :key="kind"
         type="button"
         size="sm"
-        :variant="isKindOn(kind) && kinds.length > 0 ? 'default' : 'outline'"
-        :aria-pressed="isKindOn(kind) && kinds.length > 0 ? true : kinds.length === 0 ? false : false"
+        :variant="isKindOn(kind) ? 'default' : 'outline'"
+        :aria-pressed="isKindOn(kind)"
         @click="toggleKind(kind)"
       >
         {{ t(`app.search.kind.${kind}`) }}

@@ -114,7 +114,7 @@ const enUS: typeof zhCN = {
       title: 'Search',
       placeholder: 'Search events, tasks, contacts',
       emptyIdle: 'Type to search events, tasks, and contacts',
-      emptyIdleAction: 'Open calendar',
+      emptyIdleAction: 'Start searching',
       noResults: 'No matching results',
       untitled: 'Untitled',
       kindFilter: 'Filter by type',
