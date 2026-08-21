@@ -5,9 +5,12 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createMemoryHistory, createRouter } from 'vue-router'
 
 import { fetchTrash, restoreTrashEntry, type TrashEntryOut } from '@/api/trash'
+import TrashList from '@/components/trash/TrashList.vue'
 import TrashView from '@/views/app/TrashView.vue'
+import { i18n } from '@/i18n'
 import { createQueryClient } from '@/lib/query'
 import { appRoutes } from '@/router/app.routes'
+import { useAuthStore } from '@/stores/auth'
 
 const { confirmFn } = vi.hoisted(() => ({ confirmFn: vi.fn() }))
 
@@ -84,6 +87,52 @@ describe('TrashView unusual types', () => {
     await wrapper.get('[data-kind="other"]').get('button').trigger('click')
     await flushPromises()
     expect(restoreMock).toHaveBeenCalledWith('other', 12)
+    wrapper.unmount()
+  })
+})
+
+describe('TrashList timezone', () => {
+  it('formats deleted_at in the user default timezone', () => {
+    const pinia = createPinia()
+    setActivePinia(pinia)
+    const auth = useAuthStore()
+    auth.applySession({
+      user: {
+        id: 1,
+        username: 'loong',
+        display_name: 'Loong',
+        email: null,
+        is_admin: false,
+        default_tzid: 'Asia/Shanghai',
+        week_start: 1,
+      },
+      csrf_token: 'csrf',
+    })
+
+    const deletedAt = '2026-08-19T16:00:00+00:00'
+    const wrapper = mount(TrashList, {
+      props: {
+        items: [entry({ id: 3, type: 'event', title: 'Standup', deleted_at: deletedAt })],
+      },
+      global: { plugins: [pinia] },
+    })
+
+    const shanghai = new Intl.DateTimeFormat(i18n.global.locale.value, {
+      dateStyle: 'medium',
+      timeStyle: 'short',
+      timeZone: 'Asia/Shanghai',
+    }).format(new Date(deletedAt))
+    const withoutTz = new Intl.DateTimeFormat(i18n.global.locale.value, {
+      dateStyle: 'medium',
+      timeStyle: 'short',
+    }).format(new Date(deletedAt))
+    const text = wrapper.text()
+
+    expect(text).toContain(shanghai)
+    if (shanghai !== withoutTz) {
+      expect(text).not.toContain(withoutTz)
+    }
+
     wrapper.unmount()
   })
 })

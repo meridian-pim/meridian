@@ -5,6 +5,7 @@ import { useI18n } from 'vue-i18n'
 import type { SearchHitOut, SearchKind } from '@/api/search'
 import { hitTo } from '@/components/search/hitTo'
 import { Badge } from '@/components/ui/badge'
+import { useAuthStore } from '@/stores/auth'
 
 const props = defineProps<{
   events: SearchHitOut[]
@@ -13,6 +14,7 @@ const props = defineProps<{
 }>()
 
 const { t, locale } = useI18n()
+const auth = useAuthStore()
 
 const groups = computed(() => {
   const items: { key: SearchKind; hits: SearchHitOut[] }[] = [
@@ -35,6 +37,7 @@ function whenOf(hit: SearchHitOut): string {
   return new Intl.DateTimeFormat(locale.value, {
     dateStyle: 'medium',
     timeStyle: 'short',
+    timeZone: auth.user?.default_tzid || 'UTC',
   }).format(date)
 }
 

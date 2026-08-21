@@ -6,6 +6,7 @@ import type { TrashEntryKind, TrashEntryOut } from '@/api/trash'
 import { displayTrashTitle, TRASH_KINDS } from '@/components/trash/kinds'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { useAuthStore } from '@/stores/auth'
 
 const props = defineProps<{
   items: TrashEntryOut[]
@@ -16,6 +17,7 @@ const emit = defineEmits<{
 }>()
 
 const { t, locale } = useI18n()
+const auth = useAuthStore()
 
 const groups = computed(() => {
   const buckets = new Map<TrashEntryKind, TrashEntryOut[]>()
@@ -33,7 +35,11 @@ function formatDeletedAt(value: string | null | undefined): string {
   if (!value) return t('app.trash.unknownTime')
   const date = new Date(value)
   if (Number.isNaN(date.getTime())) return t('app.trash.unknownTime')
-  return new Intl.DateTimeFormat(locale.value, { dateStyle: 'medium', timeStyle: 'short' }).format(date)
+  return new Intl.DateTimeFormat(locale.value, {
+    dateStyle: 'medium',
+    timeStyle: 'short',
+    timeZone: auth.user?.default_tzid || 'UTC',
+  }).format(date)
 }
 </script>
 
