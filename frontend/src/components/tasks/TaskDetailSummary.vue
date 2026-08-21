@@ -5,6 +5,7 @@ import { useI18n } from 'vue-i18n'
 import type { TaskOccurrenceOut, TaskOut } from '@/api/tasks'
 import LinkedText from '@/components/common/LinkedText.vue'
 import { Badge } from '@/components/ui/badge'
+import { occurrenceDueKey } from '@/components/tasks/grouping'
 import { useAuthStore } from '@/stores/auth'
 
 const props = defineProps<{
@@ -27,12 +28,24 @@ const STATUS_I18N = {
   CANCELLED: 'cancelled',
 } as const
 
-const due = computed(() => props.occurrence?.due ?? props.task.due)
+const dueIso = computed(() => {
+  const occ = props.occurrence
+  if (occ && !occ.undated) return occ.instance_start ?? occ.due
+  return props.task.due
+})
 const dueText = computed(() => {
-  if (!due.value) return t('app.tasks.dueNone')
-  if (props.task.time_type === 'date') return due.value.slice(0, 10)
-  const date = new Date(due.value)
-  if (Number.isNaN(date.getTime())) return due.value
+  const occ = props.occurrence
+  if (occ && !occ.undated) {
+    const key = occurrenceDueKey(occ)
+    if (!key) return t('app.tasks.dueNone')
+    if (occ.is_all_day || props.task.time_type === 'date') return key
+  } else if (!dueIso.value) {
+    return t('app.tasks.dueNone')
+  } else if (props.task.time_type === 'date') {
+    return dueIso.value.slice(0, 10)
+  }
+  const date = new Date(dueIso.value ?? '')
+  if (Number.isNaN(date.getTime())) return dueIso.value || t('app.tasks.dueNone')
   return new Intl.DateTimeFormat(locale.value, {
     timeZone: auth.user?.default_tzid ?? props.task.tzid ?? 'UTC',
     year: 'numeric',

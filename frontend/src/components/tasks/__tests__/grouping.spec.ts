@@ -9,18 +9,20 @@ import {
   groupTasks,
   inTodayWindow,
   isTaskOverdue,
+  occurrenceDueKey,
   UPCOMING_DAYS,
   viewForCreatedTask,
 } from '@/components/tasks/grouping'
 import { addDaysYmd } from '@/lib/datetime'
 
 function task(overrides: Partial<TaskOccurrenceOut> = {}): TaskOccurrenceOut {
+  const due = overrides.due !== undefined ? overrides.due : '2026-08-19T00:00:00+00:00'
   return {
     id: 1,
     uid: 'u',
     collection_id: 1,
     recurrence_id: null,
-    instance_start: '2026-08-19T00:00:00+00:00',
+    instance_start: due,
     instance_end: '2026-08-20T00:00:00+00:00',
     summary: 'Item',
     status: 'NEEDS-ACTION',
@@ -32,7 +34,7 @@ function task(overrides: Partial<TaskOccurrenceOut> = {}): TaskOccurrenceOut {
     tzid: null,
     is_recurring: false,
     has_alarms: false,
-    due: '2026-08-19T00:00:00+00:00',
+    due,
     priority: null,
     percent_complete: 0,
     collection_name: 'Cal',
@@ -257,5 +259,34 @@ describe('task grouping / overdue', () => {
     expect(groups).toHaveLength(1)
     expect(groups[0]?.kind).toBe('undated')
     expect(groups[0]?.items).toHaveLength(1)
+  })
+
+  it('重复实例用 instance_start 分组，不用母件 due', () => {
+    const weekly = task({
+      id: 11,
+      is_recurring: true,
+      recurrence_id: '20260819',
+      due: '2026-08-01T00:00:00+00:00',
+      instance_start: '2026-08-19T00:00:00+00:00',
+      instance_end: '2026-08-20T00:00:00+00:00',
+    })
+    expect(occurrenceDueKey(weekly)).toBe('2026-08-19')
+    const groups = groupTasks([weekly], { view: 'today', now })
+    expect(groups).toHaveLength(1)
+    expect(groups[0]?.kind).toBe('dated')
+    expect(groups[0]?.dateKey).toBe('2026-08-19')
+  })
+
+  it('没有 instance_start 时回退到 due', () => {
+    const onlyDue = task({
+      id: 12,
+      due: '2026-08-19T00:00:00+00:00',
+      instance_start: null,
+      instance_end: null,
+    })
+    expect(occurrenceDueKey(onlyDue)).toBe('2026-08-19')
+    const groups = groupTasks([onlyDue], { view: 'today', now })
+    expect(groups[0]?.kind).toBe('dated')
+    expect(groups[0]?.dateKey).toBe('2026-08-19')
   })
 })

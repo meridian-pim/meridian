@@ -39,6 +39,7 @@ export default {
     calendarCount: '{n} 个日历',
     tagCount: '{n} 个标签',
     overdue: '逾期',
+    overdueOnly: '只看逾期',
     priority: '优先级',
     priorityAll: '全部优先级',
     priorityCount: '{n} 个优先级',
@@ -65,6 +66,7 @@ export default {
     readonly: '此待办在只读日历中，不能编辑',
     yourChanges: '你的修改',
     yourChangesHint: '重新载入后保留的未保存内容，不会自动覆盖当前表单',
+    restoreChanges: '用我的修改填回',
     titleRequired: '请填写标题',
   },
   status: {

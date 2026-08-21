@@ -63,7 +63,7 @@ const formRef = ref<{
   getDraft: () => Omit<TaskPatchDraft, 'scope'>
   isDirty: () => boolean
 } | null>(null)
-const yourChanges = ref<{ summary: string; due: string | null; description: string } | null>(null)
+const yourChanges = ref<Omit<TaskPatchDraft, 'scope'> | null>(null)
 const formEpoch = ref(0)
 
 const enabled = computed(() => open.value && props.taskId != null)
@@ -98,7 +98,13 @@ const taskCollection = computed(() => {
 
 const defaultCalendarId = computed(() => {
   const items = calendarsQuery.data.value?.items ?? []
-  return items.find((item) => !isReadonlyCollection(item))?.id ?? null
+  return (
+    items.find(
+      (item) =>
+        !isReadonlyCollection(item) &&
+        (item.supported_components.length === 0 || item.supported_components.includes('VTODO')),
+    )?.id ?? null
+  )
 })
 
 const errorMessage = computed(() => {
@@ -215,11 +221,7 @@ const saveMutation = useMutation({
   },
   onError: (error, draft) => {
     if (error instanceof ApiError && error.isConflict) {
-      yourChanges.value = {
-        summary: draft.summary,
-        due: draft.due,
-        description: draft.description,
-      }
+      yourChanges.value = { ...draft, tags: [...draft.tags] }
       toasts.conflict(t('common.error.conflict'), {
         label: t('common.action.reload'),
         onClick: () => {

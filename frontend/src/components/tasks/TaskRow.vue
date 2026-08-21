@@ -5,8 +5,8 @@ import { Bell, Lock } from '@lucide/vue'
 
 import type { TaskOccurrenceOut } from '@/api/tasks'
 import { Checkbox } from '@/components/ui/checkbox'
-import { isTaskCompleted, isTaskOverdue } from '@/components/tasks/grouping'
-import { calendarDateKey, todayKey } from '@/components/tasks/dates'
+import { isTaskCompleted, isTaskOverdue, occurrenceDueKey } from '@/components/tasks/grouping'
+import { todayKey } from '@/components/tasks/dates'
 import { priorityBand } from '@/components/tasks/priority'
 import { occurrenceRowKey } from '@/components/tasks/complete'
 
@@ -14,6 +14,7 @@ const props = defineProps<{
   item: TaskOccurrenceOut
   readonly: boolean
   now?: Date
+  selected?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -27,7 +28,7 @@ const completed = computed(() => isTaskCompleted(props.item))
 const overdue = computed(() => isTaskOverdue(props.item, todayKey(props.now)))
 const dueLabel = computed(() => {
   if (props.item.undated) return ''
-  const iso = props.item.due ?? props.item.instance_start
+  const iso = props.item.instance_start ?? props.item.due
   if (!iso) return ''
   if (!props.item.is_all_day) {
     const date = new Date(iso)
@@ -40,7 +41,7 @@ const dueLabel = computed(() => {
       }).format(date)
     }
   }
-  const key = calendarDateKey(iso, props.item.is_all_day)
+  const key = occurrenceDueKey(props.item)
   if (!key) return ''
   const [y, m, d] = key.split('-').map(Number)
   if (!y || !m || !d) return key
@@ -53,6 +54,13 @@ const priorityLabel = computed(() => {
   if (band === 'none') return ''
   return t(`app.tasks.priority.${band}`)
 })
+const priorityClass = computed(() => {
+  const band = priorityBand(props.item.priority)
+  if (band === 'high') return 'text-danger'
+  if (band === 'medium') return 'text-warning'
+  return 'text-content-muted'
+})
+const rowTags = computed(() => props.item.tags.slice(0, 2))
 
 function onChecked(value: boolean | 'indeterminate'): void {
   if (props.readonly) return
@@ -66,8 +74,13 @@ function onChecked(value: boolean | 'indeterminate'): void {
     :data-task-key="occurrenceRowKey(item)"
     :data-completed="completed ? 'true' : 'false'"
     :data-overdue="overdue ? 'true' : 'false'"
-    class="border-border-subtle flex h-10 items-center gap-3 border-b px-4 transition-opacity duration-fast"
-    :class="completed && 'opacity-50'"
+    class="border-border-subtle flex min-h-10 items-center gap-3 border-b px-4 transition-opacity duration-fast"
+    :class="[
+      completed && 'opacity-50',
+      selected && 'bg-surface-sunken',
+      overdue && !completed && 'border-l-warning bg-warning/15 border-l-2',
+    ]"
+    :aria-current="selected ? 'true' : undefined"
   >
     <span
       class="size-2 shrink-0 rounded-full"
@@ -85,17 +98,27 @@ function onChecked(value: boolean | 'indeterminate'): void {
     />
     <button
       type="button"
-      class="flex min-w-0 flex-1 items-center gap-2 text-left"
+      class="flex min-w-0 flex-1 items-center gap-2 py-1 text-left"
       @click="emit('open')"
     >
       <span
         class="text-content min-w-0 flex-1 truncate text-sm"
         :class="completed && 'text-content-muted line-through'"
+        :title="item.summary || undefined"
       >
         {{ item.summary }}
       </span>
-      <Bell v-if="item.has_alarms" class="text-content-muted size-3 shrink-0" />
-      <span v-if="priorityLabel" class="text-content-muted text-xs">{{ priorityLabel }}</span>
+      <span
+        v-for="tag in rowTags"
+        :key="tag"
+        class="text-content-muted max-w-16 shrink-0 truncate text-xs"
+      >#{{ tag }}</span>
+      <Bell
+        v-if="item.has_alarms"
+        class="text-content-muted size-3 shrink-0"
+        :aria-label="t('form.reminder.label')"
+      />
+      <span v-if="priorityLabel" class="shrink-0 text-xs" :class="priorityClass">{{ priorityLabel }}</span>
       <span v-if="item.undated" class="sr-only">{{ t('app.tasks.dueNone') }}</span>
       <span
         v-else-if="dueLabel"

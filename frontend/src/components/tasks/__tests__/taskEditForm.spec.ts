@@ -105,4 +105,44 @@ describe('TaskEditForm more + recurrenceId', () => {
     expect(draft.originalDueRaw).toBe('2026-08-21T14:00:00+08:00')
     wrapper.unmount()
   })
+
+  it('冲突稿含标签优先级和重复，填回后进 draft', async () => {
+    const wrapper = mountForm({
+      yourChanges: {
+        summary: 'Stashed',
+        originalSummary: 'Old title',
+        description: 'notes',
+        originalDescription: null,
+        due: '2026-08-22',
+        originalDue: '2026-08-19',
+        originalDueRaw: '2026-08-19',
+        timeType: 'date',
+        priority: 1,
+        originalPriority: null,
+        tags: ['work'],
+        originalTags: [],
+        calendarId: 2,
+        originalCalendarId: 1,
+        rrule: 'FREQ=WEEKLY',
+        originalRrule: null,
+        reminderDirty: true,
+        reminderMinutes: 15,
+        alarmComplexity: 'none',
+        recurrenceId: null,
+      },
+    })
+    await nextTick()
+    expect(wrapper.get('[data-testid="task-conflict-stash"]').text()).toContain('work')
+    expect(wrapper.get('[data-testid="task-conflict-stash"]').text()).toContain('FREQ=WEEKLY')
+    await wrapper.get('[data-testid="restore-conflict"]').trigger('click')
+    await nextTick()
+    const exposed = wrapper.vm as unknown as { getDraft: () => Omit<TaskPatchDraft, 'scope'> }
+    const draft = exposed.getDraft()
+    expect(draft.summary).toBe('Stashed')
+    expect(draft.tags).toEqual(['work'])
+    expect(draft.priority).toBe(1)
+    expect(draft.rrule).toBe('FREQ=WEEKLY')
+    expect(draft.calendarId).toBe(2)
+    wrapper.unmount()
+  })
 })

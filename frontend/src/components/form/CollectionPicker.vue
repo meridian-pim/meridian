@@ -21,6 +21,7 @@ const props = withDefaults(
     collections?: Collection[]
     invalid?: boolean
     describedBy?: string
+    component?: string
   }>(),
   { mode: 'write' },
 )
@@ -39,7 +40,17 @@ const query = useQuery({
   enabled: computed(() => !props.collections),
 })
 
-const items = computed(() => props.collections ?? query.data.value?.items ?? [])
+function supportsComponent(collection: Collection): boolean {
+  if (!props.component) return true
+  if (collection.supported_components.length === 0) return true
+  return collection.supported_components.includes(props.component)
+}
+
+const items = computed(() => {
+  const all = props.collections ?? query.data.value?.items ?? []
+  if (!props.component) return all
+  return all.filter((item) => item.id === selectedId.value || supportsComponent(item))
+})
 
 const selected = computed(() => items.value.find((item) => item.id === selectedId.value) ?? null)
 
@@ -53,7 +64,8 @@ const fieldLabel = computed(() =>
 
 function canSelect(collection: Collection): boolean {
   if (props.mode === 'filter') return true
-  return !isReadonlyCollection(collection)
+  if (isReadonlyCollection(collection)) return false
+  return supportsComponent(collection)
 }
 
 function onSelect(collection: Collection): void {

@@ -11,6 +11,7 @@ import {
 } from '@/components/ui/collapsible'
 import TaskRow from '@/components/tasks/TaskRow.vue'
 import type { TaskGroup } from '@/components/tasks/grouping'
+import { occurrenceRowKey } from '@/components/tasks/complete'
 import { todayKey } from '@/components/tasks/dates'
 import { toIsoDate } from '@/lib/naturalDate'
 
@@ -18,6 +19,7 @@ const props = defineProps<{
   group: TaskGroup
   readonlyIds: Set<number>
   now?: Date
+  selectedKey?: string | null
 }>()
 
 const emit = defineEmits<{
@@ -67,7 +69,7 @@ function addOneDay(now: Date): Date {
     <CollapsibleTrigger as-child>
       <button
         type="button"
-        class="bg-surface-sunken text-content-muted flex h-8 w-full items-center gap-2 px-4 text-xs font-medium"
+        class="bg-surface-sunken text-content-muted sticky top-0 z-sticky flex h-8 w-full items-center gap-2 px-4 text-xs font-medium"
       >
         <ChevronDown class="size-3 transition-transform duration-base" :class="!open && '-rotate-90'" />
         <span>{{ label }}</span>
@@ -82,6 +84,7 @@ function addOneDay(now: Date): Date {
           :item="item"
           :readonly="readonlyIds.has(item.collection_id)"
           :now="now"
+          :selected="selectedKey === occurrenceRowKey(item)"
           @toggle="emit('toggle', item, $event)"
           @open="emit('open', item)"
         />

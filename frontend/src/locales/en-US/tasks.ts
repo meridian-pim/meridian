@@ -39,6 +39,7 @@ export default {
     calendarCount: '{n} calendars',
     tagCount: '{n} tags',
     overdue: 'Overdue',
+    overdueOnly: 'Only overdue',
     priority: 'Priority',
     priorityAll: 'All priorities',
     priorityCount: '{n} priorities',
@@ -65,6 +66,7 @@ export default {
     readonly: 'This task is on a read-only calendar and cannot be edited',
     yourChanges: 'Your edits',
     yourChangesHint: 'Kept after reload; not applied automatically',
+    restoreChanges: 'Fill the form with my edits',
     titleRequired: 'Title is required',
   },
   status: {

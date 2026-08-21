@@ -1,12 +1,6 @@
 <script setup lang="ts">
 import { computed, onUnmounted, ref, watch } from 'vue'
-import {
-  keepPreviousData,
-  useInfiniteQuery,
-  useMutation,
-  useQuery,
-  useQueryClient,
-} from '@tanstack/vue-query'
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/vue-query'
 import { useElementSize } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
@@ -45,12 +39,13 @@ import {
   taskApiQuery,
   taskListFilters,
   type TaskUrlState,
+  type TaskView,
 } from '@/components/tasks/urlState'
 import { confirm } from '@/composables/useConfirm'
 import { useHotkeys } from '@/composables/useHotkeys'
 import { useOptimisticMutation } from '@/composables/useOptimisticMutation'
 import { useToast } from '@/composables/useToast'
-import { isPlaceholderRefreshing } from '@/lib/query'
+import { isPlaceholderRefreshing, keepPreviousDataWhen } from '@/lib/query'
 
 const { t } = useI18n()
 const route = useRoute()
@@ -71,6 +66,13 @@ const urlState = computed(() => parseTaskSearch(route.query))
 function replaceState(patch: Partial<TaskUrlState>): void {
   const next: TaskUrlState = { ...urlState.value, ...patch, focusQuickAdd: false }
   void router.replace({ query: serializeTaskSearch(next) })
+}
+
+function onView(next: TaskView): void {
+  replaceState({
+    view: next,
+    overdue: next === 'today' || next === 'all' ? urlState.value.overdue : false,
+  })
 }
 
 const panelOpen = computed({
@@ -120,7 +122,15 @@ const listQuery = useInfiniteQuery({
   queryKey: listKey,
   queryFn: ({ pageParam, signal }) =>
     fetchTasks({ ...listQueryInput.value, cursor: pageParam }, signal),
-  placeholderData: keepPreviousData,
+  placeholderData: keepPreviousDataWhen((previousQueryKey) => {
+    const params = previousQueryKey[1]
+    return (
+      typeof params === 'object' &&
+      params !== null &&
+      'view' in params &&
+      (params as { view?: string }).view === urlState.value.view
+    )
+  }),
   ...cursorPagination<TaskOccurrenceOut>(),
 })
 
@@ -384,14 +394,14 @@ watch(
 
 <template>
   <div ref="layoutRef" class="flex h-full min-h-0 min-w-0 flex-1 flex-col">
-    <ContentToolbar>
+    <ContentToolbar class="h-auto min-h-(--toolbar-height) flex-col items-stretch overflow-visible py-2">
       <TaskFilters
         :view="urlState.view"
         :calendar-ids="urlState.calendarIds"
         :tags="urlState.tags"
         :priorities="urlState.priorities"
         :overdue="urlState.overdue"
-        @update:view="replaceState({ view: $event })"
+        @update:view="onView"
         @update:calendar-ids="replaceState({ calendarIds: $event })"
         @update:tags="replaceState({ tags: $event })"
         @update:priorities="replaceState({ priorities: $event })"
@@ -399,32 +409,36 @@ watch(
       />
     </ContentToolbar>
     <div class="relative flex min-h-0 min-w-0 flex-1">
-      <div class="flex min-h-0 min-w-0 flex-1 flex-col overflow-auto">
+      <div class="flex min-h-0 min-w-0 flex-1 flex-col">
         <TaskQuickAdd
           ref="quickAddRef"
+          class="bg-surface shrink-0"
           :calendars="calendars"
           :submitting="creating"
           :preferred-calendar-id="preferredCalendarId"
           @submit="onQuickAdd"
         />
-        <TaskList
-          :items="items"
-          :view="urlState.view"
-          :pending="listPending"
-          :refreshing="listRefreshing"
-          :error-message="listError"
-          :readonly-ids="readonlyIds"
-          :overdue-filter="urlState.overdue"
-          :has-active-filters="hasActiveFilters"
-          :has-more="listHasMore"
-          :loading-more="listLoadingMore"
-          :held-keys="heldKeys"
-          @toggle="onToggle"
-          @open="onOpen"
-          @retry="listQuery.refetch()"
-          @load-more="listQuery.fetchNextPage()"
-          @empty-action="openCreate"
-        />
+        <div class="min-h-0 flex-1 overflow-auto">
+          <TaskList
+            :items="items"
+            :view="urlState.view"
+            :pending="listPending"
+            :refreshing="listRefreshing"
+            :error-message="listError"
+            :readonly-ids="readonlyIds"
+            :overdue-filter="urlState.overdue"
+            :has-active-filters="hasActiveFilters"
+            :has-more="listHasMore"
+            :loading-more="listLoadingMore"
+            :held-keys="heldKeys"
+            :selected-key="selectedOccurrence ? occurrenceRowKey(selectedOccurrence) : null"
+            @toggle="onToggle"
+            @open="onOpen"
+            @retry="listQuery.refetch()"
+            @load-more="listQuery.fetchNextPage()"
+            @empty-action="openCreate"
+          />
+        </div>
       </div>
       <TaskEditPanel
         ref="panelRef"

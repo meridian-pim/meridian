@@ -28,6 +28,7 @@ const props = defineProps<{
   loadingMore: boolean
   now?: Date
   heldKeys?: ReadonlySet<string>
+  selectedKey?: string | null
 }>()
 
 const emit = defineEmits<{
@@ -93,6 +94,7 @@ watch(
       :group="group"
       :readonly-ids="readonlyIds"
       :now="now"
+      :selected-key="selectedKey"
       @toggle="(item, completed) => emit('toggle', item, completed)"
       @open="emit('open', $event)"
     />

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { useQuery } from '@tanstack/vue-query'
 import { useI18n } from 'vue-i18n'
 import { ChevronDown } from '@lucide/vue'
@@ -16,6 +16,13 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
+import {
+  Sheet,
+  SheetContent,
+  SheetHeader,
+  SheetTitle,
+  SheetTrigger,
+} from '@/components/ui/sheet'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { PRIORITY_BANDS, type PriorityBand } from '@/components/tasks/priority'
 import { TASK_VIEWS, type TaskView } from '@/components/tasks/urlState'
@@ -27,6 +34,7 @@ const priorities = defineModel<PriorityBand[]>('priorities', { default: () => []
 const overdue = defineModel<boolean>('overdue', { default: false })
 
 const { t } = useI18n()
+const filtersOpen = ref(false)
 
 const calendarsQuery = useQuery({
   queryKey: queryKeys.collections.calendar,
@@ -39,11 +47,13 @@ const tagsQuery = useQuery({
 
 const calendars = computed(() => calendarsQuery.data.value?.items ?? [])
 const tagItems = computed(() => tagsQuery.data.value?.items ?? [])
+const showOverdue = computed(() => view.value === 'today' || view.value === 'all')
 
 function onView(value: string | number): void {
-  if (typeof value === 'string' && (TASK_VIEWS as readonly string[]).includes(value)) {
-    view.value = value as TaskView
-  }
+  if (typeof value !== 'string' || !(TASK_VIEWS as readonly string[]).includes(value)) return
+  const next = value as TaskView
+  view.value = next
+  if (next !== 'today' && next !== 'all') overdue.value = false
 }
 
 function toggleCalendar(id: number, checked: boolean): void {
@@ -125,15 +135,108 @@ const priorityLabel = computed(() => {
 </script>
 
 <template>
-  <div class="flex min-w-0 flex-1 items-center gap-2">
-    <Tabs :model-value="view" class="min-w-0 gap-0" @update:model-value="onView">
-      <TabsList class="overflow-x-auto">
-        <TabsTrigger v-for="item in TASK_VIEWS" :key="item" :value="item">
-          {{ t(`app.tasks.view.${item}`) }}
-        </TabsTrigger>
-      </TabsList>
-    </Tabs>
-    <div class="ml-auto flex shrink-0 items-center gap-2">
+  <div class="flex w-full min-w-0 flex-col gap-2">
+    <div class="flex min-w-0 items-center gap-2">
+      <Tabs :model-value="view" class="min-w-0 flex-1 gap-0" @update:model-value="onView">
+        <TabsList class="h-auto flex-wrap justify-start">
+          <TabsTrigger v-for="item in TASK_VIEWS" :key="item" :value="item">
+            {{ t(`app.tasks.view.${item}`) }}
+          </TabsTrigger>
+        </TabsList>
+      </Tabs>
+      <Sheet v-model:open="filtersOpen">
+        <SheetTrigger as-child>
+          <Button type="button" size="sm" variant="outline" class="md:hidden">
+            {{ t('app.tasks.filter.button') }}
+          </Button>
+        </SheetTrigger>
+        <SheetContent class="z-overlay flex flex-col gap-3">
+          <SheetHeader>
+            <SheetTitle>{{ t('app.tasks.filter.button') }}</SheetTitle>
+          </SheetHeader>
+          <DropdownMenu>
+            <DropdownMenuTrigger as-child>
+              <Button type="button" size="sm" variant="outline" class="w-full justify-between">
+                <span class="truncate">{{ calendarLabel }}</span>
+                <ChevronDown class="size-4 opacity-50" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              <DropdownMenuItem @select="clearCalendars">
+                {{ t('app.tasks.filter.calendarAll') }}
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+              <DropdownMenuCheckboxItem
+                v-for="item in calendars"
+                :key="item.id"
+                :model-value="calendarIds.includes(item.id)"
+                @update:model-value="toggleCalendar(item.id, $event)"
+              >
+                {{ item.name }}
+              </DropdownMenuCheckboxItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+          <DropdownMenu>
+            <DropdownMenuTrigger as-child>
+              <Button type="button" size="sm" variant="outline" class="w-full justify-between">
+                <span class="truncate">{{ tagLabel }}</span>
+                <ChevronDown class="size-4 opacity-50" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              <DropdownMenuItem @select="clearTags">
+                {{ t('app.tasks.filter.tagAll') }}
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+              <DropdownMenuCheckboxItem
+                v-for="item in tagItems"
+                :key="item.name"
+                :model-value="tags.includes(item.name)"
+                @update:model-value="toggleTag(item.name, $event)"
+              >
+                #{{ item.display_name }}
+              </DropdownMenuCheckboxItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+          <DropdownMenu>
+            <DropdownMenuTrigger as-child>
+              <Button type="button" size="sm" variant="outline" class="w-full justify-between">
+                <span class="truncate">{{ priorityLabel }}</span>
+                <ChevronDown class="size-4 opacity-50" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              <DropdownMenuItem @select="clearPriorities">
+                {{ t('app.tasks.filter.priorityAll') }}
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+              <DropdownMenuCheckboxItem
+                v-for="band in PRIORITY_BANDS"
+                :key="band"
+                :model-value="priorities.includes(band)"
+                @update:model-value="togglePriority(band, $event)"
+              >
+                {{ priorityBandLabel(band) }}
+              </DropdownMenuCheckboxItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+          <Button
+            v-if="showOverdue"
+            type="button"
+            size="sm"
+            :variant="overdue ? 'default' : 'outline'"
+            :aria-pressed="overdue"
+            @click="overdue = !overdue"
+          >
+            {{ t('app.tasks.filter.overdueOnly') }}
+          </Button>
+          <Button v-if="hasFilters" type="button" size="sm" variant="ghost" @click="clearFilters">
+            {{ t('app.tasks.filter.clear') }}
+          </Button>
+        </SheetContent>
+      </Sheet>
+    </div>
+    <div class="hidden items-center gap-2 md:flex">
       <DropdownMenu>
         <DropdownMenuTrigger as-child>
           <Button type="button" size="sm" variant="outline" class="h-8 max-w-40">
@@ -207,13 +310,14 @@ const priorityLabel = computed(() => {
         </DropdownMenuContent>
       </DropdownMenu>
       <Button
+        v-if="showOverdue"
         type="button"
         size="sm"
         :variant="overdue ? 'default' : 'outline'"
         :aria-pressed="overdue"
         @click="overdue = !overdue"
       >
-        {{ t('app.tasks.filter.overdue') }}
+        {{ t('app.tasks.filter.overdueOnly') }}
       </Button>
       <Button v-if="hasFilters" type="button" size="sm" variant="ghost" @click="clearFilters">
         {{ t('app.tasks.filter.clear') }}

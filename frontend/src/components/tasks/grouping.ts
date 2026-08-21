@@ -32,7 +32,7 @@ export function occurrenceDueKey(
   item: Pick<TaskOccurrenceOut, 'due' | 'instance_start' | 'is_all_day' | 'undated'>,
 ): string | null {
   if (item.undated) return null
-  return calendarDateKey(item.due ?? item.instance_start, item.is_all_day)
+  return calendarDateKey(item.instance_start ?? item.due, item.is_all_day)
 }
 
 export function isTaskCompleted(item: Pick<TaskOccurrenceOut, 'status' | 'percent_complete'>): boolean {

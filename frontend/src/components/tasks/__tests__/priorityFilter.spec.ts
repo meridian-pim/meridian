@@ -93,6 +93,13 @@ describe('task priority filter', () => {
     expect(unset.get('[data-priority-filter]').text()).not.toContain('无')
     expect(unset.text()).toContain('清除筛选')
     unset.unmount()
+
+    const completed = mount(TaskFilters, {
+      props: { view: 'completed', calendarIds: [], tags: [], priorities: [], overdue: false },
+      global: { plugins: [pinia, [VueQueryPlugin, { queryClient }]] },
+    })
+    expect(completed.text()).not.toContain('只看逾期')
+    completed.unmount()
   })
 
   it('筛选到零结果用 filtered 空状态，不是「还没有待办」', () => {

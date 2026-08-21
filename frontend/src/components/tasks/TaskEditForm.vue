@@ -37,7 +37,7 @@ const props = withDefaults(
     submitting?: boolean
     defaultCalendarId?: number | null
     recurrenceId?: string | null
-    yourChanges?: { summary: string; due: string | null; description: string } | null
+    yourChanges?: Omit<TaskPatchDraft, 'scope'> | null
   }>(),
   {
     mode: 'edit',
@@ -234,6 +234,28 @@ function isDirty(): boolean {
 
 defineExpose({ getDraft, isDirty })
 
+function conflictReminderLabel(minutes: number | null): string {
+  if (minutes === null) return t('form.reminder.none')
+  if (minutes === 0) return t('form.reminder.onTime')
+  if (minutes === 60) return t('form.reminder.hourBefore')
+  if (minutes === 1440) return t('form.reminder.dayBefore')
+  return t('form.reminder.minutesBefore', { n: minutes })
+}
+
+function restoreFromYourChanges(): void {
+  const stash = props.yourChanges
+  if (!stash) return
+  summary.value = stash.summary
+  description.value = stash.description
+  due.value = stash.due
+  tags.value = [...stash.tags]
+  calendarId.value = stash.calendarId
+  rrule.value = stash.rrule
+  reminderMinutes.value = stash.reminderMinutes
+  priority.value = priorityBand(stash.priority)
+  moreOpen.value = true
+}
+
 function onSave(): void {
   if (!canEdit.value) return
   if (!summary.value.trim()) {
@@ -315,6 +337,7 @@ function onKeydown(event: KeyboardEvent): void {
             v-model="calendarId"
             kind="calendar"
             mode="write"
+            component="VTODO"
             :invalid="Boolean(calendarError)"
           />
           <p v-if="calendarError" class="text-danger text-xs" role="alert">{{ calendarError }}</p>
@@ -362,13 +385,31 @@ function onKeydown(event: KeyboardEvent): void {
           {{ t('app.tasks.form.yourChanges') }}
         </Button>
       </CollapsibleTrigger>
-      <CollapsibleContent class="text-content-muted flex flex-col gap-1 text-xs">
+      <CollapsibleContent class="text-content-muted flex flex-col gap-1 text-xs" data-testid="task-conflict-stash">
         <p>{{ t('app.tasks.form.yourChangesHint') }}</p>
         <p>{{ t('app.tasks.form.title') }}: {{ yourChanges.summary }}</p>
         <p v-if="yourChanges.due">{{ t('app.tasks.form.due') }}: {{ yourChanges.due }}</p>
         <p v-if="yourChanges.description">
           {{ t('app.tasks.form.description') }}: {{ yourChanges.description }}
         </p>
+        <p v-if="yourChanges.tags.length">{{ t('form.tags.label') }}: {{ yourChanges.tags.join(', ') }}</p>
+        <p>
+          {{ t('app.tasks.form.priority') }}:
+          {{ t(`app.tasks.priority.${priorityBand(yourChanges.priority)}`) }}
+        </p>
+        <p>{{ t('form.collection.label') }}: {{ yourChanges.calendarId }}</p>
+        <p>{{ t('form.recurrence.label') }}: {{ yourChanges.rrule || t('form.recurrence.none') }}</p>
+        <p>{{ t('form.reminder.label') }}: {{ conflictReminderLabel(yourChanges.reminderMinutes) }}</p>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          class="mt-1 w-fit"
+          data-testid="restore-conflict"
+          @click="restoreFromYourChanges"
+        >
+          {{ t('app.tasks.form.restoreChanges') }}
+        </Button>
       </CollapsibleContent>
     </Collapsible>
     <div class="flex flex-wrap items-center gap-2">
