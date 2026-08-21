@@ -243,6 +243,38 @@ describe('ContactEditor duplicate-create guards', () => {
     wrapper.unmount()
   })
 
+  it('头像失败后父级先塞上一条联系人，也不覆盖刚创建的草稿', async () => {
+    uploadPhotoMock.mockRejectedValueOnce(new ApiError(500, 'upload_failed', 'boom'))
+    const wrapper = mountEditor({ mode: 'create' })
+    await flushPromises()
+    await fillName(wrapper, 'Grace')
+    await addPendingPhoto(wrapper)
+    await clickSave(wrapper)
+    await flushPromises()
+
+    await wrapper.setProps({
+      mode: 'edit',
+      contact: makeContact({ id: 1, fn: 'Ada', etag: '"etag-1"' }),
+    })
+    await nextTick()
+    expect((wrapper.get('#contact-fn').element as HTMLInputElement).value).toBe('Grace')
+    expect(wrapper.get('h2').text()).toBe('编辑')
+
+    await wrapper.setProps({
+      mode: 'edit',
+      contact: makeContact({ id: 9, fn: 'Grace', etag: '"e9"' }),
+    })
+    await nextTick()
+    expect((wrapper.get('#contact-fn').element as HTMLInputElement).value).toBe('Grace')
+
+    uploadPhotoMock.mockResolvedValueOnce({ etag: '"e-photo"' })
+    await clickSave(wrapper)
+    await flushPromises()
+    expect(createContactMock).toHaveBeenCalledOnce()
+    expect(patchContactMock).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
   it('保存进行中 Ctrl/Cmd+S 不会并行 createContact', async () => {
     let release!: (value: Awaited<ReturnType<typeof createContact>>) => void
     createContactMock.mockImplementation(

@@ -50,6 +50,13 @@ const bound = ref<{ id: number; etag: string } | null>(null)
 const typeMaps = computed(() => typeMapsFromI18n(t))
 const defaultPhoneLabel = computed(() => t('app.contacts.types.cell'))
 const effectiveMode = computed(() => (bound.value ? 'edit' : props.mode))
+/** 创建成功后父级会先把 mode 切到 edit，此时 contact 仍可能是列表里上一条。 */
+const formContact = computed(() => {
+  const contact = props.contact ?? null
+  if (!bound.value) return contact
+  if (contact && contact.id === bound.value.id) return contact
+  return null
+})
 
 const title = computed(() =>
   effectiveMode.value === 'create' ? t('app.contacts.create') : t('app.contacts.edit'),
@@ -97,11 +104,13 @@ watch(
 )
 
 watch(
-  () => props.contact?.etag,
+  () => [props.contact?.id, props.contact?.etag] as const,
   () => {
     if (!open.value || effectiveMode.value !== 'edit' || !props.contact) return
-    if (bound.value?.id === props.contact.id) {
-      bound.value = { id: props.contact.id, etag: props.contact.etag }
+    if (bound.value) {
+      if (bound.value.id === props.contact.id) {
+        bound.value = { id: props.contact.id, etag: props.contact.etag }
+      }
       return
     }
     draft.value = contactToDraft(props.contact, typeMaps.value, defaultPhoneLabel.value)
@@ -140,6 +149,16 @@ async function requestClose(): Promise<void> {
 }
 
 defineExpose({ requestClose, beginCreate })
+
+function onEditorKeydown(event: KeyboardEvent): void {
+  if (
+    (event.metaKey || event.ctrlKey) &&
+    (event.key === 'Enter' || event.key.toLowerCase() === 's')
+  ) {
+    event.preventDefault()
+    void save()
+  }
+}
 
 function stubOriginal(id: number, etag: string, value: ContactDraft): ContactOut {
   return {
@@ -224,7 +243,7 @@ async function save(): Promise<void> {
       return
     }
 
-    const contact = props.contact
+    const contact = formContact.value
     const id = bound.value?.id ?? contact?.id
     let etag = bound.value?.etag ?? contact?.etag
     if (id == null || etag == null) return
@@ -272,7 +291,7 @@ async function save(): Promise<void> {
 </script>
 
 <template>
-  <div class="flex h-full min-h-0 flex-col" data-testid="item-editor">
+  <div class="flex h-full min-h-0 flex-col" data-testid="item-editor" @keydown="onEditorKeydown">
     <DrawerHeader class="flex-row items-center">
       <h2 class="text-foreground font-semibold">{{ title }}</h2>
       <Button
@@ -290,7 +309,7 @@ async function save(): Promise<void> {
       <ContactForm
         v-model="draft"
         :mode="effectiveMode"
-        :contact="contact"
+        :contact="formContact"
         :fn-error="fnError"
         :stash="stash"
         :submitting="submitting"
