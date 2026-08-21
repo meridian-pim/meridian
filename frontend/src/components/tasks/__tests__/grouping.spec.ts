@@ -236,6 +236,10 @@ describe('task grouping / overdue', () => {
     expect(400).toBeLessThan(ALL_FUTURE_DAYS)
     expect(createdTaskVisibleInView('all', in400, now)).toBe(true)
     expect(viewForCreatedTask('all', in400, now)).toBe('all')
+
+    const tooFar = addDaysYmd(today, ALL_FUTURE_DAYS + 1)
+    expect(createdTaskVisibleInView('all', tooFar, now)).toBe(false)
+    expect(viewForCreatedTask('all', tooFar, now)).toBe('all')
   })
 
   it('已完成视图里无日期待办进 undated 组', () => {

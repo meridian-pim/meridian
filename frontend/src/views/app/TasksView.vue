@@ -37,7 +37,7 @@ import {
   type CompleteVariables,
   type TaskInfiniteData,
 } from '@/components/tasks/complete'
-import { viewForCreatedTask } from '@/components/tasks/grouping'
+import { createdTaskVisibleInView, viewForCreatedTask } from '@/components/tasks/grouping'
 import { askRecurrenceScope } from '@/components/tasks/useRecurrenceScope'
 import {
   parseTaskSearch,
@@ -280,8 +280,10 @@ const createMutation = useMutation({
     toasts.success(t('app.tasks.toast.created'))
     await queryClient.invalidateQueries({ queryKey: queryKeys.tasks.all })
     const current = urlState.value.view
-    const next = viewForCreatedTask(current, body.due ?? null, new Date())
-    if (next !== current) {
+    const due = body.due ?? null
+    const now = new Date()
+    const next = viewForCreatedTask(current, due, now)
+    if (next !== current || !createdTaskVisibleInView(next, due, now)) {
       replaceState({ view: next, taskId: created.id, recurrenceId: null })
     }
   },

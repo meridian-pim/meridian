@@ -930,7 +930,8 @@ VTODO 的 DTSTART / DUE 都是可选的。快速添加栏的日期也是可选�
 |---|---|
 | `all` | **包含** |
 | `completed` | **包含**（仍受 `status=COMPLETED` 约束） |
-| `today` / `upcoming` | **不含** |
+| `today` | **包含未完成**（列表底部「没有截止日期」组；`include_undated`） |
+| `upcoming` | **不含** |
 
 其它筛选（`calendars`、标签、`q`、`status`、`priority`）对无日期行同样生效。
 

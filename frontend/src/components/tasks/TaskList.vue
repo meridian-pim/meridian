@@ -77,8 +77,9 @@ watch(
   <ListSkeleton v-if="pending && items.length === 0" />
   <ErrorState v-else-if="errorMessage && items.length === 0" :message="errorMessage" @retry="emit('retry')" />
   <RefreshingFrame v-else :refreshing="refreshing && items.length > 0">
+    <ListSkeleton v-if="groups.length === 0 && (hasMore || loadingMore)" :rows="4" />
     <EmptyState
-      v-if="groups.length === 0"
+      v-else-if="groups.length === 0"
       :description="emptyDescription"
       :action-label="t('app.tasks.empty.action')"
       :icon="SquareCheckBig"

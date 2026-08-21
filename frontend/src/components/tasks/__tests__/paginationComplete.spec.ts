@@ -11,10 +11,14 @@ import {
   createTask,
   fetchTask,
   fetchTasks,
+  patchTask,
   type TaskOccurrenceOut,
   type TaskOut,
 } from '@/api/tasks'
 import TaskList from '@/components/tasks/TaskList.vue'
+import { todayKey } from '@/components/tasks/dates'
+import { ALL_FUTURE_DAYS } from '@/components/tasks/grouping'
+import { addDaysYmd } from '@/lib/datetime'
 import { createQueryClient } from '@/lib/query'
 import { appRoutes } from '@/router/app.routes'
 import TasksView from '@/views/app/TasksView.vue'
@@ -65,6 +69,7 @@ const fetchCalendarsMock = vi.mocked(fetchCalendars)
 const fetchTagsMock = vi.mocked(fetchTags)
 const createTaskMock = vi.mocked(createTask)
 const completeTaskMock = vi.mocked(completeTask)
+const patchTaskMock = vi.mocked(patchTask)
 const fetchTaskMock = vi.mocked(fetchTask)
 
 function task(overrides: Partial<TaskOccurrenceOut> = {}): TaskOccurrenceOut {
@@ -184,6 +189,7 @@ describe('task list pagination / complete / create visibility', () => {
     fetchTagsMock.mockReset()
     createTaskMock.mockReset()
     completeTaskMock.mockReset()
+    patchTaskMock.mockReset()
     fetchTaskMock.mockReset()
     toastSuccess.mockReset()
     toastUndo.mockReset()
@@ -207,12 +213,13 @@ describe('task list pagination / complete / create visibility', () => {
     fetchTaskMock.mockResolvedValue(sampleTaskOut())
   })
 
-  it('空分组但还有下一页时仍显示加载更多，点击会发出 loadMore', async () => {
+  it('空分组但还有下一页时不显示假空文案，仍显示加载更多', async () => {
     const wrapper = mount(TaskList, {
       props: { ...listProps, hasMore: true },
     })
-    expect(wrapper.text()).toContain('还没有待办')
+    expect(wrapper.text()).not.toContain('还没有待办')
     expect(wrapper.text()).toContain('加载更多')
+    expect(wrapper.get('[aria-busy="true"]').attributes('aria-label')).toBe('加载中')
     const loadMore = wrapper.findAll('button').find((btn) => btn.text().includes('加载更多'))
     expect(loadMore).toBeTruthy()
     const before = wrapper.emitted('loadMore')?.length ?? 0
@@ -227,6 +234,23 @@ describe('task list pagination / complete / create visibility', () => {
     })
     await flushPromises()
     expect(wrapper.emitted('loadMore')?.length).toBeGreaterThanOrEqual(1)
+    wrapper.unmount()
+  })
+
+  it('没有下一页的空列表才显示空态文案', () => {
+    const wrapper = mount(TaskList, {
+      props: { ...listProps, hasMore: false },
+    })
+    expect(wrapper.text()).toContain('还没有待办')
+    expect(wrapper.text()).not.toContain('加载更多')
+    wrapper.unmount()
+  })
+
+  it('今天空态说明含逾期与未设日期', () => {
+    const wrapper = mount(TaskList, {
+      props: { ...listProps, view: 'today', hasMore: false },
+    })
+    expect(wrapper.text()).toContain('今天没有到期、逾期或未设日期的待办')
     wrapper.unmount()
   })
 
@@ -254,8 +278,60 @@ describe('task list pagination / complete / create visibility', () => {
     wrapper.unmount()
   })
 
-  it('勾选完成逾期待办会弹出带撤销的完成提示', async () => {
+  it('在今天添加无日期待办后留在今天，不因看不见而跳走', async () => {
+    const { wrapper, router } = await mountTasksView({ view: 'today' })
+    await wrapper.get('input[aria-label="添加待办"]').setValue('Inbox item')
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+
+    expect(createTaskMock).toHaveBeenCalled()
+    expect(toastSuccess).toHaveBeenCalledWith('已添加待办')
+    expect(router.currentRoute.value.query.view).toBe('today')
+    expect(router.currentRoute.value.query.id).toBeUndefined()
+    wrapper.unmount()
+  })
+
+  it('在今天添加远期截止后切到全部并打开该条', async () => {
+    const due = addDaysYmd(todayKey(), 400)
+    const { wrapper, router } = await mountTasksView({ view: 'today' })
+    await wrapper.get('input[aria-label="添加待办"]').setValue('Far future')
+    await wrapper.get('input[type="date"]').setValue(due)
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+
+    expect(createTaskMock.mock.calls[0]?.[0]).toMatchObject({
+      due,
+      time_type: 'date',
+    })
+    expect(router.currentRoute.value.query.view).toBe('all')
+    expect(router.currentRoute.value.query.id).toBe('42')
+    wrapper.unmount()
+  })
+
+  it('在全部添加超出窗口的远期截止时仍打开该条，不只 toast', async () => {
+    const due = addDaysYmd(todayKey(), ALL_FUTURE_DAYS + 40)
+    const { wrapper, router } = await mountTasksView({ view: 'all' })
+    await wrapper.get('input[aria-label="添加待办"]').setValue('Too far')
+    await wrapper.get('input[type="date"]').setValue(due)
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+
+    expect(createTaskMock.mock.calls[0]?.[0]).toMatchObject({ due })
+    expect(toastSuccess).toHaveBeenCalledWith('已添加待办')
+    expect(router.currentRoute.value.query.view).toBe('all')
+    expect(router.currentRoute.value.query.id).toBe('42')
+    wrapper.unmount()
+  })
+
+  it('勾选完成逾期待办会弹出带撤销的完成提示，撤销会标回未完成', async () => {
     fetchTasksMock.mockResolvedValue({ items: [task()], next_cursor: null })
+    patchTaskMock.mockResolvedValue({
+      id: 1,
+      href: '/tasks/1',
+      etag: '"n2"',
+      uid: 'u',
+      collection_id: 1,
+    })
     const { wrapper } = await mountTasksView({ view: 'today' })
     expect(wrapper.text()).toContain('Late homework')
     await wrapper.get('[data-overdue="true"] [role="checkbox"]').trigger('click')
@@ -267,6 +343,18 @@ describe('task list pagination / complete / create visibility', () => {
         label: '撤销',
         onClick: expect.any(Function),
       }),
+    )
+    const undo = toastUndo.mock.calls[0]?.[1] as { onClick: () => void }
+    undo.onClick()
+    await flushPromises()
+    expect(patchTaskMock).toHaveBeenCalledWith(
+      1,
+      expect.objectContaining({
+        status: 'NEEDS-ACTION',
+        percent_complete: 0,
+        completed: null,
+      }),
+      '"e"',
     )
     wrapper.unmount()
   })
