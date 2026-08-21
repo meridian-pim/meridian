@@ -47,6 +47,7 @@ export default {
   photoConfirm: 'Use this photo',
   photoInvalidType: 'Please choose a JPEG, PNG, or WebP image',
   photoChoose: 'Choose photo',
+  photoSaveFailed: 'Contact saved, but the photo could not be uploaded',
   zoomIn: 'Zoom in',
   zoomOut: 'Zoom out',
   selectPrompt: 'Select a contact from the list',
@@ -58,7 +59,8 @@ export default {
   discard: 'Discard',
   keepEditing: 'Keep editing',
   conflictYours: 'Your changes',
-  conflictYoursHint: 'Loaded the version from another device. Your edits are below if you want to copy them back.',
+  conflictYoursHint:
+    'Loaded the version from another device. Your edits are below if you want to copy them back.',
   givenName: 'Given name',
   familyName: 'Family name',
   additionalName: 'Middle name',

@@ -44,12 +44,15 @@ const baseline = ref('')
 const fnError = ref('')
 const stash = ref('')
 const submitting = ref(false)
+/** 本次打开期间已创建成功的联系人。头像失败后也切到编辑，避免再点保存又建一条。 */
+const bound = ref<{ id: number; etag: string } | null>(null)
 
 const typeMaps = computed(() => typeMapsFromI18n(t))
 const defaultPhoneLabel = computed(() => t('app.contacts.types.cell'))
+const effectiveMode = computed(() => (bound.value ? 'edit' : props.mode))
 
 const title = computed(() =>
-  props.mode === 'create' ? t('app.contacts.create') : t('app.contacts.edit'),
+  effectiveMode.value === 'create' ? t('app.contacts.create') : t('app.contacts.edit'),
 )
 
 function snapshot(value: ContactDraft): string {
@@ -57,7 +60,19 @@ function snapshot(value: ContactDraft): string {
   return JSON.stringify({ ...rest, hasPending: Boolean(pendingPhoto) })
 }
 
+function fieldSnapshot(value: ContactDraft): string {
+  return snapshot({ ...value, pendingPhoto: null })
+}
+
+function resetToCreate(): void {
+  bound.value = null
+  draft.value = emptyDraft(props.defaultAddressbookId ?? null, defaultPhoneLabel.value)
+  baseline.value = snapshot(draft.value)
+  fnError.value = ''
+}
+
 function resetFromProps(): void {
+  bound.value = null
   if (props.mode === 'edit' && props.contact) {
     draft.value = contactToDraft(props.contact, typeMaps.value, defaultPhoneLabel.value)
   } else {
@@ -70,12 +85,13 @@ function resetFromProps(): void {
 const dirty = computed(() => snapshot(draft.value) !== baseline.value)
 
 watch(
-  open,
-  (value) => {
-    if (value) {
-      stash.value = ''
-      resetFromProps()
-    }
+  () => [open.value, props.mode] as const,
+  () => {
+    if (!open.value) return
+    if (bound.value) return
+    stash.value = ''
+    if (props.mode === 'create') resetToCreate()
+    else resetFromProps()
   },
   { immediate: true },
 )
@@ -83,72 +99,158 @@ watch(
 watch(
   () => props.contact?.etag,
   () => {
-    if (open.value && props.mode === 'edit' && props.contact) {
-      draft.value = contactToDraft(props.contact, typeMaps.value, defaultPhoneLabel.value)
-      baseline.value = snapshot(draft.value)
+    if (!open.value || effectiveMode.value !== 'edit' || !props.contact) return
+    if (bound.value?.id === props.contact.id) {
+      bound.value = { id: props.contact.id, etag: props.contact.etag }
+      return
     }
+    draft.value = contactToDraft(props.contact, typeMaps.value, defaultPhoneLabel.value)
+    baseline.value = snapshot(draft.value)
   },
 )
 
-async function requestClose(): Promise<void> {
-  if (!dirty.value || submitting.value) {
-    open.value = false
-    return
-  }
-  const ok = await confirm({
+function unsavedConfirmOptions() {
+  return {
     title: t('app.contacts.unsavedTitle'),
     description: t('app.contacts.unsavedBody'),
     confirmLabel: t('app.contacts.discard'),
     cancelLabel: t('app.contacts.keepEditing'),
     destructive: true,
-  })
+  }
+}
+
+async function beginCreate(): Promise<boolean> {
+  if (submitting.value) return false
+  if (dirty.value) {
+    const ok = await confirm(unsavedConfirmOptions())
+    if (!ok) return false
+  }
+  resetToCreate()
+  return true
+}
+
+async function requestClose(): Promise<void> {
+  if (submitting.value) return
+  if (!dirty.value) {
+    open.value = false
+    return
+  }
+  const ok = await confirm(unsavedConfirmOptions())
   if (ok) open.value = false
 }
 
-defineExpose({ requestClose })
+defineExpose({ requestClose, beginCreate })
+
+function stubOriginal(id: number, etag: string, value: ContactDraft): ContactOut {
+  return {
+    id,
+    uid: '',
+    href: '',
+    etag,
+    collection_id: value.addressbookId ?? 0,
+    display_name: value.fn,
+    sort_name: value.fn,
+    has_photo: false,
+    fn: value.fn,
+    family_name: value.family_name || null,
+    given_name: value.given_name || null,
+    additional: value.additional || null,
+    prefix: value.prefix || null,
+    suffix: value.suffix || null,
+    nickname: value.nickname || null,
+    organization: value.organization || null,
+    job_title: value.job_title || null,
+    notes: value.notes || null,
+    emails: [],
+    phones: [],
+    addresses: [],
+    dates: [],
+    categories: value.tags,
+    custom_fields: {},
+    raw_data: '',
+    unstructured_properties: [],
+  }
+}
+
+function adoptCreated(id: number, etag: string): void {
+  bound.value = { id, etag }
+  baseline.value = fieldSnapshot(draft.value)
+}
+
+async function persistPendingPhoto(id: number, etag: string): Promise<string | null> {
+  const blob = draft.value.pendingPhoto
+  if (!blob) return etag
+  try {
+    const photo = await uploadContactPhoto(id, blob, etag)
+    draft.value = { ...draft.value, pendingPhoto: null }
+    if (bound.value?.id === id) bound.value = { id, etag: photo.etag }
+    return photo.etag
+  } catch {
+    toasts.error(t('app.contacts.photoSaveFailed'))
+    return null
+  }
+}
+
+async function refreshContact(id: number): Promise<void> {
+  await queryClient.invalidateQueries({ queryKey: queryKeys.contacts.all })
+  await queryClient.invalidateQueries({ queryKey: queryKeys.contacts.detail(id) })
+}
 
 async function save(): Promise<void> {
-  if (!draft.value.fn.trim()) {
-    fnError.value = t('app.contacts.fnRequired')
-    document.getElementById('contact-fn')?.focus()
-    return
-  }
-  if (props.mode === 'create' && draft.value.addressbookId == null) {
-    fnError.value = t('app.contacts.noWritableAddressbook')
-    return
-  }
-  fnError.value = ''
+  if (submitting.value) return
   submitting.value = true
   try {
-    if (props.mode === 'create') {
-      const created = await createContact(draftToCreate(draft.value, typeMaps.value))
-      if (draft.value.pendingPhoto) {
-        await uploadContactPhoto(created.id, draft.value.pendingPhoto, created.etag)
-      }
-      await queryClient.invalidateQueries({ queryKey: queryKeys.contacts.all })
-      await queryClient.invalidateQueries({ queryKey: queryKeys.contacts.detail(created.id) })
-      open.value = false
-      emit('saved', created.id)
+    if (!draft.value.fn.trim()) {
+      fnError.value = t('app.contacts.fnRequired')
+      document.getElementById('contact-fn')?.focus()
       return
     }
-    const contact = props.contact
-    if (!contact) return
-    const written = await patchContact(
-      contact.id,
-      draftToPatch(draft.value, contact, typeMaps.value),
-      contact.etag,
-    )
-    let etag = written.etag
-    if (draft.value.removePhoto && contact.has_photo) {
-      await deleteContactPhoto(contact.id, etag)
-    } else if (draft.value.pendingPhoto) {
-      const photo = await uploadContactPhoto(contact.id, draft.value.pendingPhoto, etag)
-      etag = photo.etag
+    const creating = effectiveMode.value === 'create'
+    if (creating && draft.value.addressbookId == null) {
+      fnError.value = t('app.contacts.noWritableAddressbook')
+      return
     }
-    await queryClient.invalidateQueries({ queryKey: queryKeys.contacts.all })
-    await queryClient.invalidateQueries({ queryKey: queryKeys.contacts.detail(contact.id) })
+    fnError.value = ''
+
+    if (creating) {
+      const created = await createContact(draftToCreate(draft.value, typeMaps.value))
+      adoptCreated(created.id, created.etag)
+      await refreshContact(created.id)
+      emit('saved', created.id)
+      const photoEtag = await persistPendingPhoto(created.id, created.etag)
+      if (photoEtag == null) return
+      baseline.value = snapshot(draft.value)
+      open.value = false
+      return
+    }
+
+    const contact = props.contact
+    const id = bound.value?.id ?? contact?.id
+    let etag = bound.value?.etag ?? contact?.etag
+    if (id == null || etag == null) return
+
+    const fieldsChanged = fieldSnapshot(draft.value) !== baseline.value
+    const original = contact && contact.id === id ? contact : stubOriginal(id, etag, draft.value)
+    if (fieldsChanged || !bound.value) {
+      const written = await patchContact(
+        id,
+        draftToPatch(draft.value, original, typeMaps.value),
+        etag,
+      )
+      etag = written.etag
+      if (bound.value) bound.value = { id, etag }
+      baseline.value = fieldSnapshot(draft.value)
+    }
+    if (draft.value.removePhoto && original.has_photo) {
+      await deleteContactPhoto(id, etag)
+    } else {
+      const photoEtag = await persistPendingPhoto(id, etag)
+      if (photoEtag == null) return
+      etag = photoEtag
+    }
+    await refreshContact(id)
     open.value = false
-    emit('saved', contact.id)
+    emit('saved', id)
   } catch (error) {
     if (error instanceof ApiError && error.isConflict) {
       const snapshotDraft = formatDraftStash(draft.value)
@@ -187,10 +289,11 @@ async function save(): Promise<void> {
     <div class="min-h-0 flex-1 overflow-y-auto px-4">
       <ContactForm
         v-model="draft"
-        :mode="mode"
+        :mode="effectiveMode"
         :contact="contact"
         :fn-error="fnError"
         :stash="stash"
+        :submitting="submitting"
         @submit="save"
       />
     </div>

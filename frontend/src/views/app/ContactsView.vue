@@ -53,7 +53,10 @@ const useSplitDetail = computed(() => layoutWidth.value >= 1200)
 const searchDraft = ref(typeof route.query.q === 'string' ? route.query.q : '')
 const editorOpen = ref(false)
 const editorMode = ref<'create' | 'edit'>('create')
-const editorRef = ref<{ requestClose: () => Promise<void> } | null>(null)
+const editorRef = ref<{
+  requestClose: () => Promise<void>
+  beginCreate: () => Promise<boolean>
+} | null>(null)
 const historyOpen = ref(false)
 
 const searchParam = computed(() =>
@@ -192,7 +195,13 @@ watch(
   { immediate: true },
 )
 
-function openCreate(): void {
+async function openCreate(): Promise<void> {
+  if (editorOpen.value) {
+    const editor = editorRef.value
+    if (!editor) return
+    const ok = await editor.beginCreate()
+    if (!ok) return
+  }
   editorMode.value = 'create'
   editorOpen.value = true
 }
@@ -262,6 +271,7 @@ async function onDelete(): Promise<void> {
 }
 
 function onSaved(id: number): void {
+  editorMode.value = 'edit'
   selectContact(id)
 }
 

@@ -28,12 +28,16 @@ import { useUiStore } from '@/stores/ui'
 
 const draft = defineModel<ContactDraft>({ required: true })
 
-const props = defineProps<{
-  mode: 'create' | 'edit'
-  contact?: ContactOut | null
-  fnError?: string
-  stash?: string
-}>()
+const props = withDefaults(
+  defineProps<{
+    mode: 'create' | 'edit'
+    contact?: ContactOut | null
+    fnError?: string
+    stash?: string
+    submitting?: boolean
+  }>(),
+  { submitting: false },
+)
 
 const emit = defineEmits<{
   submit: []
@@ -79,8 +83,13 @@ function onFormKeydown(event: KeyboardEvent): void {
     (event.key === 'Enter' || event.key.toLowerCase() === 's')
   ) {
     event.preventDefault()
-    emit('submit')
+    if (!props.submitting) emit('submit')
   }
+}
+
+function onSubmit(): void {
+  if (props.submitting) return
+  emit('submit')
 }
 
 function onPendingPhoto(blob: Blob | null): void {
@@ -99,7 +108,7 @@ function addSmartTag(name: string): void {
 </script>
 
 <template>
-  <form class="flex flex-col gap-4" @submit.prevent="emit('submit')" @keydown="onFormKeydown">
+  <form class="flex flex-col gap-4" @submit.prevent="onSubmit" @keydown="onFormKeydown">
     <Collapsible v-if="stash" v-model:open="stashOpen">
       <CollapsibleTrigger as-child>
         <Button type="button" variant="ghost" size="sm" class="w-full justify-between">

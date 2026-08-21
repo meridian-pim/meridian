@@ -48,6 +48,7 @@ export default {
   photoConfirm: '使用这张照片',
   photoInvalidType: '请选择 JPEG、PNG 或 WebP 图片',
   photoChoose: '选择照片',
+  photoSaveFailed: '联系人已保存，但头像上传失败',
   zoomIn: '放大',
   zoomOut: '缩小',
   selectPrompt: '从左侧选择一个联系人',
