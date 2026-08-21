@@ -87,6 +87,7 @@ export default {
     restored: 'Task restored',
     completed: 'Completed',
   },
+  createTitle: 'New task',
   editTitle: 'Edit task',
   editTitleReadonly: 'Task details',
 }

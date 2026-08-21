@@ -72,7 +72,6 @@ describe('accessible names', () => {
     const wrapper = mount(EventEditorFields, {
       props: {
         form: draft(),
-        moreOpen: false,
         fieldErrors: { summary: '请填写标题' },
         alarmComplexity: 'none',
         collections: [],

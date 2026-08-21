@@ -41,6 +41,7 @@ import {
   occurrenceEventId,
   occurrenceToCalendarEvent,
   parseOccurrenceEventId,
+  eventToOccurrence,
 } from '@/components/calendar/occurrence'
 import { promptRecurrenceScopeIfNeeded } from '@/components/calendar/recurrenceScope'
 import {
@@ -70,13 +71,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
-import {
-  Drawer,
-  DrawerContent,
-  DrawerDescription,
-  DrawerHeader,
-  DrawerTitle,
-} from '@/components/ui/drawer'
+import { DrawerHeader } from '@/components/ui/drawer'
 import { Popover, PopoverAnchor, PopoverContent } from '@/components/ui/popover'
 import { useHotkeys } from '@/composables/useHotkeys'
 import { useToast } from '@/composables/useToast'
@@ -132,13 +127,14 @@ const editorOpen = ref(false)
 const editorMode = ref<'create' | 'edit'>('create')
 const editorDefaults = ref<Partial<EventEditorDraft>>({})
 const editorResourceId = ref<number | null>(null)
+const editorRef = ref<{ requestClose: () => Promise<void> } | null>(null)
 const conflictDraft = ref<EventEditorDraft | null>(null)
 const historyOpen = ref(false)
 const copyOpen = ref(false)
 const copyTarget = ref<number | null>(null)
 const lastEventEl = ref<HTMLElement | null>(null)
 
-watch([detailOpen, useSplitDetail], () => {
+watch([() => editorOpen.value || detailOpen.value, useSplitDetail], () => {
   void nextTick(() => engineRef.value?.updateSize())
 })
 
@@ -210,7 +206,12 @@ function replaceQuery(
   const current = route.query
   const hasNew = current.new != null
   const currentId = parseCalendarEventId(current.id)
-  if (current.view === next.view && current.date === next.date && currentId === nextEventId && !hasNew) {
+  if (
+    current.view === next.view &&
+    current.date === next.date &&
+    currentId === nextEventId &&
+    !hasNew
+  ) {
     return
   }
   void router.replace({
@@ -450,7 +451,6 @@ function openDetails(): void {
 function editFromDetails(): void {
   if (!detailOcc.value) return
   previewOcc.value = detailOcc.value
-  detailOpen.value = false
   openEdit()
 }
 
@@ -482,7 +482,7 @@ function defaultCreateTimes(): Partial<EventEditorDraft> {
 }
 
 function openEdit(): void {
-  const occ = previewOcc.value
+  const occ = previewOcc.value ?? detailOcc.value
   if (!occ || isOccReadonly(occ)) return
   editorMode.value = 'edit'
   editorResourceId.value = occ.id
@@ -587,14 +587,49 @@ function handleConflict(draft: EventEditorDraft): void {
   })
 }
 
+async function showCreatedEvent(id: number): Promise<void> {
+  try {
+    const event = await fetchEvent(id)
+    const occ = eventToOccurrence(event)
+    const eventDate = event.dtstart ? isoToDateInput(event.dtstart, timeZone.value) : date.value
+    date.value = eventDate
+    detailOcc.value = occ
+    previewOcc.value = occ
+    highlightedOccurrenceId.value = occurrenceEventId(occ)
+    pendingEventId.value = id
+    detailOpen.value = true
+    replaceQuery(view.value, eventDate, id)
+  } catch {
+    pendingEventId.value = id
+    detailOpen.value = true
+  }
+}
+
+function onPanelOpenChange(next: boolean): void {
+  if (next) return
+  if (editorOpen.value) {
+    void editorRef.value?.requestClose()
+    return
+  }
+  detailOpen.value = false
+}
+
 async function onEditorSave(payload: EditorSavePayload): Promise<void> {
   try {
     if (payload.mode === 'create') {
-      await createMutation.mutateAsync(payload.body as Parameters<typeof createEvent>[0])
+      const created = await createEvent(payload.body as Parameters<typeof createEvent>[0])
+      toasts.success(t('app.calendar.created'))
+      await queryClient.invalidateQueries({ queryKey: queryKeys.events.all })
+      editorOpen.value = false
+      await showCreatedEvent(created.id)
       return
     }
     if (payload.resourceId === null || !payload.etag) return
-    await patchEvent(payload.resourceId, payload.body as Parameters<typeof patchEvent>[1], payload.etag)
+    await patchEvent(
+      payload.resourceId,
+      payload.body as Parameters<typeof patchEvent>[1],
+      payload.etag,
+    )
     toasts.success(t('app.calendar.saved'))
     await Promise.all([
       queryClient.invalidateQueries({ queryKey: queryKeys.events.all }),
@@ -603,6 +638,31 @@ async function onEditorSave(payload: EditorSavePayload): Promise<void> {
       }),
     ])
     editorOpen.value = false
+    detailOpen.value = true
+    if (detailOcc.value?.id === payload.resourceId) {
+      detailOcc.value = {
+        ...detailOcc.value,
+        summary: payload.draft.summary,
+        location: payload.draft.location || null,
+        tags: [...payload.draft.tags],
+        status: payload.draft.status,
+      }
+    } else if (previewOcc.value?.id === payload.resourceId) {
+      detailOcc.value = {
+        ...previewOcc.value,
+        summary: payload.draft.summary,
+        location: payload.draft.location || null,
+        tags: [...payload.draft.tags],
+        status: payload.draft.status,
+      }
+    } else {
+      try {
+        const event = await fetchEvent(payload.resourceId)
+        detailOcc.value = eventToOccurrence(event)
+      } catch {
+        /* keep current occurrence */
+      }
+    }
   } catch (error) {
     if (isApiError(error) && error.isConflict) {
       handleConflict(payload.draft)
@@ -800,27 +860,53 @@ const showEmpty = computed(
       </div>
 
       <ResponsiveDetailPanel
-        v-if="detailOcc"
-        :open="detailOpen"
+        :open="editorOpen || detailOpen"
         :split="useSplitDetail"
-        :aria-label="t('app.calendar.details.title')"
-        @update:open="detailOpen = $event"
+        :aria-label="
+          editorOpen
+            ? editorMode === 'create'
+              ? t('app.calendar.editor.createTitle')
+              : t('app.calendar.editor.editTitle')
+            : t('app.calendar.details.title')
+        "
+        @update:open="onPanelOpenChange"
       >
-        <DrawerHeader class="flex-row items-center">
-          <DrawerTitle>{{ t('app.calendar.details.title') }}</DrawerTitle>
-          <DrawerDescription class="sr-only">{{ t('app.calendar.details.title') }}</DrawerDescription>
-          <Button type="button" variant="ghost" size="sm" class="ml-auto" @click="detailOpen = false">
-            {{ t('common.action.close') }}
-          </Button>
-        </DrawerHeader>
-        <div class="min-h-0 flex-1 overflow-y-auto px-4 pb-4">
-          <EventDetails
-            :occurrence="detailOcc"
-            :collection="collectionOf(detailOcc)"
-            :time-zone="timeZone"
-            @edit="editFromDetails"
-          />
-        </div>
+        <EventEditor
+          v-if="editorOpen"
+          ref="editorRef"
+          v-model:open="editorOpen"
+          :mode="editorMode"
+          :resource-id="editorResourceId"
+          :occurrence="previewOcc ?? detailOcc"
+          :collections="collections"
+          :time-zone="timeZone"
+          :defaults="editorDefaults"
+          :conflict-draft="conflictDraft"
+          @save="onEditorSave"
+          @history="historyOpen = true"
+        />
+        <template v-else-if="detailOcc">
+          <DrawerHeader class="flex-row items-center">
+            <h2 class="text-foreground font-semibold">{{ t('app.calendar.details.title') }}</h2>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              class="ml-auto"
+              @click="detailOpen = false"
+            >
+              {{ t('common.action.close') }}
+            </Button>
+          </DrawerHeader>
+          <div class="min-h-0 flex-1 overflow-y-auto px-4 pb-4">
+            <EventDetails
+              :occurrence="detailOcc"
+              :collection="collectionOf(detailOcc)"
+              :time-zone="timeZone"
+              @edit="editFromDetails"
+            />
+          </div>
+        </template>
       </ResponsiveDetailPanel>
     </div>
 
@@ -845,26 +931,26 @@ const showEmpty = computed(
       </PopoverContent>
     </Popover>
 
-    <Drawer :open="quickOpen && isMobile" @update:open="onQuickOpenChange">
-      <DrawerContent class="z-overlay">
-        <DrawerHeader>
-          <DrawerTitle>{{ t('app.calendar.editor.createTitle') }}</DrawerTitle>
-          <DrawerDescription class="sr-only">{{ t('app.calendar.quickAdd.placeholder') }}</DrawerDescription>
-        </DrawerHeader>
-        <div class="px-4 pb-4">
-          <EventQuickAdd
-            v-model="quickTitle"
-            v-model:tags="quickTags"
-            :submitting="creating"
-            :active-time-preset="quickTimePreset"
-            @save="saveQuick"
-            @more="openFromQuickMore"
-            @tag="addQuickTag"
-            @time-preset="applyQuickTimePreset"
-          />
-        </div>
-      </DrawerContent>
-    </Drawer>
+    <Dialog :open="quickOpen && isMobile" @update:open="onQuickOpenChange">
+      <DialogContent class="z-overlay sm:max-w-lg">
+        <DialogHeader>
+          <DialogTitle>{{ t('app.calendar.editor.createTitle') }}</DialogTitle>
+          <DialogDescription class="sr-only">{{
+            t('app.calendar.quickAdd.placeholder')
+          }}</DialogDescription>
+        </DialogHeader>
+        <EventQuickAdd
+          v-model="quickTitle"
+          v-model:tags="quickTags"
+          :submitting="creating"
+          :active-time-preset="quickTimePreset"
+          @save="saveQuick"
+          @more="openFromQuickMore"
+          @tag="addQuickTag"
+          @time-preset="applyQuickTimePreset"
+        />
+      </DialogContent>
+    </Dialog>
 
     <Popover :open="previewOpen && !isMobile" @update:open="previewOpen = $event">
       <PopoverAnchor as-child>
@@ -887,39 +973,26 @@ const showEmpty = computed(
       </PopoverContent>
     </Popover>
 
-    <Drawer :open="previewOpen && isMobile" @update:open="previewOpen = $event">
-      <DrawerContent class="z-overlay">
-        <DrawerHeader>
-          <DrawerTitle>{{ previewOcc?.summary || t('app.calendar.untitled') }}</DrawerTitle>
-          <DrawerDescription class="sr-only">{{ t('app.calendar.title') }}</DrawerDescription>
-        </DrawerHeader>
-        <div v-if="previewOcc" class="px-4 pb-4">
-          <EventPreview
-            :occurrence="previewOcc"
-            :collection="collectionOf(previewOcc)"
-            :time-zone="timeZone"
-            @edit="openEdit"
-            @delete="onDelete"
-            @details="openDetails"
-            @copy="openCopy"
-            @view-source="viewSource"
-          />
-        </div>
-      </DrawerContent>
-    </Drawer>
+    <Dialog :open="previewOpen && isMobile" @update:open="previewOpen = $event">
+      <DialogContent class="z-overlay sm:max-w-lg">
+        <DialogHeader>
+          <DialogTitle>{{ previewOcc?.summary || t('app.calendar.untitled') }}</DialogTitle>
+          <DialogDescription class="sr-only">{{ t('app.calendar.title') }}</DialogDescription>
+        </DialogHeader>
+        <EventPreview
+          v-if="previewOcc"
+          :occurrence="previewOcc"
+          :collection="collectionOf(previewOcc)"
+          :time-zone="timeZone"
+          @edit="openEdit"
+          @delete="onDelete"
+          @details="openDetails"
+          @copy="openCopy"
+          @view-source="viewSource"
+        />
+      </DialogContent>
+    </Dialog>
 
-    <EventEditor
-      v-model:open="editorOpen"
-      :mode="editorMode"
-      :resource-id="editorResourceId"
-      :occurrence="previewOcc"
-      :collections="collections"
-      :time-zone="timeZone"
-      :defaults="editorDefaults"
-      :conflict-draft="conflictDraft"
-      @save="onEditorSave"
-      @history="historyOpen = true"
-    />
     <!-- 必须叠在事件编辑器之后，否则同层 z-overlay 会挡住范围框 -->
     <RecurrenceScopeDialog />
 

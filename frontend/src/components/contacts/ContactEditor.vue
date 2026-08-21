@@ -1,16 +1,10 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { useMediaQuery } from '@vueuse/core'
 import { useQueryClient } from '@tanstack/vue-query'
 import { useI18n } from 'vue-i18n'
 
 import type { ContactOut } from '@/api/contacts'
-import {
-  createContact,
-  deleteContactPhoto,
-  patchContact,
-  uploadContactPhoto,
-} from '@/api/contacts'
+import { createContact, deleteContactPhoto, patchContact, uploadContactPhoto } from '@/api/contacts'
 import { ApiError } from '@/api/client'
 import { queryKeys } from '@/api/queryKeys'
 import ContactForm from '@/components/contacts/ContactForm.vue'
@@ -24,22 +18,7 @@ import {
   type ContactDraft,
 } from '@/components/contacts/fields'
 import { Button } from '@/components/ui/button'
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog'
-import {
-  Drawer,
-  DrawerContent,
-  DrawerDescription,
-  DrawerFooter,
-  DrawerHeader,
-  DrawerTitle,
-} from '@/components/ui/drawer'
+import { DrawerFooter, DrawerHeader } from '@/components/ui/drawer'
 import { Spinner } from '@/components/ui/spinner'
 import { confirm } from '@/composables/useConfirm'
 import { useToast } from '@/composables/useToast'
@@ -59,7 +38,6 @@ const emit = defineEmits<{
 const { t } = useI18n()
 const toasts = useToast()
 const queryClient = useQueryClient()
-const isMd = useMediaQuery('(min-width: 768px)')
 
 const draft = ref<ContactDraft>(emptyDraft())
 const baseline = ref('')
@@ -91,12 +69,16 @@ function resetFromProps(): void {
 
 const dirty = computed(() => snapshot(draft.value) !== baseline.value)
 
-watch(open, (value) => {
-  if (value) {
-    stash.value = ''
-    resetFromProps()
-  }
-})
+watch(
+  open,
+  (value) => {
+    if (value) {
+      stash.value = ''
+      resetFromProps()
+    }
+  },
+  { immediate: true },
+)
 
 watch(
   () => props.contact?.etag,
@@ -123,13 +105,7 @@ async function requestClose(): Promise<void> {
   if (ok) open.value = false
 }
 
-function onOpenChange(next: boolean): void {
-  if (next) {
-    open.value = true
-    return
-  }
-  void requestClose()
-}
+defineExpose({ requestClose })
 
 async function save(): Promise<void> {
   if (!draft.value.fn.trim()) {
@@ -194,12 +170,21 @@ async function save(): Promise<void> {
 </script>
 
 <template>
-  <Dialog v-if="isMd" :open="open" @update:open="onOpenChange">
-    <DialogContent class="z-overlay max-h-dvh overflow-y-auto sm:max-w-xl">
-      <DialogHeader>
-        <DialogTitle>{{ title }}</DialogTitle>
-        <DialogDescription class="sr-only">{{ title }}</DialogDescription>
-      </DialogHeader>
+  <div class="flex h-full min-h-0 flex-col" data-testid="item-editor">
+    <DrawerHeader class="flex-row items-center">
+      <h2 class="text-foreground font-semibold">{{ title }}</h2>
+      <Button
+        type="button"
+        variant="ghost"
+        size="sm"
+        class="ml-auto"
+        :disabled="submitting"
+        @click="requestClose"
+      >
+        {{ t('common.action.close') }}
+      </Button>
+    </DrawerHeader>
+    <div class="min-h-0 flex-1 overflow-y-auto px-4">
       <ContactForm
         v-model="draft"
         :mode="mode"
@@ -208,52 +193,20 @@ async function save(): Promise<void> {
         :stash="stash"
         @submit="save"
       />
-      <DialogFooter>
-        <Button type="button" variant="outline" :disabled="submitting" @click="onOpenChange(false)">
-          {{ t('common.action.cancel') }}
-        </Button>
-        <Button
-          type="button"
-          :disabled="submitting"
-          aria-keyshortcuts="Control+S Meta+S"
-          @click="save"
-        >
-          <Spinner v-if="submitting" />
-          {{ t('common.action.save') }}
-        </Button>
-      </DialogFooter>
-    </DialogContent>
-  </Dialog>
-  <Drawer v-else :open="open" direction="bottom" @update:open="onOpenChange">
-    <DrawerContent class="z-overlay max-h-[80dvh]">
-      <DrawerHeader>
-        <DrawerTitle>{{ title }}</DrawerTitle>
-        <DrawerDescription class="sr-only">{{ title }}</DrawerDescription>
-      </DrawerHeader>
-      <div class="min-h-0 flex-1 overflow-y-auto px-4">
-        <ContactForm
-          v-model="draft"
-          :mode="mode"
-          :contact="contact"
-          :fn-error="fnError"
-          :stash="stash"
-          @submit="save"
-        />
-      </div>
-      <DrawerFooter>
-        <Button type="button" variant="outline" :disabled="submitting" @click="onOpenChange(false)">
-          {{ t('common.action.cancel') }}
-        </Button>
-        <Button
-          type="button"
-          :disabled="submitting"
-          aria-keyshortcuts="Control+S Meta+S"
-          @click="save"
-        >
-          <Spinner v-if="submitting" />
-          {{ t('common.action.save') }}
-        </Button>
-      </DrawerFooter>
-    </DrawerContent>
-  </Drawer>
+    </div>
+    <DrawerFooter class="flex-row justify-end">
+      <Button type="button" variant="outline" :disabled="submitting" @click="requestClose">
+        {{ t('common.action.cancel') }}
+      </Button>
+      <Button
+        type="button"
+        :disabled="submitting"
+        aria-keyshortcuts="Control+S Meta+S"
+        @click="save"
+      >
+        <Spinner v-if="submitting" />
+        {{ t('common.action.save') }}
+      </Button>
+    </DrawerFooter>
+  </div>
 </template>

@@ -1,5 +1,5 @@
 import { isReadonlyCollection, type Collection } from '@/api/collections'
-import type { EventOccurrenceOut } from '@/api/events'
+import type { EventOccurrenceOut, EventOut } from '@/api/events'
 
 import type { CalendarEvent } from './types'
 
@@ -39,5 +39,33 @@ export function occurrenceToCalendarEvent(
     cancelled: occ.status?.toUpperCase() === 'CANCELLED',
     hasReminder: occ.has_alarms,
     highlighted: options?.highlighted === true,
+  }
+}
+
+export function eventToOccurrence(event: EventOut): EventOccurrenceOut {
+  const start = event.dtstart ?? ''
+  const end = event.dtend ?? start
+  return {
+    id: event.id,
+    uid: event.uid,
+    collection_id: event.collection_id,
+    recurrence_id: null,
+    instance_start: start,
+    instance_end: end,
+    summary: event.summary,
+    status: event.status,
+    tags: [...event.tags],
+    etag: event.etag,
+    location: event.location,
+    time_type: event.time_type,
+    is_all_day: event.time_type === 'date',
+    tzid: event.tzid,
+    is_recurring: event.is_recurring,
+    has_alarms: event.alarm_complexity !== 'none',
+    due: null,
+    priority: null,
+    percent_complete: null,
+    collection_name: null,
+    collection_color: null,
   }
 }

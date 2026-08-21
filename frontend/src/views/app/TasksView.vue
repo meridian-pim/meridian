@@ -1,6 +1,12 @@
 <script setup lang="ts">
-import { computed, nextTick, onUnmounted, ref, watch } from 'vue'
-import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/vue-query'
+import { computed, onUnmounted, ref, watch } from 'vue'
+import {
+  keepPreviousData,
+  useInfiniteQuery,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/vue-query'
 import { useElementSize } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
@@ -53,6 +59,7 @@ const toasts = useToast()
 const queryClient = useQueryClient()
 const quickAddRef = ref<{ focus: () => void } | null>(null)
 const selectedOccurrence = ref<TaskOccurrenceOut | null>(null)
+const createOpen = ref(false)
 const layoutRef = ref<HTMLElement | null>(null)
 const { width: layoutWidth } = useElementSize(layoutRef)
 
@@ -66,12 +73,15 @@ function replaceState(patch: Partial<TaskUrlState>): void {
 }
 
 const panelOpen = computed({
-  get: () => urlState.value.taskId != null,
+  get: () => createOpen.value || urlState.value.taskId != null,
   set: (open: boolean) => {
-    if (!open) {
-      selectedOccurrence.value = null
-      replaceState({ taskId: null, recurrenceId: null })
+    if (open) return
+    if (createOpen.value) {
+      createOpen.value = false
+      return
     }
+    selectedOccurrence.value = null
+    replaceState({ taskId: null, recurrenceId: null })
   },
 })
 
@@ -80,8 +90,7 @@ watch(
   async (focus) => {
     if (!focus) return
     void router.replace({ query: omitNewQuery(route.query) })
-    await nextTick()
-    quickAddRef.value?.focus()
+    createOpen.value = true
   },
   { immediate: true },
 )
@@ -108,7 +117,8 @@ const listKey = computed(() =>
 
 const listQuery = useInfiniteQuery({
   queryKey: listKey,
-  queryFn: ({ pageParam, signal }) => fetchTasks({ ...listQueryInput.value, cursor: pageParam }, signal),
+  queryFn: ({ pageParam, signal }) =>
+    fetchTasks({ ...listQueryInput.value, cursor: pageParam }, signal),
   placeholderData: keepPreviousData,
   ...cursorPagination<TaskOccurrenceOut>(),
 })
@@ -253,8 +263,15 @@ function onOpen(item: TaskOccurrenceOut): void {
   replaceState({ taskId: item.id, recurrenceId: item.recurrence_id })
 }
 
-function focusQuickAdd(): void {
-  quickAddRef.value?.focus()
+function openCreate(): void {
+  createOpen.value = true
+}
+
+function onCreated(payload: { id: number; due: string | null }): void {
+  createOpen.value = false
+  const current = urlState.value.view
+  const next = viewForCreatedTask(current, payload.due, new Date())
+  replaceState({ view: next, taskId: payload.id, recurrenceId: null })
 }
 
 const createMutation = useMutation({
@@ -273,7 +290,12 @@ const createMutation = useMutation({
   },
 })
 
-function onQuickAdd(payload: { summary: string; tags: string[]; due: string | null; calendarId: number }): void {
+function onQuickAdd(payload: {
+  summary: string
+  tags: string[]
+  due: string | null
+  calendarId: number
+}): void {
   const body: TaskCreateIn = {
     calendar_id: payload.calendarId,
     summary: payload.summary,
@@ -287,7 +309,7 @@ function onQuickAdd(payload: { summary: string; tags: string[]; due: string | nu
 }
 
 useHotkeys({
-  create: () => focusQuickAdd(),
+  create: () => openCreate(),
   today: () => replaceState({ view: 'today' }),
   escape: () => {
     if (panelOpen.value) {
@@ -325,7 +347,8 @@ watch(
     if (
       selectedOccurrence.value?.id === id &&
       (selectedOccurrence.value.recurrence_id ?? null) === recurrenceId
-    ) return
+    )
+      return
     const match = currentItems.find(
       (item) => item.id === id && (item.recurrence_id ?? null) === recurrenceId,
     )
@@ -374,15 +397,16 @@ watch(
           @open="onOpen"
           @retry="listQuery.refetch()"
           @load-more="listQuery.fetchNextPage()"
-          @empty-action="focusQuickAdd"
+          @empty-action="openCreate"
         />
       </div>
       <TaskEditPanel
         v-model:open="panelOpen"
-        :task-id="urlState.taskId"
-        :occurrence="selectedOccurrence"
+        :task-id="createOpen ? null : urlState.taskId"
+        :occurrence="createOpen ? null : selectedOccurrence"
         :writable="selectedWritable"
         :split="useSplitDetail"
+        @created="onCreated"
       />
     </div>
     <RecurrenceScopeDialog />

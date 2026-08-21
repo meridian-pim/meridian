@@ -29,7 +29,6 @@ import { normalizeTagName } from '@/lib/tags'
 import type { EventEditorDraft } from './eventForm'
 import { eventTimePresetValue, type EventTimePreset } from './eventTimePresets'
 
-const moreOpen = defineModel<boolean>('moreOpen', { default: false })
 const form = defineModel<EventEditorDraft>('form', { required: true })
 
 defineProps<{
@@ -96,7 +95,6 @@ defineExpose({ isReminderDirty, markReminderPristine })
         :id="summaryId"
         v-model="form.summary"
         :selected-tags="form.tags"
-        show-selected-tags
         :aria-invalid="Boolean(fieldErrors.summary)"
         :aria-describedby="fieldErrors.summary ? summaryErrorId : undefined"
         @tag="addSmartTag"
@@ -105,6 +103,17 @@ defineExpose({ isReminderDirty, markReminderPristine })
         {{ fieldErrors.summary }}
       </p>
     </div>
+    <CollectionPicker
+      v-model="form.calendarId"
+      kind="calendar"
+      mode="write"
+      :collections="collections"
+      :invalid="Boolean(fieldErrors.calendarId)"
+      :described-by="fieldErrors.calendarId ? calendarErrorId : undefined"
+    />
+    <p v-if="fieldErrors.calendarId" :id="calendarErrorId" class="text-danger text-xs" role="alert">
+      {{ fieldErrors.calendarId }}
+    </p>
     <label class="flex items-center gap-2 text-sm">
       <Switch :model-value="form.allDay" @update:model-value="form.allDay = $event" />
       {{ t('app.calendar.editor.allDay') }}
@@ -140,7 +149,9 @@ defineExpose({ isReminderDirty, markReminderPristine })
       </div>
     </div>
     <div v-if="!form.allDay" class="flex flex-wrap items-center gap-1">
-      <span class="text-content-muted mr-1 text-xs">{{ t('app.calendar.editor.commonTimes') }}</span>
+      <span class="text-content-muted mr-1 text-xs">{{
+        t('app.calendar.editor.commonTimes')
+      }}</span>
       <Button type="button" variant="ghost" size="xs" @click="applyTimePreset('todayMorning')">
         {{ t('app.calendar.editor.todayMorning') }}
       </Button>
@@ -155,64 +166,46 @@ defineExpose({ isReminderDirty, markReminderPristine })
       </Button>
     </div>
     <TimezonePicker v-if="!form.allDay" v-model="form.tzid" />
-    <CollectionPicker
-      v-model="form.calendarId"
-      kind="calendar"
-      mode="write"
-      :collections="collections"
-      :invalid="Boolean(fieldErrors.calendarId)"
-      :described-by="fieldErrors.calendarId ? calendarErrorId : undefined"
+    <div class="flex flex-col gap-1">
+      <Label :for="locationId">{{ t('app.calendar.editor.location') }}</Label>
+      <Input
+        :id="locationId"
+        :model-value="form.location"
+        @update:model-value="form.location = String($event)"
+      />
+    </div>
+    <div class="flex flex-col gap-1">
+      <Label :for="descriptionId">{{ t('app.calendar.editor.description') }}</Label>
+      <SmartTextInput
+        :id="descriptionId"
+        v-model="form.description"
+        multiline
+        :selected-tags="form.tags"
+        @tag="addSmartTag"
+      />
+    </div>
+    <TagInput v-model="form.tags" />
+    <RecurrenceEditor v-model="form.rrule" />
+    <ReminderSelector
+      ref="reminderRef"
+      v-model="form.reminderMinutes"
+      :alarm-complexity="alarmComplexity"
     />
-    <p v-if="fieldErrors.calendarId" :id="calendarErrorId" class="text-danger text-xs" role="alert">
-      {{ fieldErrors.calendarId }}
-    </p>
-    <Collapsible v-model:open="moreOpen">
-      <CollapsibleTrigger as-child>
-        <Button type="button" variant="ghost" size="sm">{{ t('app.calendar.editor.more') }}</Button>
-      </CollapsibleTrigger>
-      <CollapsibleContent class="flex flex-col gap-3 pt-3">
-        <RecurrenceEditor v-model="form.rrule" />
-        <ReminderSelector
-          ref="reminderRef"
-          v-model="form.reminderMinutes"
-          :alarm-complexity="alarmComplexity"
-        />
-        <div class="flex flex-col gap-1">
-          <Label :for="locationId">{{ t('app.calendar.editor.location') }}</Label>
-          <Input
-            :id="locationId"
-            :model-value="form.location"
-            @update:model-value="form.location = String($event)"
-          />
-        </div>
-        <TagInput v-model="form.tags" />
-        <div class="flex flex-col gap-1">
-          <Label :for="descriptionId">{{ t('app.calendar.editor.description') }}</Label>
-          <SmartTextInput
-            :id="descriptionId"
-            v-model="form.description"
-            multiline
-            :selected-tags="form.tags"
-            @tag="addSmartTag"
-          />
-        </div>
-        <div class="flex flex-col gap-1">
-          <Label :for="statusId">{{ t('app.calendar.editor.status') }}</Label>
-          <Select
-            :model-value="form.status"
-            @update:model-value="form.status = String($event ?? 'CONFIRMED')"
-          >
-            <SelectTrigger :id="statusId">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="CONFIRMED">{{ t('app.calendar.editor.statusConfirmed') }}</SelectItem>
-              <SelectItem value="TENTATIVE">{{ t('app.calendar.editor.statusTentative') }}</SelectItem>
-              <SelectItem value="CANCELLED">{{ t('app.calendar.editor.statusCancelled') }}</SelectItem>
-            </SelectContent>
-          </Select>
-        </div>
-      </CollapsibleContent>
-    </Collapsible>
+    <div class="flex flex-col gap-1">
+      <Label :for="statusId">{{ t('app.calendar.editor.status') }}</Label>
+      <Select
+        :model-value="form.status"
+        @update:model-value="form.status = String($event ?? 'CONFIRMED')"
+      >
+        <SelectTrigger :id="statusId">
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          <SelectItem value="CONFIRMED">{{ t('app.calendar.editor.statusConfirmed') }}</SelectItem>
+          <SelectItem value="TENTATIVE">{{ t('app.calendar.editor.statusTentative') }}</SelectItem>
+          <SelectItem value="CANCELLED">{{ t('app.calendar.editor.statusCancelled') }}</SelectItem>
+        </SelectContent>
+      </Select>
+    </div>
   </div>
 </template>

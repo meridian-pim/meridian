@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, reactive, ref, watch } from 'vue'
 import { useQuery } from '@tanstack/vue-query'
-import { useMediaQuery } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
 
 import { isReadonlyCollection, type Collection } from '@/api/collections'
@@ -11,25 +10,9 @@ import { queryKeys } from '@/api/queryKeys'
 import ErrorState from '@/components/common/ErrorState.vue'
 import ListSkeleton from '@/components/common/ListSkeleton.vue'
 import { Button } from '@/components/ui/button'
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog'
-import {
-  Drawer,
-  DrawerContent,
-  DrawerDescription,
-  DrawerFooter,
-  DrawerHeader,
-  DrawerTitle,
-} from '@/components/ui/drawer'
+import { DrawerFooter, DrawerHeader } from '@/components/ui/drawer'
 import { confirm } from '@/composables/useConfirm'
 import { focusFirstInvalid } from '@/lib/focusInvalid'
-import { useUiStore } from '@/stores/ui'
 
 import EventEditorFields from './EventEditorFields.vue'
 import type { EventEditorDraft } from './eventForm'
@@ -71,8 +54,6 @@ const emit = defineEmits<{
 }>()
 
 const { t } = useI18n()
-const ui = useUiStore()
-const isMobile = useMediaQuery('(max-width: 767px)')
 const fieldsRef = ref<{ isReminderDirty: () => boolean; markReminderPristine: () => void } | null>(
   null,
 )
@@ -104,22 +85,6 @@ const eventQuery = useQuery({
 })
 
 const loaded = computed<EventOut | null>(() => eventQuery.data.value ?? null)
-
-const moreOpen = computed({
-  get: () => ui.expandedFormSections['event-more'] === true || hasAdvancedValues.value,
-  set: (value: boolean) => ui.setFormSectionExpanded('event-more', value),
-})
-
-const hasAdvancedValues = computed(() => {
-  return Boolean(
-    form.location ||
-      form.rrule ||
-      form.reminderMinutes !== null ||
-      form.tags.length > 0 ||
-      form.description ||
-      (form.status && form.status !== 'CONFIRMED'),
-  )
-})
 
 const reminderDirty = computed(() => fieldsRef.value?.isReminderDirty() === true)
 const alarmComplexity = computed(() => loaded.value?.alarm_complexity ?? 'none')
@@ -211,6 +176,7 @@ watch(
     baseline.value = snapshot()
     fieldsRef.value?.markReminderPristine()
   },
+  { immediate: true },
 )
 
 watch(
@@ -238,14 +204,6 @@ async function requestClose(): Promise<void> {
     destructive: true,
   })
   if (ok) open.value = false
-}
-
-function onOpenChange(next: boolean): void {
-  if (next) {
-    open.value = true
-    return
-  }
-  void requestClose()
 }
 
 function validate(): boolean {
@@ -368,81 +326,45 @@ const eventErrorMessage = computed(() =>
     ? eventQuery.error.value.message
     : t('common.error.generic'),
 )
+
+defineExpose({ requestClose })
 </script>
 
 <template>
-  <Drawer v-if="isMobile" :open="open" @update:open="onOpenChange">
-    <DrawerContent class="z-overlay flex max-h-[80dvh] flex-col">
-      <DrawerHeader>
-        <DrawerTitle>{{ heading }}</DrawerTitle>
-        <DrawerDescription class="sr-only">{{ t('app.calendar.title') }}</DrawerDescription>
-      </DrawerHeader>
-      <div class="min-h-0 flex-1 overflow-auto px-4" @keydown="onKeydown">
-        <ListSkeleton v-if="mode === 'edit' && eventPending" :rows="6" />
-        <ErrorState
-          v-else-if="mode === 'edit' && eventError"
-          :message="eventErrorMessage"
-          @retry="eventQuery.refetch()"
-        />
-        <EventEditorFields
-          v-else
-          ref="fieldsRef"
-          v-model:form="form"
-          v-model:more-open="moreOpen"
-          :field-errors="fieldErrors"
-          :alarm-complexity="alarmComplexity"
-          :conflict-draft="conflictDraft"
-          :collections="collections"
-        />
-      </div>
-      <DrawerFooter>
-        <Button v-if="mode === 'edit'" type="button" variant="outline" @click="emit('history')">
-          {{ t('app.calendar.editor.history') }}
-        </Button>
-        <Button type="button" variant="outline" @click="requestClose">
-          {{ t('common.action.cancel') }}
-        </Button>
-        <Button type="button" aria-keyshortcuts="Control+S Meta+S" @click="submit">
-          {{ t('common.action.save') }}
-        </Button>
-      </DrawerFooter>
-    </DrawerContent>
-  </Drawer>
-
-  <Dialog v-else :open="open" @update:open="onOpenChange">
-    <DialogContent class="z-overlay w-full sm:max-w-xl" @keydown="onKeydown">
-      <DialogHeader>
-        <DialogTitle>{{ heading }}</DialogTitle>
-        <DialogDescription class="sr-only">{{ t('app.calendar.title') }}</DialogDescription>
-      </DialogHeader>
+  <div class="flex h-full min-h-0 flex-col" data-testid="item-editor" @keydown="onKeydown">
+    <DrawerHeader class="flex-row items-center">
+      <h2 class="text-foreground font-semibold">{{ heading }}</h2>
+      <Button type="button" variant="ghost" size="sm" class="ml-auto" @click="requestClose">
+        {{ t('common.action.close') }}
+      </Button>
+    </DrawerHeader>
+    <div class="min-h-0 flex-1 overflow-auto px-4">
       <ListSkeleton v-if="mode === 'edit' && eventPending" :rows="6" />
       <ErrorState
         v-else-if="mode === 'edit' && eventError"
         :message="eventErrorMessage"
         @retry="eventQuery.refetch()"
       />
-      <div v-else class="max-h-[70dvh] overflow-auto">
-        <EventEditorFields
-          ref="fieldsRef"
-          v-model:form="form"
-          v-model:more-open="moreOpen"
-          :field-errors="fieldErrors"
-          :alarm-complexity="alarmComplexity"
-          :conflict-draft="conflictDraft"
-          :collections="collections"
-        />
-      </div>
-      <DialogFooter>
-        <Button v-if="mode === 'edit'" type="button" variant="outline" @click="emit('history')">
-          {{ t('app.calendar.editor.history') }}
-        </Button>
-        <Button type="button" variant="outline" @click="requestClose">
-          {{ t('common.action.cancel') }}
-        </Button>
-        <Button type="button" aria-keyshortcuts="Control+S Meta+S" @click="submit">
-          {{ t('common.action.save') }}
-        </Button>
-      </DialogFooter>
-    </DialogContent>
-  </Dialog>
+      <EventEditorFields
+        v-else
+        ref="fieldsRef"
+        v-model:form="form"
+        :field-errors="fieldErrors"
+        :alarm-complexity="alarmComplexity"
+        :conflict-draft="conflictDraft"
+        :collections="collections"
+      />
+    </div>
+    <DrawerFooter class="flex-row justify-end">
+      <Button v-if="mode === 'edit'" type="button" variant="outline" @click="emit('history')">
+        {{ t('app.calendar.editor.history') }}
+      </Button>
+      <Button type="button" variant="outline" @click="requestClose">
+        {{ t('common.action.cancel') }}
+      </Button>
+      <Button type="button" aria-keyshortcuts="Control+S Meta+S" @click="submit">
+        {{ t('common.action.save') }}
+      </Button>
+    </DrawerFooter>
+  </div>
 </template>

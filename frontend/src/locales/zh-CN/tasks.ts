@@ -87,6 +87,7 @@ export default {
     restored: '已恢复待办',
     completed: '已完成',
   },
+  createTitle: '新建待办',
   editTitle: '编辑待办',
   editTitleReadonly: '待办详情',
 }

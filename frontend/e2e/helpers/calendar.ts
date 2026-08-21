@@ -31,7 +31,10 @@ export async function fillLabeled(field: Locator, title: string): Promise<void> 
   await expect(field).toHaveValue(title)
 }
 
-function isCreateEventPost(response: { url: () => string; request: () => { method: () => string } }): boolean {
+function isCreateEventPost(response: {
+  url: () => string
+  request: () => { method: () => string }
+}): boolean {
   const path = new URL(response.url()).pathname.replace(/\/$/, '')
   return path.endsWith('/api/v1/events') && response.request().method() === 'POST'
 }
@@ -88,12 +91,9 @@ export async function createDailyEvent(page: Page, title: string): Promise<void>
     await openFullEditor(page)
   }
 
-  const editor = page.getByRole('dialog')
+  const editor = page.getByTestId('item-editor')
   await expect(editor.getByRole('heading', { name: '新建事件' })).toBeVisible({ timeout: 20_000 })
   await fillLabeled(editor.getByLabel('添加标题'), title)
-
-  const expand = editor.getByRole('button', { name: '更多选项' })
-  if (await expand.isVisible()) await expand.click()
 
   const freq = editor.getByRole('combobox', { name: '重复' })
   await expect(freq).toBeVisible()
@@ -104,25 +104,29 @@ export async function createDailyEvent(page: Page, title: string): Promise<void>
   const posted = page.waitForResponse(isCreateEventPost, { timeout: 20_000 })
   await editor.getByRole('button', { name: '保存' }).click()
   const response = await posted
-  expect(response.ok(), `创建重复事件失败: ${response.status()} ${await response.text()}`).toBeTruthy()
+  expect(
+    response.ok(),
+    `创建重复事件失败: ${response.status()} ${await response.text()}`,
+  ).toBeTruthy()
   await expectEventOnCalendar(page, title)
 }
 
 export async function expectEventOnCalendar(page: Page, title: string): Promise<void> {
   let hits: Awaited<ReturnType<typeof listEventsMatching>> = []
   await expect
-    .poll(async () => {
-      hits = await listEventsMatching(page, title)
-      return hits.length
-    }, { timeout: 20_000 })
+    .poll(
+      async () => {
+        hits = await listEventsMatching(page, title)
+        return hits.length
+      },
+      { timeout: 20_000 },
+    )
     .toBeGreaterThan(0)
 
   const engine = page.getByTestId('calendar-engine')
   try {
     await expect(engine.getByText(title).first()).toBeVisible({ timeout: 15_000 })
   } catch {
-    throw new Error(
-      `日历网格没有「${title}」。API 命中 ${JSON.stringify(hits, null, 2)}`,
-    )
+    throw new Error(`日历网格没有「${title}」。API 命中 ${JSON.stringify(hits, null, 2)}`)
   }
 }

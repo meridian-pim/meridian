@@ -1,6 +1,11 @@
 import { expect, test } from '@playwright/test'
 
-import { createDailyEvent, createVisibleEvent, fillLabeled, openWeekCalendar } from './helpers/calendar'
+import {
+  createDailyEvent,
+  createVisibleEvent,
+  fillLabeled,
+  openWeekCalendar,
+} from './helpers/calendar'
 import { deleteEventsMatching } from './helpers/api'
 import { loginViaUi } from './helpers/auth'
 import { waitForCalendar } from './helpers/ui'
@@ -12,7 +17,9 @@ test('日历周视图能打开', async ({ page }) => {
   await loginViaUi(page)
   await page.goto('/app/calendar?view=week')
   await waitForCalendar(page)
-  await expect(page.getByTestId('calendar-toolbar').getByRole('button', { name: '周', exact: true })).toBeVisible()
+  await expect(
+    page.getByTestId('calendar-toolbar').getByRole('button', { name: '周', exact: true }),
+  ).toBeVisible()
 })
 
 test('周视图新建事件后网格里能看到', async ({ page, isMobile }) => {
@@ -40,7 +47,7 @@ test('编辑重复事件会弹出范围框，可确认仅此次', async ({ page,
     await expect(preview).toBeVisible()
     await preview.getByRole('button', { name: '编辑' }).click()
 
-    const edit = page.getByRole('dialog')
+    const edit = page.getByTestId('item-editor')
     await expect(edit.getByRole('heading', { name: '编辑事件' })).toBeVisible({ timeout: 20_000 })
     const edited = `${title}-this`
     await fillLabeled(edit.getByLabel('添加标题'), edited)

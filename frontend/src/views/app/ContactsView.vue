@@ -31,11 +31,6 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import {
-  DrawerDescription,
-  DrawerHeader,
-  DrawerTitle,
-} from '@/components/ui/drawer'
-import {
   Select,
   SelectContent,
   SelectItem,
@@ -58,6 +53,7 @@ const useSplitDetail = computed(() => layoutWidth.value >= 1200)
 const searchDraft = ref(typeof route.query.q === 'string' ? route.query.q : '')
 const editorOpen = ref(false)
 const editorMode = ref<'create' | 'edit'>('create')
+const editorRef = ref<{ requestClose: () => Promise<void> } | null>(null)
 const historyOpen = ref(false)
 
 const searchParam = computed(() =>
@@ -126,10 +122,7 @@ const listErr = computed(() => listQuery.error.value)
 const listRefreshing = computed(() => listQuery.isFetching.value && !listQuery.isPending.value)
 const hasNextPage = computed(() => listQuery.hasNextPage.value)
 const fetchingNext = computed(() => listQuery.isFetchingNextPage.value)
-const appendMessage = usePoliteAppend(
-  () => items.value.length,
-  fetchingNext,
-)
+const appendMessage = usePoliteAppend(() => items.value.length, fetchingNext)
 const detailPending = computed(() => detailQuery.isPending.value)
 const detailError = computed(() => detailQuery.isError.value)
 const detailErr = computed(() => detailQuery.error.value)
@@ -138,7 +131,9 @@ const detailRefreshing = computed(
 )
 const detail = computed(() => detailQuery.data.value)
 
-const writableAddressbooks = computed(() => collections.value.filter((item) => !isReadonlyCollection(item)))
+const writableAddressbooks = computed(() =>
+  collections.value.filter((item) => !isReadonlyCollection(item)),
+)
 const defaultAddressbookId = computed(() => {
   const filtered = addressbookFilter.value
   if (filtered != null && writableAddressbooks.value.some((item) => item.id === filtered)) {
@@ -155,7 +150,10 @@ const selectedCollection = computed(() => {
 
 const addressbookLabel = computed(() => {
   if (addressbookFilter.value == null) return t('app.contacts.addressbookAll')
-  return collections.value.find((item) => item.id === addressbookFilter.value)?.name ?? t('app.contacts.addressbookAll')
+  return (
+    collections.value.find((item) => item.id === addressbookFilter.value)?.name ??
+    t('app.contacts.addressbookAll')
+  )
 })
 
 function replaceQuery(patch: Record<string, string | undefined>): void {
@@ -219,7 +217,12 @@ function clearSelection(): void {
 }
 
 function onDetailOpenChange(open: boolean): void {
-  if (!open) clearSelection()
+  if (open) return
+  if (editorOpen.value) {
+    void editorRef.value?.requestClose()
+    return
+  }
+  clearSelection()
 }
 
 function onAddressbook(value: unknown): void {
@@ -246,7 +249,9 @@ async function onDelete(): Promise<void> {
     toasts.undo(t('app.contacts.deleted'), {
       label: t('common.action.undo'),
       onClick: () => {
-        void restoreContact(id).then(() => queryClient.invalidateQueries({ queryKey: queryKeys.contacts.all }))
+        void restoreContact(id).then(() =>
+          queryClient.invalidateQueries({ queryKey: queryKeys.contacts.all }),
+        )
       },
     })
     await queryClient.invalidateQueries({ queryKey: queryKeys.contacts.all })
@@ -279,7 +284,10 @@ useHotkeys({
         :aria-label="t('app.contacts.searchPlaceholder')"
         @update:model-value="searchDraft = String($event)"
       />
-      <Select :model-value="addressbookFilter == null ? 'all' : String(addressbookFilter)" @update:model-value="onAddressbook">
+      <Select
+        :model-value="addressbookFilter == null ? 'all' : String(addressbookFilter)"
+        @update:model-value="onAddressbook"
+      >
         <SelectTrigger class="h-8 w-40" :aria-label="t('app.contacts.filterAddressbook')">
           <SelectValue>{{ addressbookLabel }}</SelectValue>
         </SelectTrigger>
@@ -363,42 +371,47 @@ useHotkeys({
       </section>
 
       <ResponsiveDetailPanel
-        :open="selectedId != null"
+        :open="editorOpen || selectedId != null"
         :split="useSplitDetail"
-        :aria-label="t('app.contacts.detailsTitle')"
+        :aria-label="
+          editorOpen
+            ? editorMode === 'create'
+              ? t('app.contacts.create')
+              : t('app.contacts.edit')
+            : t('app.contacts.detailsTitle')
+        "
         @update:open="onDetailOpenChange"
       >
-        <DrawerHeader class="sr-only">
-          <DrawerTitle>{{ t('app.contacts.detailsTitle') }}</DrawerTitle>
-          <DrawerDescription>{{ t('app.contacts.detailsTitle') }}</DrawerDescription>
-        </DrawerHeader>
-        <ListSkeleton v-if="detailPending" :rows="8" />
-        <ErrorState
-          v-else-if="detailError"
-          :message="detailErr instanceof Error ? detailErr.message : t('common.error.generic')"
-          @retry="detailQuery.refetch()"
+        <ContactEditor
+          v-if="editorOpen"
+          ref="editorRef"
+          v-model:open="editorOpen"
+          :mode="editorMode"
+          :contact="editorMode === 'edit' ? detail : null"
+          :default-addressbook-id="defaultAddressbookId"
+          @saved="onSaved"
         />
-        <RefreshingFrame v-else-if="detail" class="min-h-0 flex-1" :refreshing="detailRefreshing">
-          <ContactDetail
-            :contact="detail"
-            :collection="selectedCollection"
-            show-back
-            @edit="openEdit"
-            @delete="onDelete"
-            @history="historyOpen = true"
-            @back="clearSelection"
+        <template v-else>
+          <ListSkeleton v-if="detailPending" :rows="8" />
+          <ErrorState
+            v-else-if="detailError"
+            :message="detailErr instanceof Error ? detailErr.message : t('common.error.generic')"
+            @retry="detailQuery.refetch()"
           />
-        </RefreshingFrame>
+          <RefreshingFrame v-else-if="detail" class="min-h-0 flex-1" :refreshing="detailRefreshing">
+            <ContactDetail
+              :contact="detail"
+              :collection="selectedCollection"
+              show-back
+              @edit="openEdit"
+              @delete="onDelete"
+              @history="historyOpen = true"
+              @back="clearSelection"
+            />
+          </RefreshingFrame>
+        </template>
       </ResponsiveDetailPanel>
     </div>
-
-    <ContactEditor
-      v-model:open="editorOpen"
-      :mode="editorMode"
-      :contact="editorMode === 'edit' ? detail : null"
-      :default-addressbook-id="defaultAddressbookId"
-      @saved="onSaved"
-    />
 
     <HistoryDrawer
       v-model:open="historyOpen"

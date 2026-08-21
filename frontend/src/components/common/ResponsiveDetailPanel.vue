@@ -1,8 +1,5 @@
 <script setup lang="ts">
-import {
-  Drawer,
-  DrawerContent,
-} from '@/components/ui/drawer'
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
 
 defineProps<{
   open: boolean
@@ -23,16 +20,17 @@ const emit = defineEmits<{
   >
     <slot />
   </aside>
-  <Drawer
-    v-else
-    :open="open"
-    direction="right"
-    @update:open="emit('update:open', $event)"
-  >
-    <DrawerContent
-      class="z-overlay !h-dvh !max-h-dvh !w-[92vw] !max-w-xl rounded-none sm:!w-full"
+  <Dialog v-else :open="open" @update:open="emit('update:open', $event)">
+    <DialogContent
+      class="z-overlay flex h-[min(42rem,90dvh)] w-full flex-col overflow-hidden p-0 sm:max-w-3xl"
+      :show-close-button="false"
+      data-testid="detail-dialog"
     >
-      <slot />
-    </DrawerContent>
-  </Drawer>
+      <DialogTitle class="sr-only">{{ ariaLabel }}</DialogTitle>
+      <DialogDescription class="sr-only">{{ ariaLabel }}</DialogDescription>
+      <div class="flex min-h-0 flex-1 flex-col overflow-hidden">
+        <slot />
+      </div>
+    </DialogContent>
+  </Dialog>
 </template>
