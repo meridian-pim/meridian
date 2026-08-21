@@ -27,7 +27,20 @@ const completed = computed(() => isTaskCompleted(props.item))
 const overdue = computed(() => isTaskOverdue(props.item, todayKey(props.now)))
 const dueLabel = computed(() => {
   if (props.item.undated) return ''
-  const key = calendarDateKey(props.item.due ?? props.item.instance_start, props.item.is_all_day)
+  const iso = props.item.due ?? props.item.instance_start
+  if (!iso) return ''
+  if (!props.item.is_all_day) {
+    const date = new Date(iso)
+    if (!Number.isNaN(date.getTime())) {
+      return new Intl.DateTimeFormat(locale.value, {
+        month: 'short',
+        day: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+      }).format(date)
+    }
+  }
+  const key = calendarDateKey(iso, props.item.is_all_day)
   if (!key) return ''
   const [y, m, d] = key.split('-').map(Number)
   if (!y || !m || !d) return key

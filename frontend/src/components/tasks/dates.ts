@@ -1,3 +1,4 @@
+import type { TimeType } from '@/api/events'
 import { toIsoDate } from '@/lib/naturalDate'
 
 /** 全天到期用日历日（ISO 前缀）；带时刻的用本地日。 */
@@ -31,4 +32,19 @@ export function isCompletedStatus(status: string | null | undefined): boolean {
 
 export function isCancelledStatus(status: string | null | undefined): boolean {
   return (status ?? '').toUpperCase() === 'CANCELLED'
+}
+
+/** 表单只改日历日：全天写 date；带时刻的拼回原钟点，不把 datetime 打成全天。 */
+export function dueValueForPatch(
+  dateKey: string | null,
+  originalIso: string | null | undefined,
+  timeType: string | null | undefined,
+): { due: string | null; time_type?: TimeType } {
+  if (dateKey == null) return { due: null }
+  const raw = originalIso ?? ''
+  const tIndex = raw.indexOf('T')
+  if (!timeType || timeType === 'date' || tIndex < 0) {
+    return { due: dateKey, time_type: 'date' }
+  }
+  return { due: dateKey + raw.slice(tIndex), time_type: timeType as TimeType }
 }

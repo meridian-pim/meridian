@@ -6,7 +6,12 @@ import { describe, expect, it } from 'vitest'
 
 import type { TaskOut } from '@/api/tasks'
 import TaskEditForm from '@/components/tasks/TaskEditForm.vue'
-import { buildTaskPatch, patchHasWritableFields, type TaskPatchDraft } from '@/components/tasks/patch'
+import {
+  buildTaskPatch,
+  patchHasWritableFields,
+  sameTags,
+  type TaskPatchDraft,
+} from '@/components/tasks/patch'
 import { createQueryClient } from '@/lib/query'
 
 function draft(overrides: Partial<TaskPatchDraft> = {}): TaskPatchDraft {
@@ -17,6 +22,8 @@ function draft(overrides: Partial<TaskPatchDraft> = {}): TaskPatchDraft {
     originalDescription: null,
     due: '2026-08-19',
     originalDue: '2026-08-19',
+    originalDueRaw: '2026-08-19',
+    timeType: 'date',
     priority: 5,
     originalPriority: 5,
     tags: ['study'],
@@ -34,11 +41,63 @@ function draft(overrides: Partial<TaskPatchDraft> = {}): TaskPatchDraft {
   }
 }
 
+function sampleTask(overrides: Partial<TaskOut> = {}): TaskOut {
+  return {
+    id: 4,
+    href: '/tasks/4',
+    etag: '"e"',
+    uid: 'uid-4',
+    collection_id: 1,
+    component_type: 'VTODO',
+    summary: 'Old title',
+    description: null,
+    location: null,
+    status: 'NEEDS-ACTION',
+    classification: null,
+    categories: ['study'],
+    rrule: null,
+    time_type: 'date',
+    tzid: null,
+    dtstart: null,
+    dtend: null,
+    tags: ['study'],
+    is_recurring: false,
+    undated: false,
+    due: '2026-08-19',
+    percent_complete: 0,
+    completed: null,
+    priority: 5,
+    reminder_minutes: 15,
+    alarm_complexity: 'simple',
+    raw_data: 'BEGIN:VTODO',
+    ...overrides,
+  }
+}
+
+const formStubs = {
+  CollectionPicker: true,
+  RecurrenceEditor: true,
+  NaturalDateInput: true,
+}
+
 describe('buildTaskPatch reminder_minutes', () => {
   it('清空截止日期时不发送后端拒绝的 null time_type', () => {
     const body = buildTaskPatch(draft({ due: null, originalDue: '2026-08-19' }))
     expect(body.due).toBeNull()
     expect(body).not.toHaveProperty('time_type')
+  })
+
+  it('改日期键时保留原 datetime 钟点和 time_type，不打成 date', () => {
+    const body = buildTaskPatch(
+      draft({
+        due: '2026-08-22',
+        originalDue: '2026-08-21',
+        originalDueRaw: '2026-08-21T14:00:00+08:00',
+        timeType: 'zoned',
+      }),
+    )
+    expect(body.due).toBe('2026-08-22T14:00:00+08:00')
+    expect(body.time_type).toBe('zoned')
   })
 
   it('没动过提醒控件时 PATCH 不含 reminder_minutes（改标题也不带）', () => {
@@ -73,53 +132,26 @@ describe('buildTaskPatch reminder_minutes', () => {
   })
 })
 
+describe('sameTags', () => {
+  it('只改内容、数量不变时不相等', () => {
+    expect(sameTags(['study'], ['work'])).toBe(false)
+    expect(sameTags(['study'], ['Study'])).toBe(true)
+  })
+})
+
 describe('TaskEditForm reminder PATCH', () => {
   it('改标题保存时 getDraft 的 reminderDirty 为 false，组装后不含 reminder_minutes', async () => {
     setActivePinia(createPinia())
-    const task: TaskOut = {
-      id: 4,
-      href: '/tasks/4',
-      etag: '"e"',
-      uid: 'uid-4',
-      collection_id: 1,
-      component_type: 'VTODO',
-      summary: 'Old title',
-      description: null,
-      location: null,
-      status: 'NEEDS-ACTION',
-      classification: null,
-      categories: ['study'],
-      rrule: null,
-      time_type: 'date',
-      tzid: null,
-      dtstart: null,
-      dtend: null,
-      tags: ['study'],
-      is_recurring: false,
-      undated: false,
-      due: '2026-08-19',
-      percent_complete: 0,
-      completed: null,
-      priority: 5,
-      reminder_minutes: 15,
-      alarm_complexity: 'simple',
-      raw_data: 'BEGIN:VTODO',
-    }
     const wrapper = mount(TaskEditForm, {
       props: {
-        task,
+        task: sampleTask(),
         occurrence: null,
         writable: true,
         submitting: false,
       },
       global: {
         plugins: [createPinia(), [VueQueryPlugin, { queryClient: createQueryClient() }]],
-        stubs: {
-          CollectionPicker: true,
-          RecurrenceEditor: true,
-          TagInput: true,
-          NaturalDateInput: true,
-        },
+        stubs: { ...formStubs, TagInput: true },
       },
     })
     await nextTick()
@@ -129,6 +161,36 @@ describe('TaskEditForm reminder PATCH', () => {
     expect(body.summary).toBe('Renamed')
     expect(exposed.getDraft().reminderDirty).toBe(false)
     expect(body).not.toHaveProperty('reminder_minutes')
+    wrapper.unmount()
+  })
+
+  it('标签数量不变只改内容时 isDirty', async () => {
+    setActivePinia(createPinia())
+    const wrapper = mount(TaskEditForm, {
+      props: {
+        task: sampleTask({ reminder_minutes: null, priority: null, tags: ['study'] }),
+        occurrence: null,
+        writable: true,
+        submitting: false,
+      },
+      global: {
+        plugins: [createPinia(), [VueQueryPlugin, { queryClient: createQueryClient() }]],
+        stubs: {
+          ...formStubs,
+          TagInput: {
+            props: ['modelValue'],
+            emits: ['update:modelValue'],
+            template:
+              '<button type="button" class="swap-tag" @click="$emit(\'update:modelValue\', [\'work\'])" />',
+          },
+        },
+      },
+    })
+    await nextTick()
+    const exposed = wrapper.vm as unknown as { isDirty: () => boolean }
+    expect(exposed.isDirty()).toBe(false)
+    await wrapper.get('.swap-tag').trigger('click')
+    expect(exposed.isDirty()).toBe(true)
     wrapper.unmount()
   })
 })

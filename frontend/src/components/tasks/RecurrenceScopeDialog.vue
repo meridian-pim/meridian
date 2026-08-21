@@ -45,7 +45,13 @@ function confirm(): void {
     <AlertDialogContent class="z-overlay">
       <AlertDialogHeader>
         <AlertDialogTitle>{{ t('app.tasks.scope.title') }}</AlertDialogTitle>
-        <AlertDialogDescription>{{ t('app.tasks.scope.description') }}</AlertDialogDescription>
+        <AlertDialogDescription>{{
+          t(
+            recurrenceScopeState.hasRecurrenceId
+              ? 'app.tasks.scope.description'
+              : 'app.tasks.scope.noRecurrenceId',
+          )
+        }}</AlertDialogDescription>
       </AlertDialogHeader>
       <RadioGroup v-model="selected" class="gap-3">
         <label class="flex items-center gap-2 text-sm">

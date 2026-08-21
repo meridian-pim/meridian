@@ -1,0 +1,108 @@
+import { nextTick } from 'vue'
+import { VueQueryPlugin } from '@tanstack/vue-query'
+import { mount } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
+import { describe, expect, it } from 'vitest'
+
+import type { TaskOut } from '@/api/tasks'
+import TaskEditForm from '@/components/tasks/TaskEditForm.vue'
+import type { TaskPatchDraft } from '@/components/tasks/patch'
+import { createQueryClient } from '@/lib/query'
+
+function sampleTask(overrides: Partial<TaskOut> = {}): TaskOut {
+  return {
+    id: 4,
+    href: '/tasks/4',
+    etag: '"e"',
+    uid: 'uid-4',
+    collection_id: 1,
+    component_type: 'VTODO',
+    summary: 'Old title',
+    description: null,
+    location: null,
+    status: 'NEEDS-ACTION',
+    classification: null,
+    categories: [],
+    rrule: null,
+    time_type: 'date',
+    tzid: null,
+    dtstart: null,
+    dtend: null,
+    tags: [],
+    is_recurring: false,
+    undated: false,
+    due: '2026-08-19',
+    percent_complete: 0,
+    completed: null,
+    priority: null,
+    reminder_minutes: null,
+    alarm_complexity: 'none',
+    raw_data: 'BEGIN:VTODO',
+    ...overrides,
+  }
+}
+
+const stubs = {
+  CollectionPicker: true,
+  RecurrenceEditor: true,
+  TagInput: true,
+  NaturalDateInput: true,
+  ReminderSelector: true,
+}
+
+function mountForm(props: Record<string, unknown> = {}) {
+  setActivePinia(createPinia())
+  return mount(TaskEditForm, {
+    props: {
+      task: sampleTask(),
+      occurrence: null,
+      writable: true,
+      submitting: false,
+      ...props,
+    },
+    global: {
+      plugins: [createPinia(), [VueQueryPlugin, { queryClient: createQueryClient() }]],
+      stubs,
+    },
+  })
+}
+
+describe('TaskEditForm more + recurrenceId', () => {
+  it('无高级字段时「更多选项」默认收起', async () => {
+    const wrapper = mountForm({ defaultCalendarId: 1 })
+    await nextTick()
+    expect(wrapper.get('[data-testid="task-more"]').attributes('data-state')).toBe('closed')
+    expect(wrapper.get('[data-testid="task-more"]').text()).toContain('更多选项')
+    wrapper.unmount()
+  })
+
+  it('已有标签时「更多选项」默认展开', async () => {
+    const wrapper = mountForm({ task: sampleTask({ tags: ['work'] }) })
+    await nextTick()
+    expect(wrapper.get('[data-testid="task-more"]').attributes('data-state')).toBe('open')
+    wrapper.unmount()
+  })
+
+  it('occurrence 为空时 draft.recurrenceId 回退到 prop', async () => {
+    const wrapper = mountForm({ recurrenceId: '20260821T140000' })
+    await nextTick()
+    const exposed = wrapper.vm as unknown as { getDraft: () => Omit<TaskPatchDraft, 'scope'> }
+    expect(exposed.getDraft().recurrenceId).toBe('20260821T140000')
+    wrapper.unmount()
+  })
+
+  it('datetime 任务保留原始 time_type 和 due ISO', async () => {
+    const wrapper = mountForm({
+      task: sampleTask({
+        time_type: 'zoned',
+        due: '2026-08-21T14:00:00+08:00',
+      }),
+    })
+    await nextTick()
+    const exposed = wrapper.vm as unknown as { getDraft: () => Omit<TaskPatchDraft, 'scope'> }
+    const draft = exposed.getDraft()
+    expect(draft.timeType).toBe('zoned')
+    expect(draft.originalDueRaw).toBe('2026-08-21T14:00:00+08:00')
+    wrapper.unmount()
+  })
+})

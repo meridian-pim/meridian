@@ -1,4 +1,6 @@
+import type { TimeType } from '@/api/events'
 import type { AlarmComplexity, RecurrenceScope, TaskPatchIn } from '@/api/tasks'
+import { dueValueForPatch } from '@/components/tasks/dates'
 import { reminderPatchField } from '@/lib/reminder'
 
 export interface TaskPatchDraft {
@@ -8,6 +10,8 @@ export interface TaskPatchDraft {
   originalDescription: string | null
   due: string | null
   originalDue: string | null
+  originalDueRaw: string | null
+  timeType: TimeType | null
   priority: number | null
   originalPriority: number | null
   tags: string[]
@@ -23,7 +27,7 @@ export interface TaskPatchDraft {
   recurrenceId: string | null
 }
 
-function sameTags(a: string[], b: string[]): boolean {
+export function sameTags(a: string[], b: string[]): boolean {
   if (a.length !== b.length) return false
   const left = [...a].map((item) => item.toLowerCase()).sort()
   const right = [...b].map((item) => item.toLowerCase()).sort()
@@ -52,8 +56,9 @@ export function buildTaskPatch(draft: TaskPatchDraft): TaskPatchIn {
     body.description = draft.description.trim() ? draft.description : null
   }
   if (dueChanged(draft)) {
-    body.due = draft.due
-    if (draft.due) body.time_type = 'date'
+    const next = dueValueForPatch(draft.due, draft.originalDueRaw, draft.timeType)
+    body.due = next.due
+    if (next.time_type) body.time_type = next.time_type
   }
   if (draft.priority !== draft.originalPriority) body.priority = draft.priority
   if (!sameTags(draft.tags, draft.originalTags)) body.categories = draft.tags

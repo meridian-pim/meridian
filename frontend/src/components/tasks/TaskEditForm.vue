@@ -22,8 +22,8 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { calendarDateKey } from '@/components/tasks/dates'
+import { sameTags, type TaskPatchDraft } from '@/components/tasks/patch'
 import { priorityBand, priorityToIcal, type PriorityBand } from '@/components/tasks/priority'
-import type { TaskPatchDraft } from '@/components/tasks/patch'
 import { focusFirstInvalid } from '@/lib/focusInvalid'
 import { normalizeTagName } from '@/lib/tags'
 import type { AcceptableValue } from 'reka-ui'
@@ -36,6 +36,7 @@ const props = withDefaults(
     writable?: boolean
     submitting?: boolean
     defaultCalendarId?: number | null
+    recurrenceId?: string | null
     yourChanges?: { summary: string; due: string | null; description: string } | null
   }>(),
   {
@@ -45,6 +46,7 @@ const props = withDefaults(
     writable: true,
     submitting: false,
     defaultCalendarId: null,
+    recurrenceId: null,
     yourChanges: null,
   },
 )
@@ -68,10 +70,13 @@ const priority = ref<PriorityBand>('none')
 const titleError = ref('')
 const calendarError = ref('')
 
+const moreOpen = ref(false)
 const original = ref({
   summary: '' as string | null,
   description: '' as string | null,
   due: null as string | null,
+  dueRaw: null as string | null,
+  timeType: null as TaskOut['time_type'] | null,
   tags: [] as string[],
   calendarId: 0,
   rrule: null as string | null,
@@ -105,6 +110,8 @@ function resetCreate(): void {
     summary: '',
     description: '',
     due: null,
+    dueRaw: null,
+    timeType: null,
     tags: [],
     calendarId: props.defaultCalendarId ?? 0,
     rrule: null,
@@ -112,7 +119,18 @@ function resetCreate(): void {
   }
   titleError.value = ''
   calendarError.value = ''
-  void nextTick(() => reminderRef.value?.markPristine())
+  moreOpen.value = false
+  void nextTick(() => reminderRef.value?.markPristine?.())
+}
+
+function hasAdvancedValues(task: TaskOut): boolean {
+  if (task.tags.length > 0) return true
+  if (task.description) return true
+  if (task.rrule) return true
+  if (task.reminder_minutes != null) return true
+  if (priorityBand(task.priority) !== 'none') return true
+  if (props.defaultCalendarId != null && task.collection_id !== props.defaultCalendarId) return true
+  return false
 }
 
 function resetFromTask(task: TaskOut): void {
@@ -128,6 +146,8 @@ function resetFromTask(task: TaskOut): void {
     summary: task.summary,
     description: task.description,
     due: due.value,
+    dueRaw: task.due,
+    timeType: task.time_type,
     tags: [...task.tags],
     calendarId: task.collection_id,
     rrule: task.rrule,
@@ -135,7 +155,8 @@ function resetFromTask(task: TaskOut): void {
   }
   titleError.value = ''
   calendarError.value = ''
-  void nextTick(() => reminderRef.value?.markPristine())
+  moreOpen.value = hasAdvancedValues(task)
+  void nextTick(() => reminderRef.value?.markPristine?.())
 }
 
 watch(
@@ -167,6 +188,8 @@ function getDraft(): Omit<TaskPatchDraft, 'scope'> {
     originalDescription: original.value.description,
     due: due.value,
     originalDue: original.value.due,
+    originalDueRaw: original.value.dueRaw,
+    timeType: original.value.timeType,
     priority:
       priority.value === priorityBand(original.value.priority)
         ? original.value.priority
@@ -181,7 +204,7 @@ function getDraft(): Omit<TaskPatchDraft, 'scope'> {
     reminderDirty: reminderDirty(),
     reminderMinutes: reminderMinutes.value,
     alarmComplexity: alarmComplexity.value,
-    recurrenceId: props.occurrence?.recurrence_id ?? null,
+    recurrenceId: props.occurrence?.recurrence_id ?? props.recurrenceId ?? null,
   }
 }
 
@@ -205,7 +228,7 @@ function isDirty(): boolean {
   if (draft.priority !== draft.originalPriority) return true
   if (draft.calendarId !== draft.originalCalendarId) return true
   if ((draft.rrule ?? null) !== (draft.originalRrule ?? null)) return true
-  if (draft.tags.length !== draft.originalTags.length) return true
+  if (!sameTags(draft.tags, draft.originalTags)) return true
   return false
 }
 
@@ -220,6 +243,7 @@ function onSave(): void {
   }
   if (calendarId.value == null) {
     calendarError.value = t('form.collection.placeholder')
+    moreOpen.value = true
     void nextTick(() => focusFirstInvalid())
     return
   }
@@ -279,47 +303,57 @@ function onKeydown(event: KeyboardEvent): void {
         </p>
       </div>
       <NaturalDateInput v-model="due" />
-      <CollectionPicker
-        v-model="calendarId"
-        kind="calendar"
-        mode="write"
-        :invalid="Boolean(calendarError)"
-      />
-      <p v-if="calendarError" class="text-danger text-xs" role="alert">{{ calendarError }}</p>
-      <div class="flex flex-col gap-1">
-        <Label for="task-priority">{{ t('app.tasks.form.priority') }}</Label>
-        <Select :model-value="priority" :disabled="!canEdit" @update:model-value="onPriority">
-          <SelectTrigger id="task-priority" class="w-full">
-            <SelectValue>{{ t(`app.tasks.priority.${priority}`) }}</SelectValue>
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="none">{{ t('app.tasks.priority.none') }}</SelectItem>
-            <SelectItem value="high">{{ t('app.tasks.priority.high') }}</SelectItem>
-            <SelectItem value="medium">{{ t('app.tasks.priority.medium') }}</SelectItem>
-            <SelectItem value="low">{{ t('app.tasks.priority.low') }}</SelectItem>
-          </SelectContent>
-        </Select>
-      </div>
-      <TagInput v-model="tags" />
-      <div class="flex flex-col gap-1">
-        <Label for="task-notes">{{ t('app.tasks.form.description') }}</Label>
-        <SmartTextInput
-          id="task-notes"
-          v-model="description"
-          multiline
-          :selected-tags="tags"
-          :placeholder="t('app.tasks.form.descriptionPlaceholder')"
-          :disabled="!canEdit"
-          @tag="addSmartTag"
-          @remove-tag="removeSmartTag"
-        />
-      </div>
-      <RecurrenceEditor v-model="rrule" />
-      <ReminderSelector
-        ref="reminderRef"
-        v-model="reminderMinutes"
-        :alarm-complexity="alarmComplexity"
-      />
+      <Collapsible v-model:open="moreOpen">
+        <CollapsibleTrigger as-child>
+          <Button type="button" variant="ghost" size="sm" class="px-0" data-testid="task-more">
+            <ChevronDown class="size-4 transition-transform" :class="moreOpen && 'rotate-180'" />
+            {{ t('app.tasks.form.more') }}
+          </Button>
+        </CollapsibleTrigger>
+        <CollapsibleContent class="flex flex-col gap-4">
+          <CollectionPicker
+            v-model="calendarId"
+            kind="calendar"
+            mode="write"
+            :invalid="Boolean(calendarError)"
+          />
+          <p v-if="calendarError" class="text-danger text-xs" role="alert">{{ calendarError }}</p>
+          <div class="flex flex-col gap-1">
+            <Label for="task-priority">{{ t('app.tasks.form.priority') }}</Label>
+            <Select :model-value="priority" :disabled="!canEdit" @update:model-value="onPriority">
+              <SelectTrigger id="task-priority" class="w-full">
+                <SelectValue>{{ t(`app.tasks.priority.${priority}`) }}</SelectValue>
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="none">{{ t('app.tasks.priority.none') }}</SelectItem>
+                <SelectItem value="high">{{ t('app.tasks.priority.high') }}</SelectItem>
+                <SelectItem value="medium">{{ t('app.tasks.priority.medium') }}</SelectItem>
+                <SelectItem value="low">{{ t('app.tasks.priority.low') }}</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+          <TagInput v-model="tags" />
+          <div class="flex flex-col gap-1">
+            <Label for="task-notes">{{ t('app.tasks.form.description') }}</Label>
+            <SmartTextInput
+              id="task-notes"
+              v-model="description"
+              multiline
+              :selected-tags="tags"
+              :placeholder="t('app.tasks.form.descriptionPlaceholder')"
+              :disabled="!canEdit"
+              @tag="addSmartTag"
+              @remove-tag="removeSmartTag"
+            />
+          </div>
+          <RecurrenceEditor v-model="rrule" />
+          <ReminderSelector
+            ref="reminderRef"
+            v-model="reminderMinutes"
+            :alarm-complexity="alarmComplexity"
+          />
+        </CollapsibleContent>
+      </Collapsible>
     </div>
     <Collapsible v-if="yourChanges" :default-open="true">
       <CollapsibleTrigger as-child>

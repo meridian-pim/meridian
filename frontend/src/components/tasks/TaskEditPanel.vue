@@ -14,16 +14,20 @@ import {
   createTask,
   type TaskCreateIn,
   type TaskOccurrenceOut,
+  type TaskOut,
 } from '@/api/tasks'
 import ErrorState from '@/components/common/ErrorState.vue'
 import ListSkeleton from '@/components/common/ListSkeleton.vue'
 import ResponsiveDetailPanel from '@/components/common/ResponsiveDetailPanel.vue'
 import HistoryDrawer from '@/components/history/HistoryDrawer.vue'
+import { Button } from '@/components/ui/button'
+import { Checkbox } from '@/components/ui/checkbox'
 import { DrawerHeader } from '@/components/ui/drawer'
 import { confirm } from '@/composables/useConfirm'
 import { useToast } from '@/composables/useToast'
 import TaskEditForm from '@/components/tasks/TaskEditForm.vue'
 import TaskDetailSummary from '@/components/tasks/TaskDetailSummary.vue'
+import { isTaskCompleted } from '@/components/tasks/grouping'
 import {
   buildTaskPatch,
   patchHasWritableFields,
@@ -33,16 +37,22 @@ import { askRecurrenceScope } from '@/components/tasks/useRecurrenceScope'
 
 const open = defineModel<boolean>('open', { default: false })
 
-const props = defineProps<{
-  taskId: number | null
-  occurrence: TaskOccurrenceOut | null
-  writable: boolean
-  split: boolean
-}>()
+const props = withDefaults(
+  defineProps<{
+    taskId: number | null
+    occurrence: TaskOccurrenceOut | null
+    writable: boolean
+    split: boolean
+    recurrenceId?: string | null
+  }>(),
+  { recurrenceId: null },
+)
 
 const emit = defineEmits<{
   close: []
   created: [payload: { id: number; due: string | null }]
+  filterTag: [tag: string]
+  toggleComplete: [item: TaskOccurrenceOut, completed: boolean]
 }>()
 
 const { t } = useI18n()
@@ -99,6 +109,53 @@ const errorMessage = computed(() => {
 
 const task = computed(() => taskQuery.data.value)
 const taskPending = computed(() => taskQuery.isPending.value)
+const instanceRid = computed(
+  () => props.occurrence?.recurrence_id ?? props.recurrenceId ?? null,
+)
+
+function occurrenceFromTask(current: TaskOut): TaskOccurrenceOut {
+  return {
+    id: current.id,
+    uid: current.uid,
+    collection_id: current.collection_id,
+    recurrence_id: instanceRid.value,
+    etag: current.etag,
+    status: current.status,
+    percent_complete: current.percent_complete,
+    is_recurring: current.is_recurring,
+    due: current.due,
+    summary: current.summary,
+    tags: current.tags,
+    time_type: current.time_type,
+    is_all_day: current.time_type === 'date',
+    tzid: current.tzid,
+    undated: current.undated,
+    instance_start: current.dtstart,
+    instance_end: current.dtend,
+    has_alarms: current.alarm_complexity !== 'none' || current.reminder_minutes != null,
+    location: current.location,
+    priority: current.priority,
+    collection_name: null,
+    collection_color: null,
+  }
+}
+
+const headerOccurrence = computed((): TaskOccurrenceOut | null => {
+  if (props.occurrence) return props.occurrence
+  const current = task.value
+  return current ? occurrenceFromTask(current) : null
+})
+
+const headerCompleted = computed(() =>
+  headerOccurrence.value ? isTaskCompleted(headerOccurrence.value) : false,
+)
+
+function onHeaderComplete(value: boolean | 'indeterminate'): void {
+  if (value === 'indeterminate') return
+  const item = headerOccurrence.value
+  if (!item) return
+  emit('toggleComplete', item, value)
+}
 
 function close(): void {
   open.value = false
@@ -119,6 +176,12 @@ async function maybeClose(): Promise<void> {
   }
   close()
 }
+
+function isDirty(): boolean {
+  return formRef.value?.isDirty() ?? false
+}
+
+defineExpose({ maybeClose, isDirty })
 
 async function resolveScope(isRecurring: boolean, recurrenceId: string | null) {
   if (!isRecurring) return 'all' as const
@@ -175,12 +238,13 @@ const deleteMutation = useMutation({
   mutationFn: async () => {
     const task = taskQuery.data.value
     if (!task || props.taskId == null) throw new Error('missing task')
-    const scope = await resolveScope(task.is_recurring, props.occurrence?.recurrence_id ?? null)
+    const recurrenceId = instanceRid.value
+    const scope = await resolveScope(task.is_recurring, recurrenceId)
     if (scope == null) return { cancelled: true as const }
     const id = props.taskId
     await deleteTask(id, {
       scope,
-      recurrenceId: props.occurrence?.recurrence_id,
+      recurrenceId,
       etag: task.etag,
     })
     return { id, scope }
@@ -288,6 +352,12 @@ const createMutation = useMutation({
   >
     <div class="flex h-full min-h-0 flex-col" :data-testid="isCreate ? 'item-editor' : undefined">
       <DrawerHeader class="flex-row items-center">
+        <Checkbox
+          v-if="!isCreate && taskWritable && headerOccurrence"
+          :model-value="headerCompleted"
+          :aria-label="headerCompleted ? t('app.tasks.incomplete') : t('app.tasks.complete')"
+          @update:model-value="onHeaderComplete"
+        />
         <h2 class="text-foreground font-semibold">{{ title }}</h2>
         <button
           type="button"
@@ -311,23 +381,32 @@ const createMutation = useMutation({
         <ListSkeleton v-else-if="taskPending" :rows="6" />
         <ErrorState v-else-if="errorMessage" :message="errorMessage" @retry="taskQuery.refetch()" />
         <template v-else-if="task">
-          <TaskDetailSummary
-            :task="task"
-            :occurrence="occurrence"
-            :collection-name="taskCollection?.name"
-          />
           <TaskEditForm
+            v-if="taskWritable"
             :key="`${task.id}-${formEpoch}`"
             ref="formRef"
             :task="task"
             :occurrence="occurrence"
-            :writable="taskWritable"
+            :recurrence-id="recurrenceId"
+            :writable="true"
             :submitting="saving"
             :your-changes="yourChanges"
+            :default-calendar-id="defaultCalendarId"
             @save="onSave"
             @delete="deleteMutation.mutate"
             @history="historyOpen = true"
           />
+          <template v-else>
+            <TaskDetailSummary
+              :task="task"
+              :occurrence="occurrence"
+              :collection-name="taskCollection?.name"
+              @filter-tag="emit('filterTag', $event)"
+            />
+            <Button type="button" variant="ghost" @click="historyOpen = true">
+              {{ t('app.tasks.form.history') }}
+            </Button>
+          </template>
         </template>
       </div>
     </div>

@@ -46,6 +46,7 @@ import {
   taskListFilters,
   type TaskUrlState,
 } from '@/components/tasks/urlState'
+import { confirm } from '@/composables/useConfirm'
 import { useHotkeys } from '@/composables/useHotkeys'
 import { useOptimisticMutation } from '@/composables/useOptimisticMutation'
 import { useToast } from '@/composables/useToast'
@@ -56,7 +57,8 @@ const route = useRoute()
 const router = useRouter()
 const toasts = useToast()
 const queryClient = useQueryClient()
-const quickAddRef = ref<{ focus: () => void } | null>(null)
+const quickAddRef = ref<{ focus: () => void; reset: () => void } | null>(null)
+const panelRef = ref<{ maybeClose: () => Promise<void>; isDirty: () => boolean } | null>(null)
 const selectedOccurrence = ref<TaskOccurrenceOut | null>(null)
 const createOpen = ref(false)
 const layoutRef = ref<HTMLElement | null>(null)
@@ -257,7 +259,22 @@ async function onToggle(item: TaskOccurrenceOut, completed: boolean): Promise<vo
   })
 }
 
-function onOpen(item: TaskOccurrenceOut): void {
+async function onOpen(item: TaskOccurrenceOut): Promise<void> {
+  const currentId = urlState.value.taskId
+  const currentRid = urlState.value.recurrenceId
+  const switching =
+    currentId != null &&
+    (currentId !== item.id || (currentRid ?? null) !== (item.recurrence_id ?? null))
+  if ((switching || createOpen.value) && panelRef.value?.isDirty()) {
+    const ok = await confirm({
+      title: t('app.tasks.discard.title'),
+      description: t('app.tasks.discard.description'),
+      confirmLabel: t('app.tasks.discard.confirm'),
+      destructive: true,
+    })
+    if (!ok) return
+  }
+  createOpen.value = false
   selectedOccurrence.value = item
   replaceState({ taskId: item.id, recurrenceId: item.recurrence_id })
 }
@@ -277,6 +294,7 @@ const createMutation = useMutation({
   mutationFn: (body: TaskCreateIn) => createTask(body),
   onSuccess: async (created, body) => {
     toasts.success(t('app.tasks.toast.created'))
+    quickAddRef.value?.reset()
     await queryClient.invalidateQueries({ queryKey: queryKeys.tasks.all })
     const current = urlState.value.view
     const due = body.due ?? null
@@ -309,12 +327,20 @@ function onQuickAdd(payload: {
   createMutation.mutate(body)
 }
 
+function onFilterTag(tag: string): void {
+  const current = urlState.value.tags
+  if (current.some((item) => item.toLowerCase() === tag.toLowerCase())) return
+  replaceState({ tags: [...current, tag] })
+}
+
+const preferredCalendarId = computed(() => urlState.value.calendarIds[0] ?? null)
+
 useHotkeys({
   create: () => openCreate(),
   today: () => replaceState({ view: 'today' }),
   escape: () => {
     if (!panelOpen.value) return false
-    panelOpen.value = false
+    void panelRef.value?.maybeClose()
     return true
   },
 })
@@ -351,7 +377,7 @@ watch(
     const match = currentItems.find(
       (item) => item.id === id && (item.recurrence_id ?? null) === recurrenceId,
     )
-    if (match) selectedOccurrence.value = match
+    selectedOccurrence.value = match ?? null
   },
 )
 </script>
@@ -378,6 +404,7 @@ watch(
           ref="quickAddRef"
           :calendars="calendars"
           :submitting="creating"
+          :preferred-calendar-id="preferredCalendarId"
           @submit="onQuickAdd"
         />
         <TaskList
@@ -400,12 +427,16 @@ watch(
         />
       </div>
       <TaskEditPanel
+        ref="panelRef"
         v-model:open="panelOpen"
         :task-id="createOpen ? null : urlState.taskId"
         :occurrence="createOpen ? null : selectedOccurrence"
+        :recurrence-id="createOpen ? null : urlState.recurrenceId"
         :writable="selectedWritable"
         :split="useSplitDetail"
         @created="onCreated"
+        @toggle-complete="onToggle"
+        @filter-tag="onFilterTag"
       />
     </div>
     <RecurrenceScopeDialog />

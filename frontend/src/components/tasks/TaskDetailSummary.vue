@@ -13,8 +13,19 @@ const props = defineProps<{
   collectionName?: string | null
 }>()
 
+const emit = defineEmits<{
+  filterTag: [tag: string]
+}>()
+
 const { t, locale } = useI18n()
 const auth = useAuthStore()
+
+const STATUS_I18N = {
+  'NEEDS-ACTION': 'needsAction',
+  'IN-PROCESS': 'inProcess',
+  COMPLETED: 'completed',
+  CANCELLED: 'cancelled',
+} as const
 
 const due = computed(() => props.occurrence?.due ?? props.task.due)
 const dueText = computed(() => {
@@ -30,6 +41,13 @@ const dueText = computed(() => {
     hour: '2-digit',
     minute: '2-digit',
   }).format(date)
+})
+
+const statusText = computed(() => {
+  const raw = props.task.status
+  if (!raw) return ''
+  const key = STATUS_I18N[raw.toUpperCase() as keyof typeof STATUS_I18N]
+  return key ? t(`app.tasks.status.${key}`) : raw
 })
 </script>
 
@@ -47,17 +65,18 @@ const dueText = computed(() => {
       </template>
       <template v-if="task.status">
         <dt class="text-content-muted">{{ t('app.calendar.editor.status') }}</dt>
-        <dd class="text-content">{{ task.status }}</dd>
+        <dd class="text-content">{{ statusText }}</dd>
       </template>
     </dl>
     <div v-if="task.tags.length" class="flex flex-wrap gap-1">
-      <RouterLink
+      <button
         v-for="tag in task.tags"
         :key="tag"
-        :to="{ name: 'app-tasks', query: { view: 'all', tag } }"
+        type="button"
+        @click="emit('filterTag', tag)"
       >
         <Badge variant="secondary">#{{ tag }}</Badge>
-      </RouterLink>
+      </button>
     </div>
     <p v-if="task.description" class="text-content text-sm">
       <LinkedText :text="task.description" resource-kind="task" multiline />
