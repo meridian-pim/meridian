@@ -68,4 +68,108 @@ describe('useHotkeys', () => {
     expect(escape).toHaveBeenCalledTimes(1)
     wrapper.unmount()
   })
+
+  it('Escape 返回 false 时不 preventDefault', async () => {
+    const escape = vi.fn(() => false)
+    const Comp = defineComponent({
+      setup() {
+        useHotkeys({ escape })
+        return () => h('div')
+      },
+    })
+    const wrapper = mount(Comp, { attachTo: document.body })
+    await nextTick()
+    const event = dispatch('Escape')
+    expect(escape).toHaveBeenCalledTimes(1)
+    expect(event.defaultPrevented).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('没人处理 Escape 时不 preventDefault', async () => {
+    const Comp = defineComponent({
+      setup() {
+        useHotkeys({ create: () => undefined })
+        return () => h('div')
+      },
+    })
+    const wrapper = mount(Comp, { attachTo: document.body })
+    await nextTick()
+    const event = dispatch('Escape')
+    expect(event.defaultPrevented).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('Escape 先跑外壳，外壳没处理再跑页面', async () => {
+    const order: string[] = []
+    const Comp = defineComponent({
+      setup() {
+        useHotkeys(
+          {
+            escape: () => {
+              order.push('shell')
+              return false
+            },
+          },
+          { asDefault: true },
+        )
+        useHotkeys({
+          escape: () => {
+            order.push('page')
+            return true
+          },
+        })
+        return () => h('div')
+      },
+    })
+    const wrapper = mount(Comp, { attachTo: document.body })
+    await nextTick()
+    const event = dispatch('Escape')
+    expect(order).toEqual(['shell', 'page'])
+    expect(event.defaultPrevented).toBe(true)
+    wrapper.unmount()
+  })
+
+  it('外壳处理了 Escape 则页面不再跑', async () => {
+    const page = vi.fn(() => true)
+    const Comp = defineComponent({
+      setup() {
+        useHotkeys(
+          {
+            escape: () => {
+              return true
+            },
+          },
+          { asDefault: true },
+        )
+        useHotkeys({ escape: page })
+        return () => h('div')
+      },
+    })
+    const wrapper = mount(Comp, { attachTo: document.body })
+    await nextTick()
+    const event = dispatch('Escape')
+    expect(page).not.toHaveBeenCalled()
+    expect(event.defaultPrevented).toBe(true)
+    wrapper.unmount()
+  })
+
+  it('有 Dialog 时把 Esc 留给弹层，不 preventDefault', async () => {
+    const page = vi.fn(() => true)
+    const dialog = document.createElement('div')
+    dialog.setAttribute('data-slot', 'dialog-content')
+    document.body.append(dialog)
+    const Comp = defineComponent({
+      setup() {
+        useHotkeys({ escape: page })
+        return () => h('div')
+      },
+    })
+    const wrapper = mount(Comp, { attachTo: document.body })
+    await nextTick()
+    const event = dispatch('Escape')
+    expect(page).not.toHaveBeenCalled()
+    expect(event.defaultPrevented).toBe(false)
+    dialog.remove()
+    wrapper.unmount()
+  })
 })

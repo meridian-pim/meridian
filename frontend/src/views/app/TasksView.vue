@@ -50,12 +50,10 @@ import { useHotkeys } from '@/composables/useHotkeys'
 import { useOptimisticMutation } from '@/composables/useOptimisticMutation'
 import { useToast } from '@/composables/useToast'
 import { isPlaceholderRefreshing } from '@/lib/query'
-import { useUiStore } from '@/stores/ui'
 
 const { t } = useI18n()
 const route = useRoute()
 const router = useRouter()
-const ui = useUiStore()
 const toasts = useToast()
 const queryClient = useQueryClient()
 const quickAddRef = ref<{ focus: () => void } | null>(null)
@@ -315,11 +313,9 @@ useHotkeys({
   create: () => openCreate(),
   today: () => replaceState({ view: 'today' }),
   escape: () => {
-    if (panelOpen.value) {
-      panelOpen.value = false
-      return
-    }
-    ui.closeCommandPalette()
+    if (!panelOpen.value) return false
+    panelOpen.value = false
+    return true
   },
 })
 
@@ -376,7 +372,7 @@ watch(
         @update:overdue="replaceState({ overdue: $event })"
       />
     </ContentToolbar>
-    <div class="flex min-h-0 min-w-0 flex-1">
+    <div class="relative flex min-h-0 min-w-0 flex-1">
       <div class="flex min-h-0 min-w-0 flex-1 flex-col overflow-auto">
         <TaskQuickAdd
           ref="quickAddRef"

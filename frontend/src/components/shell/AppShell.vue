@@ -96,9 +96,13 @@ useHotkeys(
     escape: () => {
       if (ui.commandPaletteOpen) {
         ui.closeCommandPalette()
-        return
+        return true
       }
-      if (ui.createMenuOpen) ui.createMenuOpen = false
+      if (ui.createMenuOpen) {
+        ui.createMenuOpen = false
+        return true
+      }
+      return false
     },
     create: () => {
       if (props.variant !== 'app') return

@@ -20,7 +20,8 @@ export type HotkeyId =
   | 'prev'
   | 'next'
 
-export type HotkeyHandler = (event: KeyboardEvent) => void
+/** 返回 `false` 表示没处理，Escape 不要 preventDefault。其它键忽略返回值。 */
+export type HotkeyHandler = (event: KeyboardEvent) => boolean | void
 
 const TYPING_SELECTOR =
   'input, textarea, select, [contenteditable]:not([contenteditable="false"])'
@@ -64,6 +65,22 @@ function handlerFor(id: HotkeyId): HotkeyHandler | undefined {
   return overrides.get(id) ?? defaults.get(id)
 }
 
+const OVERLAY_SELECTOR = [
+  '[data-slot="dialog-content"]',
+  '[data-slot="alert-dialog-content"]',
+  '[data-slot="drawer-content"]',
+  '[data-slot="sheet-content"]',
+  '[data-slot="popover-content"]',
+  '[data-slot="dropdown-menu-content"]',
+  '[data-slot="select-content"]',
+  '[role="listbox"]',
+].join(',')
+
+/** Dialog / Drawer / 补全列表等已打开时，Esc 交给它们，不要拦。 */
+export function isOverlayLayerOpen(): boolean {
+  return document.querySelector(OVERLAY_SELECTOR) != null
+}
+
 function matchHotkey(event: KeyboardEvent): HotkeyId | null {
   const key = event.key
   const mod = event.metaKey || event.ctrlKey
@@ -92,6 +109,25 @@ function onKeyDown(event: KeyboardEvent): void {
   if (shouldIgnoreHotkey(event)) return
   const id = matchHotkey(event)
   if (!id) return
+
+  if (id === 'escape') {
+    // 栈：命令面板 / 新建菜单（外壳 default）→ Dialog/Drawer（Reka）→ 分屏详情（页面 override）。
+    const shell = defaults.get('escape')
+    if (shell) {
+      const handled = shell(event)
+      if (handled !== false) {
+        event.preventDefault()
+        return
+      }
+    }
+    if (isOverlayLayerOpen()) return
+    const page = overrides.get('escape')
+    if (!page) return
+    const handled = page(event)
+    if (handled !== false) event.preventDefault()
+    return
+  }
+
   const handler = handlerFor(id)
   if (!handler) return
   event.preventDefault()
@@ -117,6 +153,7 @@ function stopListening(): void {
 
 /**
  * 注册一组快捷键。页面级处理覆盖外壳的默认处理（同 id 只跑一处）。
+ * Escape 例外：先跑外壳，再跑页面，谁处理谁 preventDefault。
  * `asDefault: true` 给 AppShell 用。
  */
 export function useHotkeys(

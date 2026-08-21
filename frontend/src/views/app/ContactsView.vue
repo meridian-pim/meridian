@@ -29,6 +29,7 @@ import HistoryDrawer from '@/components/history/HistoryDrawer.vue'
 import ContentToolbar from '@/components/shell/ContentToolbar.vue'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { DrawerHeader } from '@/components/ui/drawer'
 import { Input } from '@/components/ui/input'
 import {
   Select,
@@ -280,7 +281,14 @@ function onRestored(): void {
 }
 
 useHotkeys({
-  create: () => openCreate(),
+  create: () => {
+    void openCreate()
+  },
+  escape: () => {
+    if (!(editorOpen.value || selectedId.value != null)) return false
+    onDetailOpenChange(false)
+    return true
+  },
 })
 </script>
 
@@ -330,7 +338,7 @@ useHotkeys({
       </button>
     </div>
 
-    <div class="flex min-h-0 flex-1">
+    <div class="relative flex min-h-0 flex-1">
       <section
         class="flex min-h-0 w-full min-w-0 flex-1 flex-col"
         :aria-label="t('app.contacts.listLabel')"
@@ -402,23 +410,42 @@ useHotkeys({
           @saved="onSaved"
         />
         <template v-else>
-          <ListSkeleton v-if="detailPending" :rows="8" />
-          <ErrorState
-            v-else-if="detailError"
-            :message="detailErr instanceof Error ? detailErr.message : t('common.error.generic')"
-            @retry="detailQuery.refetch()"
-          />
-          <RefreshingFrame v-else-if="detail" class="min-h-0 flex-1" :refreshing="detailRefreshing">
-            <ContactDetail
-              :contact="detail"
-              :collection="selectedCollection"
-              show-back
-              @edit="openEdit"
-              @delete="onDelete"
-              @history="historyOpen = true"
-              @back="clearSelection"
-            />
-          </RefreshingFrame>
+          <div class="flex h-full min-h-0 flex-col">
+            <DrawerHeader class="flex-row items-center">
+              <h2 class="text-foreground font-semibold">{{ t('app.contacts.detailsTitle') }}</h2>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                class="ml-auto"
+                @click="clearSelection"
+              >
+                {{ t('common.action.close') }}
+              </Button>
+            </DrawerHeader>
+            <div class="flex min-h-0 flex-1 flex-col overflow-hidden">
+              <ListSkeleton v-if="detailPending" :rows="8" />
+              <ErrorState
+                v-else-if="detailError"
+                :message="detailErr instanceof Error ? detailErr.message : t('common.error.generic')"
+                @retry="detailQuery.refetch()"
+              />
+              <RefreshingFrame
+                v-else-if="detail"
+                class="min-h-0 flex-1"
+                :refreshing="detailRefreshing"
+              >
+                <ContactDetail
+                  :contact="detail"
+                  :collection="selectedCollection"
+                  @edit="openEdit"
+                  @delete="onDelete"
+                  @history="historyOpen = true"
+                  @back="clearSelection"
+                />
+              </RefreshingFrame>
+            </div>
+          </div>
         </template>
       </ResponsiveDetailPanel>
     </div>

@@ -373,6 +373,11 @@ useHotkeys({
   next: () => onNext(),
   today: () => onToday(),
   create: () => openCreate(),
+  escape: () => {
+    if (!(editorOpen.value || detailOpen.value)) return false
+    onPanelOpenChange(false)
+    return true
+  },
 })
 
 function setAnchor(jsEvent: MouseEvent | null): void {
@@ -599,13 +604,18 @@ async function showCreatedEvent(id: number): Promise<void> {
   }
 }
 
+function closeDetails(): void {
+  detailOpen.value = false
+  replaceQuery(view.value, date.value, null)
+}
+
 function onPanelOpenChange(next: boolean): void {
   if (next) return
   if (editorOpen.value) {
     void editorRef.value?.requestClose()
     return
   }
-  detailOpen.value = false
+  closeDetails()
 }
 
 async function onEditorSave(payload: EditorSavePayload): Promise<void> {
@@ -813,7 +823,7 @@ const showEmpty = computed(
         @next="onNext"
       />
     </ContentToolbar>
-    <div class="flex min-h-0 flex-1">
+    <div class="relative flex min-h-0 flex-1">
       <div class="relative min-h-0 min-w-0 flex-1">
         <RefreshingFrame class="h-full min-h-0" :refreshing="eventsRefreshing">
           <CalendarEngine
@@ -880,25 +890,27 @@ const showEmpty = computed(
           @history="historyOpen = true"
         />
         <template v-else-if="detailOcc">
-          <DrawerHeader class="flex-row items-center">
-            <h2 class="text-foreground font-semibold">{{ t('app.calendar.details.title') }}</h2>
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              class="ml-auto"
-              @click="detailOpen = false"
-            >
-              {{ t('common.action.close') }}
-            </Button>
-          </DrawerHeader>
-          <div class="min-h-0 flex-1 overflow-y-auto px-4 pb-4">
-            <EventDetails
-              :occurrence="detailOcc"
-              :collection="collectionOf(detailOcc)"
-              :time-zone="timeZone"
-              @edit="editFromDetails"
-            />
+          <div class="flex h-full min-h-0 flex-col">
+            <DrawerHeader class="flex-row items-center">
+              <h2 class="text-foreground font-semibold">{{ t('app.calendar.details.title') }}</h2>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                class="ml-auto"
+                @click="closeDetails"
+              >
+                {{ t('common.action.close') }}
+              </Button>
+            </DrawerHeader>
+            <div class="min-h-0 flex-1 overflow-y-auto px-4 pb-4">
+              <EventDetails
+                :occurrence="detailOcc"
+                :collection="collectionOf(detailOcc)"
+                :time-zone="timeZone"
+                @edit="editFromDetails"
+              />
+            </div>
           </div>
         </template>
       </ResponsiveDetailPanel>
