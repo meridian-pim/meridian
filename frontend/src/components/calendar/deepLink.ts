@@ -1,6 +1,6 @@
 import type { EventOccurrenceOut } from '@/api/events'
 
-import { formatYmdInZone } from './date'
+import { formatYmdInZone, parseCalendarEventId } from './date'
 
 /**
  * 搜索命中给的是资源 id，日历画的是 occurrence。
@@ -53,5 +53,21 @@ export function resolveEventDeepLink(input: {
     status: 'hit',
     occurrence,
     revealCollection: !input.isCollectionVisible(occurrence.collection_id),
+  }
+}
+
+/**
+ * `?calendar=` 只把那一个日历重新勾上，不关其它（docs/11 §9.7）。
+ * 非法 / 缺省返回 null；是否 toast 由 `reveal` 决定。
+ */
+export function resolveCalendarOverlayDeepLink(input: {
+  raw: unknown
+  isCollectionVisible: (id: number) => boolean
+}): { collectionId: number; reveal: boolean } | null {
+  const collectionId = parseCalendarEventId(input.raw)
+  if (collectionId == null) return null
+  return {
+    collectionId,
+    reveal: !input.isCollectionVisible(collectionId),
   }
 }

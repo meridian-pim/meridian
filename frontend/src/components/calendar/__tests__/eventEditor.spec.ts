@@ -1,0 +1,338 @@
+import { defineComponent, h, nextTick } from 'vue'
+import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
+import { VueQueryPlugin } from '@tanstack/vue-query'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+
+import type { Collection } from '@/api/collections'
+import type { EventOccurrenceOut, EventOut } from '@/api/events'
+import { fetchEvent } from '@/api/events'
+import { queryKeys } from '@/api/queryKeys'
+import EventEditor from '@/components/calendar/EventEditor.vue'
+import type { EventEditorDraft } from '@/components/calendar/eventForm'
+import { createQueryClient } from '@/lib/query'
+
+const { toastConflict } = vi.hoisted(() => ({
+  toastConflict: vi.fn(),
+}))
+
+vi.mock('@/api/events', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/api/events')>()
+  return {
+    ...actual,
+    fetchEvent: vi.fn(),
+  }
+})
+
+vi.mock('@/composables/useToast', () => ({
+  useToast: () => ({
+    success: vi.fn(),
+    error: vi.fn(),
+    warning: vi.fn(),
+    info: vi.fn(),
+    conflict: toastConflict,
+    undo: vi.fn(),
+  }),
+}))
+
+const fetchEventMock = vi.mocked(fetchEvent)
+
+const FieldsStub = defineComponent({
+  name: 'EventEditorFields',
+  props: {
+    form: { type: Object, required: true },
+    fieldErrors: { type: Object, default: () => ({}) },
+    alarmComplexity: { type: String, default: 'none' },
+    conflictDraft: { type: Object, default: null },
+    collections: { type: Array, default: () => [] },
+  },
+  emits: ['update:form', 'restore-conflict'],
+  setup(props, { emit, expose }) {
+    expose({ isReminderDirty: () => false, markReminderPristine: () => {} })
+    return () =>
+      h('div', [
+        h('input', {
+          'data-testid': 'summary',
+          value: (props.form as EventEditorDraft).summary,
+          onInput: (event: Event) => {
+            ;(props.form as EventEditorDraft).summary = (event.target as HTMLInputElement).value
+          },
+        }),
+        h('span', { 'data-testid': 'start' }, (props.form as EventEditorDraft).start),
+        h('span', { 'data-testid': 'end' }, (props.form as EventEditorDraft).end),
+        h('span', { 'data-testid': 'tzid' }, (props.form as EventEditorDraft).tzid),
+        props.conflictDraft
+          ? h(
+              'div',
+              { 'data-testid': 'event-conflict-stash' },
+              (props.conflictDraft as EventEditorDraft).summary,
+            )
+          : null,
+        h(
+          'button',
+          {
+            type: 'button',
+            'data-testid': 'restore-conflict',
+            onClick: () => emit('restore-conflict'),
+          },
+          'restore',
+        ),
+      ])
+  },
+})
+
+function makeEvent(over: Partial<EventOut> = {}): EventOut {
+  return {
+    id: 1,
+    href: '/events/1',
+    etag: '"e1"',
+    uid: 'uid-1',
+    collection_id: 1,
+    component_type: 'VEVENT',
+    summary: 'Standup',
+    description: 'Notes',
+    location: 'Zoom',
+    status: 'CONFIRMED',
+    classification: null,
+    categories: ['work'],
+    rrule: null,
+    time_type: 'zoned',
+    tzid: 'America/New_York',
+    dtstart: '2026-08-21T13:00:00.000Z',
+    dtend: '2026-08-21T14:00:00.000Z',
+    tags: ['work'],
+    is_recurring: false,
+    undated: false,
+    reminder_minutes: 15,
+    alarm_complexity: 'simple',
+    raw_data: 'BEGIN:VEVENT',
+    ...over,
+  }
+}
+
+function makeOccurrence(over: Partial<EventOccurrenceOut> = {}): EventOccurrenceOut {
+  return {
+    id: 1,
+    uid: 'uid-1',
+    collection_id: 1,
+    recurrence_id: null,
+    instance_start: '2026-08-21T14:00:00.000Z',
+    instance_end: '2026-08-21T15:00:00.000Z',
+    summary: 'Standup',
+    status: 'CONFIRMED',
+    tags: ['work'],
+    etag: '"e1"',
+    location: 'Zoom',
+    time_type: 'zoned',
+    is_all_day: false,
+    tzid: 'America/New_York',
+    is_recurring: false,
+    has_alarms: true,
+    due: null,
+    priority: null,
+    percent_complete: null,
+    collection_name: 'Work',
+    collection_color: null,
+    ...over,
+  }
+}
+
+function calendar(over: Partial<Collection> = {}): Collection {
+  return {
+    id: 1,
+    type: 'calendar',
+    slug: 'work',
+    name: 'Work',
+    description: null,
+    color: null,
+    display_order: 0,
+    source_type: 'local',
+    supported_components: ['VEVENT'],
+    calendar_timezone: 'America/New_York',
+    writable: true,
+    etag: '"c1"',
+    sync_seq: 1,
+    dav_url: '/dav/calendars/u/work/',
+    compat_url: '/caldav/u/work/',
+    resource_count: 0,
+    ...over,
+  }
+}
+
+type EditorExposed = {
+  requestClose: () => Promise<void>
+  reloadFromServer: () => void
+}
+
+function exposed(wrapper: VueWrapper): EditorExposed {
+  return wrapper.vm as unknown as EditorExposed
+}
+
+function mountEditor(
+  props: {
+    resourceId?: number | null
+    occurrence?: EventOccurrenceOut | null
+    conflictDraft?: EventEditorDraft | null
+    timeZone?: string
+    mode?: 'create' | 'edit'
+  } = {},
+) {
+  const queryClient = createQueryClient()
+  const wrapper = mount(EventEditor, {
+    props: {
+      open: true,
+      mode: props.mode ?? 'edit',
+      resourceId: props.resourceId ?? 1,
+      occurrence: props.occurrence ?? null,
+      collections: [calendar()],
+      timeZone: props.timeZone ?? 'Asia/Shanghai',
+      conflictDraft: props.conflictDraft ?? null,
+    },
+    global: {
+      plugins: [[VueQueryPlugin, { queryClient }]],
+      stubs: { EventEditorFields: FieldsStub },
+    },
+  })
+  return { wrapper, queryClient }
+}
+
+describe('EventEditor hydrate and dirty refetch', () => {
+  beforeEach(() => {
+    fetchEventMock.mockReset()
+    toastConflict.mockReset()
+    fetchEventMock.mockResolvedValue(makeEvent())
+  })
+
+  it('hydrates datetime-local in the event tzid, not the user tzid', async () => {
+    const { wrapper } = mountEditor({ timeZone: 'Asia/Shanghai' })
+    await flushPromises()
+    expect(wrapper.get('[data-testid="tzid"]').text()).toBe('America/New_York')
+    expect(wrapper.get('[data-testid="start"]').text()).toBe('2026-08-21T09:00')
+    expect(wrapper.get('[data-testid="end"]').text()).toBe('2026-08-21T10:00')
+    wrapper.unmount()
+  })
+
+  it('merges occurrence times in the event zone', async () => {
+    const { wrapper } = mountEditor({
+      timeZone: 'Asia/Shanghai',
+      occurrence: makeOccurrence(),
+    })
+    await flushPromises()
+    expect(wrapper.get('[data-testid="tzid"]').text()).toBe('America/New_York')
+    expect(wrapper.get('[data-testid="start"]').text()).toBe('2026-08-21T10:00')
+    expect(wrapper.get('[data-testid="end"]').text()).toBe('2026-08-21T11:00')
+    wrapper.unmount()
+  })
+
+  it('does not overwrite a dirty form when the same etag is refetched', async () => {
+    const { wrapper, queryClient } = mountEditor()
+    await flushPromises()
+    await wrapper.get('[data-testid="summary"]').setValue('Local edit')
+    await nextTick()
+
+    queryClient.setQueryData(queryKeys.events.detail(1), makeEvent({ summary: 'Remote title' }))
+    await flushPromises()
+
+    expect((wrapper.get('[data-testid="summary"]').element as HTMLInputElement).value).toBe(
+      'Local edit',
+    )
+    expect(toastConflict).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
+  it('toasts when the etag changes while dirty and does not apply server data', async () => {
+    const { wrapper, queryClient } = mountEditor()
+    await flushPromises()
+    await wrapper.get('[data-testid="summary"]').setValue('Local edit')
+    await nextTick()
+
+    queryClient.setQueryData(
+      queryKeys.events.detail(1),
+      makeEvent({ etag: '"e2"', summary: 'Remote title' }),
+    )
+    await flushPromises()
+
+    expect((wrapper.get('[data-testid="summary"]').element as HTMLInputElement).value).toBe(
+      'Local edit',
+    )
+    expect(toastConflict).toHaveBeenCalledWith(
+      '数据已在其它设备修改',
+      expect.objectContaining({ label: '重新载入' }),
+    )
+    wrapper.unmount()
+  })
+
+  it('reloadFromServer hydrates even when dirty and keeps conflictDraft visible', async () => {
+    const conflictDraft: EventEditorDraft = {
+      summary: 'My title',
+      allDay: false,
+      start: '2026-08-21T09:00',
+      end: '2026-08-21T10:00',
+      tzid: 'America/New_York',
+      calendarId: 1,
+      rrule: null,
+      reminderMinutes: 15,
+      location: 'Zoom',
+      tags: ['work'],
+      description: 'Notes',
+      status: 'CONFIRMED',
+    }
+    const { wrapper, queryClient } = mountEditor({ conflictDraft })
+    await flushPromises()
+    await wrapper.get('[data-testid="summary"]').setValue('Local edit')
+    await nextTick()
+
+    queryClient.setQueryData(
+      queryKeys.events.detail(1),
+      makeEvent({ etag: '"e2"', summary: 'Remote title' }),
+    )
+    await flushPromises()
+    expect((wrapper.get('[data-testid="summary"]').element as HTMLInputElement).value).toBe(
+      'Local edit',
+    )
+
+    exposed(wrapper).reloadFromServer()
+    await nextTick()
+
+    expect((wrapper.get('[data-testid="summary"]').element as HTMLInputElement).value).toBe(
+      'Remote title',
+    )
+    expect(wrapper.get('[data-testid="event-conflict-stash"]').text()).toBe('My title')
+    wrapper.unmount()
+  })
+
+  it('restore-conflict applies the stash without clearing dirty', async () => {
+    const conflictDraft: EventEditorDraft = {
+      summary: 'My title',
+      allDay: false,
+      start: '2026-08-21T09:30',
+      end: '2026-08-21T10:30',
+      tzid: 'America/New_York',
+      calendarId: 1,
+      rrule: 'FREQ=WEEKLY',
+      reminderMinutes: 10,
+      location: 'Office',
+      tags: ['mine'],
+      description: 'Stashed',
+      status: 'TENTATIVE',
+    }
+    const { wrapper, queryClient } = mountEditor({ conflictDraft })
+    await flushPromises()
+
+    await wrapper.get('[data-testid="restore-conflict"]').trigger('click')
+    await nextTick()
+    expect((wrapper.get('[data-testid="summary"]').element as HTMLInputElement).value).toBe(
+      'My title',
+    )
+    expect(wrapper.get('[data-testid="start"]').text()).toBe('2026-08-21T09:30')
+
+    queryClient.setQueryData(
+      queryKeys.events.detail(1),
+      makeEvent({ etag: '"e2"', summary: 'Remote title' }),
+    )
+    await flushPromises()
+    expect((wrapper.get('[data-testid="summary"]').element as HTMLInputElement).value).toBe(
+      'My title',
+    )
+    wrapper.unmount()
+  })
+})

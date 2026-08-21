@@ -1,8 +1,9 @@
-import { nextTick, reactive } from 'vue'
-import { mount } from '@vue/test-utils'
+import { defineComponent, h, nextTick, reactive } from 'vue'
+import { mount, type Stubs } from '@vue/test-utils'
 import { VueQueryPlugin } from '@tanstack/vue-query'
 import { describe, expect, it } from 'vitest'
 
+import type { Collection } from '@/api/collections'
 import EventEditorFields from '@/components/calendar/EventEditorFields.vue'
 import type { EventEditorDraft } from '@/components/calendar/eventForm'
 import { Switch } from '@/components/ui/switch'
@@ -26,20 +27,55 @@ function draft(over: Partial<EventEditorDraft> = {}): EventEditorDraft {
   }
 }
 
+function calendar(over: Partial<Collection> = {}): Collection {
+  return {
+    id: 7,
+    type: 'calendar',
+    slug: 'work',
+    name: 'Work',
+    description: null,
+    color: null,
+    display_order: 0,
+    source_type: 'local',
+    supported_components: ['VEVENT'],
+    calendar_timezone: 'America/New_York',
+    writable: true,
+    etag: '"c7"',
+    sync_seq: 1,
+    dav_url: '/dav/calendars/u/work/',
+    compat_url: '/caldav/u/work/',
+    resource_count: 0,
+    ...over,
+  }
+}
+
+function mountFields(
+  form: EventEditorDraft,
+  extra: {
+    conflictDraft?: EventEditorDraft | null
+    collections?: Collection[]
+    stubs?: Stubs
+  } = {},
+) {
+  return mount(EventEditorFields, {
+    props: {
+      form,
+      fieldErrors: {},
+      alarmComplexity: 'none',
+      collections: extra.collections ?? [],
+      conflictDraft: extra.conflictDraft ?? null,
+    },
+    global: {
+      plugins: [[VueQueryPlugin, { queryClient: createQueryClient() }]],
+      stubs: extra.stubs,
+    },
+  })
+}
+
 describe('EventEditorFields all-day switch', () => {
   it('rewrites start/end when toggling all-day so the inputs are not blank', async () => {
     const form = reactive(draft())
-    const wrapper = mount(EventEditorFields, {
-      props: {
-        form,
-        fieldErrors: {},
-        alarmComplexity: 'none',
-        collections: [],
-      },
-      global: {
-        plugins: [[VueQueryPlugin, { queryClient: createQueryClient() }]],
-      },
-    })
+    const wrapper = mountFields(form)
     await nextTick()
 
     await wrapper.getComponent(Switch).vm.$emit('update:modelValue', true)
@@ -53,5 +89,94 @@ describe('EventEditorFields all-day switch', () => {
     expect(form.allDay).toBe(false)
     expect(form.start).toBe('2026-08-21T14:30')
     expect(form.end).toBe('2026-08-21T16:00')
+    wrapper.unmount()
+  })
+})
+
+describe('EventEditorFields timezone change', () => {
+  it('rewrites start/end wall clocks when the tzid changes', async () => {
+    const form = reactive(
+      draft({
+        start: '2026-08-21T09:00',
+        end: '2026-08-21T10:00',
+        tzid: 'America/New_York',
+      }),
+    )
+    const TimezoneStub = defineComponent({
+      name: 'TimezonePicker',
+      props: { modelValue: { type: String, default: '' } },
+      emits: ['update:modelValue'],
+      setup(props, { emit }) {
+        return () =>
+          h(
+            'button',
+            {
+              type: 'button',
+              'data-testid': 'tzid-picker',
+              onClick: () => emit('update:modelValue', 'Asia/Shanghai'),
+            },
+            props.modelValue,
+          )
+      },
+    })
+    const wrapper = mountFields(form, { stubs: { TimezonePicker: TimezoneStub } })
+    await nextTick()
+
+    await wrapper.get('[data-testid="tzid-picker"]').trigger('click')
+    await nextTick()
+    expect(form.tzid).toBe('Asia/Shanghai')
+    expect(form.start).toBe('2026-08-21T21:00')
+    expect(form.end).toBe('2026-08-21T22:00')
+    wrapper.unmount()
+  })
+})
+
+describe('EventEditorFields conflict stash', () => {
+  it('shows time, location, description, tags, calendar, rrule, and reminders', async () => {
+    const form = reactive(draft({ summary: 'Server title' }))
+    const conflict = draft({
+      summary: 'My title',
+      start: '2026-08-21T09:00',
+      end: '2026-08-21T10:00',
+      tzid: 'America/New_York',
+      calendarId: 7,
+      rrule: 'FREQ=WEEKLY',
+      reminderMinutes: 15,
+      location: 'Zoom',
+      tags: ['work', 'sync'],
+      description: 'Bring notes',
+    })
+    const wrapper = mountFields(form, {
+      conflictDraft: conflict,
+      collections: [calendar()],
+    })
+    await nextTick()
+
+    const stash = wrapper.get('[data-testid="event-conflict-stash"]')
+    expect(stash.text()).toContain('My title')
+    expect(stash.text()).toContain('2026-08-21T09:00')
+    expect(stash.text()).toContain('2026-08-21T10:00')
+    expect(stash.text()).toContain('America/New_York')
+    expect(stash.text()).toContain('Zoom')
+    expect(stash.text()).toContain('Bring notes')
+    expect(stash.text()).toContain('work')
+    expect(stash.text()).toContain('sync')
+    expect(stash.text()).toContain('Work')
+    expect(stash.text()).toContain('FREQ=WEEKLY')
+    expect(stash.text()).toContain('提前 15 分钟')
+    expect(stash.text()).toContain('重新载入后保留的未保存内容')
+    wrapper.unmount()
+  })
+
+  it('emits restore-conflict from the fill-back button', async () => {
+    const form = reactive(draft({ summary: 'Server title' }))
+    const wrapper = mountFields(form, {
+      conflictDraft: draft({ summary: 'My title', location: 'Zoom' }),
+    })
+    await nextTick()
+
+    await wrapper.get('[data-testid="restore-conflict"]').trigger('click')
+    expect(wrapper.emitted('restore-conflict')).toHaveLength(1)
+    wrapper.unmount()
   })
 })

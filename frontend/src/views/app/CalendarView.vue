@@ -34,7 +34,11 @@ import {
   parseCalendarQuery,
   todayInZone,
 } from '@/components/calendar/date'
-import { rangeCoversAnchorDate, resolveEventDeepLink } from '@/components/calendar/deepLink'
+import {
+  rangeCoversAnchorDate,
+  resolveCalendarOverlayDeepLink,
+  resolveEventDeepLink,
+} from '@/components/calendar/deepLink'
 import { fcRangeToFormTimes, fcRangeToTimeFields } from '@/components/calendar/eventPatch'
 import { isoToDateInput } from '@/components/calendar/eventTime'
 import {
@@ -128,7 +132,10 @@ const editorOpen = ref(false)
 const editorMode = ref<'create' | 'edit'>('create')
 const editorDefaults = ref<Partial<EventEditorDraft>>({})
 const editorResourceId = ref<number | null>(null)
-const editorRef = ref<{ requestClose: () => Promise<void> } | null>(null)
+const editorRef = ref<{
+  requestClose: () => Promise<void>
+  reloadFromServer: () => void
+} | null>(null)
 const conflictDraft = ref<EventEditorDraft | null>(null)
 const historyOpen = ref(false)
 const copyOpen = ref(false)
@@ -211,7 +218,8 @@ function replaceQuery(
     current.view === next.view &&
     current.date === next.date &&
     currentId === nextEventId &&
-    !hasNew
+    !hasNew &&
+    current.calendar == null
   ) {
     return
   }
@@ -222,6 +230,7 @@ function replaceQuery(
       date: next.date,
       id: next.id,
       new: undefined,
+      calendar: undefined,
     },
   })
 }
@@ -301,12 +310,23 @@ async function resolveEventReference(id: number): Promise<void> {
 }
 
 watch(
-  () => [route.query.calendar, collections.value] as const,
-  ([raw, currentCollections]) => {
-    const value = Array.isArray(raw) ? raw[0] : raw
-    const id = typeof value === 'string' ? Number(value) : NaN
-    if (!Number.isInteger(id) || !currentCollections.some((item) => item.id === id)) return
-    for (const item of currentCollections) filter.setVisible(item.id, item.id === id)
+  () => route.query.calendar,
+  (raw) => {
+    if (raw == null) return
+    const result = resolveCalendarOverlayDeepLink({
+      raw,
+      isCollectionVisible: (id) => filter.isVisible(id),
+    })
+    if (result) {
+      filter.setVisible(result.collectionId, true)
+      if (result.reveal) toasts.info(t('app.calendar.deepLink.revealed'))
+    }
+    void router.replace({
+      query: {
+        ...route.query,
+        calendar: undefined,
+      },
+    })
   },
   { immediate: true },
 )
@@ -575,13 +595,20 @@ function handleConflict(draft: EventEditorDraft): void {
   toasts.conflict(t('common.error.conflict'), {
     label: t('common.action.reload'),
     onClick: () => {
-      if (editorResourceId.value !== null) {
-        void queryClient.invalidateQueries({
-          queryKey: queryKeys.events.detail(editorResourceId.value),
-        })
-      }
-      void queryClient.invalidateQueries({ queryKey: queryKeys.events.all })
       editorOpen.value = true
+      // 先用当前缓存填回，避免随后 refetch 时表单仍 dirty 再弹一次「其它设备已修改」。
+      editorRef.value?.reloadFromServer()
+      const resourceId = editorResourceId.value
+      void (async () => {
+        if (resourceId !== null) {
+          await queryClient.invalidateQueries({
+            queryKey: queryKeys.events.detail(resourceId),
+          })
+        }
+        await queryClient.invalidateQueries({ queryKey: queryKeys.events.all })
+        await nextTick()
+        editorRef.value?.reloadFromServer()
+      })()
     },
   })
 }

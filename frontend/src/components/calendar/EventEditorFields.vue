@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, useId } from 'vue'
+import { computed, ref, useId } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import type { Collection } from '@/api/collections'
@@ -27,16 +27,24 @@ import type { AlarmComplexity } from '@/lib/reminder'
 import { normalizeTagName } from '@/lib/tags'
 
 import type { EventEditorDraft } from './eventForm'
-import { eventFormTimesForAllDay, timePartOfFormTime } from './eventTime'
+import {
+  convertDateTimeLocalBetweenZones,
+  eventFormTimesForAllDay,
+  timePartOfFormTime,
+} from './eventTime'
 import { eventTimePresetValue, type EventTimePreset } from './eventTimePresets'
 
 const form = defineModel<EventEditorDraft>('form', { required: true })
 
-defineProps<{
+const props = defineProps<{
   fieldErrors: Record<string, string>
   alarmComplexity: AlarmComplexity
   conflictDraft?: EventEditorDraft | null
   collections: Collection[]
+}>()
+
+const emit = defineEmits<{
+  'restore-conflict': []
 }>()
 
 const { t } = useI18n()
@@ -103,17 +111,85 @@ function applyTimePreset(preset: EventTimePreset): void {
   form.value.end = value.end
 }
 
+function onTzidChange(next: unknown): void {
+  const toTzid = String(next ?? '').trim()
+  if (!toTzid || toTzid === form.value.tzid) return
+  if (!form.value.allDay) {
+    const fromTzid = form.value.tzid
+    if (form.value.start) {
+      form.value.start = convertDateTimeLocalBetweenZones(form.value.start, fromTzid, toTzid)
+    }
+    if (form.value.end) {
+      form.value.end = convertDateTimeLocalBetweenZones(form.value.end, fromTzid, toTzid)
+    }
+  }
+  form.value.tzid = toTzid
+}
+
+const conflictCalendarName = computed(() => {
+  const id = props.conflictDraft?.calendarId
+  if (id == null) return ''
+  return props.collections.find((item) => item.id === id)?.name ?? String(id)
+})
+
+function conflictReminderLabel(minutes: number | null): string {
+  if (minutes === null) return t('form.reminder.none')
+  if (minutes === 0) return t('form.reminder.onTime')
+  if (minutes === 60) return t('form.reminder.hourBefore')
+  if (minutes === 1440) return t('form.reminder.dayBefore')
+  return t('form.reminder.minutesBefore', { n: minutes })
+}
+
 defineExpose({ isReminderDirty, markReminderPristine })
 </script>
 
 <template>
   <div class="flex flex-col gap-3">
     <Collapsible v-if="conflictDraft" :default-open="true">
-      <CollapsibleTrigger class="text-warning text-xs">
-        {{ t('app.calendar.editor.yourChanges') }}
+      <CollapsibleTrigger as-child>
+        <Button type="button" variant="ghost" size="sm" class="px-0">
+          {{ t('app.calendar.editor.yourChanges') }}
+        </Button>
       </CollapsibleTrigger>
-      <CollapsibleContent class="text-content-muted text-xs">
-        {{ conflictDraft.summary }}
+      <CollapsibleContent
+        class="text-content-muted flex flex-col gap-1 text-xs"
+        data-testid="event-conflict-stash"
+      >
+        <p>{{ t('app.calendar.editor.yourChangesHint') }}</p>
+        <p>{{ t('app.calendar.quickAdd.placeholder') }}: {{ conflictDraft.summary }}</p>
+        <p>{{ t('app.calendar.editor.start') }}: {{ conflictDraft.start }}</p>
+        <p>{{ t('app.calendar.editor.end') }}: {{ conflictDraft.end }}</p>
+        <p v-if="conflictDraft.allDay">{{ t('app.calendar.editor.allDay') }}</p>
+        <p v-if="!conflictDraft.allDay">{{ t('form.timezone.label') }}: {{ conflictDraft.tzid }}</p>
+        <p v-if="conflictDraft.location">
+          {{ t('app.calendar.editor.location') }}: {{ conflictDraft.location }}
+        </p>
+        <p v-if="conflictDraft.description">
+          {{ t('app.calendar.editor.description') }}: {{ conflictDraft.description }}
+        </p>
+        <p v-if="conflictDraft.tags.length">
+          {{ t('form.tags.label') }}: {{ conflictDraft.tags.join(', ') }}
+        </p>
+        <p v-if="conflictDraft.calendarId !== null">
+          {{ t('form.collection.label') }}: {{ conflictCalendarName }}
+        </p>
+        <p>
+          {{ t('form.recurrence.label') }}:
+          {{ conflictDraft.rrule || t('form.recurrence.none') }}
+        </p>
+        <p>
+          {{ t('form.reminder.label') }}: {{ conflictReminderLabel(conflictDraft.reminderMinutes) }}
+        </p>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          class="mt-1 w-fit"
+          data-testid="restore-conflict"
+          @click="emit('restore-conflict')"
+        >
+          {{ t('app.calendar.editor.restoreChanges') }}
+        </Button>
       </CollapsibleContent>
     </Collapsible>
     <div class="flex flex-col gap-1">
@@ -193,7 +269,11 @@ defineExpose({ isReminderDirty, markReminderPristine })
         {{ t('app.calendar.editor.tomorrowAfternoon') }}
       </Button>
     </div>
-    <TimezonePicker v-if="!form.allDay" v-model="form.tzid" />
+    <TimezonePicker
+      v-if="!form.allDay"
+      :model-value="form.tzid"
+      @update:model-value="onTzidChange"
+    />
     <div class="flex flex-col gap-1">
       <Label :for="locationId">{{ t('app.calendar.editor.location') }}</Label>
       <Input

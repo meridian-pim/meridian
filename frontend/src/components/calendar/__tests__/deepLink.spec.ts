@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import type { EventOccurrenceOut } from '@/api/events'
 
 import { occurrenceEventId } from '../occurrence'
-import { rangeCoversAnchorDate, resolveEventDeepLink } from '../deepLink'
+import { rangeCoversAnchorDate, resolveCalendarOverlayDeepLink, resolveEventDeepLink } from '../deepLink'
 
 function occ(overrides: Partial<EventOccurrenceOut> = {}): EventOccurrenceOut {
   return {
@@ -122,6 +122,47 @@ describe('resolveEventDeepLink', () => {
     expect(occurrenceEventId(result.occurrence)).toBe('42::20260819T090000Z')
     expect(occurrenceEventId(result.occurrence)).not.toBe(occurrenceEventId(tuesday))
     expect(occurrenceEventId(result.occurrence)).not.toBe(occurrenceEventId(thursday))
+  })
+})
+
+describe('resolveCalendarOverlayDeepLink', () => {
+  it('returns null for missing or invalid calendar ids', () => {
+    const visible = () => true
+    expect(resolveCalendarOverlayDeepLink({ raw: undefined, isCollectionVisible: visible })).toBeNull()
+    expect(resolveCalendarOverlayDeepLink({ raw: '', isCollectionVisible: visible })).toBeNull()
+    expect(resolveCalendarOverlayDeepLink({ raw: 'foo', isCollectionVisible: visible })).toBeNull()
+    expect(resolveCalendarOverlayDeepLink({ raw: '1.5', isCollectionVisible: visible })).toBeNull()
+    expect(resolveCalendarOverlayDeepLink({ raw: '01', isCollectionVisible: visible })).toBeNull()
+    expect(resolveCalendarOverlayDeepLink({ raw: '0', isCollectionVisible: visible })).toBeNull()
+    expect(resolveCalendarOverlayDeepLink({ raw: '-3', isCollectionVisible: visible })).toBeNull()
+    expect(resolveCalendarOverlayDeepLink({ raw: '1e2', isCollectionVisible: visible })).toBeNull()
+  })
+
+  it('asks to reveal a hidden calendar without encoding a hide-others rule', () => {
+    expect(
+      resolveCalendarOverlayDeepLink({
+        raw: '8',
+        isCollectionVisible: (id) => id !== 8,
+      }),
+    ).toEqual({ collectionId: 8, reveal: true })
+  })
+
+  it('does not ask to reveal a calendar that is already visible', () => {
+    expect(
+      resolveCalendarOverlayDeepLink({
+        raw: '8',
+        isCollectionVisible: () => true,
+      }),
+    ).toEqual({ collectionId: 8, reveal: false })
+  })
+
+  it('accepts array query values the same way as event id', () => {
+    expect(
+      resolveCalendarOverlayDeepLink({
+        raw: ['8'],
+        isCollectionVisible: () => true,
+      }),
+    ).toEqual({ collectionId: 8, reveal: false })
   })
 })
 

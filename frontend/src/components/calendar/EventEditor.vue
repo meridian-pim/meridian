@@ -12,6 +12,7 @@ import ListSkeleton from '@/components/common/ListSkeleton.vue'
 import { Button } from '@/components/ui/button'
 import { DrawerFooter, DrawerHeader } from '@/components/ui/drawer'
 import { confirm } from '@/composables/useConfirm'
+import { useToast } from '@/composables/useToast'
 import { focusFirstInvalid } from '@/lib/focusInvalid'
 
 import EventEditorFields from './EventEditorFields.vue'
@@ -54,10 +55,14 @@ const emit = defineEmits<{
 }>()
 
 const { t } = useI18n()
+const toasts = useToast()
 const fieldsRef = ref<{ isReminderDirty: () => boolean; markReminderPristine: () => void } | null>(
   null,
 )
 const fieldErrors = ref<Record<string, string>>({})
+const hydratedEtag = ref<string | null>(null)
+const hydratedResourceId = ref<number | null>(null)
+const remoteChangeNotifiedEtag = ref<string | null>(null)
 
 const form = reactive<EventEditorDraft>({
   summary: '',
@@ -158,10 +163,57 @@ function resetCreate(): void {
     ...props.defaults,
   })
   baseline.value = snapshot()
+  hydratedEtag.value = null
+  hydratedResourceId.value = null
+  remoteChangeNotifiedEtag.value = null
 }
 
+function eventDisplayZone(event: EventOut): string {
+  return event.tzid ?? props.timeZone
+}
+
+function hydrateFromServer(): void {
+  const event = loaded.value
+  if (!event) return
+  const zone = eventDisplayZone(event)
+  const fromEvent = draftFromEvent(event, zone)
+  const fromOcc = props.occurrence ? draftFromOccurrence(props.occurrence, zone) : {}
+  applyDraft({ ...fromEvent, ...fromOcc, tzid: fromEvent.tzid, rrule: fromEvent.rrule })
+  baseline.value = snapshot()
+  hydratedEtag.value = event.etag
+  hydratedResourceId.value = props.resourceId
+  remoteChangeNotifiedEtag.value = null
+  fieldErrors.value = {}
+  void nextTick(() => fieldsRef.value?.markReminderPristine())
+}
+
+function reloadFromServer(): void {
+  if (loaded.value) hydrateFromServer()
+}
+
+function maybeToastRemoteChange(event: EventOut): void {
+  if (event.etag === hydratedEtag.value) return
+  if (event.etag === remoteChangeNotifiedEtag.value) return
+  remoteChangeNotifiedEtag.value = event.etag
+  toasts.conflict(t('app.calendar.editor.remoteChanged'), {
+    label: t('common.action.reload'),
+    onClick: () => reloadFromServer(),
+  })
+}
+
+function restoreConflictDraft(): void {
+  if (!props.conflictDraft) return
+  applyDraft({ ...props.conflictDraft, tags: [...props.conflictDraft.tags] })
+}
+
+const dirty = computed(() => {
+  const base = baseline.value
+  if (!base) return form.summary.length > 0
+  return JSON.stringify(snapshot()) !== JSON.stringify(base) || reminderDirty.value
+})
+
 watch(
-  () => [open.value, props.mode, props.resourceId, loaded.value] as const,
+  () => [open.value, props.mode, props.resourceId] as const,
   () => {
     if (!open.value) return
     fieldErrors.value = {}
@@ -169,28 +221,23 @@ watch(
       resetCreate()
       return
     }
-    if (!loaded.value) return
-    const fromEvent = draftFromEvent(loaded.value, props.timeZone)
-    const fromOcc = props.occurrence ? draftFromOccurrence(props.occurrence, props.timeZone) : {}
-    applyDraft({ ...fromEvent, ...fromOcc, tzid: fromEvent.tzid, rrule: fromEvent.rrule })
-    baseline.value = snapshot()
-    fieldsRef.value?.markReminderPristine()
+    if (loaded.value) hydrateFromServer()
   },
   { immediate: true },
 )
 
 watch(
-  () => props.conflictDraft,
-  (draft) => {
-    if (draft && open.value) applyDraft(draft)
+  loaded,
+  (event) => {
+    if (!open.value || props.mode !== 'edit' || !event) return
+    if (hydratedResourceId.value === props.resourceId && event.etag === hydratedEtag.value) return
+    if (hydratedResourceId.value === props.resourceId && dirty.value) {
+      maybeToastRemoteChange(event)
+      return
+    }
+    hydrateFromServer()
   },
 )
-
-const dirty = computed(() => {
-  const base = baseline.value
-  if (!base) return form.summary.length > 0
-  return JSON.stringify(snapshot()) !== JSON.stringify(base) || reminderDirty.value
-})
 
 async function requestClose(): Promise<void> {
   if (!dirty.value) {
@@ -332,7 +379,7 @@ const eventErrorMessage = computed(() =>
     : t('common.error.generic'),
 )
 
-defineExpose({ requestClose })
+defineExpose({ requestClose, reloadFromServer })
 </script>
 
 <template>
@@ -358,6 +405,7 @@ defineExpose({ requestClose })
         :alarm-complexity="alarmComplexity"
         :conflict-draft="conflictDraft"
         :collections="collections"
+        @restore-conflict="restoreConflictDraft"
       />
     </div>
     <DrawerFooter class="flex-row justify-end">

@@ -27,6 +27,18 @@ export function dateTimeLocalToIso(local: string, timeZone: string): string {
   return toZoned(dt, timeZone).toDate().toISOString()
 }
 
+/** 同一瞬间：把 datetime-local 墙钟从 fromTzid 换算到 toTzid。 */
+export function convertDateTimeLocalBetweenZones(
+  local: string,
+  fromTzid: string,
+  toTzid: string,
+): string {
+  if (!local || fromTzid === toTzid) return local
+  const value = local.length >= 16 ? local.slice(0, 16) : local
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(value)) return local
+  return isoToDateTimeLocal(dateTimeLocalToIso(value, fromTzid), toTzid)
+}
+
 const FORM_DATE = /^(\d{4}-\d{2}-\d{2})/
 const FORM_TIME = /^\d{4}-\d{2}-\d{2}T(\d{2}:\d{2})/
 
