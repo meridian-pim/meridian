@@ -15,7 +15,7 @@ help: ## 显示可用命令
 .PHONY: start
 start: ## 一键启动（Compose：本地 PostgreSQL + 应用）
 	@test -f .env || { echo "缺少 .env：请执行 cp .env.example .env 并填写 APP_SECRET"; exit 1; }
-	$(COMPOSE) -f docker-compose.yml -f $(DEV_DB) -f docker-compose.local.yml up --build
+	$(COMPOSE) -f docker-compose.yml -f $(DEV_DB) -f docker-compose.local.yml up --build --force-recreate
 
 .PHONY: install
 install: ## 安装后端与前端依赖
@@ -55,11 +55,11 @@ db-up: ## 启动本地开发用 PostgreSQL
 
 .PHONY: db-down
 db-down: ## 停止本地 PostgreSQL
-	$(COMPOSE) -f $(DEV_DB) down
+	$(COMPOSE) -f $(DEV_DB) down --remove-orphans
 
 .PHONY: db-reset
 db-reset: ## 删库重建并迁移到最新（会丢数据）
-	$(COMPOSE) -f $(DEV_DB) down -v
+	$(COMPOSE) -f $(DEV_DB) down -v --remove-orphans
 	$(MAKE) db-up
 	$(MAKE) migrate
 

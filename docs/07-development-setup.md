@@ -139,6 +139,7 @@ Apple 兼容性问题基本只能靠看真实请求解决。开发期在配置�
 |---|---|---|
 | `uv run` 报找不到 meridian | 未 `uv sync`，或 `src` 布局未安装 | `uv sync --reinstall-package meridian` |
 | 进程立刻退出，提示缺少 DATABASE_URL / APP_SECRET | 未配置 `.env` | `cp .env.example .env` 并填写 `APP_SECRET` |
+| `network ... not found` 起不来应用容器 | `make db-reset` 删了网络，旧的 `meridian` 容器还挂着 | 已处理：`make start` 会重建容器；或 `docker rm -f meridian` 后再启动 |
 | 进程退出：无法连接数据库 | DSN 指向的库不存在或认证失败 | 检查 `DATABASE_URL`；Compose 内容器必须用主机名 `postgres` 而不是 `localhost`。不会自动建库 |
 | 进程退出：数据库不完整 | 有部分表或 Alembic revision 对不上 | 不要手工修表；换空库或从备份恢复 |
 | 进程退出：数据库落后于当前版本 | `current != head` 且 `AUTO_MIGRATE=false` | `meridian migrate`，或设 `AUTO_MIGRATE=true` |
