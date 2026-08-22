@@ -8,9 +8,11 @@ import pytest
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from meridian.core.errors import InvalidPayloadError
 from meridian.core.ids import new_href
 from meridian.db.models.collection import DavCollection
 from meridian.db.models.resource import DavResource
+from meridian.db.models.tag import Tag
 from meridian.domain.app_settings.runtime import RuntimeSettings
 from meridian.domain.history.service import HistoryService
 from meridian.domain.resources.schemas import WriteMeta
@@ -21,6 +23,7 @@ from meridian.domain.tags.service import TagService
 from meridian.domain.trash.service import TrashService
 from meridian.domain.users.service import UserService
 from meridian.formats.ical.parse import parse as parse_ical
+from meridian.formats.vcard.structure import parse_card
 from tests.conftest import TEST_USER_TZID
 
 pytestmark = pytest.mark.integration
@@ -95,6 +98,50 @@ def _categories(raw: str) -> list[str]:
     return [normalize_tag_name(item) for item in parse_ical(raw).categories]
 
 
+def _vcard_categories(raw: str | bytes) -> list[str]:
+    prop = parse_card(raw).get("CATEGORIES")
+    if prop is None:
+        return []
+    return [part.strip() for part in prop.value.split(",") if part.strip()]
+
+
+async def _rewrite_then_finalize(
+    session: AsyncSession,
+    user_id: int,
+    name: str,
+    *,
+    new_name: str | None,
+    runtime: RuntimeSettings,
+    meta: WriteMeta,
+    apply_color: bool = False,
+    color: str | None = None,
+    target_existed: bool = False,
+    limit: int = 50,
+) -> Tag | None:
+    tags = TagService()
+    while True:
+        n = await tags.rewrite_chunk(
+            session,
+            user_id,
+            name,
+            new_display=new_name,
+            runtime=runtime,
+            meta=meta,
+            limit=limit,
+        )
+        if n == 0:
+            break
+    return await tags.finalize(
+        session,
+        user_id,
+        name,
+        new_name=new_name,
+        apply_color=apply_color,
+        color=color,
+        target_existed=target_existed,
+    )
+
+
 async def test_rename_tag_rewrites_categories_via_pipeline(
     db_session: AsyncSession, runtime_settings: RuntimeSettings
 ) -> None:
@@ -110,8 +157,7 @@ async def test_rename_tag_rewrites_categories_via_pipeline(
     before = await HistoryService().list_for_user(db_session, user_id, created.resource_id)
     assert len(before) == 1
 
-    tags = TagService()
-    renamed = await tags.update(
+    renamed = await _rewrite_then_finalize(
         db_session,
         user_id,
         "study",
@@ -119,6 +165,7 @@ async def test_rename_tag_rewrites_categories_via_pipeline(
         runtime=runtime_settings,
         meta=_meta(user_id),
     )
+    assert renamed is not None
     assert renamed.name == "homework"
     assert await TagRepository().get_by_name(db_session, user_id, "study") is None
 
@@ -147,7 +194,14 @@ async def test_delete_tag_removes_categories(
         meta=_meta(user_id),
     )
 
-    await TagService().delete(db_session, user_id, "amc10", runtime_settings, _meta(user_id))
+    await _rewrite_then_finalize(
+        db_session,
+        user_id,
+        "amc10",
+        new_name=None,
+        runtime=runtime_settings,
+        meta=_meta(user_id),
+    )
     assert await TagRepository().get_by_name(db_session, user_id, "amc10") is None
 
     resource = await db_session.get(DavResource, created.resource_id)
@@ -155,6 +209,117 @@ async def test_delete_tag_removes_categories(
     assert _categories(resource.raw_data) == ["study"]
     remaining = await TagService().list_for_resource(db_session, created.resource_id)
     assert [tag.name for tag in remaining] == ["study"]
+
+
+async def test_merge_tag_moves_resources_and_dedups_categories(
+    db_session: AsyncSession, runtime_settings: RuntimeSettings
+) -> None:
+    user_id, calendar, _contacts = await _user_and_collections(db_session, runtime_settings)
+    resources = ResourceService(runtime_settings)
+    both = await resources.put(
+        db_session,
+        collection_id=calendar.id,
+        href=new_href(),
+        raw_data=EVENT.format(uid="merge-both@meridian.test", categories="STUDY,HOMEWORK"),
+        meta=_meta(user_id),
+    )
+    only_old = await resources.put(
+        db_session,
+        collection_id=calendar.id,
+        href=new_href(),
+        raw_data=EVENT.format(uid="merge-old@meridian.test", categories="STUDY"),
+        meta=_meta(user_id),
+    )
+    only_new = await resources.put(
+        db_session,
+        collection_id=calendar.id,
+        href=new_href(),
+        raw_data=EVENT.format(uid="merge-new@meridian.test", categories="HOMEWORK"),
+        meta=_meta(user_id),
+    )
+
+    merged = await _rewrite_then_finalize(
+        db_session,
+        user_id,
+        "study",
+        new_name="homework",
+        runtime=runtime_settings,
+        meta=_meta(user_id),
+        target_existed=True,
+    )
+    assert merged is not None
+    assert merged.name == "homework"
+    assert await TagRepository().get_by_name(db_session, user_id, "study") is None
+
+    both_row = await db_session.get(DavResource, both.resource_id)
+    old_row = await db_session.get(DavResource, only_old.resource_id)
+    new_row = await db_session.get(DavResource, only_new.resource_id)
+    assert both_row is not None and old_row is not None and new_row is not None
+    assert _categories(both_row.raw_data) == ["homework"]
+    assert _categories(old_row.raw_data) == ["homework"]
+    assert _categories(new_row.raw_data) == ["homework"]
+
+    for resource_id in (both.resource_id, only_old.resource_id, only_new.resource_id):
+        names = [tag.name for tag in await TagService().list_for_resource(db_session, resource_id)]
+        assert names == ["homework"]
+
+
+async def test_rename_tag_rewrites_vcard_categories(
+    db_session: AsyncSession, runtime_settings: RuntimeSettings
+) -> None:
+    user_id, _calendar, contacts = await _user_and_collections(db_session, runtime_settings)
+    created = await ResourceService(runtime_settings).put(
+        db_session,
+        collection_id=contacts.id,
+        href=new_href(addressbook=True),
+        raw_data=CONTACT.format(uid="rename-vcard@meridian.test", categories="STUDY,AMC10"),
+        meta=_meta(user_id),
+    )
+
+    renamed = await _rewrite_then_finalize(
+        db_session,
+        user_id,
+        "study",
+        new_name="homework",
+        runtime=runtime_settings,
+        meta=_meta(user_id),
+    )
+    assert renamed is not None
+    assert renamed.name == "homework"
+
+    resource = await db_session.get(DavResource, created.resource_id)
+    assert resource is not None
+    values = _vcard_categories(resource.raw_data)
+    assert [normalize_tag_name(item) for item in values] == ["homework", "amc10"]
+    names = [
+        tag.name for tag in await TagService().list_for_resource(db_session, created.resource_id)
+    ]
+    assert names == ["amc10", "homework"]
+
+
+async def test_update_color_sets_clears_and_rejects(
+    db_session: AsyncSession, runtime_settings: RuntimeSettings
+) -> None:
+    user_id, calendar, _contacts = await _user_and_collections(db_session, runtime_settings)
+    await ResourceService(runtime_settings).put(
+        db_session,
+        collection_id=calendar.id,
+        href=new_href(),
+        raw_data=EVENT.format(uid="color-tag@meridian.test", categories="Math"),
+        meta=_meta(user_id),
+    )
+    tags = TagService()
+    colored = await tags.update(db_session, user_id, "math", color="#AaBb12")
+    assert colored.color == "#AaBb12"
+    cleared_empty = await tags.update(db_session, user_id, "math", color="")
+    assert cleared_empty.color is None
+    await tags.update(db_session, user_id, "math", color="#112233")
+    cleared_null = await tags.update(db_session, user_id, "math", color=None)
+    assert cleared_null.color is None
+    with pytest.raises(InvalidPayloadError, match="#RRGGBB"):
+        await tags.update(db_session, user_id, "math", color="red")
+    with pytest.raises(InvalidPayloadError, match="#RRGGBB"):
+        await tags.update(db_session, user_id, "math", color="#RGB")
 
 
 async def test_tag_counts_by_kind(

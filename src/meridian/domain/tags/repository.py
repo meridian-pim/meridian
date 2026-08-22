@@ -65,7 +65,9 @@ class TagRepository:
         )
         return list((await session.scalars(stmt)).all())
 
-    async def list_live_resources(self, session: AsyncSession, tag_id: int) -> list[DavResource]:
+    async def list_live_resources(
+        self, session: AsyncSession, tag_id: int, *, limit: int | None = None
+    ) -> list[DavResource]:
         stmt = (
             select(DavResource)
             .join(ResourceTag, ResourceTag.resource_id == DavResource.id)
@@ -75,7 +77,21 @@ class TagRepository:
             )
             .order_by(DavResource.id)
         )
+        if limit is not None:
+            stmt = stmt.limit(limit)
         return list((await session.scalars(stmt)).all())
+
+    async def count_live_resources(self, session: AsyncSession, tag_id: int) -> int:
+        stmt = (
+            select(func.count())
+            .select_from(DavResource)
+            .join(ResourceTag, ResourceTag.resource_id == DavResource.id)
+            .where(
+                ResourceTag.tag_id == tag_id,
+                DavResource.deleted_at.is_(None),
+            )
+        )
+        return int(await session.scalar(stmt) or 0)
 
     async def list_with_counts(
         self, session: AsyncSession, user_id: int

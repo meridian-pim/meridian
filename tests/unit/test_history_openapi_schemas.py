@@ -142,6 +142,12 @@ def test_history_and_misc_openapi_use_named_components() -> None:
     tag_out = _properties(_resolve(spec, tag_item_ref))
     counts_ref = tag_out["counts"]["$ref"].rsplit("/", 1)[-1]
     assert set(_properties(_resolve(spec, counts_ref))) == {"event", "task", "contact"}
+    assert _schema_ref(spec, "/api/v1/tags/{name}", "patch") == "TagOut"
+    assert _schema_ref(spec, "/api/v1/tags/{name}", "patch", "202") == "TagOperationOut"
+    assert _schema_ref(spec, "/api/v1/tags/{name}", "delete", "202") == "TagOperationOut"
+    op_out = _properties(_resolve(spec, "TagOperationOut"))
+    assert set(op_out) == {"id", "state", "processed", "total", "error"}
+    assert _schema_ref(spec, "/api/v1/tags/operations/{operation_id}", "get") == "TagOperationOut"
 
     search_ref = _schema_ref(spec, "/api/v1/search", "get")
     assert search_ref == "SearchOut"

@@ -157,6 +157,7 @@ cron 的 `_hour` / `_minute` 与间隔任务的 `_interval_seconds` 的 `on_chan
 | `external_sync` | 无（由 dispatch / REST / CLI 入队） | 否 | 对单个 `source_id` 跑 `SyncEngine.sync_source`；`concurrency_key` 拼 payload；`more_pending` 时立即再入队。远端错误记 `last_error`，不让 job 失败 |
 | `system.restart` | 无（只手动） | 否 | 见第 9 节 |
 | `system.reindex` | 无（只手动） | 是 | 从 `raw_data` 重建投影；断点 `{collection_id, after_id, done}` |
+| `tags.rewrite` | 无（REST 入队） | 否 | 重命名 / 合并 / 删除标签：每块约 50 条存活资源重写 CATEGORIES，再改 `tags` 行。进度见 `GET /api/v1/tags/operations/{id}` |
 
 `occurrence_window` / `cleanup` 会 `report` 进度并查 `should_cancel`。
 cleanup purge 在删掉过期审计行之后写一条 `AuditLog`（`action=jobs.cleanup`）。

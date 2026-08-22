@@ -128,6 +128,16 @@ class TagPatchIn(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=255)
 
 
+class TagOperationOut(BaseModel):
+    """标签重命名 / 合并 / 删除任务的入队回执与进度。"""
+
+    id: int
+    state: str
+    processed: int
+    total: int
+    error: str | None = None
+
+
 class SearchHitExtraOut(TypedDict, total=False):
     """搜索命中的附加字段；仅出现有值的键。"""
 

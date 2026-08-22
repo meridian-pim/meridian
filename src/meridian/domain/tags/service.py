@@ -1,7 +1,9 @@
-"""CATEGORIES ⇄ tags 同步，以及标签改名 / 改色 / 删除。
+"""CATEGORIES ⇄ tags 同步，以及标签改色 / 分块改写。
 
 事务边界：由调用方持有 session，本服务只 flush，不 commit。
-副作用：update / delete 经 ResourceService.put 重写相关资源的 CATEGORIES，
+改色只动 ``tags`` 行。重命名 / 合并 / 删除由任务 ``tags.rewrite`` 分块调用
+``rewrite_chunk`` + ``finalize``，每块一次 commit。
+副作用：``rewrite_chunk`` 经 ResourceService.put 重写 CATEGORIES，
 因此会追加 resource_versions 与 collection_changes。
 """
 
@@ -102,115 +104,13 @@ class TagService:
             for tag, events, tasks, contacts in rows
         ]
 
-    async def update(
-        self,
-        session: AsyncSession,
-        user_id: int,
-        name: str,
-        *,
-        color: str | _Unset | None = UNSET,
-        new_name: str | _Unset = UNSET,
-        runtime: RuntimeSettings,
-        meta: WriteMeta,
-    ) -> Tag:
-        """改色和/或重命名。重命名会经写入管线改写所有存活资源的 CATEGORIES。
+    async def get(self, session: AsyncSession, user_id: int, name: str) -> Tag | None:
+        normalized = normalize_tag_name(name)
+        if not normalized:
+            return None
+        return await self._repo.get_by_name(session, user_id, normalized)
 
-        事务边界：调用方持有 session；只 flush，不 commit。
-        若目标名已存在则合并：资源改挂到已有标签，删除旧行。
-        """
-        tag = await self._require(session, user_id, name)
-        if isinstance(color, _Unset):
-            apply_color = False
-            color_value: str | None = None
-        else:
-            apply_color = True
-            color_value = _normalize_color(color)
-
-        if not isinstance(new_name, _Unset):
-            display = new_name.strip()
-            normalized = normalize_tag_name(display)
-            if not normalized:
-                raise InvalidPayloadError("标签名不能为空")
-            if normalized != tag.name:
-                other = await self._repo.get_by_name(session, user_id, normalized)
-                if other is not None and other.id != tag.id:
-                    await self._rewrite_tag(
-                        session,
-                        tag_id=tag.id,
-                        old_name=tag.name,
-                        new_display=display,
-                        runtime=runtime,
-                        meta=meta,
-                    )
-                    if apply_color:
-                        other.color = color_value
-                    self._forget(user_id, tag.name)
-                    await self._repo.delete(session, tag)
-                    self._by_name[(user_id, other.name)] = other
-                    return other
-                old_name = tag.name
-                self._forget(user_id, old_name)
-                tag.name = normalized
-                tag.display_name = display
-                if apply_color:
-                    tag.color = color_value
-                await session.flush()
-                self._by_name[(user_id, tag.name)] = tag
-                await self._rewrite_tag(
-                    session,
-                    tag_id=tag.id,
-                    old_name=old_name,
-                    new_display=display,
-                    runtime=runtime,
-                    meta=meta,
-                )
-                return tag
-            if display != tag.display_name:
-                tag.display_name = display
-                if apply_color:
-                    tag.color = color_value
-                await session.flush()
-                await self._rewrite_tag(
-                    session,
-                    tag_id=tag.id,
-                    old_name=tag.name,
-                    new_display=display,
-                    runtime=runtime,
-                    meta=meta,
-                )
-                return tag
-
-        if apply_color:
-            tag.color = color_value
-            await session.flush()
-        return tag
-
-    async def delete(
-        self,
-        session: AsyncSession,
-        user_id: int,
-        name: str,
-        runtime: RuntimeSettings,
-        meta: WriteMeta,
-    ) -> None:
-        """从所有存活资源的 CATEGORIES 去掉该标签，然后删除 tags 行。
-
-        事务边界：调用方持有 session；只 flush，不 commit。
-        resource_tags 随 tags 行 CASCADE 删除。
-        """
-        tag = await self._require(session, user_id, name)
-        await self._rewrite_tag(
-            session,
-            tag_id=tag.id,
-            old_name=tag.name,
-            new_display=None,
-            runtime=runtime,
-            meta=meta,
-        )
-        self._forget(user_id, tag.name)
-        await self._repo.delete(session, tag)
-
-    async def _require(self, session: AsyncSession, user_id: int, name: str) -> Tag:
+    async def require(self, session: AsyncSession, user_id: int, name: str) -> Tag:
         normalized = normalize_tag_name(name)
         if not normalized:
             raise NotFoundError("标签不存在", name=name)
@@ -219,28 +119,55 @@ class TagService:
             raise NotFoundError("标签不存在", name=normalized)
         return tag
 
-    def _forget(self, user_id: int, name: str) -> None:
-        self._by_name.pop((user_id, name), None)
+    async def count_live(self, session: AsyncSession, user_id: int, name: str) -> int:
+        tag = await self.get(session, user_id, name)
+        if tag is None:
+            return 0
+        return await self._repo.count_live_resources(session, tag.id)
 
-    async def _rewrite_tag(
+    async def update(
         self,
         session: AsyncSession,
+        user_id: int,
+        name: str,
         *,
-        tag_id: int,
-        old_name: str,
+        color: str | _Unset | None = UNSET,
+    ) -> Tag:
+        """只改 ``tags.color``。颜色不进 blob。调用方持有 session；只 flush。"""
+        tag = await self.require(session, user_id, name)
+        if isinstance(color, _Unset):
+            return tag
+        tag.color = normalize_color(color)
+        await session.flush()
+        return tag
+
+    async def rewrite_chunk(
+        self,
+        session: AsyncSession,
+        user_id: int,
+        name: str,
+        *,
         new_display: str | None,
         runtime: RuntimeSettings,
         meta: WriteMeta,
-    ) -> None:
+        limit: int,
+    ) -> int:
+        """重写当前仍挂着该标签的至多 ``limit`` 条存活资源。只 flush。
+
+        每次调用重新查询，不使用事先拍下的资源列表。标签行已不在则返回 0。
+        """
         from meridian.domain.resources.service import ResourceService
 
-        resources = await self._repo.list_live_resources(session, tag_id)
+        tag = await self.get(session, user_id, name)
+        if tag is None:
+            return 0
+        resources = await self._repo.list_live_resources(session, tag.id, limit=limit)
         if not resources:
-            return
+            return 0
         writer = ResourceService(runtime)
         write_meta = replace(meta, if_match=None, if_none_match=None, compat_merge=False)
         for resource in resources:
-            raw = _replace_tag_in_raw(resource, old_name, new_display)
+            raw = _replace_tag_in_raw(resource, tag.name, new_display)
             await writer.put(
                 session,
                 collection_id=resource.collection_id,
@@ -248,9 +175,69 @@ class TagService:
                 raw_data=raw,
                 meta=write_meta,
             )
+        return len(resources)
+
+    async def finalize(
+        self,
+        session: AsyncSession,
+        user_id: int,
+        name: str,
+        *,
+        new_name: str | None,
+        color: str | None = None,
+        apply_color: bool = False,
+        target_existed: bool = False,
+    ) -> Tag | None:
+        """在不再有存活资源挂旧标签之后，改名 / 合并 / 删除 ``tags`` 行。只 flush。
+
+        旧行已不在（重跑）则视为完成。仍有存活资源时不动行，留给下一轮 chunk。
+        """
+        tag = await self.get(session, user_id, name)
+        if tag is None:
+            if new_name is None:
+                return None
+            return await self.get(session, user_id, new_name)
+        if await self._repo.count_live_resources(session, tag.id) > 0:
+            return tag
+        color_value = normalize_color(color) if apply_color else None
+        if new_name is None:
+            self._forget(user_id, tag.name)
+            await self._repo.delete(session, tag)
+            return None
+        display = new_name.strip()
+        normalized = normalize_tag_name(display)
+        if not normalized:
+            raise InvalidPayloadError("标签名不能为空")
+        if normalized == tag.name:
+            tag.display_name = display
+            if apply_color:
+                tag.color = color_value
+            await session.flush()
+            return tag
+        other = await self._repo.get_by_name(session, user_id, normalized)
+        if other is not None and other.id != tag.id:
+            if apply_color:
+                other.color = color_value
+            elif not target_existed and other.color is None:
+                other.color = tag.color
+            self._forget(user_id, tag.name)
+            await self._repo.delete(session, tag)
+            self._by_name[(user_id, other.name)] = other
+            return other
+        self._forget(user_id, tag.name)
+        tag.name = normalized
+        tag.display_name = display
+        if apply_color:
+            tag.color = color_value
+        await session.flush()
+        self._by_name[(user_id, tag.name)] = tag
+        return tag
+
+    def _forget(self, user_id: int, name: str) -> None:
+        self._by_name.pop((user_id, name), None)
 
 
-def _normalize_color(value: str | None) -> str | None:
+def normalize_color(value: str | None) -> str | None:
     if value is None:
         return None
     stripped = value.strip()

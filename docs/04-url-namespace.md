@@ -136,7 +136,8 @@ URL 布局必须在 Phase 0 一次定好。DAV 客户端会把发现到的 URL �
 /api/v1/contacts/{id}/photo     GET PUT DELETE
 
 /api/v1/tags                    GET
-/api/v1/tags/{name}             PATCH DELETE        改色 / 重命名 / 删除
+/api/v1/tags/operations/{id}    GET                 标签改写任务进度
+/api/v1/tags/{name}             PATCH DELETE        改色（200）/ 重命名或删除（202）
 /api/v1/search                  GET                 跨 event / task / contact
 /api/v1/highlights              GET                 窗口内的派生事件（生日、纪念日等）
 
