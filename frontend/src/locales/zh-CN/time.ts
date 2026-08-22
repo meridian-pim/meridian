@@ -10,6 +10,7 @@ export default {
   planned: '计划',
   actual: '实际',
   start: '开始计时',
+  started: '已开始计时',
   stop: '停止',
   starting: '开始…',
   descriptionPlaceholder: '在做什么？用 #标签 分类',
@@ -25,6 +26,7 @@ export default {
   noRecords: '还没有关联的工时',
   editor: {
     title: '编辑工时',
+    details: '工时详情',
     description: '描述',
     start: '开始',
     end: '结束',

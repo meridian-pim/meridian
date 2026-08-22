@@ -1,5 +1,8 @@
 import type { LocationQuery, RouteLocationNormalizedLoaded, Router } from 'vue-router'
 
+import { createTimeRecord, type TimeRecordOut } from '@/api/time'
+import { ensureNotificationPermission } from '@/composables/useTimeReminders'
+
 export type CreateKind = 'event' | 'task' | 'contact'
 
 export const CREATE_ROUTE_BY_KIND = {
@@ -38,6 +41,11 @@ export function goNewItem(
   const target = newItemTarget(kind, current)
   const to = { name: target.name, query: target.query }
   return target.replace ? router.replace(to) : router.push(to)
+}
+
+export async function startUnlinkedTimer(): Promise<TimeRecordOut> {
+  await ensureNotificationPermission()
+  return createTimeRecord({ description: '' })
 }
 
 /** 消费 `new` 之后只删这一键，保留 view / date / tag。 */

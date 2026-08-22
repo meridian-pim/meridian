@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
-import { useQuery } from '@tanstack/vue-query'
+import { useQuery, useQueryClient } from '@tanstack/vue-query'
 import { useDebounceFn } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter, type RouteLocationRaw } from 'vue-router'
@@ -12,6 +12,7 @@ import {
   Search,
   SquareCheckBig,
   Sun,
+  Timer,
   UserPlus,
   Users,
 } from '@lucide/vue'
@@ -20,7 +21,7 @@ import { isApiError } from '@/api/client'
 import { queryKeys } from '@/api/queryKeys'
 import { fetchSearch, type SearchHitOut, type SearchKind } from '@/api/search'
 import { hitTo } from '@/components/search/hitTo'
-import { goNewItem, type CreateKind } from '@/components/shell/createNav'
+import { goNewItem, startUnlinkedTimer, type CreateKind } from '@/components/shell/createNav'
 import { APP_FOOTER_NAV, APP_PRIMARY_NAV, ADMIN_PRIMARY_NAV } from '@/components/shell/nav'
 import {
   CommandEmpty,
@@ -34,6 +35,7 @@ import {
 } from '@/components/ui/command'
 import { Spinner } from '@/components/ui/spinner'
 import { modKeyLabel } from '@/composables/useHotkeys'
+import { useToast } from '@/composables/useToast'
 import { useAuthStore } from '@/stores/auth'
 import { useUiStore } from '@/stores/ui'
 import type { Theme } from '@/stores/ui'
@@ -46,6 +48,8 @@ const route = useRoute()
 const router = useRouter()
 const ui = useUiStore()
 const auth = useAuthStore()
+const toasts = useToast()
+const queryClient = useQueryClient()
 const { filterState } = useCommand()
 
 const isAdminArea = computed(() => route.path.startsWith('/admin'))
@@ -156,6 +160,17 @@ function goNew(kind: CreateKind): void {
   void goNewItem(router, route, kind)
 }
 
+async function startTimer(): Promise<void> {
+  ui.closeCommandPalette()
+  try {
+    await startUnlinkedTimer()
+    toasts.success(t('app.time.started'))
+    void queryClient.invalidateQueries({ queryKey: queryKeys.time.all })
+  } catch (error) {
+    toasts.error(isApiError(error) ? error.message : t('common.error.generic'))
+  }
+}
+
 function openHit(hit: SearchHitOut): void {
   closeAndPush(hitTo(hit, auth.user?.default_tzid ?? 'UTC'))
 }
@@ -245,6 +260,10 @@ function setTheme(theme: Theme): void {
       <CommandItem value="new-contact" @select="goNew('contact')">
         <UserPlus class="size-4" />
         {{ t('app.shell.newContact') }}
+      </CommandItem>
+      <CommandItem value="new-timer" @select="startTimer">
+        <Timer class="size-4" />
+        {{ t('app.shell.newTimer') }}
       </CommandItem>
     </CommandGroup>
 

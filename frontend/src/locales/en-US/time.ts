@@ -10,6 +10,7 @@ export default {
   planned: 'Planned',
   actual: 'Actual',
   start: 'Start timer',
+  started: 'Timer started',
   stop: 'Stop',
   starting: 'Starting…',
   descriptionPlaceholder: 'What are you doing? Use #tags',
@@ -25,6 +26,7 @@ export default {
   noRecords: 'No linked time yet',
   editor: {
     title: 'Edit time',
+    details: 'Time details',
     description: 'Description',
     start: 'Start',
     end: 'End',

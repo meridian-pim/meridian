@@ -6,11 +6,6 @@ import { openNewItem } from './helpers/ui'
 import { unique } from './helpers/unique'
 
 async function openContactEditor(page: Page): Promise<void> {
-  const desktop = page.getByRole('button', { name: '新建联系人', exact: true })
-  if (await desktop.first().isVisible()) {
-    await desktop.first().click()
-    return
-  }
   await openNewItem(page, '联系人')
 }
 

@@ -164,6 +164,13 @@ describe('app nav placement', () => {
     expect(APP_PRIMARY_NAV.map((item) => item.name)).not.toContain('app-search')
     expect(MOBILE_TAB_NAV.map((item) => item.name)).not.toContain('app-search')
     expect(APP_FOOTER_NAV.map((item) => item.name)).toContain('app-search')
+    expect(APP_FOOTER_NAV.map((item) => item.name)).toEqual([
+      'app-search',
+      'app-tags',
+      'app-calendars',
+      'app-trash',
+      'app-settings',
+    ])
   })
 })
 
@@ -299,6 +306,7 @@ describe('create menu', () => {
       '事件',
       '任务',
       '联系人',
+      '开始计时',
     ])
     await (items[0] as HTMLElement).click()
     await vi.waitFor(() =>
@@ -326,6 +334,7 @@ describe('create menu', () => {
       '事件',
       '任务',
       '联系人',
+      '开始计时',
     ])
   })
 })
@@ -352,6 +361,7 @@ describe('AppShell', () => {
         { path: '/app/contacts', name: 'app-contacts', component: page },
         { path: '/app/search', name: 'app-search', component: page },
         { path: '/app/tags', name: 'app-tags', component: page },
+        { path: '/app/calendars', name: 'app-calendars', component: page },
         { path: '/app/trash', name: 'app-trash', component: page },
         { path: '/app/settings', name: 'app-settings', component: page },
       ],
