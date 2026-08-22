@@ -30,8 +30,26 @@ export function fetchCalendars(signal?: AbortSignal): Promise<Page<Collection>> 
   return api.get<Page<Collection>>('/calendars', { signal })
 }
 
-export function createCalendar(body: { name: string }): Promise<Collection> {
+export function createCalendar(body: {
+  name: string
+  color?: string | null
+}): Promise<Collection> {
   return api.post<Collection>('/calendars', body)
+}
+
+export function patchCalendar(
+  id: number,
+  body: {
+    name?: string
+    color?: string | null
+    calendar_timezone?: string | null
+  },
+): Promise<Collection> {
+  return api.patch<Collection>(`/calendars/${id}`, body)
+}
+
+export function deleteCalendar(id: number): Promise<void> {
+  return api.delete<void>(`/calendars/${id}`)
 }
 
 export function fetchAddressbooks(signal?: AbortSignal): Promise<Page<Collection>> {

@@ -135,6 +135,7 @@ describe('settings profile chrome', () => {
       routes: [
         { path: '/app/settings', name: 'app-settings', component: SettingsView },
         { path: '/app/tags', name: 'app-tags', component: { template: '<div />' } },
+        { path: '/app/calendars', name: 'app-calendars', component: { template: '<div />' } },
       ],
     })
     await router.push({ name: 'app-settings' })

@@ -46,9 +46,14 @@ const themes: { value: Theme; labelKey: string }[] = [
     <div>
       <h2 class="text-content text-base font-medium">{{ t('app.tags.title') }}</h2>
       <p class="text-content-muted mt-2 text-xs">{{ t('app.tags.settingsHint') }}</p>
-      <Button as-child variant="outline" size="sm" class="mt-3">
-        <RouterLink :to="{ name: 'app-tags' }">{{ t('app.tags.manage') }}</RouterLink>
-      </Button>
+      <div class="mt-3 flex flex-wrap gap-2">
+        <Button as-child variant="outline" size="sm">
+          <RouterLink :to="{ name: 'app-tags' }">{{ t('app.tags.manage') }}</RouterLink>
+        </Button>
+        <Button as-child variant="outline" size="sm">
+          <RouterLink :to="{ name: 'app-calendars' }">{{ t('app.calendar.manage.link') }}</RouterLink>
+        </Button>
+      </div>
     </div>
 
     <SettingsProfileForm />

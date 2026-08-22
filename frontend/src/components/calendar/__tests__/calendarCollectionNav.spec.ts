@@ -1,9 +1,10 @@
-import { mount, DOMWrapper, type VueWrapper } from '@vue/test-utils'
+import { mount, type VueWrapper } from '@vue/test-utils'
 import { VueQueryPlugin } from '@tanstack/vue-query'
 import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { createMemoryHistory, createRouter } from 'vue-router'
 
-import { createCalendar, fetchCalendars, type Collection } from '@/api/collections'
+import { fetchCalendars, type Collection } from '@/api/collections'
 import CalendarCollectionNav from '@/components/calendar/CalendarCollectionNav.vue'
 import ShellSidebarProvider from '@/components/shell/ShellSidebarProvider.vue'
 import { createQueryClient } from '@/lib/query'
@@ -13,23 +14,10 @@ vi.mock('@/api/collections', async (importOriginal) => {
   return {
     ...actual,
     fetchCalendars: vi.fn(),
-    createCalendar: vi.fn(),
   }
 })
 
-vi.mock('@/composables/useToast', () => ({
-  useToast: () => ({
-    success: vi.fn(),
-    error: vi.fn(),
-    warning: vi.fn(),
-    info: vi.fn(),
-    conflict: vi.fn(),
-    undo: vi.fn(),
-  }),
-}))
-
 const fetchList = vi.mocked(fetchCalendars)
-const create = vi.mocked(createCalendar)
 
 function collection(over: Partial<Collection> = {}): Collection {
   return {
@@ -55,12 +43,20 @@ function collection(over: Partial<Collection> = {}): Collection {
 
 async function mountNav(): Promise<VueWrapper> {
   setActivePinia(createPinia())
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      { path: '/app/calendars', name: 'app-calendars', component: { template: '<div />' } },
+    ],
+  })
+  await router.push('/')
+  await router.isReady()
   const queryClient = createQueryClient()
   const wrapper = mount(ShellSidebarProvider, {
     attachTo: document.body,
     slots: { default: CalendarCollectionNav },
     global: {
-      plugins: [createPinia(), [VueQueryPlugin, { queryClient }]],
+      plugins: [createPinia(), router, [VueQueryPlugin, { queryClient }]],
       stubs: { teleport: false },
     },
   })
@@ -70,31 +66,18 @@ async function mountNav(): Promise<VueWrapper> {
   return wrapper
 }
 
-describe('CalendarCollectionNav create', { timeout: 15_000 }, () => {
+describe('CalendarCollectionNav', { timeout: 15_000 }, () => {
   beforeEach(() => {
     fetchList.mockReset()
-    create.mockReset()
     fetchList.mockResolvedValue({ items: [collection()], next_cursor: null })
-    create.mockResolvedValue(collection({ id: 9, slug: 'school', name: 'School' }))
   })
 
-  it('submits the name to POST /calendars', async () => {
+  it('links to calendar management instead of creating inline', async () => {
     const wrapper = await mountNav()
-    const open = wrapper.findAll('button').find((btn) => btn.text().includes('新建日历'))
-    expect(open).toBeTruthy()
-    await open?.trigger('click')
-    const input = await vi.waitFor(() => {
-      const el = document.querySelector<HTMLInputElement>('#new-calendar-name')
-      expect(el).toBeTruthy()
-      return new DOMWrapper(el!)
-    })
-    await input.setValue('School')
-    const form = document.querySelector('form')
-    expect(form).toBeTruthy()
-    await new DOMWrapper(form!).trigger('submit')
-    await vi.waitFor(() => {
-      expect(create).toHaveBeenCalledWith({ name: 'School' })
-    })
+    expect(wrapper.text()).not.toContain('新建日历')
+    const link = wrapper.find('a[href="/app/calendars"]')
+    expect(link.exists()).toBe(true)
+    expect(link.text()).toContain('管理日历')
     wrapper.unmount()
   })
 })

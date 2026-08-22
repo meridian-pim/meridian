@@ -63,5 +63,11 @@ export const appRoutes: RouteRecordRaw = {
       component: () => import('@/views/app/TagsView.vue'),
       meta: { titleKey: 'app.nav.tags' },
     },
+    {
+      path: 'calendars',
+      name: 'app-calendars',
+      component: () => import('@/views/app/CalendarsView.vue'),
+      meta: { titleKey: 'app.nav.calendars' },
+    },
   ],
 }
