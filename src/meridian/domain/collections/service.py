@@ -39,6 +39,12 @@ _UNSET = _Unset()
 UNSET = _UNSET
 
 
+def _notify_live(session: AsyncSession, user_id: int) -> None:
+    from meridian.domain.resources.service import queue_live_notify
+
+    queue_live_notify(session, user_id, "collections")
+
+
 @dataclass(frozen=True, slots=True)
 class CollectionOverviewRow:
     collection: DavCollection
@@ -203,7 +209,7 @@ class CollectionService:
         supported_components: list[str],
     ) -> DavCollection:
         slug = await self.allocate_slug(session, user_id, collection_type, name)
-        return await self._repo.add(
+        row = await self._repo.add(
             session,
             DavCollection(
                 user_id=user_id,
@@ -214,6 +220,8 @@ class CollectionService:
                 supported_components=supported_components,
             ),
         )
+        _notify_live(session, user_id)
+        return row
 
     async def list_for_user(self, session: AsyncSession, user_id: int) -> list[DavCollection]:
         return await self._repo.list_for_user(session, user_id)
@@ -318,7 +326,7 @@ class CollectionService:
         stripped = name.strip()
         if not stripped:
             raise InvalidPayloadError("集合名称不能为空")
-        return await self._repo.add(
+        row = await self._repo.add(
             session,
             DavCollection(
                 user_id=user_id,
@@ -332,6 +340,8 @@ class CollectionService:
                 supported_components=components,
             ),
         )
+        _notify_live(session, user_id)
+        return row
 
     async def allocate_slug(
         self,
@@ -402,6 +412,7 @@ class CollectionService:
             collection.calendar_timezone = calendar_timezone
 
         await session.flush()
+        _notify_live(session, collection.user_id)
         return collection
 
     async def soft_delete(
@@ -450,6 +461,7 @@ class CollectionService:
         # 「随集合一起删掉」的行；事先已在回收站里的子资源时间更早，不会被误恢复。
         collection.deleted_at = now
         await session.flush()
+        _notify_live(session, collection.user_id)
         return collection
 
     async def restore(

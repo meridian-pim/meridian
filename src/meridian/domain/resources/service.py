@@ -26,6 +26,7 @@ from meridian.core.errors import (
 )
 from meridian.core.hashing import content_hash, etag_for, parse_etag_list
 from meridian.core.ids import is_valid_href
+from meridian.core.live import Kind, publish
 from meridian.db.models.calendar_index import CalendarIndex, CalendarOccurrence
 from meridian.db.models.contact_index import ContactIndex
 from meridian.db.models.resource import DavResource
@@ -59,11 +60,27 @@ from meridian.formats.vcard.parse import parse as parse_vcard
 
 AfterCommitHook = Callable[[], Awaitable[None]]
 
+_LIVE_KIND: dict[str, Kind] = {
+    ComponentType.VEVENT: "events",
+    ComponentType.VTODO: "tasks",
+    ComponentType.VCARD: "contacts",
+}
+
 
 def queue_after_commit(session: AsyncSession, hook: AfterCommitHook) -> None:
     """Queue a hook to run after the outermost transaction commits."""
     queued: list[AfterCommitHook] = session.info.setdefault(AFTER_COMMIT_KEY, [])
     queued.append(hook)
+
+
+def queue_live_notify(session: AsyncSession, user_id: int, *kinds: Kind) -> None:
+    if not kinds:
+        return
+
+    async def _hook() -> None:
+        publish(user_id, kinds)
+
+    queue_after_commit(session, _hook)
 
 
 async def run_after_commit_hooks(session: AsyncSession) -> None:
@@ -118,9 +135,14 @@ class ResourceService:
     def register_after_commit(self, hook: AfterCommitHook) -> None:
         self._after_commit.append(hook)
 
-    def _queue_registered_hooks(self, session: AsyncSession) -> None:
+    def _queue_registered_hooks(
+        self, session: AsyncSession, *, user_id: int, component_type: str
+    ) -> None:
         for hook in self._after_commit:
             queue_after_commit(session, hook)
+        kind = _LIVE_KIND.get(component_type)
+        if kind is not None:
+            queue_live_notify(session, user_id, kind)
 
     def _is_system_generated(self, collection: _CollectionSnap, meta: WriteMeta) -> bool:
         return (
@@ -406,7 +428,9 @@ class ResourceService:
             etag=resource.etag,
         )
         await self._maybe_enqueue_highlights(session, collection, resource.id, meta)
-        self._queue_registered_hooks(session)
+        self._queue_registered_hooks(
+            session, user_id=collection.user_id, component_type=resource.component_type
+        )
         return PutResult(
             resource_id=resource.id,
             href=resource.href,
@@ -523,7 +547,9 @@ class ResourceService:
             etag=resource.etag,
         )
         await self._maybe_enqueue_highlights(session, dest, resource.id, meta)
-        self._queue_registered_hooks(session)
+        self._queue_registered_hooks(
+            session, user_id=dest.user_id, component_type=resource.component_type
+        )
         return PutResult(
             resource_id=resource.id,
             href=resource.href,
@@ -564,6 +590,7 @@ class ResourceService:
             href = resource.href
             etag = resource.etag
             deleted_id = resource.id
+            component_type = resource.component_type
             await self._clear_projections(session, collection, resource)
             seq = await self.sync.append(
                 session,
@@ -576,7 +603,9 @@ class ResourceService:
             await session.delete(resource)
             await session.flush()
             await self._maybe_enqueue_highlights(session, collection, deleted_id, meta)
-            self._queue_registered_hooks(session)
+            self._queue_registered_hooks(
+                session, user_id=collection.user_id, component_type=component_type
+            )
             return seq
 
         now = self._clock.now()
@@ -604,7 +633,9 @@ class ResourceService:
             etag=resource.etag,
         )
         await self._maybe_enqueue_highlights(session, collection, resource.id, meta)
-        self._queue_registered_hooks(session)
+        self._queue_registered_hooks(
+            session, user_id=collection.user_id, component_type=resource.component_type
+        )
         return seq
 
     async def restore(
@@ -666,7 +697,9 @@ class ResourceService:
             etag=resource.etag,
         )
         await self._maybe_enqueue_highlights(session, collection, resource.id, meta)
-        self._queue_registered_hooks(session)
+        self._queue_registered_hooks(
+            session, user_id=collection.user_id, component_type=resource.component_type
+        )
         return PutResult(
             resource_id=resource.id,
             href=resource.href,

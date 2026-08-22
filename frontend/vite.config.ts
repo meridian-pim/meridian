@@ -21,7 +21,7 @@ export default defineConfig({
   server: {
     port: 5173,
     proxy: {
-      '/api': { target: BACKEND, changeOrigin: true },
+      '/api': { target: BACKEND, changeOrigin: true, timeout: 0 },
       '/dav': { target: BACKEND, changeOrigin: true },
       '/compat': { target: BACKEND, changeOrigin: true },
       '/mcp': { target: BACKEND, changeOrigin: true },

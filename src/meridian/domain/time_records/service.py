@@ -45,6 +45,12 @@ def tags_from_description(description: str) -> list[str]:
     return tags
 
 
+def _notify_live(session: AsyncSession, user_id: int) -> None:
+    from meridian.domain.resources.service import queue_live_notify
+
+    queue_live_notify(session, user_id, "time")
+
+
 class TimeRecordService:
     def __init__(self) -> None:
         self._repo = TimeRecordRepository()
@@ -174,7 +180,9 @@ class TimeRecordService:
             linked_summary=snapshot[2],
             planned_end_at=snapshot[3],
         )
-        return await self._repo.add(session, row)
+        row = await self._repo.add(session, row)
+        _notify_live(session, user_id)
+        return row
 
     async def update(
         self,
@@ -229,12 +237,14 @@ class TimeRecordService:
         _require_range(row.started_at, row.ended_at)
         row.updated_at = get_clock().now()
         await session.flush()
+        _notify_live(session, user_id)
         return row
 
     async def delete(self, session: AsyncSession, user_id: int, record_id: int) -> None:
         """硬删一条记录。只 flush，不 commit。"""
         row = await self.get(session, user_id, record_id)
         await self._repo.delete(session, row)
+        _notify_live(session, user_id)
 
     async def _snapshot_link(
         self,

@@ -15,6 +15,7 @@ from meridian.api.v1.external_sources import router as external_sources_router
 from meridian.api.v1.highlights import router as highlights_router
 from meridian.api.v1.history import router as history_router
 from meridian.api.v1.imex import router as imex_router
+from meridian.api.v1.live import router as live_router
 from meridian.api.v1.search import router as search_router
 from meridian.api.v1.setup import router as setup_router
 from meridian.api.v1.tags import router as tags_router
@@ -27,6 +28,7 @@ api_v1_router = APIRouter(prefix="/api/v1")
 _routers = (
     setup_router,
     auth_router,
+    live_router,
     calendars_router,
     events_router,
     tasks_router,
