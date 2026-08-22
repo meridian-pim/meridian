@@ -120,6 +120,45 @@ describe('AppLayout mobile sidebar', () => {
   })
 })
 
+describe('AppLayout calendar collections', () => {
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  it('待办页侧栏也有日历勾选列表', async () => {
+    window.matchMedia = vi.fn((query: string) => ({
+      matches: query.includes('min-width: 768px'),
+      media: query,
+      onchange: null,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      dispatchEvent: vi.fn(),
+    })) as unknown as typeof window.matchMedia
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [appRoutes],
+    })
+    await router.push('/app/tasks')
+    await router.isReady()
+    const pinia = createPinia()
+    setActivePinia(pinia)
+    const queryClient = createQueryClient()
+    const wrapper = mount(AppLayout, {
+      attachTo: document.body,
+      global: {
+        plugins: [pinia, router, [VueQueryPlugin, { queryClient }]],
+        stubs: { teleport: false },
+      },
+    })
+    await nextTick()
+    const sidebar = document.querySelector('[data-slot="sidebar"]')
+    expect(sidebar?.textContent).toContain('我的日历')
+    wrapper.unmount()
+  })
+})
+
 describe('app nav placement', () => {
   it('搜索在脚部导航，不进四项主 Tab', () => {
     expect(APP_PRIMARY_NAV.map((item) => item.name)).not.toContain('app-search')

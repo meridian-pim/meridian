@@ -5,7 +5,8 @@ import { useElementSize } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 
-import { isReadonlyCollection, fetchCalendars } from '@/api/collections'
+import { isReadonlyCollection, fetchCalendars, type Collection } from '@/api/collections'
+import { firstVisibleWritableCalendarId } from '@/components/calendar/eventCreate'
 import { ApiError, cursorPagination, flattenPages } from '@/api/client'
 import { queryKeys } from '@/api/queryKeys'
 import {
@@ -46,10 +47,12 @@ import { useHotkeys } from '@/composables/useHotkeys'
 import { useOptimisticMutation } from '@/composables/useOptimisticMutation'
 import { useToast } from '@/composables/useToast'
 import { isPlaceholderRefreshing, keepPreviousDataWhen } from '@/lib/query'
+import { useCalendarFilterStore } from '@/stores/calendarFilter'
 
 const { t } = useI18n()
 const route = useRoute()
 const router = useRouter()
+const filter = useCalendarFilterStore()
 const toasts = useToast()
 const queryClient = useQueryClient()
 const quickAddRef = ref<{ focus: () => void; reset: () => void } | null>(null)
@@ -112,14 +115,36 @@ const readonlyIds = computed(() => {
   return ids
 })
 
-const listQueryInput = computed((): TaskListQuery => taskApiQuery(urlState.value))
+function supportsTodo(item: Collection): boolean {
+  return item.supported_components.length === 0 || item.supported_components.includes('VTODO')
+}
+
+const todoCalendars = computed(() => calendars.value.filter(supportsTodo))
+const visibleTodoIds = computed(() =>
+  todoCalendars.value.filter((item) => filter.isVisible(item.id)).map((item) => item.id),
+)
+const overlayConstrains = computed(() =>
+  todoCalendars.value.some((item) => !filter.isVisible(item.id)),
+)
+
+const listQueryInput = computed((): TaskListQuery => {
+  const base = taskApiQuery(urlState.value)
+  if (!overlayConstrains.value) return base
+  const allowed = new Set(visibleTodoIds.value)
+  const requested = base.calendars ?? visibleTodoIds.value
+  return { ...base, calendars: requested.filter((id) => allowed.has(id)) }
+})
 
 const listKey = computed(() =>
-  queryKeys.tasks.list({ view: urlState.value.view, filters: taskListFilters(urlState.value) }),
+  queryKeys.tasks.list({
+    view: urlState.value.view,
+    filters: { ...taskListFilters(urlState.value), overlay: visibleTodoIds.value },
+  }),
 )
 
 const listQuery = useInfiniteQuery({
   queryKey: listKey,
+  enabled: computed(() => !overlayConstrains.value || visibleTodoIds.value.length > 0),
   queryFn: ({ pageParam, signal }) =>
     fetchTasks({ ...listQueryInput.value, cursor: pageParam }, signal),
   placeholderData: keepPreviousDataWhen((previousQueryKey) => {
@@ -182,14 +207,15 @@ onUnmounted(() => {
 
 const fetchedItems = computed(() => flattenPages(listQuery.data.value?.pages))
 const items = computed(() => {
-  const fetched = fetchedItems.value
+  if (overlayConstrains.value && visibleTodoIds.value.length === 0) return []
+  const fetched = fetchedItems.value.filter((item) => filter.isVisible(item.collection_id))
   if (heldKeys.value.size === 0) return fetched
   const seen = new Set(fetched.map((item) => occurrenceRowKey(item)))
   const extras: TaskOccurrenceOut[] = []
   for (const key of heldKeys.value) {
     if (seen.has(key)) continue
     const snapshot = heldSnapshots.value.get(key)
-    if (snapshot) extras.push(snapshot)
+    if (snapshot && filter.isVisible(snapshot.collection_id)) extras.push(snapshot)
   }
   return extras.length === 0 ? fetched : [...fetched, ...extras]
 })
@@ -202,6 +228,7 @@ const listError = computed(() => {
 const hasActiveFilters = computed(() => {
   const state = urlState.value
   return (
+    overlayConstrains.value ||
     state.calendarIds.length > 0 ||
     state.tags.length > 0 ||
     state.priorities.length > 0 ||
@@ -343,7 +370,14 @@ function onFilterTag(tag: string): void {
   replaceState({ tags: [...current, tag] })
 }
 
-const preferredCalendarId = computed(() => urlState.value.calendarIds[0] ?? null)
+const preferredCalendarId = computed(() => {
+  const fromUrl = urlState.value.calendarIds[0]
+  if (fromUrl != null && filter.isVisible(fromUrl)) return fromUrl
+  return firstVisibleWritableCalendarId(
+    calendars.value.filter((item) => !isReadonlyCollection(item) && supportsTodo(item)).map((item) => item.id),
+    (id) => filter.isVisible(id),
+  )
+})
 
 useHotkeys({
   create: () => openCreate(),

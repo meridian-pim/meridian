@@ -6,7 +6,9 @@ import CalendarCollectionNav from '@/components/calendar/CalendarCollectionNav.v
 import AppShell from '@/components/shell/AppShell.vue'
 
 const route = useRoute()
-const showCalendarCollections = computed(() => route.name === 'app-calendar')
+const showCalendarCollections = computed(
+  () => route.name === 'app-calendar' || route.name === 'app-tasks',
+)
 </script>
 
 <template>
