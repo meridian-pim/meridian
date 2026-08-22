@@ -418,7 +418,8 @@ class ExternalSourceService:
         副作用：为尚未存在的 remote_href 插入 ExternalCollection，并经
         CollectionService.create_with_slug 创建 source_type=external 的本地日历
         （slug 为 ``external-{source_id}-{n}``，n 从 1 递增，遇 ConflictError 重试）。
-        已有映射只在 display_name 变化时更新，不重置 enabled。
+        已有映射更新 display_name；远端新声明的组件只并入本地
+        supported_components，不收缩。不重置 enabled。
         远端消失的集合留给后续引擎处理，本方法不删除。
         """
         source = await self._require_owned_for_update(session, user_id, source_id)
@@ -444,6 +445,11 @@ class ExternalSourceService:
                 continue
             if hint.display_name is not None and hint.display_name != current.remote_display_name:
                 current.remote_display_name = hint.display_name
+            if hint.components and current.local_collection_id is not None:
+                local = await self._collections.get(session, current.local_collection_id)
+                extra = [item for item in hint.components if item not in local.supported_components]
+                if extra:
+                    local.supported_components = [*local.supported_components, *extra]
         await session.flush()
         rows = await self._repo.list_collections(session, source.id)
         return [to_collection_view(row) for row in rows]
@@ -458,7 +464,7 @@ class ExternalSourceService:
         runtime: RuntimeSettings,
         start_n: int,
     ) -> int:
-        components = list(hint.components) or ["VEVENT"]
+        components = list(hint.components) or ["VEVENT", "VTODO"]
         local, used_n = await self._create_local_calendar(
             session,
             user_id=source.user_id,

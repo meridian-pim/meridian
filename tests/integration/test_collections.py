@@ -324,7 +324,20 @@ async def test_create_user_creates_highlights_collection(
     assert highlights is not None
     assert highlights.source_type == SourceType.GENERATED
     assert highlights.type == CollectionType.CALENDAR
-    assert highlights.supported_components == ["VEVENT", "VTODO"]
+    assert highlights.supported_components == ["VEVENT"]
+
+
+async def test_ensure_highlights_strips_vtodo(
+    db_session: AsyncSession, runtime_settings: RuntimeSettings
+) -> None:
+    user_id, _calendar = await _user_and_calendar(db_session, runtime_settings)
+    service = CollectionService()
+    highlights = await service.ensure_highlights(db_session, user_id, runtime_settings)
+    highlights.supported_components = ["VEVENT", "VTODO"]
+    await db_session.flush()
+    again = await service.ensure_highlights(db_session, user_id, runtime_settings)
+    assert again.id == highlights.id
+    assert again.supported_components == ["VEVENT"]
 
 
 async def test_ensure_highlights_is_idempotent(

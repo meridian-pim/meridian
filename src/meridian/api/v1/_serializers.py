@@ -303,7 +303,7 @@ async def resolve_calendar_ids(
                 raise NotFoundError("日历不存在", calendar_id=collection_id)
             selected.append(row)
     else:
-        selected = [row for row in rows if row.is_writable]
+        selected = list(rows)
     return [row.id for row in selected if component in row.supported_components]
 
 

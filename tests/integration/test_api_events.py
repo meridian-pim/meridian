@@ -2,12 +2,24 @@
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Callable
 from urllib.parse import quote
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import select
 
+from meridian.core.config import Settings
+from meridian.core.ids import new_href
+from meridian.db.models.collection import DavCollection
+from meridian.db.models.external import ExternalSource
+from meridian.db.session import create_engine, create_session_factory, session_scope
+from meridian.db.types import ActorType, ChangeSource, CollectionType, GeneratedKind, SourceType
+from meridian.domain.app_settings.runtime import RuntimeSettings
+from meridian.domain.collections.service import CollectionService
+from meridian.domain.resources.schemas import WriteMeta
+from meridian.domain.resources.service import ResourceService
 from tests.integration.conftest import login
 
 pytestmark = pytest.mark.integration
@@ -433,3 +445,121 @@ def test_patch_moves_event_across_calendars(
     calendars = {item["id"]: item for item in api_client.get("/api/v1/calendars").json()["items"]}
     assert calendars[calendar_id]["sync_seq"] > source_seq
     assert calendars[dest_id]["sync_seq"] > dest_seq
+
+
+_HL_EVENT = (
+    b"BEGIN:VCALENDAR\nVERSION:2.0\nBEGIN:VEVENT\n"
+    b"UID:overlay-hl@meridian.test\nDTSTART;VALUE=DATE:20260907\n"
+    b"DTEND;VALUE=DATE:20260908\nSUMMARY:Overlay birthday\n"
+    b"END:VEVENT\nEND:VCALENDAR\n"
+)
+_EXT_EVENT = (
+    b"BEGIN:VCALENDAR\nVERSION:2.0\nBEGIN:VEVENT\n"
+    b"UID:overlay-ext@meridian.test\nDTSTART;VALUE=DATE:20260907\n"
+    b"DTEND;VALUE=DATE:20260908\nSUMMARY:Overlay school\n"
+    b"END:VEVENT\nEND:VCALENDAR\n"
+)
+_EXT_TODO = (
+    b"BEGIN:VCALENDAR\nVERSION:2.0\nBEGIN:VTODO\n"
+    b"UID:overlay-todo@meridian.test\nDUE;VALUE=DATE:20260907\n"
+    b"SUMMARY:Overlay homework\nSTATUS:NEEDS-ACTION\n"
+    b"END:VTODO\nEND:VCALENDAR\n"
+)
+
+
+def test_list_overlays_generated_and_external(
+    api_client: TestClient,
+    api_account: tuple[str, str],
+    integration_settings: Settings,
+) -> None:
+    login(api_client, api_account)
+    user_id = int(api_client.get("/api/v1/auth/me").json()["user"]["id"])
+    runtime = RuntimeSettings.defaults()
+
+    async def _seed() -> tuple[int, int]:
+        engine = create_engine(integration_settings)
+        factory = create_session_factory(engine)
+        try:
+            async with session_scope(factory) as session:
+                highlights = await session.scalar(
+                    select(DavCollection).where(
+                        DavCollection.user_id == user_id,
+                        DavCollection.slug == runtime.collections.default_highlights_slug,
+                        DavCollection.deleted_at.is_(None),
+                    )
+                )
+                assert highlights is not None
+                ext = await CollectionService().create_with_slug(
+                    session,
+                    user_id=user_id,
+                    collection_type=CollectionType.CALENDAR,
+                    slug="external-overlay",
+                    name="School",
+                    supported_components=["VEVENT", "VTODO"],
+                    source_type=SourceType.EXTERNAL,
+                    runtime=runtime,
+                )
+                source = ExternalSource(
+                    user_id=user_id,
+                    name="school",
+                    kind="caldav",
+                    base_url="https://cal.example.test/",
+                )
+                session.add(source)
+                await session.flush()
+                resources = ResourceService(runtime)
+                await resources.put(
+                    session,
+                    collection_id=highlights.id,
+                    href=new_href(),
+                    raw_data=_HL_EVENT,
+                    generated_kind=GeneratedKind.BIRTHDAY,
+                    meta=WriteMeta(actor_type=ActorType.SYSTEM, source=ChangeSource.JOB),
+                )
+                await resources.put(
+                    session,
+                    collection_id=ext.id,
+                    href=new_href(),
+                    raw_data=_EXT_EVENT,
+                    external_source_id=source.id,
+                    external_href="/remote/school.ics",
+                    meta=WriteMeta(
+                        actor_type=ActorType.EXTERNAL,
+                        actor_id=source.id,
+                        source=ChangeSource.SYNC,
+                    ),
+                )
+                await resources.put(
+                    session,
+                    collection_id=ext.id,
+                    href=new_href(),
+                    raw_data=_EXT_TODO,
+                    external_source_id=source.id,
+                    external_href="/remote/homework.ics",
+                    meta=WriteMeta(
+                        actor_type=ActorType.EXTERNAL,
+                        actor_id=source.id,
+                        source=ChangeSource.SYNC,
+                    ),
+                )
+                return highlights.id, ext.id
+        finally:
+            await engine.dispose()
+
+    highlights_id, ext_id = asyncio.run(_seed())
+    events = api_client.get("/api/v1/events", params=_WINDOW)
+    assert events.status_code == 200, events.text
+    summaries = {item["summary"] for item in events.json()["items"]}
+    collections = {item["collection_id"] for item in events.json()["items"]}
+    assert "Overlay birthday" in summaries
+    assert "Overlay school" in summaries
+    assert highlights_id in collections
+    assert ext_id in collections
+
+    tasks = api_client.get(
+        "/api/v1/tasks",
+        params={"view": "all", "start": _WINDOW["start"], "end": _WINDOW["end"]},
+    )
+    assert tasks.status_code == 200, tasks.text
+    task = next(item for item in tasks.json()["items"] if item["summary"] == "Overlay homework")
+    assert task["collection_id"] == ext_id

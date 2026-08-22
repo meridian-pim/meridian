@@ -30,6 +30,10 @@ export function fetchCalendars(signal?: AbortSignal): Promise<Page<Collection>> 
   return api.get<Page<Collection>>('/calendars', { signal })
 }
 
+export function createCalendar(body: { name: string }): Promise<Collection> {
+  return api.post<Collection>('/calendars', body)
+}
+
 export function fetchAddressbooks(signal?: AbortSignal): Promise<Page<Collection>> {
   return api.get<Page<Collection>>('/addressbooks', { signal })
 }

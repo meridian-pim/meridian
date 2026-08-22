@@ -167,6 +167,11 @@ class CollectionService:
         existing = await self._repo.get_by_slug(session, user_id, CollectionType.CALENDAR, slug)
         if existing is not None:
             if existing.source_type == SourceType.GENERATED:
+                if "VTODO" in existing.supported_components:
+                    existing.supported_components = [
+                        item for item in existing.supported_components if item != "VTODO"
+                    ]
+                    await session.flush()
                 return existing
             existing.slug = await self.allocate_slug(
                 session,
@@ -182,7 +187,7 @@ class CollectionService:
             collection_type=CollectionType.CALENDAR,
             slug=slug,
             name=runtime.collections.default_highlights_name,
-            supported_components=["VEVENT", "VTODO"],
+            supported_components=["VEVENT"],
             display_order=2,
             source_type=SourceType.GENERATED,
             runtime=runtime,

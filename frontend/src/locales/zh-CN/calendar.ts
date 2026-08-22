@@ -101,4 +101,7 @@ export default {
   moved: '已更新时间',
   readonlyLock: '只读日历',
   noWritable: '没有可写入的日历，无法新建事件',
+  newCalendar: '新建日历',
+  newCalendarName: '名称',
+  newCalendarCreated: '已创建日历',
 }

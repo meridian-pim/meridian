@@ -154,7 +154,7 @@ async def test_well_known_redirect_then_principal_home_two_calendars() -> None:
     assert calendars[0].supports_sync_collection is True
     assert calendars[0].components == ("VEVENT", "VTODO")
     assert calendars[1].supports_sync_collection is True
-    assert calendars[1].components == ("VEVENT",)
+    assert calendars[1].components == ("VEVENT", "VTODO")
 
 
 @respx.mock
@@ -173,7 +173,7 @@ async def test_missing_well_known_start_url_is_calendar() -> None:
     assert calendar.display_name == "Work"
     assert calendar.ctag == "42"
     assert calendar.supports_sync_collection is True
-    assert calendar.components == ("VEVENT",)
+    assert calendar.components == ("VEVENT", "VTODO")
 
 
 @respx.mock

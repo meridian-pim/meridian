@@ -24,6 +24,7 @@ from meridian.api.v1._serializers import (
 )
 from meridian.core.clock import get_clock
 from meridian.core.errors import AuthenticationError, NotFoundError
+from meridian.db.types import SourceType
 from meridian.domain.app_settings.runtime import RuntimeSettings
 from meridian.domain.app_settings.service import AppSettingsService
 from meridian.domain.collections.service import CollectionService
@@ -199,6 +200,10 @@ async def _widget_events(
     today_end: datetime,
 ) -> list[EventOccurrenceOut]:
     collection_ids = await resolve_calendar_ids(session, user, None, component="VEVENT")
+    if collection_ids:
+        rows = await CollectionService().list_calendars(session, user.id)
+        generated = {row.id for row in rows if row.source_type == SourceType.GENERATED}
+        collection_ids = [item for item in collection_ids if item not in generated]
     if not collection_ids:
         return []
     occurrences = await _event_service(request).list_occurrences(

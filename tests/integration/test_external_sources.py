@@ -317,7 +317,28 @@ async def test_reconcile_creates_local_external_collection(
 
     assert home.local_collection_id is not None
     home_local = await CollectionService().get(db_session, home.local_collection_id)
-    assert home_local.supported_components == ["VEVENT"]
+    assert home_local.supported_components == ["VEVENT", "VTODO"]
+    home_local.supported_components = ["VEVENT"]
+    await db_session.flush()
+    widened = await service.reconcile_collections(
+        db_session,
+        user_id=user_id,
+        source_id=view.id,
+        remotes=[
+            RemoteCollectionHint(
+                href="/dav/cals/home/",
+                display_name="Home",
+                ctag="ctag-2",
+                sync_token=None,
+                supports_sync_collection=False,
+                components=("VEVENT", "VTODO"),
+            )
+        ],
+        runtime=runtime_settings,
+    )
+    assert len(widened) == 2
+    await db_session.refresh(home_local)
+    assert home_local.supported_components == ["VEVENT", "VTODO"]
 
     renamed = await service.reconcile_collections(
         db_session,
@@ -340,6 +361,8 @@ async def test_reconcile_creates_local_external_collection(
     assert work_again.remote_display_name == "Work Calendar"
     assert work_again.enabled is True
     assert work_again.local_collection_id == work.local_collection_id
+    work_local = await CollectionService().get(db_session, work.local_collection_id)
+    assert work_local.supported_components == ["VEVENT", "VTODO"]
 
 
 async def test_cross_user_get_owned_is_not_found(

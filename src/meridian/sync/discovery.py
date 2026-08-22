@@ -41,7 +41,7 @@ _HOME_PROPS: tuple[tuple[str, str], ...] = (
     (NS_DAV, "resourcetype"),
 )
 _COMPONENT_NAMES: tuple[str, ...] = ("VEVENT", "VTODO", "VJOURNAL", "VFREEBUSY")
-_DEFAULT_COMPONENTS: tuple[str, ...] = ("VEVENT",)
+_DEFAULT_COMPONENTS: tuple[str, ...] = ("VEVENT", "VTODO")
 _DISCOVERY_FAILED = "无法发现远端日历"
 
 

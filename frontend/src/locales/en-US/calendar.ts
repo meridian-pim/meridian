@@ -102,4 +102,7 @@ export default {
   moved: 'Time updated',
   readonlyLock: 'Read-only calendar',
   noWritable: 'No writable calendar to create an event in',
+  newCalendar: 'New calendar',
+  newCalendarName: 'Name',
+  newCalendarCreated: 'Calendar created',
 }

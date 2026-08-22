@@ -62,7 +62,7 @@ def register(server: MCPServer[Any]) -> None:
             "Overdue=过去 365 天到现在、排除 COMPLETED，且实例结束时间已过（零时长用开始时间）。"
             "大小写不敏感。省略 view 且有 query 走关键词搜索；都空则等同 Upcoming。"
             "start/end 接受 ISO 8601 或 today / tomorrow / this week / next N days，可覆盖预设窗口。"
-            "calendars 为日历数字 id；省略则议程只用可写且支持 VTODO 的日历。"
+            "calendars 为日历数字 id；省略则查所有支持 VTODO 的日历。"
             "tags_any 任一命中、tags_all 必须都有。status 按 iCalendar STATUS 过滤。"
             "limit 未传用默认条数，超过上限会钳制。返回 {items: [...]} 摘要，不含 raw。"
         ),
@@ -109,7 +109,6 @@ def register(server: MCPServer[Any]) -> None:
                     session,
                     principal.user_id,
                     calendars,
-                    writable_only=calendars is None,
                 )
                 if not collection_ids:
                     return {"items": []}
@@ -464,8 +463,6 @@ async def _resolve_vtodo_calendar_ids(
     session: Any,
     user_id: int,
     requested: list[int] | None,
-    *,
-    writable_only: bool,
 ) -> list[int]:
     rows = await CollectionService().list_calendars(session, user_id)
     owned = {row.id: row for row in rows}
@@ -476,8 +473,6 @@ async def _resolve_vtodo_calendar_ids(
             if row is None:
                 raise NotFoundError("日历不存在", calendar_id=collection_id)
             selected.append(row)
-    elif writable_only:
-        selected = [row for row in rows if row.is_writable]
     else:
         selected = list(rows)
     return [row.id for row in selected if _VTODO in row.supported_components]
@@ -509,9 +504,7 @@ async def _keyword_search(
 ) -> dict[str, Any]:
     calendar_ids: list[int] | None = calendars
     if calendars is not None:
-        calendar_ids = await _resolve_vtodo_calendar_ids(
-            session, user_id, calendars, writable_only=False
-        )
+        calendar_ids = await _resolve_vtodo_calendar_ids(session, user_id, calendars)
         if not calendar_ids:
             return {"items": []}
     result = await SearchService(current_runtime()).search(
