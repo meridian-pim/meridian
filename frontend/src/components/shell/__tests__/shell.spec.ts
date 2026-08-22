@@ -252,6 +252,7 @@ describe('create menu', () => {
         { path: '/app', name: 'app-overview', component: { template: '<div />' } },
         { path: '/app/calendar', name: 'app-calendar', component: { template: '<div />' } },
         { path: '/app/tasks', name: 'app-tasks', component: { template: '<div />' } },
+        { path: '/app/time', name: 'app-time', component: { template: '<div />' } },
         { path: '/app/contacts', name: 'app-contacts', component: { template: '<div />' } },
       ],
     })
@@ -347,6 +348,7 @@ describe('AppShell', () => {
         { path: '/app', name: 'app-overview', component: page },
         { path: '/app/calendar', name: 'app-calendar', component: page },
         { path: '/app/tasks', name: 'app-tasks', component: page },
+        { path: '/app/time', name: 'app-time', component: page },
         { path: '/app/contacts', name: 'app-contacts', component: page },
         { path: '/app/search', name: 'app-search', component: page },
         { path: '/app/trash', name: 'app-trash', component: page },

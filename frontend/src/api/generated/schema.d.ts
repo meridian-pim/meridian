@@ -516,6 +516,77 @@ export interface paths {
         patch: operations["patch_tag_api_v1_tags__name__patch"];
         trace?: never;
     };
+    "/api/v1/time-records": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 列出工时记录 */
+        get: operations["list_time_records_api_v1_time_records_get"];
+        put?: never;
+        /** 新建工时记录 */
+        post: operations["create_time_record_api_v1_time_records_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/time-records/running": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 正在计时的记录 */
+        get: operations["list_running_time_records_api_v1_time_records_running_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/time-records/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 窗口内聚合 */
+        get: operations["summarize_time_records_api_v1_time_records_summary_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/time-records/{record_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 工时记录详情 */
+        get: operations["get_time_record_api_v1_time_records__record_id__get"];
+        put?: never;
+        post?: never;
+        /** 删除工时记录 */
+        delete: operations["delete_time_record_api_v1_time_records__record_id__delete"];
+        options?: never;
+        head?: never;
+        /** 更新工时记录 */
+        patch: operations["patch_time_record_api_v1_time_records__record_id__patch"];
+        trace?: never;
+    };
     "/api/v1/search": {
         parameters: {
             query?: never;
@@ -2842,6 +2913,11 @@ export interface components {
              * @description ISO 周起始：1=周一 … 7=周日。与 users.week_start 列一致。
              */
             week_start?: number | null;
+            /**
+             * Time Reminder Lead Minutes
+             * @description 关联事件计划结束前提醒的分钟数。0=只在超时后提醒。
+             */
+            time_reminder_lead_minutes?: number | null;
         };
         /** PageOut[AdminAuditEntryOut] */
         PageOut_AdminAuditEntryOut_: {
@@ -2980,6 +3056,12 @@ export interface components {
         PageOut_TaskOccurrenceOut_: {
             /** Items */
             items: components["schemas"]["TaskOccurrenceOut"][];
+            /** Next Cursor */
+            next_cursor?: string | null;
+        };
+    PageOut_TimeRecordOut_: {
+            /** Items */
+            items: components["schemas"]["TimeRecordOut"][];
             /** Next Cursor */
             next_cursor?: string | null;
         };
@@ -3333,6 +3415,104 @@ export interface components {
             /** Recurrence Id */
             recurrence_id?: string | null;
         };
+    TimeRecordCreateIn: {
+            /**
+             * Description
+             * @default
+             */
+            description: string;
+            /** Started At */
+            started_at?: string | null;
+            /** Ended At */
+            ended_at?: string | null;
+            /** Linked Resource Id */
+            linked_resource_id?: number | null;
+        };
+    TimeRecordLinkSummaryOut: {
+            /** Resource Id */
+            resource_id: number | null;
+            /** Summary */
+            summary: string | null;
+            /** Component Type */
+            component_type: ("VEVENT" | "VTODO") | null;
+            /** Seconds */
+            seconds: number;
+        };
+    TimeRecordOut: {
+            /** Id */
+            id: number;
+            /** Description */
+            description: string;
+            /**
+             * Started At
+             * Format: date-time
+             */
+            started_at: string;
+            /** Ended At */
+            ended_at: string | null;
+            /** Linked Resource Id */
+            linked_resource_id: number | null;
+            /** Linked Component Type */
+            linked_component_type: ("VEVENT" | "VTODO") | null;
+            /** Linked Summary */
+            linked_summary: string | null;
+            /** Planned End At */
+            planned_end_at: string | null;
+            /** Reminded At */
+            reminded_at: string | null;
+            /** Overrun Reminded At */
+            overrun_reminded_at: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
+    TimeRecordPatchIn: {
+            /** Description */
+            description?: string | null;
+            /** Started At */
+            started_at?: string | null;
+            /** Ended At */
+            ended_at?: string | null;
+            /** Linked Resource Id */
+            linked_resource_id?: number | null;
+            /** Reminded At */
+            reminded_at?: string | null;
+            /** Overrun Reminded At */
+            overrun_reminded_at?: string | null;
+        };
+    TimeRecordSummaryOut: {
+            /**
+             * Start
+             * Format: date-time
+             */
+            start: string;
+            /**
+             * End
+             * Format: date-time
+             */
+            end: string;
+            /** Total Seconds */
+            total_seconds: number;
+            /** Running Count */
+            running_count: number;
+            /** By Tag */
+            by_tag?: components["schemas"]["TimeRecordTagSummaryOut"][];
+            /** By Link */
+            by_link?: components["schemas"]["TimeRecordLinkSummaryOut"][];
+        };
+    TimeRecordTagSummaryOut: {
+            /** Name */
+            name: string | null;
+            /** Seconds */
+            seconds: number;
+        };
         /** @enum {string} */
         TimeTypeIn: "date" | "floating" | "zoned" | "utc";
         /** @enum {string} */
@@ -3390,6 +3570,8 @@ export interface components {
             default_tzid: string;
             /** Week Start */
             week_start: number;
+            /** Time Reminder Lead Minutes */
+            time_reminder_lead_minutes: number;
         };
         /** ValidationError */
         ValidationError: {
@@ -18036,6 +18218,1061 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PageOut_AdminRateLimitLockOut_"];
+                };
+            };
+            /** @description 非法请求（invalid_payload / unknown_setting） */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": {
+                     *         "code": "invalid_payload",
+                     *         "message": "没有可更新的字段",
+                     *         "detail": {}
+                     *       }
+                     *     }
+                     */
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            detail: Record<string, never>;
+                        };
+                    };
+                };
+            };
+            /** @description 未登录或凭据无效 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": {
+                     *         "code": "authentication_failed",
+                     *         "message": "未登录",
+                     *         "detail": {}
+                     *       }
+                     *     }
+                     */
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            detail: Record<string, never>;
+                        };
+                    };
+                };
+            };
+            /** @description 资源不存在 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": {
+                     *         "code": "not_found",
+                     *         "message": "资源不存在",
+                     *         "detail": {}
+                     *       }
+                     *     }
+                     */
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            detail: Record<string, never>;
+                        };
+                    };
+                };
+            };
+            /** @description If-Match 不匹配 */
+            412: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": {
+                     *         "code": "precondition_failed",
+                     *         "message": "etag 不匹配",
+                     *         "detail": {}
+                     *       }
+                     *     }
+                     */
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            detail: Record<string, never>;
+                        };
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description 请求过频或登录锁定 */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": {
+                     *         "code": "rate_limited",
+                     *         "message": "请求过于频繁",
+                     *         "detail": {}
+                     *       }
+                     *     }
+                     */
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            detail: Record<string, never>;
+                        };
+                    };
+                };
+            };
+        };
+    };
+    list_time_records_api_v1_time_records_get: {
+        parameters: {
+            query?: {
+                start?: string | null;
+                end?: string | null;
+                linked_resource_id?: number | null;
+                limit?: number | null;
+                cursor?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PageOut_TimeRecordOut_"];
+                };
+            };
+            /** @description 非法请求（invalid_payload / unknown_setting） */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": {
+                     *         "code": "invalid_payload",
+                     *         "message": "没有可更新的字段",
+                     *         "detail": {}
+                     *       }
+                     *     }
+                     */
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            detail: Record<string, never>;
+                        };
+                    };
+                };
+            };
+            /** @description 未登录或凭据无效 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": {
+                     *         "code": "authentication_failed",
+                     *         "message": "未登录",
+                     *         "detail": {}
+                     *       }
+                     *     }
+                     */
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            detail: Record<string, never>;
+                        };
+                    };
+                };
+            };
+            /** @description 资源不存在 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": {
+                     *         "code": "not_found",
+                     *         "message": "资源不存在",
+                     *         "detail": {}
+                     *       }
+                     *     }
+                     */
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            detail: Record<string, never>;
+                        };
+                    };
+                };
+            };
+            /** @description If-Match 不匹配 */
+            412: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": {
+                     *         "code": "precondition_failed",
+                     *         "message": "etag 不匹配",
+                     *         "detail": {}
+                     *       }
+                     *     }
+                     */
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            detail: Record<string, never>;
+                        };
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description 请求过频或登录锁定 */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": {
+                     *         "code": "rate_limited",
+                     *         "message": "请求过于频繁",
+                     *         "detail": {}
+                     *       }
+                     *     }
+                     */
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            detail: Record<string, never>;
+                        };
+                    };
+                };
+            };
+        };
+    };
+    create_time_record_api_v1_time_records_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TimeRecordCreateIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TimeRecordOut"];
+                };
+            };
+            /** @description 非法请求（invalid_payload / unknown_setting） */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": {
+                     *         "code": "invalid_payload",
+                     *         "message": "没有可更新的字段",
+                     *         "detail": {}
+                     *       }
+                     *     }
+                     */
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            detail: Record<string, never>;
+                        };
+                    };
+                };
+            };
+            /** @description 未登录或凭据无效 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": {
+                     *         "code": "authentication_failed",
+                     *         "message": "未登录",
+                     *         "detail": {}
+                     *       }
+                     *     }
+                     */
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            detail: Record<string, never>;
+                        };
+                    };
+                };
+            };
+            /** @description 资源不存在 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": {
+                     *         "code": "not_found",
+                     *         "message": "资源不存在",
+                     *         "detail": {}
+                     *       }
+                     *     }
+                     */
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            detail: Record<string, never>;
+                        };
+                    };
+                };
+            };
+            /** @description If-Match 不匹配 */
+            412: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": {
+                     *         "code": "precondition_failed",
+                     *         "message": "etag 不匹配",
+                     *         "detail": {}
+                     *       }
+                     *     }
+                     */
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            detail: Record<string, never>;
+                        };
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description 请求过频或登录锁定 */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": {
+                     *         "code": "rate_limited",
+                     *         "message": "请求过于频繁",
+                     *         "detail": {}
+                     *       }
+                     *     }
+                     */
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            detail: Record<string, never>;
+                        };
+                    };
+                };
+            };
+        };
+    };
+    list_running_time_records_api_v1_time_records_running_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TimeRecordOut"][];
+                };
+            };
+            /** @description 非法请求（invalid_payload / unknown_setting） */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": {
+                     *         "code": "invalid_payload",
+                     *         "message": "没有可更新的字段",
+                     *         "detail": {}
+                     *       }
+                     *     }
+                     */
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            detail: Record<string, never>;
+                        };
+                    };
+                };
+            };
+            /** @description 未登录或凭据无效 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": {
+                     *         "code": "authentication_failed",
+                     *         "message": "未登录",
+                     *         "detail": {}
+                     *       }
+                     *     }
+                     */
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            detail: Record<string, never>;
+                        };
+                    };
+                };
+            };
+            /** @description 资源不存在 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": {
+                     *         "code": "not_found",
+                     *         "message": "资源不存在",
+                     *         "detail": {}
+                     *       }
+                     *     }
+                     */
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            detail: Record<string, never>;
+                        };
+                    };
+                };
+            };
+            /** @description If-Match 不匹配 */
+            412: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": {
+                     *         "code": "precondition_failed",
+                     *         "message": "etag 不匹配",
+                     *         "detail": {}
+                     *       }
+                     *     }
+                     */
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            detail: Record<string, never>;
+                        };
+                    };
+                };
+            };
+            /** @description 请求过频或登录锁定 */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": {
+                     *         "code": "rate_limited",
+                     *         "message": "请求过于频繁",
+                     *         "detail": {}
+                     *       }
+                     *     }
+                     */
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            detail: Record<string, never>;
+                        };
+                    };
+                };
+            };
+        };
+    };
+    summarize_time_records_api_v1_time_records_summary_get: {
+        parameters: {
+            query: {
+                start: string;
+                end: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TimeRecordSummaryOut"];
+                };
+            };
+            /** @description 非法请求（invalid_payload / unknown_setting） */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": {
+                     *         "code": "invalid_payload",
+                     *         "message": "没有可更新的字段",
+                     *         "detail": {}
+                     *       }
+                     *     }
+                     */
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            detail: Record<string, never>;
+                        };
+                    };
+                };
+            };
+            /** @description 未登录或凭据无效 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": {
+                     *         "code": "authentication_failed",
+                     *         "message": "未登录",
+                     *         "detail": {}
+                     *       }
+                     *     }
+                     */
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            detail: Record<string, never>;
+                        };
+                    };
+                };
+            };
+            /** @description 资源不存在 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": {
+                     *         "code": "not_found",
+                     *         "message": "资源不存在",
+                     *         "detail": {}
+                     *       }
+                     *     }
+                     */
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            detail: Record<string, never>;
+                        };
+                    };
+                };
+            };
+            /** @description If-Match 不匹配 */
+            412: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": {
+                     *         "code": "precondition_failed",
+                     *         "message": "etag 不匹配",
+                     *         "detail": {}
+                     *       }
+                     *     }
+                     */
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            detail: Record<string, never>;
+                        };
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description 请求过频或登录锁定 */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": {
+                     *         "code": "rate_limited",
+                     *         "message": "请求过于频繁",
+                     *         "detail": {}
+                     *       }
+                     *     }
+                     */
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            detail: Record<string, never>;
+                        };
+                    };
+                };
+            };
+        };
+    };
+    get_time_record_api_v1_time_records__record_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                record_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TimeRecordOut"];
+                };
+            };
+            /** @description 非法请求（invalid_payload / unknown_setting） */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": {
+                     *         "code": "invalid_payload",
+                     *         "message": "没有可更新的字段",
+                     *         "detail": {}
+                     *       }
+                     *     }
+                     */
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            detail: Record<string, never>;
+                        };
+                    };
+                };
+            };
+            /** @description 未登录或凭据无效 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": {
+                     *         "code": "authentication_failed",
+                     *         "message": "未登录",
+                     *         "detail": {}
+                     *       }
+                     *     }
+                     */
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            detail: Record<string, never>;
+                        };
+                    };
+                };
+            };
+            /** @description 资源不存在 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": {
+                     *         "code": "not_found",
+                     *         "message": "资源不存在",
+                     *         "detail": {}
+                     *       }
+                     *     }
+                     */
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            detail: Record<string, never>;
+                        };
+                    };
+                };
+            };
+            /** @description If-Match 不匹配 */
+            412: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": {
+                     *         "code": "precondition_failed",
+                     *         "message": "etag 不匹配",
+                     *         "detail": {}
+                     *       }
+                     *     }
+                     */
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            detail: Record<string, never>;
+                        };
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description 请求过频或登录锁定 */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": {
+                     *         "code": "rate_limited",
+                     *         "message": "请求过于频繁",
+                     *         "detail": {}
+                     *       }
+                     *     }
+                     */
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            detail: Record<string, never>;
+                        };
+                    };
+                };
+            };
+        };
+    };
+    delete_time_record_api_v1_time_records__record_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                record_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 非法请求（invalid_payload / unknown_setting） */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": {
+                     *         "code": "invalid_payload",
+                     *         "message": "没有可更新的字段",
+                     *         "detail": {}
+                     *       }
+                     *     }
+                     */
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            detail: Record<string, never>;
+                        };
+                    };
+                };
+            };
+            /** @description 未登录或凭据无效 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": {
+                     *         "code": "authentication_failed",
+                     *         "message": "未登录",
+                     *         "detail": {}
+                     *       }
+                     *     }
+                     */
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            detail: Record<string, never>;
+                        };
+                    };
+                };
+            };
+            /** @description 资源不存在 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": {
+                     *         "code": "not_found",
+                     *         "message": "资源不存在",
+                     *         "detail": {}
+                     *       }
+                     *     }
+                     */
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            detail: Record<string, never>;
+                        };
+                    };
+                };
+            };
+            /** @description If-Match 不匹配 */
+            412: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": {
+                     *         "code": "precondition_failed",
+                     *         "message": "etag 不匹配",
+                     *         "detail": {}
+                     *       }
+                     *     }
+                     */
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            detail: Record<string, never>;
+                        };
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description 请求过频或登录锁定 */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": {
+                     *         "code": "rate_limited",
+                     *         "message": "请求过于频繁",
+                     *         "detail": {}
+                     *       }
+                     *     }
+                     */
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            detail: Record<string, never>;
+                        };
+                    };
+                };
+            };
+        };
+    };
+    patch_time_record_api_v1_time_records__record_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                record_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TimeRecordPatchIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TimeRecordOut"];
                 };
             };
             /** @description 非法请求（invalid_payload / unknown_setting） */

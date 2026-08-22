@@ -1,0 +1,50 @@
+import { api, type Page } from '@/api/client'
+import type { components, operations } from '@/api/generated/schema'
+
+export type TimeRecordOut = components['schemas']['TimeRecordOut']
+export type TimeRecordCreateIn = components['schemas']['TimeRecordCreateIn']
+export type TimeRecordPatchIn = components['schemas']['TimeRecordPatchIn']
+export type TimeRecordSummaryOut = components['schemas']['TimeRecordSummaryOut']
+export type TimeRecordListQuery = NonNullable<
+  operations['list_time_records_api_v1_time_records_get']['parameters']['query']
+>
+
+export async function fetchTimeRecords(
+  query: TimeRecordListQuery,
+  signal?: AbortSignal,
+): Promise<TimeRecordOut[]> {
+  const items: TimeRecordOut[] = []
+  let cursor: string | undefined
+  for (;;) {
+    const page = await api.get<Page<TimeRecordOut>>('/time-records', {
+      query: { ...query, cursor, limit: query.limit ?? 200 },
+      signal,
+    })
+    items.push(...page.items)
+    if (!page.next_cursor) return items
+    cursor = page.next_cursor
+  }
+}
+
+export function fetchRunningTimeRecords(signal?: AbortSignal): Promise<TimeRecordOut[]> {
+  return api.get<TimeRecordOut[]>('/time-records/running', { signal })
+}
+
+export function fetchTimeRecordSummary(
+  query: { start: string; end: string },
+  signal?: AbortSignal,
+): Promise<TimeRecordSummaryOut> {
+  return api.get<TimeRecordSummaryOut>('/time-records/summary', { query, signal })
+}
+
+export function createTimeRecord(body: TimeRecordCreateIn): Promise<TimeRecordOut> {
+  return api.post<TimeRecordOut>('/time-records', body)
+}
+
+export function patchTimeRecord(id: number, body: TimeRecordPatchIn): Promise<TimeRecordOut> {
+  return api.patch<TimeRecordOut>(`/time-records/${id}`, body)
+}
+
+export function deleteTimeRecord(id: number): Promise<void> {
+  return api.delete<void>(`/time-records/${id}`)
+}

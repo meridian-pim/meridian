@@ -1,0 +1,115 @@
+"""time_records 仓储。"""
+
+from __future__ import annotations
+
+from datetime import datetime
+from typing import cast
+
+from sqlalchemy import Select, or_, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from meridian.db.models.calendar_index import CalendarIndex
+from meridian.db.models.collection import DavCollection
+from meridian.db.models.resource import DavResource
+from meridian.db.models.time_record import TimeRecord
+
+_LINKABLE = ("VEVENT", "VTODO")
+
+
+class TimeRecordRepository:
+    async def get(self, session: AsyncSession, record_id: int) -> TimeRecord | None:
+        return await session.get(TimeRecord, record_id)
+
+    async def add(self, session: AsyncSession, row: TimeRecord) -> TimeRecord:
+        session.add(row)
+        await session.flush()
+        return row
+
+    async def delete(self, session: AsyncSession, row: TimeRecord) -> None:
+        await session.delete(row)
+        await session.flush()
+
+    async def list_running(self, session: AsyncSession, user_id: int) -> list[TimeRecord]:
+        stmt = (
+            select(TimeRecord)
+            .where(TimeRecord.user_id == user_id, TimeRecord.ended_at.is_(None))
+            .order_by(TimeRecord.started_at.desc(), TimeRecord.id.desc())
+        )
+        return list((await session.scalars(stmt)).all())
+
+    async def list_window(
+        self,
+        session: AsyncSession,
+        user_id: int,
+        *,
+        start: datetime | None,
+        end: datetime | None,
+        linked_resource_id: int | None,
+        before_started_at: datetime | None,
+        before_id: int | None,
+        limit: int,
+    ) -> list[TimeRecord]:
+        stmt = select(TimeRecord).where(TimeRecord.user_id == user_id)
+        stmt = _apply_filters(stmt, start=start, end=end, linked_resource_id=linked_resource_id)
+        if before_started_at is not None and before_id is not None:
+            stmt = stmt.where(
+                or_(
+                    TimeRecord.started_at < before_started_at,
+                    (TimeRecord.started_at == before_started_at) & (TimeRecord.id < before_id),
+                )
+            )
+        stmt = stmt.order_by(TimeRecord.started_at.desc(), TimeRecord.id.desc()).limit(limit)
+        return list((await session.scalars(stmt)).all())
+
+    async def list_for_summary(
+        self,
+        session: AsyncSession,
+        user_id: int,
+        *,
+        start: datetime,
+        end: datetime,
+    ) -> list[TimeRecord]:
+        stmt = select(TimeRecord).where(TimeRecord.user_id == user_id)
+        stmt = _apply_filters(stmt, start=start, end=end, linked_resource_id=None)
+        stmt = stmt.order_by(TimeRecord.started_at.asc(), TimeRecord.id.asc())
+        return list((await session.scalars(stmt)).all())
+
+    async def get_linkable(
+        self,
+        session: AsyncSession,
+        user_id: int,
+        resource_id: int,
+    ) -> tuple[DavResource, CalendarIndex | None] | None:
+        stmt = (
+            select(DavResource, CalendarIndex)
+            .join(DavCollection, DavCollection.id == DavResource.collection_id)
+            .outerjoin(CalendarIndex, CalendarIndex.resource_id == DavResource.id)
+            .where(
+                DavResource.id == resource_id,
+                DavCollection.user_id == user_id,
+                DavResource.deleted_at.is_(None),
+                DavResource.component_type.in_(_LINKABLE),
+            )
+        )
+        row = (await session.execute(stmt)).first()
+        if row is None:
+            return None
+        resource, index = row
+        return cast(DavResource, resource), cast(CalendarIndex | None, index)
+
+
+def _apply_filters(
+    stmt: Select[tuple[TimeRecord]],
+    *,
+    start: datetime | None,
+    end: datetime | None,
+    linked_resource_id: int | None,
+) -> Select[tuple[TimeRecord]]:
+    if linked_resource_id is not None:
+        stmt = stmt.where(TimeRecord.linked_resource_id == linked_resource_id)
+    if start is not None and end is not None:
+        stmt = stmt.where(
+            TimeRecord.started_at < end,
+            or_(TimeRecord.ended_at.is_(None), TimeRecord.ended_at > start),
+        )
+    return stmt

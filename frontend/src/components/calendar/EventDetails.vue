@@ -12,6 +12,8 @@ import ErrorState from '@/components/common/ErrorState.vue'
 import ListSkeleton from '@/components/common/ListSkeleton.vue'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import StartTimerButton from '@/components/time/StartTimerButton.vue'
+import TrackedTimeSection from '@/components/time/TrackedTimeSection.vue'
 
 import { formatEventWhen } from './eventTime'
 
@@ -52,6 +54,13 @@ function statusLabel(status: string): string {
   if (key === 'CANCELLED') return t('app.calendar.editor.statusCancelled')
   return status
 }
+
+const plannedMs = computed(() => {
+  const start = Date.parse(props.occurrence.instance_start)
+  const end = Date.parse(props.occurrence.instance_end)
+  if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) return null
+  return end - start
+})
 
 function reminderLabel(): string {
   const loaded = event.value
@@ -120,8 +129,13 @@ function reminderLabel(): string {
     <div v-if="event.description" class="bg-surface-sunken text-content rounded-lg p-3 text-sm">
       <LinkedText :text="event.description" resource-kind="event" multiline />
     </div>
+    <TrackedTimeSection :resource-id="event.id" :planned-ms="plannedMs" />
     <div class="flex flex-wrap gap-2">
       <template v-if="!readOnly">
+        <StartTimerButton
+          :resource-id="event.id"
+          :description="event.summary || ''"
+        />
         <Button type="button" @click="emit('edit')">
           {{ t('app.calendar.preview.edit') }}
         </Button>

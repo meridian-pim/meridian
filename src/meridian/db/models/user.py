@@ -46,6 +46,9 @@ class User(TimestampMixin, SoftDeleteMixin, Base):
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("true"))
     default_tzid: Mapped[str] = mapped_column(Text, nullable=False, server_default=text("'UTC'"))
     week_start: Mapped[int] = mapped_column(SmallInteger, nullable=False, server_default=text("1"))
+    time_reminder_lead_minutes: Mapped[int] = mapped_column(
+        SmallInteger, nullable=False, server_default=text("10")
+    )
     session_epoch: Mapped[int] = mapped_column(
         SmallInteger, nullable=False, server_default=text("0")
     )

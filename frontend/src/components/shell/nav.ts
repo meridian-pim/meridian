@@ -9,6 +9,7 @@ import {
   Settings,
   Shield,
   Sunrise,
+  Timer,
   Trash2,
   Users,
   Workflow,
@@ -24,6 +25,7 @@ export const APP_PRIMARY_NAV: ShellNavItem[] = [
   { name: 'app-overview', titleKey: 'app.nav.today', icon: Sunrise },
   { name: 'app-calendar', titleKey: 'app.nav.calendar', icon: CalendarDays },
   { name: 'app-tasks', titleKey: 'app.nav.tasks', icon: ListTodo },
+  { name: 'app-time', titleKey: 'app.nav.time', icon: Timer },
   { name: 'app-contacts', titleKey: 'app.nav.contacts', icon: Users },
 ]
 

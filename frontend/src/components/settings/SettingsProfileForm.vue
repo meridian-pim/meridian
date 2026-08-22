@@ -26,6 +26,7 @@ const displayName = ref('')
 const email = ref('')
 const tzid = ref('UTC')
 const weekStart = ref(1)
+const reminderLead = ref(10)
 const fieldErrors = ref<Record<string, string>>({})
 const pending = ref(false)
 const conflictDraft = ref<MeUpdateIn | null>(null)
@@ -36,6 +37,7 @@ function fromUser(user: CurrentUser | null): void {
   email.value = user.email ?? ''
   tzid.value = user.default_tzid
   weekStart.value = user.week_start
+  reminderLead.value = user.time_reminder_lead_minutes ?? 10
 }
 
 watch(
@@ -65,7 +67,8 @@ function isDirty(): boolean {
     displayName.value.trim() !== user.display_name ||
     emailOrNull(email.value) !== emailOrNull(user.email) ||
     tzid.value !== user.default_tzid ||
-    weekStart.value !== user.week_start
+    weekStart.value !== user.week_start ||
+    reminderLead.value !== (user.time_reminder_lead_minutes ?? 10)
   )
 }
 
@@ -75,6 +78,7 @@ function bodyFromDraft(): MeUpdateIn {
     email: emailOrNull(email.value),
     default_tzid: tzid.value,
     week_start: weekStart.value,
+    time_reminder_lead_minutes: reminderLead.value,
   }
 }
 
@@ -91,6 +95,7 @@ function restoreConflict(): void {
   email.value = draft.email ?? ''
   if (draft.default_tzid) tzid.value = draft.default_tzid
   if (draft.week_start != null) weekStart.value = draft.week_start
+  if (draft.time_reminder_lead_minutes != null) reminderLead.value = draft.time_reminder_lead_minutes
 }
 
 onBeforeRouteLeave(async () => {
@@ -195,6 +200,18 @@ async function onSave(): Promise<void> {
       </div>
       <p v-if="fieldErrors.week_start" class="text-danger text-xs">{{ fieldErrors.week_start }}</p>
     </fieldset>
+
+    <div class="flex flex-col gap-1">
+      <Label for="settings-reminder-lead">{{ t('app.settings.reminderLead') }}</Label>
+      <Input
+        id="settings-reminder-lead"
+        v-model.number="reminderLead"
+        type="number"
+        min="0"
+        max="1440"
+      />
+      <p class="text-content-muted text-xs">{{ t('app.settings.reminderLeadHint') }}</p>
+    </div>
 
     <Collapsible v-if="conflictDraft" :default-open="true">
       <CollapsibleTrigger as-child>

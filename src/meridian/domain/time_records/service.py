@@ -1,0 +1,324 @@
+"""工时记录。独立表，不走 ResourceService.put。
+
+事务边界：调用方持有 session。写方法只 flush，不 commit。
+副作用：只改 ``time_records``。不写 ``resource_versions``，不推 ``sync_seq``。
+"""
+
+from __future__ import annotations
+
+import re
+from datetime import datetime, timedelta
+
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from meridian.core.clock import get_clock
+from meridian.core.errors import InvalidPayloadError, NotFoundError
+from meridian.db.models.calendar_index import CalendarIndex
+from meridian.db.models.resource import DavResource
+from meridian.db.models.time_record import TimeRecord
+from meridian.domain.time_records.repository import TimeRecordRepository
+
+# ponytail: #tag 写在 description 里，几千条前 Python 侧聚合够用。共享标签词汇再升用户级表。
+_TAG_RE = re.compile(r"(?<!\S)#([^\s#]+)")
+_DESCRIPTION_MAX = 4096
+
+_LINKABLE = frozenset({"VEVENT", "VTODO"})
+
+
+class _Unset:
+    __slots__ = ()
+
+
+UNSET = _Unset()
+
+
+def tags_from_description(description: str) -> list[str]:
+    """从描述里抽出 TimeTagger 式 ``#tag``，保持出现顺序、去重。"""
+    seen: set[str] = set()
+    tags: list[str] = []
+    for match in _TAG_RE.finditer(description):
+        name = match.group(1)
+        if name in seen:
+            continue
+        seen.add(name)
+        tags.append(name)
+    return tags
+
+
+class TimeRecordService:
+    def __init__(self) -> None:
+        self._repo = TimeRecordRepository()
+
+    async def get(self, session: AsyncSession, user_id: int, record_id: int) -> TimeRecord:
+        """按 id 读取当前用户的记录。跨用户当不存在。只查询。"""
+        row = await self._repo.get(session, record_id)
+        if row is None or row.user_id != user_id:
+            raise NotFoundError("工时记录不存在", record_id=record_id)
+        return row
+
+    async def list_running(self, session: AsyncSession, user_id: int) -> list[TimeRecord]:
+        """当前用户全部 running（``ended_at IS NULL``）。只查询。"""
+        return await self._repo.list_running(session, user_id)
+
+    async def list_page(
+        self,
+        session: AsyncSession,
+        user_id: int,
+        *,
+        start: datetime | None,
+        end: datetime | None,
+        linked_resource_id: int | None,
+        before_started_at: datetime | None,
+        before_id: int | None,
+        limit: int,
+    ) -> list[TimeRecord]:
+        """窗口重叠或按关联资源列出。多取 1 条供游标。只查询。"""
+        _require_list_window(start, end, linked_resource_id)
+        if start is not None:
+            start = _require_aware("start", start)
+        if end is not None:
+            end = _require_aware("end", end)
+        return await self._repo.list_window(
+            session,
+            user_id,
+            start=start,
+            end=end,
+            linked_resource_id=linked_resource_id,
+            before_started_at=before_started_at,
+            before_id=before_id,
+            limit=limit,
+        )
+
+    async def summarize(
+        self,
+        session: AsyncSession,
+        user_id: int,
+        *,
+        start: datetime,
+        end: datetime,
+    ) -> dict[str, object]:
+        """窗口内按 tag / 关联资源聚合秒数。running 按当前时刻截到窗口末。只查询。"""
+        start = _require_aware("start", start)
+        end = _require_aware("end", end)
+        if end <= start:
+            raise InvalidPayloadError("end 必须晚于 start")
+        rows = await self._repo.list_for_summary(session, user_id, start=start, end=end)
+        now = get_clock().now()
+        by_tag: dict[str, int] = {}
+        by_link: dict[tuple[int | None, str | None, str | None], int] = {}
+        total = 0
+        running = 0
+        for row in rows:
+            seconds = _overlap_seconds(row, start, end, now)
+            if seconds <= 0:
+                continue
+            total += seconds
+            if row.ended_at is None:
+                running += 1
+            key = (row.linked_resource_id, row.linked_summary, row.linked_component_type)
+            by_link[key] = by_link.get(key, 0) + seconds
+            tags = tags_from_description(row.description)
+            if not tags:
+                by_tag[""] = by_tag.get("", 0) + seconds
+            for tag in tags:
+                by_tag[tag] = by_tag.get(tag, 0) + seconds
+        return {
+            "start": start,
+            "end": end,
+            "total_seconds": total,
+            "running_count": running,
+            "by_tag": [
+                {"name": name or None, "seconds": seconds}
+                for name, seconds in sorted(by_tag.items(), key=lambda item: (-item[1], item[0]))
+            ],
+            "by_link": [
+                {
+                    "resource_id": resource_id,
+                    "summary": summary,
+                    "component_type": component_type,
+                    "seconds": seconds,
+                }
+                for (resource_id, summary, component_type), seconds in sorted(
+                    by_link.items(), key=lambda item: (-item[1], item[0][0] or 0)
+                )
+            ],
+        }
+
+    async def create(
+        self,
+        session: AsyncSession,
+        user_id: int,
+        *,
+        description: str = "",
+        started_at: datetime | None = None,
+        ended_at: datetime | None = None,
+        linked_resource_id: int | None = None,
+    ) -> TimeRecord:
+        """新建记录。省略 ``ended_at`` 即开始计时。只 flush，不 commit。"""
+        text = _normalize_description(description)
+        start = (
+            _require_aware("started_at", started_at)
+            if started_at is not None
+            else get_clock().now()
+        )
+        end = _require_aware("ended_at", ended_at) if ended_at is not None else None
+        _require_range(start, end)
+        snapshot = await self._snapshot_link(session, user_id, linked_resource_id)
+        row = TimeRecord(
+            user_id=user_id,
+            description=text,
+            started_at=start,
+            ended_at=end,
+            linked_resource_id=snapshot[0],
+            linked_component_type=snapshot[1],
+            linked_summary=snapshot[2],
+            planned_end_at=snapshot[3],
+        )
+        return await self._repo.add(session, row)
+
+    async def update(
+        self,
+        session: AsyncSession,
+        user_id: int,
+        record_id: int,
+        *,
+        description: str | _Unset = UNSET,
+        started_at: datetime | _Unset | None = UNSET,
+        ended_at: datetime | _Unset | None = UNSET,
+        linked_resource_id: int | _Unset | None = UNSET,
+        reminded_at: datetime | _Unset | None = UNSET,
+        overrun_reminded_at: datetime | _Unset | None = UNSET,
+    ) -> TimeRecord:
+        """部分更新。``ended_at=None`` 恢复为 running。只 flush，不 commit。"""
+        row = await self.get(session, user_id, record_id)
+        changed = False
+        if not isinstance(description, _Unset):
+            row.description = _normalize_description(description)
+            changed = True
+        if not isinstance(started_at, _Unset):
+            if started_at is None:
+                raise InvalidPayloadError("started_at 不能为空")
+            row.started_at = _require_aware("started_at", started_at)
+            changed = True
+        if not isinstance(ended_at, _Unset):
+            row.ended_at = _require_aware("ended_at", ended_at) if ended_at is not None else None
+            changed = True
+        if not isinstance(linked_resource_id, _Unset):
+            snapshot = await self._snapshot_link(session, user_id, linked_resource_id)
+            row.linked_resource_id = snapshot[0]
+            row.linked_component_type = snapshot[1]
+            row.linked_summary = snapshot[2]
+            row.planned_end_at = snapshot[3]
+            row.reminded_at = None
+            row.overrun_reminded_at = None
+            changed = True
+        if not isinstance(reminded_at, _Unset):
+            row.reminded_at = (
+                _require_aware("reminded_at", reminded_at) if reminded_at is not None else None
+            )
+            changed = True
+        if not isinstance(overrun_reminded_at, _Unset):
+            row.overrun_reminded_at = (
+                _require_aware("overrun_reminded_at", overrun_reminded_at)
+                if overrun_reminded_at is not None
+                else None
+            )
+            changed = True
+        if not changed:
+            raise InvalidPayloadError("没有可更新的字段")
+        _require_range(row.started_at, row.ended_at)
+        row.updated_at = get_clock().now()
+        await session.flush()
+        return row
+
+    async def delete(self, session: AsyncSession, user_id: int, record_id: int) -> None:
+        """硬删一条记录。只 flush，不 commit。"""
+        row = await self.get(session, user_id, record_id)
+        await self._repo.delete(session, row)
+
+    async def _snapshot_link(
+        self,
+        session: AsyncSession,
+        user_id: int,
+        resource_id: int | None,
+    ) -> tuple[int | None, str | None, str | None, datetime | None]:
+        if resource_id is None:
+            return None, None, None, None
+        found = await self._repo.get_linkable(session, user_id, resource_id)
+        if found is None:
+            raise NotFoundError("关联的事件或待办不存在", resource_id=resource_id)
+        resource, index = found
+        if resource.component_type not in _LINKABLE:
+            raise InvalidPayloadError(
+                "只能关联事件或待办",
+                resource_id=resource_id,
+                component_type=resource.component_type,
+            )
+        return (
+            resource.id,
+            resource.component_type,
+            _summary_of(resource, index),
+            _planned_end_of(resource, index),
+        )
+
+
+def _normalize_description(value: str) -> str:
+    text = value.strip()
+    if len(text) > _DESCRIPTION_MAX:
+        raise InvalidPayloadError(
+            f"description 不能超过 {_DESCRIPTION_MAX} 字",
+            length=len(text),
+        )
+    return text
+
+
+def _require_aware(name: str, value: datetime) -> datetime:
+    if value.tzinfo is None:
+        raise InvalidPayloadError(f"{name} 必须带时区", field=name)
+    return value
+
+
+def _require_range(started_at: datetime, ended_at: datetime | None) -> None:
+    if ended_at is not None and ended_at < started_at:
+        raise InvalidPayloadError("ended_at 不能早于 started_at")
+
+
+def _require_list_window(
+    start: datetime | None,
+    end: datetime | None,
+    linked_resource_id: int | None,
+) -> None:
+    if start is None and end is None and linked_resource_id is None:
+        raise InvalidPayloadError("需要 start/end 或 linked_resource_id")
+    if (start is None) ^ (end is None):
+        raise InvalidPayloadError("start 与 end 必须同时提供")
+    if start is not None and end is not None and end <= start:
+        raise InvalidPayloadError("end 必须晚于 start")
+
+
+def _summary_of(resource: DavResource, index: CalendarIndex | None) -> str | None:
+    if index is not None and index.summary:
+        return index.summary
+    return None
+
+
+def _planned_end_of(resource: DavResource, index: CalendarIndex | None) -> datetime | None:
+    if index is None:
+        return None
+    if resource.component_type == "VTODO":
+        return index.due_utc or index.dtend_utc
+    return index.dtend_utc
+
+
+def _overlap_seconds(
+    row: TimeRecord,
+    start: datetime,
+    end: datetime,
+    now: datetime,
+) -> int:
+    finish = row.ended_at if row.ended_at is not None else now
+    overlap_start = max(row.started_at, start)
+    overlap_end = min(finish, end)
+    if overlap_end <= overlap_start:
+        return 0
+    return int((overlap_end - overlap_start) / timedelta(seconds=1))

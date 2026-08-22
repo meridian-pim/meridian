@@ -28,6 +28,12 @@ export const appRoutes: RouteRecordRaw = {
       meta: { titleKey: 'app.nav.tasks' },
     },
     {
+      path: 'time',
+      name: 'app-time',
+      component: () => import('@/views/app/TimeView.vue'),
+      meta: { titleKey: 'app.nav.time' },
+    },
+    {
       path: 'contacts/:id?',
       name: 'app-contacts',
       component: () => import('@/views/app/ContactsView.vue'),

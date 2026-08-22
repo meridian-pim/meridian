@@ -209,8 +209,9 @@ class UserService:
         email: str | _Unset | None = UNSET,
         default_tzid: str | _Unset | None = UNSET,
         week_start: int | _Unset | None = UNSET,
+        time_reminder_lead_minutes: int | _Unset | None = UNSET,
     ) -> User:
-        """更新当前用户的显示名、邮箱、默认时区与周起始日。
+        """更新当前用户的显示名、邮箱、默认时区、周起始日与工时提醒提前量。
 
         省略的字段保持不变。``email`` 为 ``None`` 或空串时清除邮箱
         （与外部源 PATCH「省略=保持、空串=清除」一致）。
@@ -239,6 +240,14 @@ class UserService:
                     week_start=week_start,
                 )
             user.week_start = _require_week_start(week_start)
+            changed = True
+        if not isinstance(time_reminder_lead_minutes, _Unset):
+            if time_reminder_lead_minutes is None:
+                raise InvalidPayloadError(
+                    "time_reminder_lead_minutes 必须是 0 到 1440",
+                    time_reminder_lead_minutes=time_reminder_lead_minutes,
+                )
+            user.time_reminder_lead_minutes = _require_reminder_lead(time_reminder_lead_minutes)
             changed = True
         if not changed:
             raise InvalidPayloadError("没有可更新的字段")
@@ -593,3 +602,12 @@ def _require_week_start(week_start: int) -> int:
             week_start=week_start,
         )
     return week_start
+
+
+def _require_reminder_lead(minutes: int) -> int:
+    if minutes < 0 or minutes > 1440:
+        raise InvalidPayloadError(
+            "time_reminder_lead_minutes 必须是 0 到 1440",
+            time_reminder_lead_minutes=minutes,
+        )
+    return minutes

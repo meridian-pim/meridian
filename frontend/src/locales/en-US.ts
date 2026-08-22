@@ -3,6 +3,7 @@ import admin from './en-US/admin'
 import calendar from './en-US/calendar'
 import contacts from './en-US/contacts'
 import tasks from './en-US/tasks'
+import time from './en-US/time'
 import widget from './en-US/widget'
 
 const enUS: typeof zhCN = {
@@ -81,6 +82,7 @@ const enUS: typeof zhCN = {
       today: 'Today',
       calendar: 'Calendar',
       tasks: 'Tasks',
+      time: 'Time',
       contacts: 'Contacts',
       search: 'Advanced search',
       trash: 'Trash',
@@ -208,6 +210,8 @@ const enUS: typeof zhCN = {
         fri: 'F',
         sat: 'S',
       },
+      reminderLead: 'Timer end reminder',
+      reminderLeadHint: 'When a timer is linked to a planned end, remind this many minutes before.',
       saveProfile: 'Save profile',
       profileSaved: 'Profile saved',
       yourChanges: 'Your changes',
@@ -227,6 +231,7 @@ const enUS: typeof zhCN = {
     },
     calendar,
     tasks,
+    time,
     contacts,
   },
   admin,

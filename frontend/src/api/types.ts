@@ -12,6 +12,8 @@ export interface CurrentUser {
   default_tzid: string
   /** ISO 1=周一 … 7=周日。喂给 FullCalendar 前用 `weekStartToFirstDay`。 */
   week_start: number
+  /** 关联事件计划结束前提醒的分钟数。缺省按 10。 */
+  time_reminder_lead_minutes?: number
 }
 
 export interface AuthSession {

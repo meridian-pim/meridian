@@ -42,6 +42,7 @@ def user_out(user: Any) -> UserOut:
         is_admin=user.is_admin,
         default_tzid=user.default_tzid,
         week_start=user.week_start,
+        time_reminder_lead_minutes=user.time_reminder_lead_minutes,
     )
 
 
@@ -230,6 +231,7 @@ async def patch_me(
         email=fields.get("email", UNSET),
         default_tzid=fields.get("default_tzid", UNSET),
         week_start=fields.get("week_start", UNSET),
+        time_reminder_lead_minutes=fields.get("time_reminder_lead_minutes", UNSET),
     )
     await AuditService().record(
         session,

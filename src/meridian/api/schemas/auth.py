@@ -15,6 +15,7 @@ class UserOut(BaseModel):
     is_admin: bool
     default_tzid: str
     week_start: int
+    time_reminder_lead_minutes: int
 
 
 class LoginIn(BaseModel):
@@ -38,6 +39,12 @@ class MeUpdateIn(BaseModel):
     week_start: int | None = Field(
         default=None,
         description="ISO 周起始：1=周一 … 7=周日。与 users.week_start 列一致。",
+    )
+    time_reminder_lead_minutes: int | None = Field(
+        default=None,
+        ge=0,
+        le=1440,
+        description="关联事件计划结束前提醒的分钟数。0=只在超时后提醒。",
     )
 
 

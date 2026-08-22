@@ -41,6 +41,7 @@ const user = {
   is_admin: false,
   default_tzid: 'Asia/Shanghai',
   week_start: 1,
+  time_reminder_lead_minutes: 10,
 }
 
 const session = { user, csrf_token: 'csrf-after-password' }

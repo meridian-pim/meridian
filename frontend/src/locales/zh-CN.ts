@@ -8,6 +8,7 @@ import admin from './zh-CN/admin'
 import calendar from './zh-CN/calendar'
 import contacts from './zh-CN/contacts'
 import tasks from './zh-CN/tasks'
+import time from './zh-CN/time'
 import widget from './zh-CN/widget'
 
 export default {
@@ -86,6 +87,7 @@ export default {
       today: '今日',
       calendar: '日历',
       tasks: '待办',
+      time: '工时',
       contacts: '联系人',
       search: '高级搜索',
       trash: '回收站',
@@ -212,6 +214,8 @@ export default {
         fri: '五',
         sat: '六',
       },
+      reminderLead: '工时结束前提醒',
+      reminderLeadHint: '正在为有计划结束时间的事件计时时，提前这么多分钟提醒。',
       saveProfile: '保存资料',
       profileSaved: '资料已保存',
       yourChanges: '你的修改',
@@ -230,6 +234,7 @@ export default {
     },
     calendar,
     tasks,
+    time,
     contacts,
   },
   admin,

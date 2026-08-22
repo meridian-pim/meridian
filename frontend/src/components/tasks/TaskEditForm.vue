@@ -10,6 +10,8 @@ import RecurrenceEditor from '@/components/form/RecurrenceEditor.vue'
 import ReminderSelector from '@/components/form/ReminderSelector.vue'
 import TagInput from '@/components/form/TagInput.vue'
 import SmartTextInput from '@/components/form/SmartTextInput.vue'
+import StartTimerButton from '@/components/time/StartTimerButton.vue'
+import TrackedTimeSection from '@/components/time/TrackedTimeSection.vue'
 import { Button } from '@/components/ui/button'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import { Label } from '@/components/ui/label'
@@ -412,7 +414,16 @@ function onKeydown(event: KeyboardEvent): void {
         </Button>
       </CollapsibleContent>
     </Collapsible>
+    <TrackedTimeSection
+      v-if="!isCreate && task"
+      :resource-id="task.id"
+    />
     <div class="flex flex-wrap items-center gap-2">
+      <StartTimerButton
+        v-if="!isCreate && task"
+        :resource-id="task.id"
+        :description="task.summary || ''"
+      />
       <Button
         v-if="canEdit"
         type="submit"

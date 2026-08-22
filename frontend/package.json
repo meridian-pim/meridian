@@ -31,6 +31,7 @@
     "@vueuse/core": "^14.4.0",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
+    "motion-v": "^2.4.0",
     "pinia": "^4.0.2",
     "reka-ui": "^2.10.3",
     "tailwind-merge": "^3.6.0",

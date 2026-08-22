@@ -63,6 +63,13 @@ export const queryKeys = {
     all: ['highlights'] as const,
     window: (params: { start: string; end: string }) => ['highlights', params] as const,
   },
+  time: {
+    all: ['time'] as const,
+    list: (params: { start?: string; end?: string; linked_resource_id?: number }) =>
+      ['time', params] as const,
+    running: ['time', 'running'] as const,
+    summary: (params: { start: string; end: string }) => ['time', 'summary', params] as const,
+  },
   admin: {
     all: ['admin'] as const,
     settings: ['admin', 'settings'] as const,

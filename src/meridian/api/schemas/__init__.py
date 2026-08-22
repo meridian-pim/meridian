@@ -137,6 +137,14 @@ from meridian.api.schemas.misc import (
 )
 from meridian.api.schemas.setup import SetupDefaultsOut, SetupIn, SetupStatusOut
 from meridian.api.schemas.tasks import TaskCreateIn, TaskOccurrenceOut, TaskOut, TaskPatchIn
+from meridian.api.schemas.time_records import (
+    TimeRecordCreateIn,
+    TimeRecordLinkSummaryOut,
+    TimeRecordOut,
+    TimeRecordPatchIn,
+    TimeRecordSummaryOut,
+    TimeRecordTagSummaryOut,
+)
 from meridian.api.schemas.widget import WidgetDateOccurrence, WidgetSessionIn, WidgetTodayOut
 
 __all__ = [
@@ -261,6 +269,12 @@ __all__ = [
     "TaskOccurrenceOut",
     "TaskOut",
     "TaskPatchIn",
+    "TimeRecordCreateIn",
+    "TimeRecordLinkSummaryOut",
+    "TimeRecordOut",
+    "TimeRecordPatchIn",
+    "TimeRecordSummaryOut",
+    "TimeRecordTagSummaryOut",
     "TimeTypeIn",
     "TrashEntryKind",
     "TrashEntryOut",
