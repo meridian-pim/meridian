@@ -49,6 +49,8 @@ const props = defineProps<{
   defaults?: Partial<EventEditorDraft>
   conflictDraft?: EventEditorDraft | null
   submitting?: boolean
+  lockTimes?: boolean
+  lockedTimeLabel?: string
 }>()
 
 const emit = defineEmits<{
@@ -431,6 +433,8 @@ defineExpose({ requestClose, reloadFromServer })
         :conflict-draft="conflictDraft"
         :collections="collections"
         :open-nonce="fieldsOpenNonce"
+        :lock-times="lockTimes"
+        :locked-time-label="lockedTimeLabel"
         @restore-conflict="restoreConflictDraft"
       />
     </div>

@@ -56,6 +56,8 @@ function mountFields(
     conflictDraft?: EventEditorDraft | null
     collections?: Collection[]
     stubs?: Stubs
+    lockTimes?: boolean
+    lockedTimeLabel?: string
   } = {},
 ) {
   return mount(EventEditorFields, {
@@ -65,6 +67,8 @@ function mountFields(
       alarmComplexity: 'none',
       collections: extra.collections ?? [],
       conflictDraft: extra.conflictDraft ?? null,
+      lockTimes: extra.lockTimes,
+      lockedTimeLabel: extra.lockedTimeLabel,
     },
     global: {
       plugins: [createPinia(), [VueQueryPlugin, { queryClient: createQueryClient() }]],
@@ -197,6 +201,22 @@ describe('EventEditorFields time presets', () => {
     expect(form.allDay).toBe(false)
     expect(form.start).toBe('2099-01-15T09:00')
     expect(form.end).toBe('2099-01-15T10:00')
+    wrapper.unmount()
+  })
+})
+
+describe('EventEditorFields locked times', () => {
+  it('hides date and time pickers when the slot already set the range', async () => {
+    const form = reactive(draft())
+    const wrapper = mountFields(form, {
+      lockTimes: true,
+      lockedTimeLabel: '8月21日 14:30 – 16:00',
+    })
+    await nextTick()
+    expect(wrapper.get('[data-testid="locked-time-label"]').text()).toContain('14:30')
+    expect(wrapper.find('input[type="datetime-local"]').exists()).toBe(false)
+    expect(wrapper.find('input[type="date"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="time-preset-morning"]').exists()).toBe(false)
     wrapper.unmount()
   })
 })

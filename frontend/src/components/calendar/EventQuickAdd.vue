@@ -149,6 +149,7 @@ onMounted(async () => {
       </Select>
     </div>
     <div
+      v-if="!rangeLabel"
       class="flex flex-wrap items-center gap-1"
       :aria-label="t('app.calendar.editor.commonTimes')"
     >

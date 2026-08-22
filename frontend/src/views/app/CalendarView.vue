@@ -147,6 +147,8 @@ const anchor = ref({ x: 0, y: 0 })
 const editorOpen = ref(false)
 const editorMode = ref<'create' | 'edit'>('create')
 const editorDefaults = ref<Partial<EventEditorDraft>>({})
+const editorLockTimes = ref(false)
+const editorLockedTimeLabel = ref('')
 const editorResourceId = ref<number | null>(null)
 const editorRef = ref<{
   requestClose: () => Promise<void>
@@ -555,7 +557,7 @@ function editFromDetails(): void {
   openEdit()
 }
 
-function openCreate(defaults?: Partial<EventEditorDraft>): void {
+function openCreate(defaults?: Partial<EventEditorDraft>, lockTimes = false): void {
   if (writableCalendars.value.length === 0) {
     toasts.error(t('app.calendar.noWritable'))
     return
@@ -565,6 +567,8 @@ function openCreate(defaults?: Partial<EventEditorDraft>): void {
   editorResourceId.value = null
   previewOcc.value = null
   editorDefaults.value = defaults ?? defaultCreateTimes()
+  editorLockTimes.value = lockTimes
+  editorLockedTimeLabel.value = lockTimes ? quickRangeLabel.value : ''
   conflictDraft.value = null
   previewOpen.value = false
   quickOpen.value = false
@@ -587,6 +591,8 @@ function openEdit(): void {
   if (!occ || isOccReadonly(occ)) return
   editorMode.value = 'edit'
   editorResourceId.value = occ.id
+  editorLockTimes.value = false
+  editorLockedTimeLabel.value = ''
   conflictDraft.value = null
   previewOpen.value = false
   editorOpen.value = true
@@ -599,15 +605,18 @@ function openFromQuickMore(): void {
   const times = selected
     ? fcRangeToFormTimes(selected.start, selected.end, selected.allDay)
     : { start: `${date.value}T09:00`, end: `${date.value}T10:00` }
-  openCreate({
-    summary: title,
-    tags: [...quickTags.value],
-    allDay: selected?.allDay ?? false,
-    start: times.start,
-    end: times.end,
-    tzid: timeZone.value,
-    calendarId: quickCalendarId.value ?? defaultWritableCalendarId(),
-  })
+  openCreate(
+    {
+      summary: title,
+      tags: [...quickTags.value],
+      allDay: selected?.allDay ?? false,
+      start: times.start,
+      end: times.end,
+      tzid: timeZone.value,
+      calendarId: quickCalendarId.value ?? defaultWritableCalendarId(),
+    },
+    true,
+  )
 }
 
 function addQuickTag(name: string): void {
@@ -935,7 +944,8 @@ watch(editorOpen, (open, wasOpen) => {
 })
 
 const collectionsAllHidden = computed(
-  () => collections.value.length > 0 && collections.value.every((item) => !filter.isVisible(item.id)),
+  () =>
+    collections.value.length > 0 && collections.value.every((item) => !filter.isVisible(item.id)),
 )
 
 const emptyDescription = computed(() => {
@@ -948,9 +958,7 @@ const emptyDescription = computed(() => {
 
 const showEmpty = computed(
   () =>
-    !eventsQuery.isPending.value &&
-    !eventsQuery.isError.value &&
-    calendarEvents.value.length === 0,
+    !eventsQuery.isPending.value && !eventsQuery.isError.value && calendarEvents.value.length === 0,
 )
 </script>
 
@@ -1045,6 +1053,8 @@ const showEmpty = computed(
           :collections="collections"
           :time-zone="timeZone"
           :defaults="editorDefaults"
+          :lock-times="editorLockTimes"
+          :locked-time-label="editorLockedTimeLabel"
           :conflict-draft="conflictDraft"
           :submitting="editorSaving"
           @save="onEditorSave"

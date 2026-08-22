@@ -46,8 +46,10 @@ const props = withDefaults(
     conflictDraft?: EventEditorDraft | null
     collections: Collection[]
     openNonce?: number
+    lockTimes?: boolean
+    lockedTimeLabel?: string
   }>(),
-  { openNonce: 0 },
+  { openNonce: 0, lockTimes: false, lockedTimeLabel: '' },
 )
 
 const emit = defineEmits<{
@@ -262,68 +264,78 @@ defineExpose({ isReminderDirty, markReminderPristine })
     <p v-if="fieldErrors.calendarId" :id="calendarErrorId" class="text-danger text-xs" role="alert">
       {{ fieldErrors.calendarId }}
     </p>
-    <label class="flex items-center gap-2 text-sm">
-      <Switch :model-value="form.allDay" @update:model-value="onAllDayChange($event === true)" />
-      {{ t('app.calendar.editor.allDay') }}
-    </label>
-    <div class="grid gap-3 md:grid-cols-2">
-      <div class="flex flex-col gap-1">
-        <Label :for="startId">{{ t('app.calendar.editor.start') }}</Label>
-        <Input
-          :id="startId"
-          :type="form.allDay ? 'date' : 'datetime-local'"
-          :model-value="form.start"
-          :aria-invalid="Boolean(fieldErrors.start)"
-          :aria-describedby="fieldErrors.start ? startErrorId : undefined"
-          @update:model-value="form.start = String($event)"
-        />
-        <p v-if="fieldErrors.start" :id="startErrorId" class="text-danger text-xs" role="alert">
-          {{ fieldErrors.start }}
-        </p>
+    <p v-if="lockTimes" class="text-content-muted text-sm" data-testid="locked-time-label">
+      {{ lockedTimeLabel }}
+    </p>
+    <template v-else>
+      <label class="flex items-center gap-2 text-sm">
+        <Switch :model-value="form.allDay" @update:model-value="onAllDayChange($event === true)" />
+        {{ t('app.calendar.editor.allDay') }}
+      </label>
+      <div class="grid gap-3 md:grid-cols-2">
+        <div class="flex flex-col gap-1">
+          <Label :for="startId">{{ t('app.calendar.editor.start') }}</Label>
+          <Input
+            :id="startId"
+            :type="form.allDay ? 'date' : 'datetime-local'"
+            :model-value="form.start"
+            :aria-invalid="Boolean(fieldErrors.start)"
+            :aria-describedby="fieldErrors.start ? startErrorId : undefined"
+            @update:model-value="form.start = String($event)"
+          />
+          <p v-if="fieldErrors.start" :id="startErrorId" class="text-danger text-xs" role="alert">
+            {{ fieldErrors.start }}
+          </p>
+        </div>
+        <div class="flex flex-col gap-1">
+          <Label :for="endId">{{ t('app.calendar.editor.end') }}</Label>
+          <Input
+            :id="endId"
+            :type="form.allDay ? 'date' : 'datetime-local'"
+            :model-value="form.end"
+            :aria-invalid="Boolean(fieldErrors.end)"
+            :aria-describedby="fieldErrors.end ? endErrorId : undefined"
+            @update:model-value="form.end = String($event)"
+          />
+          <p v-if="fieldErrors.end" :id="endErrorId" class="text-danger text-xs" role="alert">
+            {{ fieldErrors.end }}
+          </p>
+        </div>
       </div>
-      <div class="flex flex-col gap-1">
-        <Label :for="endId">{{ t('app.calendar.editor.end') }}</Label>
-        <Input
-          :id="endId"
-          :type="form.allDay ? 'date' : 'datetime-local'"
-          :model-value="form.end"
-          :aria-invalid="Boolean(fieldErrors.end)"
-          :aria-describedby="fieldErrors.end ? endErrorId : undefined"
-          @update:model-value="form.end = String($event)"
-        />
-        <p v-if="fieldErrors.end" :id="endErrorId" class="text-danger text-xs" role="alert">
-          {{ fieldErrors.end }}
-        </p>
+      <div v-if="!form.allDay" class="flex flex-wrap items-center gap-1">
+        <span class="text-content-muted mr-1 text-xs">{{
+          t('app.calendar.editor.commonTimes')
+        }}</span>
+        <Button
+          type="button"
+          variant="ghost"
+          size="xs"
+          data-testid="time-preset-morning"
+          @click="applyTimePreset('todayMorning')"
+        >
+          {{ morningLabel }}
+        </Button>
+        <Button type="button" variant="ghost" size="xs" @click="applyTimePreset('todayAfternoon')">
+          {{ afternoonLabel }}
+        </Button>
+        <Button type="button" variant="ghost" size="xs" @click="applyTimePreset('tomorrowMorning')">
+          {{ nextMorningLabel }}
+        </Button>
+        <Button
+          type="button"
+          variant="ghost"
+          size="xs"
+          @click="applyTimePreset('tomorrowAfternoon')"
+        >
+          {{ nextAfternoonLabel }}
+        </Button>
       </div>
-    </div>
-    <div v-if="!form.allDay" class="flex flex-wrap items-center gap-1">
-      <span class="text-content-muted mr-1 text-xs">{{
-        t('app.calendar.editor.commonTimes')
-      }}</span>
-      <Button
-        type="button"
-        variant="ghost"
-        size="xs"
-        data-testid="time-preset-morning"
-        @click="applyTimePreset('todayMorning')"
-      >
-        {{ morningLabel }}
-      </Button>
-      <Button type="button" variant="ghost" size="xs" @click="applyTimePreset('todayAfternoon')">
-        {{ afternoonLabel }}
-      </Button>
-      <Button type="button" variant="ghost" size="xs" @click="applyTimePreset('tomorrowMorning')">
-        {{ nextMorningLabel }}
-      </Button>
-      <Button type="button" variant="ghost" size="xs" @click="applyTimePreset('tomorrowAfternoon')">
-        {{ nextAfternoonLabel }}
-      </Button>
-    </div>
-    <TimezonePicker
-      v-if="!form.allDay"
-      :model-value="form.tzid"
-      @update:model-value="onTzidChange"
-    />
+      <TimezonePicker
+        v-if="!form.allDay"
+        :model-value="form.tzid"
+        @update:model-value="onTzidChange"
+      />
+    </template>
     <Collapsible v-model:open="moreOpen">
       <CollapsibleTrigger as-child>
         <Button type="button" variant="ghost" size="sm" class="px-0" data-testid="event-more">

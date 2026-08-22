@@ -41,6 +41,7 @@ describe('EventQuickAdd', () => {
     const wrapper = mountQuickAdd({ rangeLabel: '8月28日 14:00 – 8月28日 16:00' })
     await nextTick()
     expect(wrapper.get('[data-testid="quick-range-label"]').text()).toContain('14:00')
+    expect(wrapper.find('[data-testid="time-preset-morning"]').exists()).toBe(false)
     wrapper.unmount()
   })
 })
