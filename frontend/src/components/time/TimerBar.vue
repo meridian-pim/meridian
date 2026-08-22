@@ -82,6 +82,8 @@ const stop = useMutation({
     toasts.error(isApiError(error) ? error.message : t('common.error.generic'))
   },
 })
+
+const starting = computed(() => start.isPending.value)
 </script>
 
 <template>
@@ -92,7 +94,7 @@ const stop = useMutation({
         class="min-w-48 flex-1"
         :placeholder="t('app.time.descriptionPlaceholder')"
       />
-      <Button type="submit" :disabled="start.isPending">
+      <Button type="submit" :disabled="starting">
         <Timer class="size-4" />
         {{ t('app.time.start') }}
       </Button>

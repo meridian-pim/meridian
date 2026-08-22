@@ -71,13 +71,15 @@ function onClick(): void {
   }
   start.mutate()
 }
+
+const busy = computed(() => start.isPending.value || stop.isPending.value)
 </script>
 
 <template>
   <Button
     type="button"
     variant="outline"
-    :disabled="start.isPending || stop.isPending"
+    :disabled="busy"
     @click="onClick"
   >
     <Square v-if="linked" class="size-4" />
