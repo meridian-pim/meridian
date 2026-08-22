@@ -15,7 +15,8 @@ import {
 } from '@/components/ui/tags-input'
 import { Label } from '@/components/ui/label'
 import { Popover, PopoverAnchor, PopoverContent } from '@/components/ui/popover'
-import { extractHashtags, normalizeTagName } from '@/lib/tags'
+import { useTagColors } from '@/composables/useTagColors'
+import { extractHashtags, normalizeTagName, tagBadgeStyle } from '@/lib/tags'
 
 const tags = defineModel<string[]>({ default: () => [] })
 
@@ -32,6 +33,7 @@ const tagsQuery = useQuery({
   queryKey: queryKeys.tags.all,
   queryFn: ({ signal }) => fetchTags(signal),
 })
+const { colorFor } = useTagColors()
 
 const taken = computed(() => new Set(tags.value.map(normalizeTagName)))
 
@@ -181,7 +183,12 @@ function onKeydown(event: KeyboardEvent): void {
       <PopoverAnchor as-child>
         <div ref="fieldRef" class="w-full" @pointerdown.stop="onFieldPointerDown">
           <TagsInput :model-value="tags" class="min-h-9 w-full" @update:model-value="commitTags">
-            <TagsInputItem v-for="tag in tags" :key="normalizeTagName(tag)" :value="tag">
+            <TagsInputItem
+              v-for="tag in tags"
+              :key="normalizeTagName(tag)"
+              :value="tag"
+              :style="tagBadgeStyle(colorFor(tag))"
+            >
               <TagsInputItemText>#{{ tag }}</TagsInputItemText>
               <TagsInputItemDelete :aria-label="t('form.tags.remove', { name: tag })" />
             </TagsInputItem>
@@ -218,7 +225,9 @@ function onKeydown(event: KeyboardEvent): void {
             type="button"
             tabindex="-1"
             class="flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left text-sm"
-            :class="index === selectedIndex ? 'bg-surface-sunken text-content' : 'text-content-muted'"
+            :class="
+              index === selectedIndex ? 'bg-surface-sunken text-content' : 'text-content-muted'
+            "
             role="option"
             :aria-selected="index === selectedIndex"
             @mouseenter="selectedIndex = index"

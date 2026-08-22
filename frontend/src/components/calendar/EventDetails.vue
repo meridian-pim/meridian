@@ -12,6 +12,9 @@ import ErrorState from '@/components/common/ErrorState.vue'
 import ListSkeleton from '@/components/common/ListSkeleton.vue'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { useTagColors } from '@/composables/useTagColors'
+import { tagBadgeStyle } from '@/lib/tags'
+
 import StartTimerButton from '@/components/time/StartTimerButton.vue'
 import TrackedTimeSection from '@/components/time/TrackedTimeSection.vue'
 
@@ -25,15 +28,14 @@ const props = defineProps<{
 
 const emit = defineEmits<{ edit: []; delete: []; copy: [] }>()
 const { t, locale } = useI18n()
+const { colorFor } = useTagColors()
 
 const eventQuery = useQuery({
   queryKey: computed(() => queryKeys.events.detail(props.occurrence.id)),
   queryFn: ({ signal }) => fetchEvent(props.occurrence.id, signal),
 })
 
-const readOnly = computed(() =>
-  props.collection ? isReadonlyCollection(props.collection) : true,
-)
+const readOnly = computed(() => (props.collection ? isReadonlyCollection(props.collection) : true))
 const event = computed(() => eventQuery.data.value ?? null)
 const pending = computed(() => eventQuery.isPending.value)
 const error = computed(() => eventQuery.error.value)
@@ -82,10 +84,7 @@ function reminderLabel(): string {
   <div v-else-if="event" class="flex flex-col gap-4">
     <div class="flex items-start justify-between gap-3">
       <h3 class="text-content min-w-0 text-lg font-semibold break-words">
-        <LinkedText
-          :text="event.summary || t('app.calendar.untitled')"
-          resource-kind="event"
-        />
+        <LinkedText :text="event.summary || t('app.calendar.untitled')" resource-kind="event" />
       </h3>
       <Lock
         v-if="readOnly"
@@ -123,7 +122,7 @@ function reminderLabel(): string {
         :key="tag"
         :to="{ name: 'app-search', query: { kind: 'event', tag } }"
       >
-        <Badge variant="secondary">#{{ tag }}</Badge>
+        <Badge variant="secondary" :style="tagBadgeStyle(colorFor(tag))">#{{ tag }}</Badge>
       </RouterLink>
     </div>
     <div v-if="event.description" class="bg-surface-sunken text-content rounded-lg p-3 text-sm">

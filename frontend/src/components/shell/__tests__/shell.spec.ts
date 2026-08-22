@@ -351,6 +351,7 @@ describe('AppShell', () => {
         { path: '/app/time', name: 'app-time', component: page },
         { path: '/app/contacts', name: 'app-contacts', component: page },
         { path: '/app/search', name: 'app-search', component: page },
+        { path: '/app/tags', name: 'app-tags', component: page },
         { path: '/app/trash', name: 'app-trash', component: page },
         { path: '/app/settings', name: 'app-settings', component: page },
       ],

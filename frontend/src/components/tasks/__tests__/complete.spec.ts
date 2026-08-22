@@ -89,8 +89,11 @@ describe('optimistic task completion', () => {
   })
 
   it('TaskRow 勾选发出 toggle，完成态立刻变灰', async () => {
+    const queryClient = createQueryClient()
+    queryClient.setQueryData(queryKeys.tags.all, { items: [], next_cursor: null })
     const wrapper = mount(TaskRow, {
       props: { item: sampleTask(), readonly: false },
+      global: { plugins: [[VueQueryPlugin, { queryClient }]] },
     })
     expect(wrapper.attributes('data-completed')).toBe('false')
     // 点真的 checkbox，不要手动 $emit：手动 emit 连 prop/事件名写错都测不出来。
@@ -109,6 +112,7 @@ describe('optimistic task completion', () => {
     queryClient.setDefaultOptions({ queries: { retry: false }, mutations: { retry: false } })
     const initial = seededData(sampleTask())
     queryClient.setQueryData(listKey, initial)
+    queryClient.setQueryData(queryKeys.tags.all, { items: [], next_cursor: null })
 
     let rejectComplete: (reason: unknown) => void = () => {}
     vi.mocked(completeTask).mockImplementation(

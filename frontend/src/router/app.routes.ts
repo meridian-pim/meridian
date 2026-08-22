@@ -57,5 +57,11 @@ export const appRoutes: RouteRecordRaw = {
       component: () => import('@/views/app/SettingsView.vue'),
       meta: { titleKey: 'app.nav.settings' },
     },
+    {
+      path: 'tags',
+      name: 'app-tags',
+      component: () => import('@/views/app/TagsView.vue'),
+      meta: { titleKey: 'app.nav.tags' },
+    },
   ],
 }

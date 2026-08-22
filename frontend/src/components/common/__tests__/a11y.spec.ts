@@ -61,6 +61,7 @@ describe('accessible names', () => {
   it('待办行的打开按钮名字是标题，不是泛化的「打开待办」', () => {
     const wrapper = mount(TaskRow, {
       props: { item: sampleTask(), readonly: false },
+      global: { plugins: [[VueQueryPlugin, { queryClient: createQueryClient() }]] },
     })
     const open = wrapper.findAll('button').find((btn) => btn.text().includes('Write homework'))
     expect(open).toBeTruthy()

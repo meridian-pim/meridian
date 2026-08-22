@@ -46,6 +46,7 @@ export function occurrenceToCalendarEvent(
     cancelled: occ.status?.toUpperCase() === 'CANCELLED',
     hasReminder: occ.has_alarms,
     highlighted: options?.highlighted === true,
+    tags: [...occ.tags],
   }
 }
 

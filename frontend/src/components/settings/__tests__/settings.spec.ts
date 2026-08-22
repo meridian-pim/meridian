@@ -132,7 +132,10 @@ describe('settings profile chrome', () => {
     auth.applySession({ user, csrf_token: 'csrf' })
     const router = createRouter({
       history: createMemoryHistory(),
-      routes: [{ path: '/app/settings', name: 'app-settings', component: SettingsView }],
+      routes: [
+        { path: '/app/settings', name: 'app-settings', component: SettingsView },
+        { path: '/app/tags', name: 'app-tags', component: { template: '<div />' } },
+      ],
     })
     await router.push({ name: 'app-settings' })
     await router.isReady()

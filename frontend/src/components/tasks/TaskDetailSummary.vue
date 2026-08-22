@@ -8,6 +8,8 @@ import StartTimerButton from '@/components/time/StartTimerButton.vue'
 import TrackedTimeSection from '@/components/time/TrackedTimeSection.vue'
 import { Badge } from '@/components/ui/badge'
 import { occurrenceDueKey } from '@/components/tasks/grouping'
+import { useTagColors } from '@/composables/useTagColors'
+import { tagBadgeStyle } from '@/lib/tags'
 import { useAuthStore } from '@/stores/auth'
 
 const props = defineProps<{
@@ -22,6 +24,7 @@ const emit = defineEmits<{
 
 const { t, locale } = useI18n()
 const auth = useAuthStore()
+const { colorFor } = useTagColors()
 
 const STATUS_I18N = {
   'NEEDS-ACTION': 'needsAction',
@@ -84,13 +87,8 @@ const statusText = computed(() => {
       </template>
     </dl>
     <div v-if="task.tags.length" class="flex flex-wrap gap-1">
-      <button
-        v-for="tag in task.tags"
-        :key="tag"
-        type="button"
-        @click="emit('filterTag', tag)"
-      >
-        <Badge variant="secondary">#{{ tag }}</Badge>
+      <button v-for="tag in task.tags" :key="tag" type="button" @click="emit('filterTag', tag)">
+        <Badge variant="secondary" :style="tagBadgeStyle(colorFor(tag))">#{{ tag }}</Badge>
       </button>
     </div>
     <p v-if="task.description" class="text-content text-sm">

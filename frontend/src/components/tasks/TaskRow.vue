@@ -9,6 +9,7 @@ import { isTaskCompleted, isTaskOverdue, occurrenceDueKey } from '@/components/t
 import { todayKey } from '@/components/tasks/dates'
 import { priorityBand } from '@/components/tasks/priority'
 import { occurrenceRowKey } from '@/components/tasks/complete'
+import { useTagColors } from '@/composables/useTagColors'
 
 const props = defineProps<{
   item: TaskOccurrenceOut
@@ -23,6 +24,7 @@ const emit = defineEmits<{
 }>()
 
 const { t, locale } = useI18n()
+const { colorFor } = useTagColors()
 
 const completed = computed(() => isTaskCompleted(props.item))
 const overdue = computed(() => isTaskOverdue(props.item, todayKey(props.now)))
@@ -60,7 +62,9 @@ const priorityClass = computed(() => {
   if (band === 'medium') return 'text-warning'
   return 'text-content-muted'
 })
-const rowTags = computed(() => props.item.tags.slice(0, 2))
+const rowTags = computed(() =>
+  props.item.tags.slice(0, 2).map((name) => ({ name, color: colorFor(name) })),
+)
 
 function onChecked(value: boolean | 'indeterminate'): void {
   if (props.readonly) return
@@ -110,15 +114,20 @@ function onChecked(value: boolean | 'indeterminate'): void {
       </span>
       <span
         v-for="tag in rowTags"
-        :key="tag"
-        class="text-content-muted max-w-16 shrink-0 truncate text-xs"
-      >#{{ tag }}</span>
+        :key="tag.name"
+        class="max-w-16 shrink-0 truncate text-xs"
+        :class="tag.color ? undefined : 'text-content-muted'"
+        :style="tag.color ? { color: tag.color } : undefined"
+        >#{{ tag.name }}</span
+      >
       <Bell
         v-if="item.has_alarms"
         class="text-content-muted size-3 shrink-0"
         :aria-label="t('form.reminder.label')"
       />
-      <span v-if="priorityLabel" class="shrink-0 text-xs" :class="priorityClass">{{ priorityLabel }}</span>
+      <span v-if="priorityLabel" class="shrink-0 text-xs" :class="priorityClass">{{
+        priorityLabel
+      }}</span>
       <span v-if="item.undated" class="sr-only">{{ t('app.tasks.dueNone') }}</span>
       <span
         v-else-if="dueLabel"

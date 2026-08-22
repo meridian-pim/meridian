@@ -17,3 +17,42 @@ export interface Tag {
 export function fetchTags(signal?: AbortSignal): Promise<Page<Tag>> {
   return api.get<Page<Tag>>('/tags', { signal })
 }
+
+export interface TagPatch {
+  color?: string | null
+  name?: string
+}
+
+export type TagOperationState = 'pending' | 'running' | 'done' | 'failed' | 'cancelled'
+
+export interface TagOperation {
+  id: number
+  state: TagOperationState
+  processed: number
+  total: number
+  error: string | null
+}
+
+export function isTagOperation(value: Tag | TagOperation): value is TagOperation {
+  return 'state' in value && 'processed' in value && typeof value.id === 'number'
+}
+
+function tagPath(name: string): string {
+  return `/tags/${encodeURIComponent(name)}`
+}
+
+export function patchTag(
+  name: string,
+  body: TagPatch,
+  signal?: AbortSignal,
+): Promise<Tag | TagOperation> {
+  return api.patch<Tag | TagOperation>(tagPath(name), body, { signal })
+}
+
+export function deleteTag(name: string, signal?: AbortSignal): Promise<TagOperation> {
+  return api.delete<TagOperation>(tagPath(name), { signal })
+}
+
+export function fetchTagOperation(id: number, signal?: AbortSignal): Promise<TagOperation> {
+  return api.get<TagOperation>(`/tags/operations/${id}`, { signal })
+}

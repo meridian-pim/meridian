@@ -9,6 +9,7 @@ import {
   Settings,
   Shield,
   Sunrise,
+  Tags,
   Timer,
   Trash2,
   Users,
@@ -31,6 +32,7 @@ export const APP_PRIMARY_NAV: ShellNavItem[] = [
 
 export const APP_FOOTER_NAV: ShellNavItem[] = [
   { name: 'app-search', titleKey: 'app.nav.search', icon: Search },
+  { name: 'app-tags', titleKey: 'app.nav.tags', icon: Tags },
   { name: 'app-trash', titleKey: 'app.nav.trash', icon: Trash2 },
   { name: 'app-settings', titleKey: 'app.nav.settings', icon: Settings },
 ]

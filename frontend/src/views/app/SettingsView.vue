@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n'
+import { RouterLink } from 'vue-router'
 
 import SettingsPasswordForm from '@/components/settings/SettingsPasswordForm.vue'
 import SettingsProfileForm from '@/components/settings/SettingsProfileForm.vue'
+import { Button } from '@/components/ui/button'
 import { useUiStore } from '@/stores/ui'
 import type { Theme } from '@/stores/ui'
 
@@ -39,6 +41,14 @@ const themes: { value: Theme; labelKey: string }[] = [
         </button>
       </div>
       <p class="text-content-muted mt-2 text-xs">{{ t('app.settings.appearanceHint') }}</p>
+    </div>
+
+    <div>
+      <h2 class="text-content text-base font-medium">{{ t('app.tags.title') }}</h2>
+      <p class="text-content-muted mt-2 text-xs">{{ t('app.tags.settingsHint') }}</p>
+      <Button as-child variant="outline" size="sm" class="mt-3">
+        <RouterLink :to="{ name: 'app-tags' }">{{ t('app.tags.manage') }}</RouterLink>
+      </Button>
     </div>
 
     <SettingsProfileForm />

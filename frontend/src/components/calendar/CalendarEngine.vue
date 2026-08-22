@@ -24,7 +24,9 @@ import { useMutationObserver, useMediaQuery } from '@vueuse/core'
 import { computed, nextTick, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
+import { useTagColors } from '@/composables/useTagColors'
 import { weekStartToFirstDay } from '@/lib/datetime'
+import { visibleTagColors } from '@/lib/tags'
 import { cn } from '@/lib/utils'
 
 import CalendarEventBar from './CalendarEventBar.vue'
@@ -111,6 +113,7 @@ useMutationObserver(
 )
 
 const scheme = computed<ColorScheme>(() => (isDark.value ? 'dark' : 'light'))
+const { colors: tagColors } = useTagColors()
 
 const fcEvents = computed<EventInput[]>(() =>
   props.events.map((event) => {
@@ -118,6 +121,7 @@ const fcEvents = computed<EventInput[]>(() =>
       ? clampEventColor(event.color, scheme.value)
       : fallbackEventColor(event.calendarId ?? event.id, scheme.value)
     const readOnly = event.readOnly === true
+    const tags = event.tags ?? []
     return {
       id: event.id,
       title: event.title,
@@ -134,6 +138,8 @@ const fcEvents = computed<EventInput[]>(() =>
         hasReminder: event.hasReminder === true,
         highlighted: event.highlighted === true,
         calendarColor: color,
+        tags,
+        tagColors: visibleTagColors(tags, tagColors.value),
       },
     }
   }),
@@ -229,8 +235,14 @@ function eventDidMount(info: MountInfo<EventDisplayInfo>): void {
   if (color) info.el.style.setProperty('--meridian-event-color', color)
   info.el.setAttribute('role', 'button')
   info.el.setAttribute('tabindex', '0')
-  const title = info.event.title || ''
-  info.el.setAttribute('aria-label', title || t('app.calendar.untitled'))
+  const title = info.event.title || t('app.calendar.untitled')
+  const tags = Array.isArray(info.event.extendedProps.tags)
+    ? (info.event.extendedProps.tags as string[])
+    : []
+  info.el.setAttribute(
+    'aria-label',
+    tags.length ? `${title} ${tags.map((tag) => `#${tag}`).join(' ')}` : title,
+  )
   if (info.event.extendedProps.highlighted === true) {
     info.el.setAttribute('aria-current', 'true')
   }

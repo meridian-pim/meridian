@@ -17,6 +17,10 @@ const showTime = computed(
 )
 const emptyTitle = computed(() => !props.arg.event.title)
 const titleText = computed(() => props.arg.event.title || t('app.calendar.untitled'))
+const tagColors = computed(() => {
+  const raw = props.arg.event.extendedProps.tagColors
+  return Array.isArray(raw) ? (raw as string[]) : []
+})
 </script>
 
 <template>
@@ -28,6 +32,13 @@ const titleText = computed(() => props.arg.event.title || t('app.calendar.untitl
     <span
       class="meridian-event-bar"
       :class="{ 'meridian-event-bar-readonly': readOnly }"
+      aria-hidden="true"
+    />
+    <span
+      v-for="(color, index) in tagColors"
+      :key="index"
+      class="w-0.5 shrink-0 self-stretch"
+      :style="{ backgroundColor: color }"
       aria-hidden="true"
     />
     <span class="flex min-w-0 flex-1 items-center gap-1 px-1">

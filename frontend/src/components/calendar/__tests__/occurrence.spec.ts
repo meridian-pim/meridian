@@ -80,5 +80,6 @@ describe('occurrenceToCalendarEvent', () => {
     expect(mapped.end).toBe('2026-08-21')
     expect(mapped.allDay).toBe(true)
     expect(mapped.readOnly).toBe(true)
+    expect(mapped.tags).toEqual(['food'])
   })
 })
