@@ -19,6 +19,7 @@ defineProps<{
 const emit = defineEmits<{
   select: []
   resize: [edge: 'start' | 'end', event: PointerEvent]
+  context: [event: MouseEvent]
 }>()
 
 const reduced = usePreferredReducedMotion()
@@ -50,6 +51,7 @@ const motionOff = computed(() => reduced.value === 'reduce')
       transition: motionOff ? undefined : 'height 1s linear, top 1s linear',
     }"
     @click="emit('select')"
+    @contextmenu.prevent="emit('context', $event)"
   >
     <span
       class="absolute inset-x-0 top-0 h-1.5 cursor-ns-resize"

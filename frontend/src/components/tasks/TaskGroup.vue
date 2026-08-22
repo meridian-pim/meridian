@@ -25,6 +25,9 @@ const props = defineProps<{
 const emit = defineEmits<{
   toggle: [item: TaskOccurrenceOut, completed: boolean]
   open: [item: TaskOccurrenceOut]
+  edit: [item: TaskOccurrenceOut]
+  delete: [item: TaskOccurrenceOut]
+  history: [item: TaskOccurrenceOut]
 }>()
 
 const { t, locale } = useI18n()
@@ -87,6 +90,9 @@ function addOneDay(now: Date): Date {
           :selected="selectedKey === occurrenceRowKey(item)"
           @toggle="emit('toggle', item, $event)"
           @open="emit('open', item)"
+          @edit="emit('edit', item)"
+          @delete="emit('delete', item)"
+          @history="emit('history', item)"
         />
       </ul>
     </CollapsibleContent>

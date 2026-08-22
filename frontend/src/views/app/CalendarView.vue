@@ -29,7 +29,6 @@ import {
   isYmdToday,
   type EventTimePreset,
 } from '@/components/calendar/eventTimePresets'
-import EventPreview from '@/components/calendar/EventPreview.vue'
 import EventQuickAdd from '@/components/calendar/EventQuickAdd.vue'
 import RecurrenceScopeDialog from '@/components/calendar/RecurrenceScopeDialog.vue'
 import {
@@ -71,6 +70,7 @@ import {
   type CalendarToolbarController,
   type CalendarViewName,
 } from '@/components/calendar'
+import ItemContextMenu from '@/components/common/ItemContextMenu.vue'
 import EmptyState from '@/components/common/EmptyState.vue'
 import ErrorState from '@/components/common/ErrorState.vue'
 import RefreshingFrame from '@/components/common/RefreshingFrame.vue'
@@ -139,8 +139,9 @@ const quickTimePreset = ref<EventTimePreset | null>(null)
 const quickRange = ref<CalendarSelectRange | null>(null)
 const quickCalendarId = ref<number | null>(null)
 const editorSaving = ref(false)
-const previewOpen = ref(false)
 const previewOcc = ref<EventOccurrenceOut | null>(null)
+const contextOpen = ref(false)
+const contextPos = ref({ x: 0, y: 0 })
 const detailOpen = ref(false)
 const detailOcc = ref<EventOccurrenceOut | null>(null)
 const anchor = ref({ x: 0, y: 0 })
@@ -227,8 +228,6 @@ const eventsQuery = useQuery({
   },
   enabled: computed(() => range.value !== null),
   placeholderData: keepPreviousData,
-  refetchInterval: 60_000,
-  refetchIntervalInBackground: false,
 })
 
 const occurrences = computed(() => eventsQuery.data.value ?? [])
@@ -322,7 +321,6 @@ function tryApplyEventDeepLink(): void {
   highlightedOccurrenceId.value = occurrenceEventId(result.occurrence)
   previewOcc.value = result.occurrence
   detailOcc.value = result.occurrence
-  previewOpen.value = false
   detailOpen.value = true
 }
 
@@ -487,7 +485,6 @@ function onSelect(rangeInfo: CalendarSelectRange): void {
   quickTags.value = []
   quickTimePreset.value = null
   quickCalendarId.value = defaultWritableCalendarId()
-  previewOpen.value = false
   if (detailOpen.value) closeDetails()
   quickOpen.value = true
 }
@@ -528,27 +525,31 @@ function calendarNavLocked(): boolean {
   return editorOpen.value || detailOpen.value || quickOpen.value
 }
 
+function openOccurrenceDetails(occ: EventOccurrenceOut): void {
+  clearEventHighlight()
+  previewOcc.value = occ
+  detailOcc.value = occ
+  quickOpen.value = false
+  contextOpen.value = false
+  detailOpen.value = true
+}
+
 function onEventClick(click: CalendarEventClick): void {
   const occ = occurrenceByEventId(click.id)
   if (!occ) return
   lastEventEl.value = click.el
   setAnchor(click.jsEvent)
   if (detailOpen.value && detailOcc.value && occurrenceEventId(detailOcc.value) === click.id) return
-  if (previewOpen.value && previewOcc.value && occurrenceEventId(previewOcc.value) === click.id) {
-    return
-  }
-  clearEventHighlight()
-  previewOcc.value = occ
-  detailOpen.value = false
-  quickOpen.value = false
-  previewOpen.value = true
+  openOccurrenceDetails(occ)
 }
 
-function openDetails(): void {
-  if (!previewOcc.value) return
-  detailOcc.value = previewOcc.value
-  previewOpen.value = false
-  detailOpen.value = true
+function onEventContextMenu(click: CalendarEventClick): void {
+  const occ = occurrenceByEventId(click.id)
+  if (!occ) return
+  lastEventEl.value = click.el
+  previewOcc.value = occ
+  contextPos.value = { x: click.jsEvent.clientX, y: click.jsEvent.clientY }
+  contextOpen.value = true
 }
 
 function editFromDetails(): void {
@@ -570,7 +571,6 @@ function openCreate(defaults?: Partial<EventEditorDraft>, lockTimes = false): vo
   editorLockTimes.value = lockTimes
   editorLockedTimeLabel.value = lockTimes ? quickRangeLabel.value : ''
   conflictDraft.value = null
-  previewOpen.value = false
   quickOpen.value = false
   editorOpen.value = true
 }
@@ -594,7 +594,6 @@ function openEdit(): void {
   editorLockTimes.value = false
   editorLockedTimeLabel.value = ''
   conflictDraft.value = null
-  previewOpen.value = false
   editorOpen.value = true
 }
 
@@ -864,7 +863,6 @@ async function onDelete(): Promise<void> {
       scope,
       recurrenceId: scope === 'all' ? null : occ.recurrence_id,
     })
-    previewOpen.value = false
     closeDetails()
     await queryClient.invalidateQueries({ queryKey: queryKeys.events.all })
     if (scope === 'all') {
@@ -886,10 +884,9 @@ async function onDelete(): Promise<void> {
 }
 
 function openInDay(): void {
-  const occ = previewOcc.value
+  const occ = previewOcc.value ?? detailOcc.value
   if (!occ) return
   const day = eventDayKey(occ.instance_start, occ.is_all_day, timeZone.value)
-  previewOpen.value = false
   date.value = day
   setView('day')
 }
@@ -915,7 +912,6 @@ async function confirmCopy(): Promise<void> {
     await copyEvent(occ.id, to)
     toasts.success(t('app.calendar.copied'))
     copyOpen.value = false
-    previewOpen.value = false
     await queryClient.invalidateQueries({ queryKey: queryKeys.events.all })
   } catch (error) {
     toasts.error(error instanceof Error ? error.message : t('common.error.generic'))
@@ -923,18 +919,10 @@ async function confirmCopy(): Promise<void> {
 }
 
 function openHistory(): void {
+  const occ = previewOcc.value ?? detailOcc.value
+  if (occ) editorResourceId.value = occ.id
   editorOpen.value = false
   historyOpen.value = true
-}
-
-function keepPreviewOnEventPointer(event: Event): void {
-  const detail = 'detail' in event ? event.detail : undefined
-  const original =
-    detail && typeof detail === 'object' && 'originalEvent' in detail
-      ? (detail as { originalEvent?: Event }).originalEvent
-      : event
-  const target = original?.target ?? event.target
-  if (target instanceof Element && target.closest('.meridian-event')) event.preventDefault()
 }
 
 watch(editorOpen, (open, wasOpen) => {
@@ -991,6 +979,7 @@ const showEmpty = computed(
             @dates-set="onDatesSet"
             @select="onSelect"
             @event-click="onEventClick"
+            @event-contextmenu="onEventContextMenu"
             @event-drop="applyTimeChange"
             @event-resize="applyTimeChange"
           />
@@ -1076,6 +1065,7 @@ const showEmpty = computed(
                 @edit="editFromDetails"
                 @delete="onDelete"
                 @copy="openCopy"
+                @history="openHistory"
               />
             </div>
           </div>
@@ -1135,51 +1125,36 @@ const showEmpty = computed(
       </DialogContent>
     </Dialog>
 
-    <Popover :open="previewOpen && !isMobile" @update:open="previewOpen = $event">
-      <PopoverAnchor as-child>
-        <div
-          class="pointer-events-none fixed size-0"
-          :style="{ left: `${anchor.x}px`, top: `${anchor.y}px` }"
-        />
-      </PopoverAnchor>
-      <PopoverContent
-        v-if="previewOcc"
-        class="w-80"
-        align="start"
-        @pointer-down-outside="keepPreviewOnEventPointer"
-      >
-        <EventPreview
-          :occurrence="previewOcc"
-          :collection="collectionOf(previewOcc)"
-          :time-zone="timeZone"
-          @edit="openEdit"
-          @delete="onDelete"
-          @details="openDetails"
-          @copy="openCopy"
-          @view-source="viewSource"
-        />
-      </PopoverContent>
-    </Popover>
-
-    <Dialog :open="previewOpen && isMobile" @update:open="previewOpen = $event">
-      <DialogContent class="z-overlay sm:max-w-lg">
-        <DialogHeader>
-          <DialogTitle>{{ previewOcc?.summary || t('app.calendar.untitled') }}</DialogTitle>
-          <DialogDescription class="sr-only">{{ t('app.calendar.title') }}</DialogDescription>
-        </DialogHeader>
-        <EventPreview
-          v-if="previewOcc"
-          :occurrence="previewOcc"
-          :collection="collectionOf(previewOcc)"
-          :time-zone="timeZone"
-          @edit="openEdit"
-          @delete="onDelete"
-          @details="openDetails"
-          @copy="openCopy"
-          @view-source="viewSource"
-        />
-      </DialogContent>
-    </Dialog>
+    <ItemContextMenu
+      v-model:open="contextOpen"
+      :x="contextPos.x"
+      :y="contextPos.y"
+      :can-edit="!isOccReadonly(previewOcc)"
+      :can-delete="!isOccReadonly(previewOcc)"
+      has-history
+      @details="previewOcc && openOccurrenceDetails(previewOcc)"
+      @edit="openEdit"
+      @delete="onDelete"
+      @history="openHistory"
+    >
+      <template #extra>
+        <button
+          v-if="isOccReadonly(previewOcc)"
+          type="button"
+          class="hover:bg-accent flex w-full rounded-sm px-2 py-1.5 text-left text-sm"
+          @click="viewSource(); contextOpen = false"
+        >
+          {{ t('app.calendar.preview.viewSource') }}
+        </button>
+        <button
+          type="button"
+          class="hover:bg-accent flex w-full rounded-sm px-2 py-1.5 text-left text-sm"
+          @click="openCopy(); contextOpen = false"
+        >
+          {{ t('app.calendar.preview.copy') }}
+        </button>
+      </template>
+    </ItemContextMenu>
 
     <!-- 必须叠在事件编辑器之后，否则同层 z-overlay 会挡住范围框 -->
     <RecurrenceScopeDialog />
@@ -1187,7 +1162,7 @@ const showEmpty = computed(
     <HistoryDrawer
       v-model:open="historyOpen"
       kind="event"
-      :resource-id="editorResourceId ?? 0"
+      :resource-id="editorResourceId ?? detailOcc?.id ?? previewOcc?.id ?? 0"
       @restored="queryClient.invalidateQueries({ queryKey: queryKeys.events.all })"
     />
 

@@ -9,7 +9,14 @@ import { isApiError } from '@/api/client'
 import { fetchEventOccurrences } from '@/api/events'
 import { queryKeys } from '@/api/queryKeys'
 import { fetchTasks } from '@/api/tasks'
-import { createTimeRecord, fetchTimeRecords, patchTimeRecord, type TimeRecordOut } from '@/api/time'
+import {
+  createTimeRecord,
+  deleteTimeRecord,
+  fetchTimeRecords,
+  patchTimeRecord,
+  type TimeRecordOut,
+} from '@/api/time'
+import ItemContextMenu from '@/components/common/ItemContextMenu.vue'
 import TimeRecordEditor from '@/components/time/TimeRecordEditor.vue'
 import TimeReport from '@/components/time/TimeReport.vue'
 import TimeTimeline from '@/components/time/TimeTimeline.vue'
@@ -18,6 +25,7 @@ import { Button } from '@/components/ui/button'
 import { addDaysYmd, dayBoundsIso, todayInZone } from '@/lib/datetime'
 import { useCalendarFilterStore } from '@/stores/calendarFilter'
 import { useAuthStore } from '@/stores/auth'
+import { confirm } from '@/composables/useConfirm'
 import { useToast } from '@/composables/useToast'
 
 const { t } = useI18n()
@@ -86,6 +94,40 @@ const visibleTasks = computed(() =>
 )
 
 const selected = ref<TimeRecordOut | null>(null)
+const editorEditing = ref(false)
+const contextOpen = ref(false)
+const contextPos = ref({ x: 0, y: 0 })
+const contextRecord = ref<TimeRecordOut | null>(null)
+
+function openRecord(record: TimeRecordOut, editing = false): void {
+  selected.value = record
+  editorEditing.value = editing
+}
+
+function onContext(record: TimeRecordOut, event: MouseEvent): void {
+  contextRecord.value = record
+  contextPos.value = { x: event.clientX, y: event.clientY }
+  contextOpen.value = true
+}
+
+async function onContextDelete(): Promise<void> {
+  const row = contextRecord.value
+  if (!row) return
+  const ok = await confirm({
+    title: t('app.time.editor.deleteTitle'),
+    description: t('app.time.editor.deleteBody'),
+    confirmLabel: t('app.time.editor.delete'),
+    destructive: true,
+  })
+  if (!ok) return
+  try {
+    await deleteTimeRecord(row.id)
+    invalidate()
+    if (selected.value?.id === row.id) selected.value = null
+  } catch (error) {
+    toasts.error(isApiError(error) ? error.message : t('common.error.generic'))
+  }
+}
 
 function invalidate(): void {
   void queryClient.invalidateQueries({ queryKey: queryKeys.time.all })
@@ -160,7 +202,8 @@ const dayStartMs = computed(() => Date.parse(bounds.value.start))
       :is-today="isToday"
       @create="(start, end) => create.mutate({ start, end })"
       @patch="(id, start, end) => patchTimes.mutate({ id, start, end })"
-      @select="selected = $event"
+      @select="openRecord($event)"
+      @context="onContext"
     />
     <TimeReport
       v-else
@@ -168,6 +211,18 @@ const dayStartMs = computed(() => Date.parse(bounds.value.start))
       :end="bounds.end"
       :events="visibleEvents"
     />
-    <TimeRecordEditor :record="selected" @close="selected = null" />
+    <TimeRecordEditor
+      :record="selected"
+      :editing="editorEditing"
+      @close="selected = null"
+    />
+    <ItemContextMenu
+      v-model:open="contextOpen"
+      :x="contextPos.x"
+      :y="contextPos.y"
+      @details="contextRecord && openRecord(contextRecord)"
+      @edit="contextRecord && openRecord(contextRecord, true)"
+      @delete="onContextDelete"
+    />
   </div>
 </template>

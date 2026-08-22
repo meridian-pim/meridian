@@ -7,6 +7,7 @@ import type { ContactListItemOut } from '@/api/contacts'
 import { contactPhotoPath } from '@/api/contacts'
 import { isReadonlyCollection, type Collection } from '@/api/collections'
 import { groupContacts, contactInitials, LETTER_INDEX } from '@/components/contacts/grouping'
+import ItemContextMenu from '@/components/common/ItemContextMenu.vue'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 
 const props = defineProps<{
@@ -17,6 +18,9 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   select: [id: number]
+  edit: [id: number]
+  delete: [id: number]
+  history: [id: number]
 }>()
 
 const { t } = useI18n()
@@ -54,6 +58,15 @@ function displayName(item: ContactListItemOut): string {
         </h3>
         <ul :aria-labelledby="`contact-letter-${group.letter}`">
           <li v-for="item in group.items" :key="item.id">
+            <ItemContextMenu
+              :can-edit="!isReadonly(item)"
+              :can-delete="!isReadonly(item)"
+              has-history
+              @details="emit('select', item.id)"
+              @edit="emit('edit', item.id)"
+              @delete="emit('delete', item.id)"
+              @history="emit('history', item.id)"
+            >
             <button
               :id="`contact-row-${item.id}`"
               type="button"
@@ -78,6 +91,7 @@ function displayName(item: ContactListItemOut): string {
               </span>
               <Lock v-if="isReadonly(item)" class="text-readonly size-3 shrink-0" />
             </button>
+            </ItemContextMenu>
           </li>
         </ul>
       </div>

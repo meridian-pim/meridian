@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onUnmounted, ref, watch } from 'vue'
+import { computed, nextTick, onUnmounted, ref, watch } from 'vue'
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/vue-query'
 import { useElementSize } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
@@ -56,7 +56,14 @@ const filter = useCalendarFilterStore()
 const toasts = useToast()
 const queryClient = useQueryClient()
 const quickAddRef = ref<{ focus: () => void; reset: () => void } | null>(null)
-const panelRef = ref<{ maybeClose: () => Promise<void>; isDirty: () => boolean } | null>(null)
+const panelRef = ref<{
+  maybeClose: () => Promise<void>
+  isDirty: () => boolean
+  openEdit: () => void
+  requestDelete: () => void
+  openHistory: () => void
+} | null>(null)
+const panelIntent = ref<'detail' | 'edit'>('detail')
 const selectedOccurrence = ref<TaskOccurrenceOut | null>(null)
 const createOpen = ref(false)
 const layoutRef = ref<HTMLElement | null>(null)
@@ -296,7 +303,10 @@ async function onToggle(item: TaskOccurrenceOut, completed: boolean): Promise<vo
   })
 }
 
-async function onOpen(item: TaskOccurrenceOut): Promise<void> {
+async function onOpen(
+  item: TaskOccurrenceOut,
+  intent: 'detail' | 'edit' = 'detail',
+): Promise<void> {
   const currentId = urlState.value.taskId
   const currentRid = urlState.value.recurrenceId
   const switching =
@@ -311,9 +321,26 @@ async function onOpen(item: TaskOccurrenceOut): Promise<void> {
     })
     if (!ok) return
   }
+  panelIntent.value = intent
   createOpen.value = false
   selectedOccurrence.value = item
   replaceState({ taskId: item.id, recurrenceId: item.recurrence_id })
+}
+
+async function onContextEdit(item: TaskOccurrenceOut): Promise<void> {
+  await onOpen(item, 'edit')
+}
+
+async function onContextDelete(item: TaskOccurrenceOut): Promise<void> {
+  await onOpen(item)
+  await nextTick()
+  panelRef.value?.requestDelete()
+}
+
+async function onContextHistory(item: TaskOccurrenceOut): Promise<void> {
+  await onOpen(item)
+  await nextTick()
+  panelRef.value?.openHistory()
 }
 
 function openCreate(): void {
@@ -468,6 +495,9 @@ watch(
             :selected-key="selectedOccurrence ? occurrenceRowKey(selectedOccurrence) : null"
             @toggle="onToggle"
             @open="onOpen"
+            @edit="onContextEdit"
+            @delete="onContextDelete"
+            @history="onContextHistory"
             @retry="listQuery.refetch()"
             @load-more="listQuery.fetchNextPage()"
             @empty-action="openCreate"
@@ -481,6 +511,7 @@ watch(
         :occurrence="createOpen ? null : selectedOccurrence"
         :recurrence-id="createOpen ? null : urlState.recurrenceId"
         :writable="selectedWritable"
+        :intent="panelIntent"
         :split="useSplitDetail"
         @created="onCreated"
         @toggle-complete="onToggle"

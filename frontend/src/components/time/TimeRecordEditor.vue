@@ -24,9 +24,11 @@ import { useAuthStore } from '@/stores/auth'
 
 const props = defineProps<{
   record: TimeRecordOut | null
+  editing?: boolean
 }>()
 
 const emit = defineEmits<{ close: [] }>()
+const localEditing = ref(false)
 const { t } = useI18n()
 const auth = useAuthStore()
 const toasts = useToast()
@@ -39,8 +41,9 @@ const endLocal = ref('')
 const running = ref(false)
 
 watch(
-  () => props.record,
-  (row) => {
+  () => [props.record, props.editing] as const,
+  ([row, startEditing]) => {
+    localEditing.value = startEditing === true
     if (!row) return
     description.value = row.description
     startLocal.value = isoToDateTimeLocal(row.started_at, timeZone.value)
@@ -88,6 +91,9 @@ const remove = useMutation({
   },
 })
 
+const saving = computed(() => save.isPending.value)
+const removing = computed(() => remove.isPending.value)
+
 async function onDelete(): Promise<void> {
   const ok = await confirm({
     title: t('app.time.editor.deleteTitle'),
@@ -103,10 +109,24 @@ async function onDelete(): Promise<void> {
   <Dialog :open="record != null" @update:open="(open) => !open && emit('close')">
     <DialogContent>
       <DialogHeader>
-        <DialogTitle>{{ t('app.time.editor.title') }}</DialogTitle>
+        <DialogTitle>{{
+          localEditing ? t('app.time.editor.title') : t('app.time.editor.details')
+        }}</DialogTitle>
         <DialogDescription class="sr-only">{{ t('app.time.editor.title') }}</DialogDescription>
       </DialogHeader>
-      <form class="flex flex-col gap-3" @submit.prevent="save.mutate()">
+      <div v-if="!localEditing" class="flex flex-col gap-3 text-sm">
+        <p class="text-content">{{ description || t('app.time.untitled') }}</p>
+        <p class="text-content-muted tabular-nums">{{ startLocal }}</p>
+        <p v-if="!running" class="text-content-muted tabular-nums">{{ endLocal }}</p>
+        <p v-else class="text-content-muted">{{ t('app.time.editor.running') }}</p>
+        <DialogFooter>
+          <Button type="button" @click="localEditing = true">{{ t('common.action.edit') }}</Button>
+          <Button type="button" variant="destructive" :disabled="removing" @click="onDelete">
+            {{ t('app.time.editor.delete') }}
+          </Button>
+        </DialogFooter>
+      </div>
+      <form v-else class="flex flex-col gap-3" @submit.prevent="save.mutate()">
         <div class="flex flex-col gap-1">
           <Label for="time-desc">{{ t('app.time.editor.description') }}</Label>
           <Input id="time-desc" v-model="description" />
@@ -124,10 +144,10 @@ async function onDelete(): Promise<void> {
           <Input id="time-end" v-model="endLocal" type="datetime-local" />
         </div>
         <DialogFooter>
-          <Button type="button" variant="destructive" :disabled="remove.isPending" @click="onDelete">
+          <Button type="button" variant="destructive" :disabled="removing" @click="onDelete">
             {{ t('app.time.editor.delete') }}
           </Button>
-          <Button type="submit" :disabled="save.isPending">
+          <Button type="submit" :disabled="saving">
             {{ t('app.time.editor.save') }}
           </Button>
         </DialogFooter>

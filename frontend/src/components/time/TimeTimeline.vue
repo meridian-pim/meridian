@@ -33,6 +33,7 @@ const emit = defineEmits<{
   create: [startIso: string, endIso: string]
   patch: [id: number, startIso: string, endIso: string | null]
   select: [record: TimeRecordOut]
+  context: [record: TimeRecordOut, event: MouseEvent]
 }>()
 
 const { t } = useI18n()
@@ -269,6 +270,7 @@ onBeforeUnmount(() => {
             :height="clip(item.start, item.end)!.height"
             v-bind="laneStyle(item.column, item.columns)"
             @select="onSelect(item.record)"
+            @context="emit('context', item.record, $event)"
             @resize="(edge, event) => onResize(item.record, edge, event)"
           />
         </template>

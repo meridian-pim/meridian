@@ -34,6 +34,9 @@ const props = defineProps<{
 const emit = defineEmits<{
   toggle: [item: TaskOccurrenceOut, completed: boolean]
   open: [item: TaskOccurrenceOut]
+  edit: [item: TaskOccurrenceOut]
+  delete: [item: TaskOccurrenceOut]
+  history: [item: TaskOccurrenceOut]
   retry: []
   loadMore: []
   emptyAction: []
@@ -97,6 +100,9 @@ watch(
       :selected-key="selectedKey"
       @toggle="(item, completed) => emit('toggle', item, completed)"
       @open="emit('open', $event)"
+      @edit="emit('edit', $event)"
+      @delete="emit('delete', $event)"
+      @history="emit('history', $event)"
     />
     <div v-if="hasMore" class="flex justify-center py-4">
       <Button type="button" variant="outline" :disabled="loadingMore" :aria-busy="loadingMore" @click="emit('loadMore')">

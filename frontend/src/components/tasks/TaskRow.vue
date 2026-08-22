@@ -4,6 +4,7 @@ import { useI18n } from 'vue-i18n'
 import { Bell, Lock } from '@lucide/vue'
 
 import type { TaskOccurrenceOut } from '@/api/tasks'
+import ItemContextMenu from '@/components/common/ItemContextMenu.vue'
 import { Checkbox } from '@/components/ui/checkbox'
 import { isTaskCompleted, isTaskOverdue, occurrenceDueKey } from '@/components/tasks/grouping'
 import { todayKey } from '@/components/tasks/dates'
@@ -21,6 +22,9 @@ const props = defineProps<{
 const emit = defineEmits<{
   toggle: [completed: boolean]
   open: []
+  edit: []
+  delete: []
+  history: []
 }>()
 
 const { t, locale } = useI18n()
@@ -78,13 +82,25 @@ function onChecked(value: boolean | 'indeterminate'): void {
     :data-task-key="occurrenceRowKey(item)"
     :data-completed="completed ? 'true' : 'false'"
     :data-overdue="overdue ? 'true' : 'false'"
-    class="border-border-subtle flex min-h-10 items-center gap-3 border-b px-4 transition-opacity duration-fast"
+    class="border-border-subtle border-b"
     :class="[
       completed && 'opacity-50',
       selected && 'bg-surface-sunken',
       overdue && !completed && 'border-l-warning bg-warning/15 border-l-2',
     ]"
     :aria-current="selected ? 'true' : undefined"
+  >
+  <ItemContextMenu
+    :can-edit="!readonly"
+    :can-delete="!readonly"
+    has-history
+    @details="emit('open')"
+    @edit="emit('edit')"
+    @delete="emit('delete')"
+    @history="emit('history')"
+  >
+  <div
+    class="flex min-h-10 items-center gap-3 px-4 transition-opacity duration-fast"
   >
     <span
       class="size-2 shrink-0 rounded-full"
@@ -137,5 +153,7 @@ function onChecked(value: boolean | 'indeterminate'): void {
         {{ dueLabel }}
       </span>
     </button>
+  </div>
+  </ItemContextMenu>
   </li>
 </template>

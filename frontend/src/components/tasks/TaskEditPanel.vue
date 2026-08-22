@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query'
 import { useI18n } from 'vue-i18n'
 
@@ -44,8 +44,9 @@ const props = withDefaults(
     writable: boolean
     split: boolean
     recurrenceId?: string | null
+    intent?: 'detail' | 'edit'
   }>(),
-  { recurrenceId: null },
+  { recurrenceId: null, intent: 'detail' },
 )
 
 const emit = defineEmits<{
@@ -59,6 +60,14 @@ const { t } = useI18n()
 const toasts = useToast()
 const queryClient = useQueryClient()
 const historyOpen = ref(false)
+const editing = ref(false)
+
+watch(
+  () => [open.value, props.taskId, props.intent] as const,
+  () => {
+    editing.value = props.intent === 'edit'
+  },
+)
 const formRef = ref<{
   getDraft: () => Omit<TaskPatchDraft, 'scope'>
   isDirty: () => boolean
@@ -187,7 +196,21 @@ function isDirty(): boolean {
   return formRef.value?.isDirty() ?? false
 }
 
-defineExpose({ maybeClose, isDirty })
+function openEdit(): void {
+  if (!taskWritable.value) return
+  editing.value = true
+}
+
+function requestDelete(): void {
+  if (!taskWritable.value) return
+  deleteMutation.mutate()
+}
+
+function openHistory(): void {
+  historyOpen.value = true
+}
+
+defineExpose({ maybeClose, isDirty, openEdit, requestDelete, openHistory })
 
 async function resolveScope(isRecurring: boolean, recurrenceId: string | null) {
   if (!isRecurring) return 'all' as const
@@ -290,9 +313,12 @@ function onOpenChange(next: boolean): void {
   void maybeClose()
 }
 
+const showingForm = computed(() => isCreate.value || editing.value)
+
 const title = computed(() => {
   if (isCreate.value) return t('app.tasks.createTitle')
-  return taskWritable.value ? t('app.tasks.editTitle') : t('app.tasks.editTitleReadonly')
+  if (editing.value && taskWritable.value) return t('app.tasks.editTitle')
+  return t('app.tasks.editTitleReadonly')
 })
 
 const saving = computed(
@@ -352,7 +378,7 @@ const createMutation = useMutation({
     :aria-label="title"
     @update:open="onOpenChange"
   >
-    <div class="flex h-full min-h-0 flex-col" :data-testid="isCreate ? 'item-editor' : undefined">
+    <div class="flex h-full min-h-0 flex-col" :data-testid="showingForm ? 'item-editor' : undefined">
       <DrawerHeader class="flex-row items-center">
         <Checkbox
           v-if="!isCreate && taskWritable && headerOccurrence"
@@ -384,13 +410,13 @@ const createMutation = useMutation({
         <ErrorState v-else-if="errorMessage" :message="errorMessage" @retry="taskQuery.refetch()" />
         <template v-else-if="task">
           <TaskEditForm
-            v-if="taskWritable"
+            v-if="showingForm"
             :key="`${task.id}-${formEpoch}`"
             ref="formRef"
             :task="task"
             :occurrence="occurrence"
             :recurrence-id="recurrenceId"
-            :writable="true"
+            :writable="taskWritable"
             :submitting="saving"
             :your-changes="yourChanges"
             :default-calendar-id="defaultCalendarId"
@@ -405,9 +431,22 @@ const createMutation = useMutation({
               :collection-name="taskCollection?.name"
               @filter-tag="emit('filterTag', $event)"
             />
-            <Button type="button" variant="ghost" @click="historyOpen = true">
-              {{ t('app.tasks.form.history') }}
-            </Button>
+            <div class="mt-4 flex flex-wrap gap-2">
+              <Button type="button" :disabled="!taskWritable" @click="editing = true">
+                {{ t('common.action.edit') }}
+              </Button>
+              <Button type="button" variant="ghost" @click="historyOpen = true">
+                {{ t('common.action.history') }}
+              </Button>
+              <Button
+                type="button"
+                variant="destructive"
+                :disabled="!taskWritable"
+                @click="deleteMutation.mutate"
+              >
+                {{ t('common.action.delete') }}
+              </Button>
+            </div>
           </template>
         </template>
       </div>

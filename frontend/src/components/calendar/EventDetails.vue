@@ -26,7 +26,7 @@ const props = defineProps<{
   timeZone: string
 }>()
 
-const emit = defineEmits<{ edit: []; delete: []; copy: [] }>()
+const emit = defineEmits<{ edit: []; delete: []; copy: []; history: [] }>()
 const { t, locale } = useI18n()
 const { colorFor } = useTagColors()
 
@@ -130,18 +130,16 @@ function reminderLabel(): string {
     </div>
     <TrackedTimeSection :resource-id="event.id" :planned-ms="plannedMs" />
     <div class="flex flex-wrap gap-2">
-      <template v-if="!readOnly">
-        <StartTimerButton
-          :resource-id="event.id"
-          :description="event.summary || ''"
-        />
-        <Button type="button" @click="emit('edit')">
-          {{ t('app.calendar.preview.edit') }}
-        </Button>
-        <Button type="button" variant="destructive" @click="emit('delete')">
-          {{ t('app.calendar.preview.delete') }}
-        </Button>
-      </template>
+      <StartTimerButton :resource-id="event.id" :description="event.summary || ''" />
+      <Button type="button" :disabled="readOnly" @click="emit('edit')">
+        {{ t('common.action.edit') }}
+      </Button>
+      <Button type="button" variant="ghost" @click="emit('history')">
+        {{ t('common.action.history') }}
+      </Button>
+      <Button type="button" variant="destructive" :disabled="readOnly" @click="emit('delete')">
+        {{ t('common.action.delete') }}
+      </Button>
       <Button type="button" variant="outline" @click="emit('copy')">
         {{ t('app.calendar.preview.copy') }}
       </Button>

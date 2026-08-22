@@ -9,7 +9,7 @@ import {
 } from '@tanstack/vue-query'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
-import { Plus, UserPlus } from '@lucide/vue'
+import { UserPlus } from '@lucide/vue'
 
 import { fetchAddressbooks, isReadonlyCollection } from '@/api/collections'
 import {
@@ -229,6 +229,49 @@ function openEdit(): void {
   editorOpen.value = true
 }
 
+const pendingListAction = ref<null | 'edit' | 'delete' | 'history'>(null)
+
+function runPendingListAction(): void {
+  const action = pendingListAction.value
+  if (action == null || !detailQuery.data.value) return
+  pendingListAction.value = null
+  if (action === 'edit') openEdit()
+  else if (action === 'delete') void onDelete()
+  else historyOpen.value = true
+}
+
+function onListEdit(id: number): void {
+  if (selectedId.value === id && detailQuery.data.value) {
+    openEdit()
+    return
+  }
+  pendingListAction.value = 'edit'
+  selectContact(id)
+}
+
+function onListDelete(id: number): void {
+  if (selectedId.value === id && detailQuery.data.value) {
+    void onDelete()
+    return
+  }
+  pendingListAction.value = 'delete'
+  selectContact(id)
+}
+
+function onListHistory(id: number): void {
+  if (selectedId.value === id && detailQuery.data.value) {
+    historyOpen.value = true
+    return
+  }
+  pendingListAction.value = 'history'
+  selectContact(id)
+}
+
+watch(
+  () => detailQuery.data.value,
+  () => runPendingListAction(),
+)
+
 function selectContact(id: number): void {
   void router.replace({
     name: 'app-contacts',
@@ -342,12 +385,6 @@ useHotkeys({
           </SelectItem>
         </SelectContent>
       </Select>
-      <div class="ml-auto hidden md:block">
-        <Button type="button" size="sm" @click="openCreate">
-          <Plus class="size-4" />
-          {{ t('app.contacts.create') }}
-        </Button>
-      </div>
     </ContentToolbar>
 
     <div v-if="contactTags.length" class="flex flex-wrap gap-1 px-4 py-2">
@@ -417,6 +454,9 @@ useHotkeys({
               :selected-id="selectedId"
               :collections="collections"
               @select="selectContact"
+              @edit="onListEdit"
+              @delete="onListDelete"
+              @history="onListHistory"
             />
             <div v-if="hasNextPage" class="border-border-subtle border-t p-2">
               <Button

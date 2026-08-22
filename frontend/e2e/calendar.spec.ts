@@ -43,9 +43,9 @@ test('编辑重复事件会弹出范围框，可确认仅此次', async ({ page,
     await createDailyEvent(page, title)
 
     await page.getByTestId('calendar-engine').getByText(title).first().click()
-    const preview = page.getByTestId('event-preview')
-    await expect(preview).toBeVisible()
-    await preview.getByRole('button', { name: '编辑' }).click()
+    const details = page.getByRole('heading', { name: '事件详情' })
+    await expect(details).toBeVisible()
+    await page.getByRole('button', { name: '编辑', exact: true }).click()
 
     const edit = page.getByTestId('item-editor')
     await expect(edit.getByRole('heading', { name: '编辑事件' })).toBeVisible({ timeout: 20_000 })

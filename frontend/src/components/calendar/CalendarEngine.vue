@@ -73,6 +73,7 @@ const emit = defineEmits<{
   'event-drop': [change: CalendarEventChange]
   'event-resize': [change: CalendarEventChange]
   'event-click': [click: CalendarEventClick]
+  'event-contextmenu': [click: CalendarEventClick]
   select: [range: CalendarSelectRange]
   'dates-set': [info: CalendarDatesSet]
   'update:view': [view: CalendarViewName]
@@ -230,6 +231,13 @@ function onEventKeydown(event: KeyboardEvent): void {
   ;(event.currentTarget as HTMLElement).click()
 }
 
+const contextListeners = new WeakMap<HTMLElement, (event: MouseEvent) => void>()
+
+function onEventContextMenu(info: MountInfo<EventDisplayInfo>, event: MouseEvent): void {
+  event.preventDefault()
+  emit('event-contextmenu', { id: info.event.id, el: info.el, jsEvent: event })
+}
+
 function eventDidMount(info: MountInfo<EventDisplayInfo>): void {
   const color = String(info.event.extendedProps.calendarColor || info.color || '')
   if (color) info.el.style.setProperty('--meridian-event-color', color)
@@ -250,10 +258,15 @@ function eventDidMount(info: MountInfo<EventDisplayInfo>): void {
   if (tag !== 'A' && tag !== 'BUTTON') {
     info.el.addEventListener('keydown', onEventKeydown)
   }
+  const onContext = (event: MouseEvent) => onEventContextMenu(info, event)
+  contextListeners.set(info.el, onContext)
+  info.el.addEventListener('contextmenu', onContext)
 }
 
 function eventWillUnmount(info: MountInfo<EventDisplayInfo>): void {
   info.el.removeEventListener('keydown', onEventKeydown)
+  const onContext = contextListeners.get(info.el)
+  if (onContext) info.el.removeEventListener('contextmenu', onContext)
 }
 
 function weekendClass(info: { dow: number }): string {

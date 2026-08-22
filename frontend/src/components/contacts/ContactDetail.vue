@@ -147,23 +147,22 @@ async function openInCalendar(item: ContactDateIn): Promise<void> {
           <History class="size-4" />
           <span class="hidden sm:inline">{{ t('app.contacts.history') }}</span>
         </Button>
-        <template v-if="!readonly">
-          <Button type="button" size="sm" @click="emit('edit')">
-            <Pencil class="size-4" />
-            {{ t('app.contacts.edit') }}
-          </Button>
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            :aria-label="t('app.contacts.delete')"
-            @click="emit('delete')"
-          >
-            <Trash2 class="size-4" />
-            {{ t('app.contacts.delete') }}
-          </Button>
-        </template>
-        <span v-else class="text-readonly flex items-center gap-1 text-xs">
+        <Button type="button" size="sm" :disabled="readonly" @click="emit('edit')">
+          <Pencil class="size-4" />
+          {{ t('app.contacts.edit') }}
+        </Button>
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          :disabled="readonly"
+          :aria-label="t('app.contacts.delete')"
+          @click="emit('delete')"
+        >
+          <Trash2 class="size-4" />
+          {{ t('app.contacts.delete') }}
+        </Button>
+        <span v-if="readonly" class="text-readonly flex items-center gap-1 text-xs">
           <Lock class="size-3" />
           {{ t('app.contacts.readonly') }}
         </span>
