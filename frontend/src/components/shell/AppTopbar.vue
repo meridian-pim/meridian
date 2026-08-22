@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useQueryClient } from '@tanstack/vue-query'
 import { Monitor, Moon, PanelLeft, Plus, RefreshCw, Search, Sun } from '@lucide/vue'
@@ -34,10 +34,24 @@ const themeIcon = computed(() => {
 })
 const searchShortcut = computed(() => '/')
 const sidebarShortcut = computed(() => `${modKeyLabel()}B`)
+const topQuery = ref('')
 
-function openSearch(): void {
-  ui.openCommandPalette()
+function openSearch(query?: string): void {
+  ui.openCommandPalette(query ?? topQuery.value)
 }
+
+function onTopQuery(event: Event): void {
+  const value = (event.target as HTMLInputElement).value
+  topQuery.value = value
+  ui.openCommandPalette(value)
+}
+
+watch(
+  () => ui.commandPaletteOpen,
+  (open) => {
+    if (!open) topQuery.value = ''
+  },
+)
 
 function refresh(): void {
   void queryClient.invalidateQueries()
@@ -64,16 +78,22 @@ function refresh(): void {
       <Badge v-if="variant === 'admin'" variant="secondary">{{ t('admin.shell.badge') }}</Badge>
     </div>
 
-    <button
+    <div
       v-if="variant === 'app'"
-      type="button"
-      class="border-border-subtle text-content-muted hover:bg-surface-sunken mx-auto hidden h-8 w-full max-w-lg items-center gap-2 rounded-md border px-3 text-sm md:flex"
-      @click="openSearch"
+      class="border-border-subtle mx-auto hidden h-8 w-full max-w-lg items-center gap-2 rounded-md border px-3 text-sm md:flex"
     >
-      <Search class="size-4 shrink-0" />
-      <span class="flex-1 truncate text-left">{{ t('app.shell.searchPlaceholder') }}</span>
+      <Search class="text-content-muted size-4 shrink-0" />
+      <input
+        :value="topQuery"
+        type="search"
+        autocomplete="off"
+        class="placeholder:text-content-muted min-w-0 flex-1 bg-transparent outline-none"
+        :placeholder="t('app.shell.searchPlaceholder')"
+        :aria-label="t('app.shell.searchPlaceholder')"
+        @input="onTopQuery"
+      />
       <Kbd>{{ searchShortcut }}</Kbd>
-    </button>
+    </div>
 
     <div class="ml-auto flex items-center gap-1">
       <Button

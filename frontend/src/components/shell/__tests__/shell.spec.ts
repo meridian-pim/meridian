@@ -115,7 +115,7 @@ describe('AppLayout mobile sidebar', () => {
     expect(tabNav.text()).not.toContain('搜索')
     const sidebar = document.querySelector('[data-slot="sidebar"]')
     expect(sidebar?.textContent).toContain('今日')
-    expect(sidebar?.textContent).toContain('搜索')
+    expect(sidebar?.textContent).toContain('高级搜索')
     wrapper.unmount()
   })
 })

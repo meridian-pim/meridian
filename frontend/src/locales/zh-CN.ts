@@ -87,7 +87,7 @@ export default {
       calendar: '日历',
       tasks: '待办',
       contacts: '联系人',
-      search: '搜索',
+      search: '高级搜索',
       trash: '回收站',
       settings: '设置',
     },

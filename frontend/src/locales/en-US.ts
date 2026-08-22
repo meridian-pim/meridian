@@ -82,7 +82,7 @@ const enUS: typeof zhCN = {
       calendar: 'Calendar',
       tasks: 'Tasks',
       contacts: 'Contacts',
-      search: 'Search',
+      search: 'Advanced search',
       trash: 'Trash',
       settings: 'Settings',
     },

@@ -82,10 +82,24 @@ describe('CommandPalette search', () => {
   it('空查询不请求搜索，导航里有搜索页', async () => {
     const { wrapper } = await mountPalette()
     const dialog = document.querySelector('[data-slot="dialog-content"]')
-    expect(dialog?.textContent).toContain('搜索')
+    expect(dialog?.textContent).toContain('高级搜索')
     expect(dialog?.textContent).toContain('今日')
     await new Promise((resolve) => setTimeout(resolve, 350))
     expect(fetchSearchMock).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
+  it('打开时带入顶栏查询并请求搜索', async () => {
+    const { wrapper, ui } = await mountPalette()
+    ui.closeCommandPalette()
+    await nextTick()
+    ui.openCommandPalette('standup')
+    await nextTick()
+    await nextTick()
+    const input = document.querySelector('[data-slot="command-input"]') as HTMLInputElement | null
+    expect(input?.value).toBe('standup')
+    await vi.waitFor(() => expect(fetchSearchMock).toHaveBeenCalled())
+    expect(fetchSearchMock.mock.calls[0]?.[0]).toMatchObject({ q: 'standup', limit: 12 })
     wrapper.unmount()
   })
 

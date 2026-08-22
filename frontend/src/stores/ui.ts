@@ -25,6 +25,7 @@ export const useUiStore = defineStore('ui', () => {
   /** 桌面侧栏是否收成 56px 图标栏。手机 Sheet 开合不走这里。 */
   const sidebarCollapsed = ref(readSidebarCollapsed())
   const commandPaletteOpen = ref(false)
+  const commandQuery = ref('')
   const createMenuOpen = ref(false)
   /** 表单「更多选项」在当前会话内记住，不写 localStorage（docs/11 10.1）。 */
   const expandedFormSections = ref<Record<string, boolean>>({})
@@ -96,12 +97,14 @@ export const useUiStore = defineStore('ui', () => {
     setSidebarCollapsed(!sidebarCollapsed.value)
   }
 
-  function openCommandPalette(): void {
+  function openCommandPalette(query?: string): void {
+    if (query != null) commandQuery.value = query
     commandPaletteOpen.value = true
   }
 
   function closeCommandPalette(): void {
     commandPaletteOpen.value = false
+    commandQuery.value = ''
   }
 
   function toggleCommandPalette(): void {
@@ -120,6 +123,7 @@ export const useUiStore = defineStore('ui', () => {
     theme,
     sidebarCollapsed,
     commandPaletteOpen,
+    commandQuery,
     createMenuOpen,
     expandedFormSections,
     applyTheme,

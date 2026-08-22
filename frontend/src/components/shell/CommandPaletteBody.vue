@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onUnmounted, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useQuery } from '@tanstack/vue-query'
 import { useDebounceFn } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
@@ -76,19 +76,22 @@ watch(
   { immediate: true },
 )
 
-watch(
-  () => ui.commandPaletteOpen,
-  (open) => {
-    if (open) return
-    applySearch.cancel()
-    filterState.search = ''
-    debouncedSearch.value = ''
-  },
-)
-
 onUnmounted(() => {
   applySearch.cancel()
 })
+
+function syncPaletteSearch(open: boolean): void {
+  if (!open) {
+    applySearch.cancel()
+    filterState.search = ''
+    debouncedSearch.value = ''
+    return
+  }
+  if (ui.commandQuery) filterState.search = ui.commandQuery
+}
+
+watch(() => ui.commandPaletteOpen, syncPaletteSearch)
+onMounted(() => syncPaletteSearch(ui.commandPaletteOpen))
 
 const paletteQuery = useQuery({
   queryKey: computed(() => queryKeys.search.palette(debouncedSearch.value)),
