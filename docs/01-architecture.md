@@ -81,6 +81,8 @@ Meridian 采用严格单向依赖的四层结构。箭头方向即允许的 impo
 这是整个系统最重要的设计。**所有**写操作 —— 无论来自 iPad 的 CalDAV `PUT`、Web UI 的
 REST 调用、Hermes 的 MCP 工具，还是外部日历同步任务 —— 都必须走同一条管线，
 实现在 `domain/resources/service.py` 中。
+本管线只覆盖日历 / 联系人互操作资源；WebUI 专属功能走 sidecar 领域，见
+[ADR 0012](adr/0012-sidecar-webui-domains.md)。
 
 ```text
 入口:  CalDAV PUT │ CardDAV PUT │ REST │ MCP │ External Sync │ Highlights Job

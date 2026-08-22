@@ -31,7 +31,7 @@
 
 | 编号 | 标题 | 状态 |
 |---|---|---|
-| [0001](0001-raw-data-as-source-of-truth.md) | 原始协议数据为最终事实来源 | 已采纳 |
+| [0001](0001-raw-data-as-source-of-truth.md) | 原始协议数据为最终事实来源 | 被 0012 补充 |
 | [0002](0002-collection-scoped-sync-seq.md) | sync 序号用 collection 级计数器而非数据库 sequence | 已采纳 |
 | [0003](0003-compat-dav-field-merge.md) | Compat DAV 采用字段级合并而非标题标签还原 | 已采纳 |
 | [0004](0004-two-tier-settings.md) | 功能性配置进数据库注册表 | 被 0007 补充 |
@@ -42,3 +42,4 @@
 | [0009](0009-mcp-tool-conventions.md) | MCP 工具约定 | 已采纳 |
 | [0010](0010-frontend-component-library.md) | Web UI 采用现成组件库，不自己攒一套 | 已采纳 |
 | [0011](0011-widget-dashboard-and-url-token.md) | Widget 做成 Glance 风格信息看板，并用 URL 长效 token 鉴权 | 已采纳 |
+| [0012](0012-sidecar-webui-domains.md) | sidecar 领域承载 WebUI 专属功能 | 已采纳 |
