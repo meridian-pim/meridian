@@ -99,7 +99,7 @@ const enUS: typeof zhCN = {
       time: 'Time',
       contacts: 'Contacts',
       search: 'Advanced search',
-      tags: 'Tags',
+      tags: 'Tag management',
       calendars: 'Calendars',
       trash: 'Trash',
       settings: 'Settings',

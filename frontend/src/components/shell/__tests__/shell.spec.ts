@@ -388,6 +388,16 @@ describe('AppShell', () => {
     expect(wrapper!.find('[aria-label="面包屑导航"]').exists()).toBe(false)
   })
 
+  it('脚部导航有日历管理和标签管理', async () => {
+    mockViewport(true)
+    await mountApp('/app')
+    const sidebar = document.querySelector('[data-slot="sidebar"]')
+    const calendars = sidebar?.querySelector('a[href="/app/calendars"]')
+    const tags = sidebar?.querySelector('a[href="/app/tags"]')
+    expect(calendars?.textContent).toContain('日历管理')
+    expect(tags?.textContent).toContain('标签管理')
+  })
+
   it('t 跳到日历只带 date，不带搜索 q', async () => {
     const { router } = await mountApp('/app/search?q=hello')
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 't', bubbles: true }))

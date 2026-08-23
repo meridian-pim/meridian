@@ -307,7 +307,7 @@ watch(
 
 <template>
   <section class="mx-auto flex w-full max-w-2xl flex-col gap-6 px-6 py-8">
-    <h1 class="text-content text-xl font-semibold">{{ t('app.tags.title') }}</h1>
+    <h1 class="text-content text-xl font-semibold">{{ t('app.nav.tags') }}</h1>
 
     <div
       v-if="operationId != null"

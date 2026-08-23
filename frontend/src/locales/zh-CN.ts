@@ -104,7 +104,7 @@ export default {
       time: '工时',
       contacts: '联系人',
       search: '高级搜索',
-      tags: '标签',
+      tags: '标签管理',
       calendars: '日历管理',
       trash: '回收站',
       settings: '设置',
