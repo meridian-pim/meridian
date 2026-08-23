@@ -14,6 +14,9 @@ import {
   type Collection,
 } from '@/api/collections'
 import { queryKeys } from '@/api/queryKeys'
+import CalendarColorPicker from '@/components/calendar/CalendarColorPicker.vue'
+import CalendarRenameDialog from '@/components/calendar/CalendarRenameDialog.vue'
+import { canRename, sourceLabel } from '@/components/calendar/calendarManage'
 import EmptyState from '@/components/common/EmptyState.vue'
 import ErrorState from '@/components/common/ErrorState.vue'
 import ListSkeleton from '@/components/common/ListSkeleton.vue'
@@ -31,19 +34,7 @@ import { Label } from '@/components/ui/label'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { confirm } from '@/composables/useConfirm'
 import { useToast } from '@/composables/useToast'
-import { isTagHexColor } from '@/lib/tags'
 import { useCalendarFilterStore } from '@/stores/calendarFilter'
-
-const PRESETS = [
-  '#e11d48',
-  '#f97316',
-  '#eab308',
-  '#22c55e',
-  '#0d9488',
-  '#2563eb',
-  '#7c3aed',
-  '#db2777',
-]
 
 const { t } = useI18n()
 const queryClient = useQueryClient()
@@ -66,19 +57,7 @@ const pending = computed(() => listQuery.isPending.value && items.value.length =
 const createOpen = ref(false)
 const createName = ref('')
 const editing = ref<Collection | null>(null)
-const editName = ref('')
-const editTimezone = ref('')
 const colorBusy = ref<number | null>(null)
-
-function sourceLabel(item: Collection): string {
-  if (item.source_type === 'external') return t('app.calendar.manage.sourceExternal')
-  if (item.source_type === 'generated') return t('app.calendar.manage.sourceGenerated')
-  return t('app.calendar.manage.sourceLocal')
-}
-
-function canRename(item: Collection): boolean {
-  return item.source_type === 'local' && item.writable
-}
 
 function canDelete(item: Collection): boolean {
   return item.source_type === 'local' || item.source_type === 'external'
@@ -111,33 +90,6 @@ function submitCreate(): void {
   createMutation.mutate()
 }
 
-function openEdit(item: Collection): void {
-  editing.value = item
-  editName.value = item.name
-  editTimezone.value = item.calendar_timezone ?? ''
-}
-
-const saveMutation = useMutation({
-  mutationFn: () => {
-    const row = editing.value
-    if (!row) throw new Error('missing')
-    const name = editName.value.trim()
-    if (!name) throw new ApiError(400, 'invalid', t('app.calendar.manage.nameRequired'))
-    return patchCalendar(row.id, {
-      name,
-      calendar_timezone: editTimezone.value.trim() || null,
-    })
-  },
-  onSuccess: () => {
-    editing.value = null
-    toasts.success(t('app.calendar.manage.saved'))
-    void invalidate()
-  },
-  onError: writeError,
-})
-
-const saving = computed(() => saveMutation.isPending.value)
-
 async function applyColor(item: Collection, color: string | null): Promise<void> {
   colorBusy.value = item.id
   try {
@@ -151,22 +103,18 @@ async function applyColor(item: Collection, color: string | null): Promise<void>
   }
 }
 
-function applyHex(item: Collection, raw: string): void {
-  const value = raw.trim()
-  if (value === '') {
-    void applyColor(item, null)
-    return
-  }
-  if (isTagHexColor(value)) void applyColor(item, value)
-}
-
 async function onDelete(item: Collection): Promise<void> {
   const external = item.source_type === 'external'
   const ok = await confirm({
-    title: t(external ? 'app.calendar.manage.unsubscribeTitle' : 'app.calendar.manage.deleteTitle', {
-      name: item.name,
-    }),
-    description: t(external ? 'app.calendar.manage.unsubscribeBody' : 'app.calendar.manage.deleteBody'),
+    title: t(
+      external ? 'app.calendar.manage.unsubscribeTitle' : 'app.calendar.manage.deleteTitle',
+      {
+        name: item.name,
+      },
+    ),
+    description: t(
+      external ? 'app.calendar.manage.unsubscribeBody' : 'app.calendar.manage.deleteBody',
+    ),
     confirmLabel: t(external ? 'app.calendar.manage.unsubscribe' : 'app.calendar.manage.delete'),
     destructive: true,
   })
@@ -224,26 +172,7 @@ async function onDelete(item: Collection): Promise<void> {
             />
           </PopoverTrigger>
           <PopoverContent class="w-56 p-3" align="start">
-            <div class="flex flex-wrap gap-1.5">
-              <button
-                v-for="preset in PRESETS"
-                :key="preset"
-                type="button"
-                class="border-border-subtle size-6 rounded-sm border"
-                :style="{ backgroundColor: preset }"
-                :aria-label="preset"
-                data-testid="calendar-color-preset"
-                @click="applyColor(item, preset)"
-              />
-            </div>
-            <Input
-              class="mt-3 h-8 font-mono text-xs"
-              :model-value="item.color ?? ''"
-              placeholder="#RRGGBB"
-              @change="
-                applyHex(item, ($event.target as HTMLInputElement | null)?.value ?? '')
-              "
-            />
+            <CalendarColorPicker :color="item.color" @select="applyColor(item, $event)" />
           </PopoverContent>
         </Popover>
 
@@ -257,7 +186,8 @@ async function onDelete(item: Collection): Promise<void> {
             />
           </p>
           <p class="text-content-muted text-xs tabular-nums">
-            {{ sourceLabel(item) }} · {{ t('app.calendar.manage.count', { n: item.resource_count }) }}
+            {{ t(sourceLabel(item)) }} ·
+            {{ t('app.calendar.manage.count', { n: item.resource_count }) }}
           </p>
         </div>
 
@@ -267,7 +197,7 @@ async function onDelete(item: Collection): Promise<void> {
           variant="outline"
           size="sm"
           data-testid="calendar-rename"
-          @click="openEdit(item)"
+          @click="editing = item"
         >
           {{ t('app.calendar.manage.rename') }}
         </Button>
@@ -311,36 +241,6 @@ async function onDelete(item: Collection): Promise<void> {
       </DialogContent>
     </Dialog>
 
-    <Dialog :open="editing != null" @update:open="(open) => !open && (editing = null)">
-      <DialogContent class="z-overlay sm:max-w-sm" data-testid="calendar-rename-dialog">
-        <DialogHeader>
-          <DialogTitle>{{ t('app.calendar.manage.rename') }}</DialogTitle>
-          <DialogDescription class="sr-only">{{ t('app.calendar.manage.name') }}</DialogDescription>
-        </DialogHeader>
-        <form class="flex flex-col gap-3" @submit.prevent="saveMutation.mutate()">
-          <div class="flex flex-col gap-1">
-            <Label for="calendar-edit-name">{{ t('app.calendar.manage.name') }}</Label>
-            <Input id="calendar-edit-name" v-model="editName" autocomplete="off" />
-          </div>
-          <div class="flex flex-col gap-1">
-            <Label for="calendar-edit-tz">{{ t('app.calendar.manage.timezone') }}</Label>
-            <Input
-              id="calendar-edit-tz"
-              v-model="editTimezone"
-              :placeholder="t('app.calendar.manage.timezonePlaceholder')"
-              autocomplete="off"
-            />
-          </div>
-          <DialogFooter>
-            <Button type="button" variant="outline" @click="editing = null">
-              {{ t('common.action.cancel') }}
-            </Button>
-            <Button type="submit" :disabled="!editName.trim() || saving">
-              {{ t('common.action.save') }}
-            </Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
+    <CalendarRenameDialog v-model="editing" />
   </section>
 </template>

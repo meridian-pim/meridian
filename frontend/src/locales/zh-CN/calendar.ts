@@ -119,6 +119,7 @@ export default {
     timezone: '时区',
     timezonePlaceholder: '例如 Asia/Shanghai',
     rename: '重命名',
+    color: '改颜色',
     delete: '删除',
     unsubscribe: '退订',
     deleteTitle: '删除「{name}」？',
@@ -133,5 +134,12 @@ export default {
     saved: '已保存',
     deleted: '已删除',
     nameRequired: '请填写名称',
+  },
+  collectionDetail: {
+    title: '日历详情',
+    events: '近期事件',
+    tasks: '近期待办',
+    emptyEvents: '这段时间没有事件',
+    emptyTasks: '这段时间没有待办',
   },
 }

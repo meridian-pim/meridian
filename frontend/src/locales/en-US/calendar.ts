@@ -100,7 +100,8 @@ export default {
     missing: 'Event not found. Showing this day instead.',
   },
   deleted: 'Event moved to trash',
-  deletedThis: 'Deleted this occurrence. The series remains and cannot be restored from trash as a whole.',
+  deletedThis:
+    'Deleted this occurrence. The series remains and cannot be restored from trash as a whole.',
   copied: 'Copied',
   created: 'Event created',
   saved: 'Saved',
@@ -120,6 +121,7 @@ export default {
     timezone: 'Time zone',
     timezonePlaceholder: 'e.g. Asia/Shanghai',
     rename: 'Rename',
+    color: 'Change color',
     delete: 'Delete',
     unsubscribe: 'Unsubscribe',
     deleteTitle: 'Delete “{name}”?',
@@ -134,5 +136,12 @@ export default {
     saved: 'Saved',
     deleted: 'Deleted',
     nameRequired: 'Enter a name',
+  },
+  collectionDetail: {
+    title: 'Calendar details',
+    events: 'Recent events',
+    tasks: 'Recent tasks',
+    emptyEvents: 'No recent events in this calendar',
+    emptyTasks: 'No recent tasks in this calendar',
   },
 }
