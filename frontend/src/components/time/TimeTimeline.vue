@@ -7,18 +7,22 @@ import type { EventOccurrenceOut } from '@/api/events'
 import type { TaskOccurrenceOut } from '@/api/tasks'
 import type { TimeRecordOut } from '@/api/time'
 import TimeRecordBlock from '@/components/time/TimeRecordBlock.vue'
+import { useTagColors } from '@/composables/useTagColors'
+import { visibleTagColors } from '@/lib/tags'
 import { packIntervals, snapMs, type TimeInterval } from '@/lib/timePack'
+import { tagsFromDescription } from '@/lib/timeTags'
 
 const PX_PER_HOUR = 56
 const DAY_MS = 24 * 60 * 60 * 1000
 
-export interface PlannedBlock {
-  id: string
-  resourceId: number
-  kind: 'event' | 'task'
+interface AxisItem extends TimeInterval {
+  lane: 'planned' | 'actual'
   title: string
-  start: number
-  end: number
+  color: string | null
+  tagColors: string[]
+  record?: TimeRecordOut
+  deleted?: boolean
+  running?: boolean
 }
 
 const props = defineProps<{
@@ -37,6 +41,7 @@ const emit = defineEmits<{
 }>()
 
 const { t } = useI18n()
+const { colors } = useTagColors()
 const now = useNow({ interval: 1000 })
 const axis = ref<HTMLElement | null>(null)
 const draft = ref<{ start: number; end: number } | null>(null)
@@ -50,8 +55,15 @@ const resizing = ref<{
 
 const hours = Array.from({ length: 24 }, (_, hour) => hour)
 
-const planned = computed(() => {
-  const items: PlannedBlock[] = []
+function linkedColor(id: number): string | null {
+  const event = props.events.find((item) => item.id === id)
+  if (event) return event.collection_color
+  return props.tasks.find((item) => item.id === id)?.collection_color ?? null
+}
+
+const packed = computed(() => {
+  const items: AxisItem[] = []
+  const tagMap = colors.value
   for (const event of props.events) {
     if (event.is_all_day) continue
     const start = Date.parse(event.instance_start)
@@ -59,11 +71,12 @@ const planned = computed(() => {
     if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) continue
     items.push({
       id: `event:${event.id}:${event.recurrence_id ?? ''}`,
-      resourceId: event.id,
-      kind: 'event',
+      lane: 'planned',
       title: event.summary || t('app.time.untitled'),
       start,
       end,
+      color: event.collection_color,
+      tagColors: visibleTagColors(event.tags, tagMap),
     })
   }
   for (const task of props.tasks) {
@@ -74,25 +87,14 @@ const planned = computed(() => {
     const end = Number.isFinite(rawEnd) && rawEnd > start ? rawEnd : start + 30 * 60_000
     items.push({
       id: `task:${task.id}:${task.recurrence_id ?? ''}`,
-      resourceId: task.id,
-      kind: 'task',
+      lane: 'planned',
       title: task.summary || t('app.time.untitled'),
       start,
       end,
+      color: task.collection_color,
+      tagColors: visibleTagColors(task.tags, tagMap),
     })
   }
-  return packIntervals(items)
-})
-
-interface ActualBlock extends TimeInterval {
-  record: TimeRecordOut
-  title: string
-  deleted: boolean
-  running: boolean
-}
-
-const actual = computed(() => {
-  const items: ActualBlock[] = []
   const nowMs = now.value.getTime()
   for (const record of props.records) {
     const start = Date.parse(record.started_at)
@@ -100,10 +102,13 @@ const actual = computed(() => {
     if (!Number.isFinite(start) || !Number.isFinite(end)) continue
     items.push({
       id: record.id,
+      lane: 'actual',
       start,
       end,
       record,
       title: record.description || record.linked_summary || t('app.time.untitled'),
+      color: record.linked_resource_id != null ? linkedColor(record.linked_resource_id) : null,
+      tagColors: visibleTagColors(tagsFromDescription(record.description), tagMap),
       deleted: record.linked_summary != null && record.linked_resource_id == null,
       running: record.ended_at == null,
     })
@@ -208,15 +213,10 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="min-h-0 overflow-auto">
-    <div class="text-content-muted mb-1 grid grid-cols-[3.5rem_1fr_1fr] text-xs">
-      <span />
-      <span>{{ t('app.time.planned') }}</span>
-      <span>{{ t('app.time.actual') }}</span>
-    </div>
+  <div class="min-h-0">
     <div
       ref="axis"
-      class="relative grid grid-cols-[3.5rem_1fr_1fr]"
+      class="relative grid grid-cols-[3.5rem_1fr]"
       :style="{ height: `${24 * PX_PER_HOUR}px` }"
       @pointerdown="onDraftStart"
       @pointermove="onPointerMove"
@@ -232,46 +232,28 @@ onBeforeUnmount(() => {
           {{ String(hour).padStart(2, '0') }}:00
         </div>
       </div>
-      <div class="border-border relative border-l">
+      <div data-testid="time-axis" class="border-border relative border-l">
         <div
           v-for="hour in hours"
-          :key="`p-${hour}`"
+          :key="`h-${hour}`"
           class="border-border/60 absolute inset-x-0 border-t"
           :style="{ top: `${hour * PX_PER_HOUR}px` }"
         />
-        <template v-for="item in planned" :key="item.id">
-          <div
-            v-if="clip(item.start, item.end)"
-            class="bg-surface-sunken text-content-muted pointer-events-none absolute overflow-hidden rounded-md px-1.5 py-0.5 text-xs"
-            :style="{
-              top: `${clip(item.start, item.end)!.top}px`,
-              height: `${clip(item.start, item.end)!.height}px`,
-              ...laneStyle(item.column, item.columns),
-            }"
-          >
-            <span class="block truncate">{{ item.title }}</span>
-          </div>
-        </template>
-      </div>
-      <div class="border-border relative border-l">
-        <div
-          v-for="hour in hours"
-          :key="`a-${hour}`"
-          class="border-border/60 absolute inset-x-0 border-t"
-          :style="{ top: `${hour * PX_PER_HOUR}px` }"
-        />
-        <template v-for="item in actual" :key="item.id">
+        <template v-for="item in packed" :key="item.id">
           <TimeRecordBlock
             v-if="clip(item.start, item.end)"
             :title="item.title"
+            :variant="item.lane"
             :running="item.running"
             :deleted="item.deleted"
+            :color="item.color"
+            :tag-colors="item.tagColors"
             :top="clip(item.start, item.end)!.top"
             :height="clip(item.start, item.end)!.height"
             v-bind="laneStyle(item.column, item.columns)"
-            @select="onSelect(item.record)"
-            @context="emit('context', item.record, $event)"
-            @resize="(edge, event) => onResize(item.record, edge, event)"
+            @select="item.record && onSelect(item.record)"
+            @context="item.record && emit('context', item.record, $event)"
+            @resize="(edge, event) => item.record && onResize(item.record, edge, event)"
           />
         </template>
         <div
