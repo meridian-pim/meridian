@@ -50,6 +50,8 @@ export default {
     actual: '实际',
     delta: '偏差',
     empty: '这个窗口没有工时',
+    search: '搜索描述、关联或标签',
+    records: '记录',
   },
   duration: {
     hm: '{h} 小时 {m} 分',

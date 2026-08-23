@@ -1,12 +1,14 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { keepPreviousData, useQuery } from '@tanstack/vue-query'
 import { useI18n } from 'vue-i18n'
 
 import type { EventOccurrenceOut } from '@/api/events'
-import { fetchTimeRecordSummary } from '@/api/time'
+import { fetchTimeRecords, fetchTimeRecordSummary, type TimeRecordOut } from '@/api/time'
 import { queryKeys } from '@/api/queryKeys'
+import { Input } from '@/components/ui/input'
 import { useTimeDuration } from '@/composables/useTimeDuration'
+import { tagsFromDescription } from '@/lib/timeTags'
 import { cn } from '@/lib/utils'
 
 const props = defineProps<{
@@ -17,6 +19,7 @@ const props = defineProps<{
 
 const { t } = useI18n()
 const { format } = useTimeDuration()
+const search = ref('')
 
 const summaryQuery = useQuery({
   queryKey: computed(() => queryKeys.time.summary({ start: props.start, end: props.end })),
@@ -24,7 +27,36 @@ const summaryQuery = useQuery({
   placeholderData: keepPreviousData,
 })
 
+const recordsQuery = useQuery({
+  queryKey: computed(() => queryKeys.time.list({ start: props.start, end: props.end })),
+  queryFn: ({ signal }) => fetchTimeRecords({ start: props.start, end: props.end }, signal),
+  placeholderData: keepPreviousData,
+})
+
 const summary = computed(() => summaryQuery.data.value)
+const needle = computed(() => search.value.trim().toLowerCase())
+
+function recordHits(row: TimeRecordOut): boolean {
+  const q = needle.value
+  if (!q) return true
+  if (row.description.toLowerCase().includes(q)) return true
+  if ((row.linked_summary ?? '').toLowerCase().includes(q)) return true
+  return tagsFromDescription(row.description).some((tag) => tag.toLowerCase().includes(q))
+}
+
+const visibleRecords = computed(() => (recordsQuery.data.value ?? []).filter(recordHits))
+const visibleByTag = computed(() => {
+  const rows = summary.value?.by_tag ?? []
+  const q = needle.value
+  if (!q) return rows
+  return rows.filter((row) => (row.name ?? '').toLowerCase().includes(q))
+})
+const visibleByLink = computed(() => {
+  const rows = summary.value?.by_link ?? []
+  const q = needle.value
+  if (!q) return rows
+  return rows.filter((row) => (row.summary ?? '').toLowerCase().includes(q))
+})
 
 const plannedMs = computed(() => {
   let total = 0
@@ -44,6 +76,12 @@ const maxBar = computed(() => Math.max(plannedMs.value, actualMs.value, 1))
 
 <template>
   <div class="flex flex-col gap-6">
+    <Input
+      v-model="search"
+      type="search"
+      :placeholder="t('app.time.reportPage.search')"
+      :aria-label="t('app.time.reportPage.search')"
+    />
     <section class="flex flex-col gap-2">
       <h3 class="text-content text-sm font-medium">{{ t('app.time.reportPage.delta') }}</h3>
       <div class="grid gap-2 text-sm">
@@ -74,12 +112,12 @@ const maxBar = computed(() => Math.max(plannedMs.value, actualMs.value, 1))
     </section>
     <section class="flex flex-col gap-2">
       <h3 class="text-content text-sm font-medium">{{ t('app.time.reportPage.byTag') }}</h3>
-      <p v-if="!summary?.by_tag?.length" class="text-content-muted text-sm">
+      <p v-if="!visibleByTag.length" class="text-content-muted text-sm">
         {{ t('app.time.reportPage.empty') }}
       </p>
       <ul v-else class="flex flex-col gap-1 text-sm">
         <li
-          v-for="row in summary.by_tag"
+          v-for="row in visibleByTag"
           :key="row.name ?? ''"
           class="flex items-center justify-between gap-2"
         >
@@ -92,7 +130,7 @@ const maxBar = computed(() => Math.max(plannedMs.value, actualMs.value, 1))
       <h3 class="text-content text-sm font-medium">{{ t('app.time.reportPage.byLink') }}</h3>
       <ul class="flex flex-col gap-1 text-sm">
         <li
-          v-for="row in summary?.by_link ?? []"
+          v-for="row in visibleByLink"
           :key="`${row.resource_id ?? 'none'}-${row.summary ?? ''}`"
           class="flex items-center justify-between gap-2"
         >
@@ -100,6 +138,23 @@ const maxBar = computed(() => Math.max(plannedMs.value, actualMs.value, 1))
             {{ row.summary || t('app.time.reportPage.unlinked') }}
           </span>
           <span class="tabular-nums">{{ format(row.seconds * 1000) }}</span>
+        </li>
+      </ul>
+    </section>
+    <section class="flex flex-col gap-2">
+      <h3 class="text-content text-sm font-medium">{{ t('app.time.reportPage.records') }}</h3>
+      <p v-if="!visibleRecords.length" class="text-content-muted text-sm">
+        {{ t('app.time.reportPage.empty') }}
+      </p>
+      <ul v-else class="flex flex-col gap-1 text-sm">
+        <li
+          v-for="row in visibleRecords"
+          :key="row.id"
+          class="flex items-center justify-between gap-2"
+        >
+          <span class="min-w-0 truncate">
+            {{ row.description || row.linked_summary || t('app.time.untitled') }}
+          </span>
         </li>
       </ul>
     </section>

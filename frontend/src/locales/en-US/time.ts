@@ -50,6 +50,8 @@ export default {
     actual: 'Actual',
     delta: 'Delta',
     empty: 'No time in this window',
+    search: 'Search description, link, or tag',
+    records: 'Records',
   },
   duration: {
     hm: '{h}h {m}m',
