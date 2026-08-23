@@ -174,24 +174,15 @@ const open = computed(() => suggestions.value.length > 0)
 
 function detectTrigger(text: string, caret: number): ActiveTrigger | null {
   const before = text.slice(0, caret)
-  const tag = /(?:^|\s)#([^\s#@]*)$/u.exec(before)
+  const tag = /#([^\s#@]*)$/u.exec(before)
   if (tag) {
-    const raw = tag[0]
-    const hashOffset = raw.lastIndexOf('#')
-    return { kind: 'tag', start: (tag.index ?? 0) + hashOffset, end: caret, query: tag[1] ?? '' }
+    return { kind: 'tag', start: tag.index, end: caret, query: tag[1] ?? '' }
   }
-  const mention = /(?:^|\s)@([^#@\n]*)$/u.exec(before)
+  const mention = /@([^#@\n]*)$/u.exec(before)
   if (mention) {
     const query = mention[1] ?? ''
     if (/\((?:event|task|contact)\.\d+\.\d+\)(?:\s|$)/.test(query)) return null
-    const raw = mention[0]
-    const atOffset = raw.lastIndexOf('@')
-    return {
-      kind: 'mention',
-      start: (mention.index ?? 0) + atOffset,
-      end: caret,
-      query,
-    }
+    return { kind: 'mention', start: mention.index, end: caret, query }
   }
   return null
 }
@@ -205,6 +196,7 @@ function refresh(target?: EventTarget | null): void {
   if (!element) return
   activeElement.value = element
   const next = detectTrigger(model.value, element.selectionStart ?? model.value.length)
+  if (!next) dismissedTriggerKey.value = ''
   const prior = triggerSignature.value
   active.value = next
   if (triggerSignature.value !== prior) selectedIndex.value = 0

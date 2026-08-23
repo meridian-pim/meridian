@@ -51,6 +51,8 @@ async function typeQuery(wrapper: VueWrapper, value: string): Promise<HTMLInputE
   const input = wrapper.get('input').element as HTMLInputElement
   input.focus()
   await wrapper.get('input').setValue(value)
+  input.setSelectionRange(value.length, value.length)
+  await wrapper.get('input').trigger('keyup')
   await nextTick()
   await flushPromises()
   return input
@@ -184,5 +186,61 @@ describe('SmartTextInput', () => {
     await wrapper.get('input').trigger('keydown', { key: 'Enter' })
     await nextTick()
     expect(wrapper.emitted('update:modelValue')?.at(-1)?.[0]).toBe('@Standup (event.7.42) ')
+  })
+
+  it('中文中间的 # / @ 也能出建议', async () => {
+    fetchSearchMock.mockResolvedValue({
+      events: [],
+      tasks: [],
+      contacts: [],
+      items: [searchHit({ kind: 'event', id: 42, collection_id: 7, summary: 'Standup' })],
+      next_cursor: null,
+    })
+    wrapper = mountInput()
+    await flushPromises()
+    await typeQuery(wrapper, '会议#wo')
+    await vi.waitFor(() => expect(listbox()).toBeTruthy())
+    expect(listbox()?.textContent).toContain('#Work')
+
+    await wrapper.get('input').trigger('keydown', { key: 'Escape' })
+    await nextTick()
+    expect(listbox()).toBeNull()
+
+    await typeQuery(wrapper, '找@Stand')
+    await vi.waitFor(() => expect(listbox()?.textContent).toContain('Standup'))
+  })
+
+  it('ArrowRight 取消后再打 # 会再次出建议', async () => {
+    wrapper = mountInput()
+    await flushPromises()
+    await typeQuery(wrapper, '#wo')
+    await vi.waitFor(() => expect(listbox()).toBeTruthy())
+
+    await wrapper.get('input').trigger('keydown', { key: 'ArrowRight' })
+    await nextTick()
+    expect(listbox()).toBeNull()
+
+    await typeQuery(wrapper, '')
+    expect(listbox()).toBeNull()
+    await typeQuery(wrapper, '#wo')
+    await vi.waitFor(() => expect(listbox()).toBeTruthy())
+    expect(listbox()?.textContent).toContain('#Work')
+  })
+
+  it('删掉后在同一位置重打 # 会再次出建议', async () => {
+    wrapper = mountInput()
+    await flushPromises()
+    await typeQuery(wrapper, '会议#wo')
+    await vi.waitFor(() => expect(listbox()).toBeTruthy())
+
+    await wrapper.get('input').trigger('keydown', { key: 'ArrowRight' })
+    await nextTick()
+    expect(listbox()).toBeNull()
+
+    await typeQuery(wrapper, '会议')
+    expect(listbox()).toBeNull()
+    await typeQuery(wrapper, '会议#wo')
+    await vi.waitFor(() => expect(listbox()).toBeTruthy())
+    expect(listbox()?.textContent).toContain('#Work')
   })
 })
