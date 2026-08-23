@@ -19,6 +19,7 @@ from meridian.api.v1.live import router as live_router
 from meridian.api.v1.search import router as search_router
 from meridian.api.v1.setup import router as setup_router
 from meridian.api.v1.tags import router as tags_router
+from meridian.api.v1.task_sort_presets import router as task_sort_presets_router
 from meridian.api.v1.tasks import router as tasks_router
 from meridian.api.v1.time_records import router as time_records_router
 from meridian.api.v1.trash import router as trash_router
@@ -37,6 +38,7 @@ _routers = (
     highlights_router,
     imex_router,
     tags_router,
+    task_sort_presets_router,
     time_records_router,
     search_router,
     history_router,

@@ -40,6 +40,14 @@ vi.mock('@/api/tags', () => ({
   fetchTags: vi.fn(),
 }))
 
+
+vi.mock('@/api/taskSortPresets', () => ({
+  fetchTaskSortPresets: vi.fn().mockResolvedValue({ items: [], next_cursor: null }),
+  createTaskSortPreset: vi.fn(),
+  patchTaskSortPreset: vi.fn(),
+  deleteTaskSortPreset: vi.fn(),
+}))
+
 vi.mock('@/composables/useToast', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/composables/useToast')>()
   return {

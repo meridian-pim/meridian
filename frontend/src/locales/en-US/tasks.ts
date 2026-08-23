@@ -61,6 +61,13 @@ export default {
     asc: 'Ascending',
     desc: 'Descending',
     reset: 'Reset to default',
+    presets: 'Presets',
+    savePreset: 'Save as preset',
+    presetName: 'Preset name',
+    setDefault: 'Default',
+    defaultBadge: 'default',
+    saved: 'Preset saved',
+    deleted: 'Preset deleted',
   },
   form: {
     title: 'Title',

@@ -61,6 +61,13 @@ export default {
     asc: '升序',
     desc: '降序',
     reset: '恢复默认',
+    presets: '预设',
+    savePreset: '保存为预设',
+    presetName: '预设名称',
+    setDefault: '默认',
+    defaultBadge: '默认',
+    saved: '已保存预设',
+    deleted: '已删除预设',
   },
   form: {
     title: '标题',

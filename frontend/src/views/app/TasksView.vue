@@ -75,8 +75,13 @@ const urlState = computed(() => parseTaskSearch(route.query))
 const sortConfig = ref(readTaskSort())
 
 function onSortKeys(keys: TaskSortKey[]): void {
-  sortConfig.value = { keys, presetId: sortConfig.value.presetId }
+  sortConfig.value = { keys, presetId: null }
   writeTaskSort(sortConfig.value)
+}
+
+function onSelectPreset(payload: { keys: TaskSortKey[]; presetId: number }): void {
+  sortConfig.value = payload
+  writeTaskSort(payload)
 }
 
 function replaceState(patch: Partial<TaskUrlState>): void {
@@ -420,6 +425,7 @@ watch(
         @update:priorities="replaceState({ priorities: $event })"
         @update:overdue="replaceState({ overdue: $event })"
         @update:sort-keys="onSortKeys"
+        @select-preset="onSelectPreset"
       />
     </ContentToolbar>
     <div class="relative flex min-h-0 min-w-0 flex-1">

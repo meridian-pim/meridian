@@ -20,6 +20,7 @@ from meridian.db.models.mcp_token import McpToken
 from meridian.db.models.resource import DavResource
 from meridian.db.models.sync import CollectionChange
 from meridian.db.models.tag import ResourceTag, Tag
+from meridian.db.models.task_sort_preset import TaskSortPreset
 from meridian.db.models.time_record import TimeRecord
 from meridian.db.models.user import DavCredential, User
 from meridian.db.models.version import ResourceVersion
@@ -51,6 +52,7 @@ __all__ = [
     "ResourceTag",
     "ResourceVersion",
     "Tag",
+    "TaskSortPreset",
     "TimeRecord",
     "User",
     "WidgetToken",

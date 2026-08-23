@@ -1,18 +1,28 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { useQuery } from '@tanstack/vue-query'
+import { useQuery, useQueryClient } from '@tanstack/vue-query'
 import { useI18n } from 'vue-i18n'
 import { ChevronDown } from '@lucide/vue'
 
+import { isApiError } from '@/api/client'
 import { fetchCalendars } from '@/api/collections'
-import { fetchTags } from '@/api/tags'
 import { queryKeys } from '@/api/queryKeys'
+import { fetchTags } from '@/api/tags'
+import {
+  createTaskSortPreset,
+  deleteTaskSortPreset,
+  fetchTaskSortPresets,
+  patchTaskSortPreset,
+  type TaskSortPresetOut,
+} from '@/api/taskSortPresets'
 import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
 import {
   DropdownMenu,
   DropdownMenuCheckboxItem,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
@@ -32,6 +42,7 @@ import {
   type TaskSortKey,
 } from '@/components/tasks/sort'
 import { TASK_VIEWS, type TaskView } from '@/components/tasks/urlState'
+import { useToast } from '@/composables/useToast'
 
 const view = defineModel<TaskView>('view', { default: 'today' })
 const calendarIds = defineModel<number[]>('calendarIds', { default: () => [] })
@@ -165,6 +176,65 @@ function removeSortKey(index: number): void {
 function resetSort(): void {
   sortKeys.value = []
 }
+
+const emit = defineEmits<{
+  selectPreset: [payload: { keys: TaskSortKey[]; presetId: number }]
+}>()
+
+const queryClient = useQueryClient()
+const toasts = useToast()
+const presetName = ref('')
+
+const presetsQuery = useQuery({
+  queryKey: queryKeys.taskSortPresets.all,
+  queryFn: ({ signal }) => fetchTaskSortPresets(signal),
+})
+const presets = computed(() => presetsQuery.data.value?.items ?? [])
+
+function asKeys(keys: TaskSortPresetOut['keys']): TaskSortKey[] {
+  return keys as TaskSortKey[]
+}
+
+function applyPreset(preset: TaskSortPresetOut): void {
+  emit('selectPreset', { keys: asKeys(preset.keys), presetId: preset.id })
+}
+
+function toastError(error: unknown): void {
+  toasts.error(isApiError(error) ? error.message : t('common.error.generic'))
+}
+
+async function savePreset(): Promise<void> {
+  const name = presetName.value.trim()
+  if (!name) return
+  try {
+    const created = await createTaskSortPreset({ name, keys: sortKeys.value })
+    presetName.value = ''
+    await queryClient.invalidateQueries({ queryKey: queryKeys.taskSortPresets.all })
+    emit('selectPreset', { keys: asKeys(created.keys), presetId: created.id })
+    toasts.success(t('app.tasks.sort.saved'))
+  } catch (error) {
+    toastError(error)
+  }
+}
+
+async function setDefault(id: number): Promise<void> {
+  try {
+    await patchTaskSortPreset(id, { is_default: true })
+    await queryClient.invalidateQueries({ queryKey: queryKeys.taskSortPresets.all })
+  } catch (error) {
+    toastError(error)
+  }
+}
+
+async function removePreset(id: number): Promise<void> {
+  try {
+    await deleteTaskSortPreset(id)
+    await queryClient.invalidateQueries({ queryKey: queryKeys.taskSortPresets.all })
+    toasts.success(t('app.tasks.sort.deleted'))
+  } catch (error) {
+    toastError(error)
+  }
+}
 </script>
 
 <template>
@@ -288,6 +358,44 @@ function resetSort(): void {
               <DropdownMenuItem @select="resetSort">
                 {{ t('app.tasks.sort.reset') }}
               </DropdownMenuItem>
+              <DropdownMenuSeparator />
+              <DropdownMenuLabel>{{ t('app.tasks.sort.presets') }}</DropdownMenuLabel>
+              <DropdownMenuItem
+                v-for="preset in presets"
+                :key="preset.id"
+                class="justify-between gap-2"
+                @select.prevent="applyPreset(preset)"
+              >
+                <span class="truncate">
+                  {{ preset.name }}
+                  <span v-if="preset.is_default" class="opacity-60">
+                    · {{ t('app.tasks.sort.defaultBadge') }}
+                  </span>
+                </span>
+                <span class="flex shrink-0 gap-1">
+                  <button type="button" class="opacity-60" @click.stop="setDefault(preset.id)">
+                    {{ t('app.tasks.sort.setDefault') }}
+                  </button>
+                  <button type="button" class="opacity-60" @click.stop="removePreset(preset.id)">×</button>
+                </span>
+              </DropdownMenuItem>
+              <div class="flex items-center gap-1 px-2 py-1" @pointerdown.stop>
+                <Input
+                  v-model="presetName"
+                  class="h-7"
+                  :placeholder="t('app.tasks.sort.presetName')"
+                  @keydown.enter.prevent="savePreset"
+                />
+                <Button
+                  type="button"
+                  size="sm"
+                  class="h-7 px-2"
+                  :disabled="!presetName.trim()"
+                  @click="savePreset"
+                >
+                  {{ t('app.tasks.sort.savePreset') }}
+                </Button>
+              </div>
             </DropdownMenuContent>
           </DropdownMenu>
           <Button
@@ -415,6 +523,44 @@ function resetSort(): void {
           <DropdownMenuItem @select="resetSort">
             {{ t('app.tasks.sort.reset') }}
           </DropdownMenuItem>
+          <DropdownMenuSeparator />
+          <DropdownMenuLabel>{{ t('app.tasks.sort.presets') }}</DropdownMenuLabel>
+          <DropdownMenuItem
+            v-for="preset in presets"
+            :key="preset.id"
+            class="justify-between gap-2"
+            @select.prevent="applyPreset(preset)"
+          >
+            <span class="truncate">
+              {{ preset.name }}
+              <span v-if="preset.is_default" class="opacity-60">
+                · {{ t('app.tasks.sort.defaultBadge') }}
+              </span>
+            </span>
+            <span class="flex shrink-0 gap-1">
+              <button type="button" class="opacity-60" @click.stop="setDefault(preset.id)">
+                {{ t('app.tasks.sort.setDefault') }}
+              </button>
+              <button type="button" class="opacity-60" @click.stop="removePreset(preset.id)">×</button>
+            </span>
+          </DropdownMenuItem>
+          <div class="flex items-center gap-1 px-2 py-1" @pointerdown.stop>
+            <Input
+              v-model="presetName"
+              class="h-7"
+              :placeholder="t('app.tasks.sort.presetName')"
+              @keydown.enter.prevent="savePreset"
+            />
+            <Button
+              type="button"
+              size="sm"
+              class="h-7 px-2"
+              :disabled="!presetName.trim()"
+              @click="savePreset"
+            >
+              {{ t('app.tasks.sort.savePreset') }}
+            </Button>
+          </div>
         </DropdownMenuContent>
       </DropdownMenu>
       <Button

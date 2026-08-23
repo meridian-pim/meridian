@@ -136,6 +136,12 @@ from meridian.api.schemas.misc import (
     TrashEntryOut,
 )
 from meridian.api.schemas.setup import SetupDefaultsOut, SetupIn, SetupStatusOut
+from meridian.api.schemas.task_sort_presets import (
+    TaskSortKeyIn,
+    TaskSortPresetCreateIn,
+    TaskSortPresetOut,
+    TaskSortPresetPatchIn,
+)
 from meridian.api.schemas.tasks import TaskCreateIn, TaskOccurrenceOut, TaskOut, TaskPatchIn
 from meridian.api.schemas.time_records import (
     TimeRecordCreateIn,
@@ -269,6 +275,10 @@ __all__ = [
     "TaskOccurrenceOut",
     "TaskOut",
     "TaskPatchIn",
+    "TaskSortKeyIn",
+    "TaskSortPresetCreateIn",
+    "TaskSortPresetOut",
+    "TaskSortPresetPatchIn",
     "TimeRecordCreateIn",
     "TimeRecordLinkSummaryOut",
     "TimeRecordOut",

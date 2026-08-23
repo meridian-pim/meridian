@@ -63,6 +63,9 @@ export const queryKeys = {
     all: ['highlights'] as const,
     window: (params: { start: string; end: string }) => ['highlights', params] as const,
   },
+  taskSortPresets: {
+    all: ['taskSortPresets'] as const,
+  },
   time: {
     all: ['time'] as const,
     list: (params: { start?: string; end?: string; linked_resource_id?: number }) =>

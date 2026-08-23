@@ -28,6 +28,14 @@ vi.mock('@/api/tags', () => ({
   fetchTags: vi.fn(),
 }))
 
+
+vi.mock('@/api/taskSortPresets', () => ({
+  fetchTaskSortPresets: vi.fn().mockResolvedValue({ items: [], next_cursor: null }),
+  createTaskSortPreset: vi.fn(),
+  patchTaskSortPreset: vi.fn(),
+  deleteTaskSortPreset: vi.fn(),
+}))
+
 const fetchTasksMock = vi.mocked(fetchTasks)
 const fetchCalendarsMock = vi.mocked(fetchCalendars)
 const fetchTagsMock = vi.mocked(fetchTags)
