@@ -25,7 +25,7 @@ Meridian 是一套自托管的个人信息管理服务器（Personal Information
 | [12-widget-ui.md](12-widget-ui.md) | `/widget` 今日看板契约（容器查询、嵌入、鉴权 UX） | 写 Widget 或改 `/widget` 之前 |
 | [plan/](plan/) | 每个阶段拆到可勾选的任务清单 + 验收标准 | 每天干活时 |
 | [adr/](adr/) | 架构决策记录（Architecture Decision Record） | 想推翻某个既有决定时 |
-| [bugs/](bugs/) | 用户侧 Web UI 缺陷批次与修复思路 | 修 `/app` 体验问题时按编号做 |
+| [bugs/](bugs/) | 用户侧 Web UI 缺陷批次与修复思路（旧 01–18 在 `bugs/archive/`） | 修 `/app` / `/widget` 体验问题时按编号做 |
 
 ## 项目状态
 
