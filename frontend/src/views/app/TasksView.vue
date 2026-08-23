@@ -42,8 +42,8 @@ import {
   type TaskUrlState,
   type TaskView,
 } from '@/components/tasks/urlState'
-import { confirm } from '@/composables/useConfirm'
 import { useHotkeys } from '@/composables/useHotkeys'
+import { useUnsavedGuard } from '@/composables/useUnsavedGuard'
 import { useOptimisticMutation } from '@/composables/useOptimisticMutation'
 import { useToast } from '@/composables/useToast'
 import { isPlaceholderRefreshing, keepPreviousDataWhen } from '@/lib/query'
@@ -59,10 +59,15 @@ const quickAddRef = ref<{ focus: () => void; reset: () => void } | null>(null)
 const panelRef = ref<{
   maybeClose: () => Promise<void>
   isDirty: () => boolean
+  save: () => Promise<boolean>
   openEdit: () => void
   requestDelete: () => void
   openHistory: () => void
 } | null>(null)
+const { confirmLeave } = useUnsavedGuard({
+  isDirty: () => panelRef.value?.isDirty() ?? false,
+  save: async () => panelRef.value?.save() ?? false,
+})
 const panelIntent = ref<'detail' | 'edit'>('detail')
 const selectedOccurrence = ref<TaskOccurrenceOut | null>(null)
 const createOpen = ref(false)
@@ -89,12 +94,11 @@ const panelOpen = computed({
   get: () => createOpen.value || urlState.value.taskId != null,
   set: (open: boolean) => {
     if (open) return
-    if (createOpen.value) {
-      createOpen.value = false
-      return
-    }
+    createOpen.value = false
     selectedOccurrence.value = null
-    replaceState({ taskId: null, recurrenceId: null })
+    if (urlState.value.taskId != null || urlState.value.recurrenceId != null) {
+      replaceState({ taskId: null, recurrenceId: null })
+    }
   },
 })
 
@@ -102,6 +106,10 @@ watch(
   () => urlState.value.focusQuickAdd,
   async (focus) => {
     if (!focus) return
+    if (!(await confirmLeave())) {
+      void router.replace({ query: omitNewQuery(route.query) })
+      return
+    }
     void router.replace({ query: omitNewQuery(route.query) })
     createOpen.value = true
   },
@@ -306,25 +314,13 @@ async function onToggle(item: TaskOccurrenceOut, completed: boolean): Promise<vo
 async function onOpen(
   item: TaskOccurrenceOut,
   intent: 'detail' | 'edit' = 'detail',
-): Promise<void> {
-  const currentId = urlState.value.taskId
-  const currentRid = urlState.value.recurrenceId
-  const switching =
-    currentId != null &&
-    (currentId !== item.id || (currentRid ?? null) !== (item.recurrence_id ?? null))
-  if ((switching || createOpen.value) && panelRef.value?.isDirty()) {
-    const ok = await confirm({
-      title: t('app.tasks.discard.title'),
-      description: t('app.tasks.discard.description'),
-      confirmLabel: t('app.tasks.discard.confirm'),
-      destructive: true,
-    })
-    if (!ok) return
-  }
+): Promise<boolean> {
+  if (!(await confirmLeave())) return false
   panelIntent.value = intent
   createOpen.value = false
   selectedOccurrence.value = item
   replaceState({ taskId: item.id, recurrenceId: item.recurrence_id })
+  return true
 }
 
 async function onContextEdit(item: TaskOccurrenceOut): Promise<void> {
@@ -332,18 +328,19 @@ async function onContextEdit(item: TaskOccurrenceOut): Promise<void> {
 }
 
 async function onContextDelete(item: TaskOccurrenceOut): Promise<void> {
-  await onOpen(item)
+  if (!(await onOpen(item))) return
   await nextTick()
   panelRef.value?.requestDelete()
 }
 
 async function onContextHistory(item: TaskOccurrenceOut): Promise<void> {
-  await onOpen(item)
+  if (!(await onOpen(item))) return
   await nextTick()
   panelRef.value?.openHistory()
 }
 
-function openCreate(): void {
+async function openCreate(): Promise<void> {
+  if (!(await confirmLeave())) return
   createOpen.value = true
 }
 
@@ -407,7 +404,7 @@ const preferredCalendarId = computed(() => {
 })
 
 useHotkeys({
-  create: () => openCreate(),
+  create: () => void openCreate(),
   today: () => replaceState({ view: 'today' }),
   escape: () => {
     if (!panelOpen.value) return false

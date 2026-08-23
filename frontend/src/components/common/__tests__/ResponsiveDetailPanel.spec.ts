@@ -1,8 +1,14 @@
 import { defineComponent, nextTick, ref } from 'vue'
 import { mount } from '@vue/test-utils'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 
 import ResponsiveDetailPanel from '@/components/common/ResponsiveDetailPanel.vue'
+
+async function waitPanelGone(): Promise<void> {
+  await vi.waitFor(() => {
+    expect(document.querySelector('[data-testid="detail-panel"]')).toBeNull()
+  })
+}
 
 describe('ResponsiveDetailPanel', () => {
   it('宽屏分屏用 aside，没有遮罩', async () => {
@@ -118,8 +124,7 @@ describe('ResponsiveDetailPanel', () => {
     expect(document.activeElement).toBe(wrapper.get('[data-testid="detail-panel"]').element)
 
     await wrapper.setProps({ open: false })
-    await nextTick()
-    await nextTick()
+    await waitPanelGone()
     expect(document.activeElement).toBe(trigger)
     trigger.remove()
     wrapper.unmount()
@@ -145,8 +150,34 @@ describe('ResponsiveDetailPanel', () => {
     )
     await nextTick()
     await wrapper.get('[data-testid="detail-overlay"]').trigger('click')
+    await waitPanelGone()
+    expect(document.querySelector('[data-testid="detail-panel"]')).toBeNull()
+    wrapper.unmount()
+  })
+
+  it('关闭时先离场再卸掉', async () => {
+    const wrapper = mount(
+      {
+        components: { ResponsiveDetailPanel },
+        setup() {
+          const open = ref(true)
+          return { open }
+        },
+        template: `
+          <div class="relative flex">
+            <ResponsiveDetailPanel v-model:open="open" :split="false" aria-label="详情">
+              <p>panel-body</p>
+            </ResponsiveDetailPanel>
+          </div>
+        `,
+      },
+      { attachTo: document.body },
+    )
     await nextTick()
-    expect(wrapper.find('[data-testid="detail-panel"]').exists()).toBe(false)
+    await wrapper.get('[data-testid="detail-overlay"]').trigger('click')
+    await nextTick()
+    expect(wrapper.find('[data-testid="detail-panel"]').exists()).toBe(true)
+    await waitPanelGone()
     wrapper.unmount()
   })
 })

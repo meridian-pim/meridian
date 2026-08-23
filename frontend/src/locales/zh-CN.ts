@@ -30,6 +30,16 @@ export default {
       description: '导航与我的日历',
       toggle: '折叠侧边栏',
     },
+    unsaved: {
+      title: '有未保存的修改',
+      body: '要先保存，还是放弃这次修改？',
+      save: '保存',
+      discard: '放弃',
+      cancel: '取消',
+      discardTitle: '确定放弃？',
+      discardBody: '放弃后刚才填写的内容会丢掉。',
+      discardConfirm: '确定放弃',
+    },
     action: {
       save: '保存',
       cancel: '取消',

@@ -19,6 +19,7 @@ import {
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { confirm } from '@/composables/useConfirm'
+import { useUnsavedPrompt } from '@/composables/useUnsavedGuard'
 import { useToast } from '@/composables/useToast'
 import { useAuthStore } from '@/stores/auth'
 
@@ -30,6 +31,7 @@ const props = defineProps<{
 const emit = defineEmits<{ close: [] }>()
 const localEditing = ref(false)
 const { t } = useI18n()
+const { confirmLeave } = useUnsavedPrompt()
 const auth = useAuthStore()
 const toasts = useToast()
 const queryClient = useQueryClient()
@@ -39,6 +41,16 @@ const description = ref('')
 const startLocal = ref('')
 const endLocal = ref('')
 const running = ref(false)
+const baseline = ref('')
+
+function snapshot(): string {
+  return JSON.stringify({
+    description: description.value,
+    startLocal: startLocal.value,
+    endLocal: endLocal.value,
+    running: running.value,
+  })
+}
 
 watch(
   () => [props.record, props.editing] as const,
@@ -49,6 +61,7 @@ watch(
     startLocal.value = isoToDateTimeLocal(row.started_at, timeZone.value)
     running.value = row.ended_at == null
     endLocal.value = row.ended_at ? isoToDateTimeLocal(row.ended_at, timeZone.value) : ''
+    baseline.value = snapshot()
   },
   { immediate: true },
 )
@@ -69,7 +82,7 @@ const save = useMutation({
   },
   onSuccess: () => {
     invalidate()
-    emit('close')
+    baseline.value = snapshot()
   },
   onError: (error) => {
     toasts.error(isApiError(error) ? error.message : t('common.error.generic'))
@@ -103,10 +116,44 @@ async function onDelete(): Promise<void> {
   })
   if (ok) remove.mutate()
 }
+
+function isDirty(): boolean {
+  return props.record != null && localEditing.value && snapshot() !== baseline.value
+}
+
+async function persist(): Promise<boolean> {
+  if (!props.record || save.isPending.value) return false
+  try {
+    await save.mutateAsync()
+    return true
+  } catch {
+    return false
+  }
+}
+
+async function maybeClose(): Promise<boolean> {
+  if (!isDirty()) {
+    emit('close')
+    return true
+  }
+  const ok = await confirmLeave({ isDirty, save: persist })
+  if (ok) emit('close')
+  return ok
+}
+
+async function onSubmit(): Promise<void> {
+  if (await persist()) emit('close')
+}
+
+function onDialogOpen(open: boolean): void {
+  if (!open) void maybeClose()
+}
+
+defineExpose({ maybeClose, isDirty, save: persist })
 </script>
 
 <template>
-  <Dialog :open="record != null" @update:open="(open) => !open && emit('close')">
+  <Dialog :open="record != null" @update:open="onDialogOpen">
     <DialogContent>
       <DialogHeader>
         <DialogTitle>{{
@@ -126,7 +173,7 @@ async function onDelete(): Promise<void> {
           </Button>
         </DialogFooter>
       </div>
-      <form v-else class="flex flex-col gap-3" @submit.prevent="save.mutate()">
+      <form v-else class="flex flex-col gap-3" @submit.prevent="onSubmit">
         <div class="flex flex-col gap-1">
           <Label for="time-desc">{{ t('app.time.editor.description') }}</Label>
           <Input id="time-desc" v-model="description" />

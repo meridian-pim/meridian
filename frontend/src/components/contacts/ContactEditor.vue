@@ -21,7 +21,7 @@ import {
 import { Button } from '@/components/ui/button'
 import { DrawerFooter, DrawerHeader } from '@/components/ui/drawer'
 import { Spinner } from '@/components/ui/spinner'
-import { confirm } from '@/composables/useConfirm'
+import { useUnsavedPrompt } from '@/composables/useUnsavedGuard'
 import { useToast } from '@/composables/useToast'
 import { focusFirstInvalid } from '@/lib/focusInvalid'
 
@@ -35,9 +35,11 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   saved: [id: number]
+  dismiss: []
 }>()
 
 const { t } = useI18n()
+const { confirmLeave } = useUnsavedPrompt()
 const toasts = useToast()
 const queryClient = useQueryClient()
 
@@ -131,37 +133,31 @@ watch(
   },
 )
 
-function unsavedConfirmOptions() {
-  return {
-    title: t('app.contacts.unsavedTitle'),
-    description: t('app.contacts.unsavedBody'),
-    confirmLabel: t('app.contacts.discard'),
-    cancelLabel: t('app.contacts.keepEditing'),
-    destructive: true,
-  }
+function isDirty(): boolean {
+  return dirty.value
 }
 
 async function beginCreate(): Promise<boolean> {
   if (submitting.value) return false
   if (dirty.value) {
-    const ok = await confirm(unsavedConfirmOptions())
+    const ok = await confirmLeave({ isDirty: () => dirty.value, save })
     if (!ok) return false
   }
   resetToCreate()
   return true
 }
 
-async function requestClose(): Promise<void> {
-  if (submitting.value) return
-  if (!dirty.value) {
-    open.value = false
-    return
-  }
-  const ok = await confirm(unsavedConfirmOptions())
-  if (ok) open.value = false
+async function requestClose(): Promise<boolean> {
+  if (submitting.value) return false
+  if (!dirty.value) return true
+  return confirmLeave({ isDirty: () => dirty.value, save })
 }
 
-defineExpose({ requestClose, beginCreate })
+async function onDismiss(): Promise<void> {
+  if (await requestClose()) emit('dismiss')
+}
+
+defineExpose({ requestClose, beginCreate, isDirty, save })
 
 function onEditorKeydown(event: KeyboardEvent): void {
   if (
@@ -228,18 +224,18 @@ async function refreshContact(id: number): Promise<void> {
   await queryClient.invalidateQueries({ queryKey: queryKeys.contacts.detail(id) })
 }
 
-async function save(): Promise<void> {
-  if (submitting.value) return
+async function save(): Promise<boolean> {
+  if (submitting.value) return false
   submitting.value = true
   try {
     if (!draft.value.fn.trim()) {
       fnError.value = t('app.contacts.fnRequired')
       document.getElementById('contact-fn')?.focus()
-      return
+      return false
     }
     const creating = effectiveMode.value === 'create'
     if (creating && draft.value.addressbookId == null) {
-      return
+      return false
     }
     fnError.value = ''
     const dateIssue = draft.value.dates.map(dateRowError).find((item) => item != null)
@@ -250,7 +246,7 @@ async function save(): Promise<void> {
           : t('app.contacts.dateInvalid')
       await nextTick()
       focusFirstInvalid()
-      return
+      return false
     }
     dateError.value = ''
 
@@ -260,16 +256,16 @@ async function save(): Promise<void> {
       await refreshContact(created.id)
       emit('saved', created.id)
       const photoEtag = await persistPendingPhoto(created.id, created.etag)
-      if (photoEtag == null) return
+      if (photoEtag == null) return true
       baseline.value = snapshot(draft.value)
       open.value = false
-      return
+      return true
     }
 
     const contact = formContact.value
     const id = bound.value?.id ?? contact?.id
     let etag = bound.value?.etag ?? contact?.etag
-    if (id == null || etag == null) return
+    if (id == null || etag == null) return false
 
     const fieldsChanged = fieldSnapshot(draft.value) !== baseline.value
     const original = contact && contact.id === id ? contact : stubOriginal(id, etag, draft.value)
@@ -287,12 +283,13 @@ async function save(): Promise<void> {
       await deleteContactPhoto(id, etag)
     } else {
       const photoEtag = await persistPendingPhoto(id, etag)
-      if (photoEtag == null) return
+      if (photoEtag == null) return false
       etag = photoEtag
     }
     await refreshContact(id)
     open.value = false
     emit('saved', id)
+    return true
   } catch (error) {
     if (error instanceof ApiError && error.isConflict) {
       const snapshotDraft = formatDraftStash(draft.value)
@@ -303,10 +300,11 @@ async function save(): Promise<void> {
           void queryClient.invalidateQueries({ queryKey: queryKeys.contacts.all })
         },
       })
-      return
+      return false
     }
     const message = error instanceof ApiError ? error.message : t('common.error.generic')
     toasts.error(message)
+    return false
   } finally {
     submitting.value = false
   }
@@ -327,7 +325,7 @@ async function save(): Promise<void> {
         size="sm"
         class="ml-auto"
         :disabled="submitting"
-        @click="requestClose"
+        @click="onDismiss"
       >
         {{ t('common.action.close') }}
       </Button>
@@ -346,7 +344,7 @@ async function save(): Promise<void> {
       />
     </div>
     <DrawerFooter class="shrink-0 flex-row justify-end">
-      <Button type="button" variant="outline" :disabled="submitting" @click="requestClose">
+      <Button type="button" variant="outline" :disabled="submitting" @click="onDismiss">
         {{ t('common.action.cancel') }}
       </Button>
       <Button

@@ -23,7 +23,7 @@ import HistoryDrawer from '@/components/history/HistoryDrawer.vue'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { DrawerHeader } from '@/components/ui/drawer'
-import { confirm } from '@/composables/useConfirm'
+import { useUnsavedPrompt } from '@/composables/useUnsavedGuard'
 import { useToast } from '@/composables/useToast'
 import TaskEditForm from '@/components/tasks/TaskEditForm.vue'
 import TaskDetailSummary from '@/components/tasks/TaskDetailSummary.vue'
@@ -57,6 +57,7 @@ const emit = defineEmits<{
 }>()
 
 const { t } = useI18n()
+const { confirmLeave } = useUnsavedPrompt()
 const toasts = useToast()
 const queryClient = useQueryClient()
 const historyOpen = ref(false)
@@ -180,19 +181,16 @@ function close(): void {
 }
 
 async function maybeClose(): Promise<void> {
-  if ((taskWritable.value || isCreate.value) && formRef.value?.isDirty()) {
-    const ok = await confirm({
-      title: t('app.tasks.discard.title'),
-      description: t('app.tasks.discard.description'),
-      confirmLabel: t('app.tasks.discard.confirm'),
-      destructive: true,
-    })
-    if (!ok) return
+  if (!isCreate.value && !taskWritable.value) {
+    close()
+    return
   }
+  if (!(await confirmLeave({ isDirty, save }))) return
   close()
 }
 
 function isDirty(): boolean {
+  if (!isCreate.value && !taskWritable.value) return false
   return formRef.value?.isDirty() ?? false
 }
 
@@ -206,11 +204,12 @@ function requestDelete(): void {
   deleteMutation.mutate()
 }
 
-function openHistory(): void {
+async function openHistory(): Promise<void> {
+  if (!(await confirmLeave({ isDirty, save }))) return
   historyOpen.value = true
 }
 
-defineExpose({ maybeClose, isDirty, openEdit, requestDelete, openHistory })
+defineExpose({ maybeClose, isDirty, save, openEdit, requestDelete, openHistory })
 
 async function resolveScope(isRecurring: boolean, recurrenceId: string | null) {
   if (!isRecurring) return 'all' as const
@@ -229,10 +228,7 @@ const saveMutation = useMutation({
   },
   onSuccess: async (result) => {
     if (result == null) return
-    if ('skipped' in result) {
-      close()
-      return
-    }
+    if ('skipped' in result) return
     toasts.success(t('app.tasks.toast.saved'))
     await Promise.all([
       queryClient.invalidateQueries({ queryKey: queryKeys.tasks.all }),
@@ -240,7 +236,6 @@ const saveMutation = useMutation({
         ? Promise.resolve()
         : queryClient.invalidateQueries({ queryKey: queryKeys.tasks.detail(props.taskId) }),
     ])
-    close()
   },
   onError: (error, draft) => {
     if (error instanceof ApiError && error.isConflict) {
@@ -328,14 +323,26 @@ const saving = computed(
     createMutation.isPending.value,
 )
 
-function onSave(draft: Omit<TaskPatchDraft, 'scope'>): void {
-  if (saving.value) return
-  if (isCreate.value) {
-    createMutation.mutate(draft)
-    return
+async function save(): Promise<boolean> {
+  const draft = formRef.value?.getDraft()
+  if (!draft || saving.value) return false
+  try {
+    if (isCreate.value) {
+      await createMutation.mutateAsync(draft)
+      return true
+    }
+    if (!taskWritable.value) return false
+    const result = await saveMutation.mutateAsync(draft)
+    return result != null
+  } catch {
+    return false
   }
-  if (!taskWritable.value) return
-  saveMutation.mutate(draft)
+}
+
+async function onSave(): Promise<void> {
+  const creating = isCreate.value
+  if (!(await save())) return
+  if (!creating) close()
 }
 
 function draftToCreate(draft: Omit<TaskPatchDraft, 'scope'>): TaskCreateIn {
@@ -422,7 +429,7 @@ const createMutation = useMutation({
             :default-calendar-id="defaultCalendarId"
             @save="onSave"
             @delete="deleteMutation.mutate"
-            @history="historyOpen = true"
+            @history="() => void openHistory()"
           />
           <template v-else>
             <TaskDetailSummary
@@ -435,7 +442,7 @@ const createMutation = useMutation({
               <Button type="button" :disabled="!taskWritable" @click="editing = true">
                 {{ t('common.action.edit') }}
               </Button>
-              <Button type="button" variant="ghost" @click="historyOpen = true">
+              <Button type="button" variant="ghost" @click="() => void openHistory()">
                 {{ t('common.action.history') }}
               </Button>
               <Button

@@ -25,6 +25,16 @@ const enUS: typeof zhCN = {
       description: 'Navigation and my calendars',
       toggle: 'Toggle sidebar',
     },
+    unsaved: {
+      title: 'Unsaved changes',
+      body: 'Save them, or discard this draft?',
+      save: 'Save',
+      discard: 'Discard',
+      cancel: 'Cancel',
+      discardTitle: 'Discard these changes?',
+      discardBody: 'What you typed will be lost.',
+      discardConfirm: 'Discard',
+    },
     action: {
       save: 'Save',
       cancel: 'Cancel',

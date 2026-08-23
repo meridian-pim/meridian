@@ -26,6 +26,7 @@ import { addDaysYmd, dayBoundsIso, todayInZone } from '@/lib/datetime'
 import { useCalendarFilterStore } from '@/stores/calendarFilter'
 import { useAuthStore } from '@/stores/auth'
 import { confirm } from '@/composables/useConfirm'
+import { useUnsavedGuard } from '@/composables/useUnsavedGuard'
 import { useToast } from '@/composables/useToast'
 
 const { t } = useI18n()
@@ -95,11 +96,23 @@ const visibleTasks = computed(() =>
 
 const selected = ref<TimeRecordOut | null>(null)
 const editorEditing = ref(false)
+const editorRef = ref<{
+  maybeClose: () => Promise<boolean>
+  isDirty: () => boolean
+  save: () => Promise<boolean>
+} | null>(null)
+const { confirmLeave } = useUnsavedGuard({
+  isDirty: () => editorRef.value?.isDirty() ?? false,
+  save: async () => editorRef.value?.save() ?? false,
+})
 const contextOpen = ref(false)
 const contextPos = ref({ x: 0, y: 0 })
 const contextRecord = ref<TimeRecordOut | null>(null)
 
-function openRecord(record: TimeRecordOut, editing = false): void {
+async function openRecord(record: TimeRecordOut, editing = false): Promise<void> {
+  if (selected.value != null && selected.value.id !== record.id) {
+    if (!(await confirmLeave())) return
+  }
   selected.value = record
   editorEditing.value = editing
 }
@@ -212,6 +225,7 @@ const dayStartMs = computed(() => Date.parse(bounds.value.start))
       :events="visibleEvents"
     />
     <TimeRecordEditor
+      ref="editorRef"
       :record="selected"
       :editing="editorEditing"
       @close="selected = null"

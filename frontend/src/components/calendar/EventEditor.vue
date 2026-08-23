@@ -12,7 +12,7 @@ import ListSkeleton from '@/components/common/ListSkeleton.vue'
 import { Button } from '@/components/ui/button'
 import { DrawerFooter, DrawerHeader } from '@/components/ui/drawer'
 import { Spinner } from '@/components/ui/spinner'
-import { confirm } from '@/composables/useConfirm'
+import { useUnsavedPrompt } from '@/composables/useUnsavedGuard'
 import { useToast } from '@/composables/useToast'
 import { focusFirstInvalid } from '@/lib/focusInvalid'
 
@@ -51,15 +51,18 @@ const props = defineProps<{
   submitting?: boolean
   lockTimes?: boolean
   lockedTimeLabel?: string
+  persist?: (payload: EditorSavePayload) => Promise<boolean>
 }>()
 
 const emit = defineEmits<{
   save: [payload: EditorSavePayload]
+  dismiss: []
   history: []
 }>()
 
 const { t } = useI18n()
 const toasts = useToast()
+const { confirmLeave } = useUnsavedPrompt()
 const fieldsRef = ref<{ isReminderDirty: () => boolean; markReminderPristine: () => void } | null>(
   null,
 )
@@ -222,7 +225,7 @@ const dirty = computed(() => {
 })
 
 watch(
-  () => [open.value, props.mode, props.resourceId] as const,
+  () => [open.value, props.mode, props.resourceId, props.defaults] as const,
   () => {
     if (!open.value) return
     fieldErrors.value = {}
@@ -245,18 +248,18 @@ watch(loaded, (event) => {
   hydrateFromServer()
 })
 
-async function requestClose(): Promise<void> {
-  if (!dirty.value) {
-    open.value = false
-    return
-  }
-  const ok = await confirm({
-    title: t('app.calendar.editor.unsavedTitle'),
-    description: t('app.calendar.editor.unsavedBody'),
-    confirmLabel: t('app.calendar.editor.discard'),
-    destructive: true,
-  })
-  if (ok) open.value = false
+function isDirty(): boolean {
+  return dirty.value
+}
+
+async function requestClose(): Promise<boolean> {
+  if (saveBusy.value) return false
+  if (!dirty.value) return true
+  return confirmLeave({ isDirty, save })
+}
+
+async function onDismiss(): Promise<void> {
+  if (await requestClose()) emit('dismiss')
 }
 
 function validate(): boolean {
@@ -290,15 +293,15 @@ function toStartEnd(): { dtstart: string; dtend: string } {
   }
 }
 
-async function submit(): Promise<void> {
-  if (saveBusy.value) return
-  if (!validate()) return
+async function save(): Promise<boolean> {
+  if (saveBusy.value) return false
+  if (!validate()) return false
   const times = toStartEnd()
   const draft = snapshot()
+  let payload: EditorSavePayload
   if (props.mode === 'create') {
-    if (form.calendarId === null) return
-    localBusy.value = true
-    emit('save', {
+    if (form.calendarId === null) return false
+    payload = {
       mode: 'create',
       resourceId: null,
       etag: null,
@@ -317,59 +320,71 @@ async function submit(): Promise<void> {
         categories: form.tags,
         reminder_minutes: form.reminderMinutes,
       },
+    }
+  } else {
+    const event = loaded.value
+    if (!event || props.resourceId === null) return false
+    const reminderChanged =
+      fieldsRef.value?.isReminderDirty() === true && event.alarm_complexity !== 'complex'
+    const scopeResult = await promptRecurrenceScopeIfNeeded(event.is_recurring, {
+      reminderSeriesOnly: reminderChanged,
     })
-    return
-  }
-
-  const event = loaded.value
-  if (!event || props.resourceId === null) return
-  const reminderChanged =
-    fieldsRef.value?.isReminderDirty() === true && event.alarm_complexity !== 'complex'
-  const scopeResult = await promptRecurrenceScopeIfNeeded(event.is_recurring, {
-    reminderSeriesOnly: reminderChanged,
-  })
-  if (scopeResult === null) return
-  if (saveBusy.value) return
-  const scope: RecurrenceScope = scopeResult === 'not-recurring' ? 'all' : scopeResult
-  const base = baseline.value
-  const body = buildEventPatch({
-    summary: form.summary.trim() !== base?.summary ? form.summary.trim() : undefined,
-    description:
-      form.description !== (base?.description ?? '') ? form.description || null : undefined,
-    location: form.location !== (base?.location ?? '') ? form.location || null : undefined,
-    status: form.status !== (base?.status ?? 'CONFIRMED') ? form.status : undefined,
-    timeType:
-      form.allDay !== base?.allDay || form.start !== base.start || form.end !== base.end
-        ? form.allDay
-          ? 'date'
-          : 'zoned'
-        : undefined,
-    dtstart: form.start !== base?.start || form.allDay !== base.allDay ? times.dtstart : undefined,
-    dtend: form.end !== base?.end || form.allDay !== base.allDay ? times.dtend : undefined,
-    tzid:
-      !form.allDay && form.tzid !== base?.tzid
-        ? form.tzid
-        : form.allDay && !base?.allDay
-          ? null
+    if (scopeResult === null) return false
+    if (saveBusy.value) return false
+    const scope: RecurrenceScope = scopeResult === 'not-recurring' ? 'all' : scopeResult
+    const base = baseline.value
+    const body = buildEventPatch({
+      summary: form.summary.trim() !== base?.summary ? form.summary.trim() : undefined,
+      description:
+        form.description !== (base?.description ?? '') ? form.description || null : undefined,
+      location: form.location !== (base?.location ?? '') ? form.location || null : undefined,
+      status: form.status !== (base?.status ?? 'CONFIRMED') ? form.status : undefined,
+      timeType:
+        form.allDay !== base?.allDay || form.start !== base.start || form.end !== base.end
+          ? form.allDay
+            ? 'date'
+            : 'zoned'
           : undefined,
-    rrule: form.rrule !== base?.rrule ? form.rrule : undefined,
-    categories: JSON.stringify(form.tags) !== JSON.stringify(base?.tags) ? form.tags : undefined,
-    calendarId: form.calendarId !== base?.calendarId ? form.calendarId : undefined,
-    reminderDirty: fieldsRef.value?.isReminderDirty() === true,
-    reminderMinutes: form.reminderMinutes,
-    alarmComplexity: event.alarm_complexity,
-    scope,
-    recurrenceId: props.occurrence?.recurrence_id ?? null,
-  })
-  if (reminderChanged && body.reminder_minutes === undefined) return
+      dtstart: form.start !== base?.start || form.allDay !== base.allDay ? times.dtstart : undefined,
+      dtend: form.end !== base?.end || form.allDay !== base.allDay ? times.dtend : undefined,
+      tzid:
+        !form.allDay && form.tzid !== base?.tzid
+          ? form.tzid
+          : form.allDay && !base?.allDay
+            ? null
+            : undefined,
+      rrule: form.rrule !== base?.rrule ? form.rrule : undefined,
+      categories: JSON.stringify(form.tags) !== JSON.stringify(base?.tags) ? form.tags : undefined,
+      calendarId: form.calendarId !== base?.calendarId ? form.calendarId : undefined,
+      reminderDirty: fieldsRef.value?.isReminderDirty() === true,
+      reminderMinutes: form.reminderMinutes,
+      alarmComplexity: event.alarm_complexity,
+      scope,
+      recurrenceId: props.occurrence?.recurrence_id ?? null,
+    })
+    if (reminderChanged && body.reminder_minutes === undefined) return false
+    payload = {
+      mode: 'edit',
+      resourceId: props.resourceId,
+      etag: event.etag,
+      draft,
+      body,
+    }
+  }
   localBusy.value = true
-  emit('save', {
-    mode: 'edit',
-    resourceId: props.resourceId,
-    etag: event.etag,
-    draft,
-    body,
-  })
+  try {
+    if (props.persist) return await props.persist(payload)
+    emit('save', payload)
+    return true
+  } catch {
+    return false
+  } finally {
+    if (props.persist) localBusy.value = false
+  }
+}
+
+function submit(): void {
+  void save()
 }
 
 function onKeydown(event: KeyboardEvent): void {
@@ -406,14 +421,14 @@ watch(open, (value) => {
   if (!value) localBusy.value = false
 })
 
-defineExpose({ requestClose, reloadFromServer })
+defineExpose({ isDirty, save, requestClose, reloadFromServer })
 </script>
 
 <template>
   <div class="flex h-full min-h-0 flex-col" data-testid="item-editor" @keydown="onKeydown">
     <DrawerHeader class="flex-row items-center">
       <h2 class="text-foreground font-semibold">{{ heading }}</h2>
-      <Button type="button" variant="ghost" size="sm" class="ml-auto" @click="requestClose">
+      <Button type="button" variant="ghost" size="sm" class="ml-auto" @click="onDismiss">
         {{ t('common.action.close') }}
       </Button>
     </DrawerHeader>
@@ -442,7 +457,7 @@ defineExpose({ requestClose, reloadFromServer })
       <Button v-if="mode === 'edit'" type="button" variant="outline" @click="emit('history')">
         {{ t('app.calendar.editor.history') }}
       </Button>
-      <Button type="button" variant="outline" @click="requestClose">
+      <Button type="button" variant="outline" @click="onDismiss">
         {{ t('common.action.cancel') }}
       </Button>
       <Button

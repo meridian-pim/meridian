@@ -78,6 +78,7 @@ import {
 import { DrawerHeader } from '@/components/ui/drawer'
 import { useHotkeys } from '@/composables/useHotkeys'
 import { useToast } from '@/composables/useToast'
+import { useUnsavedGuard } from '@/composables/useUnsavedGuard'
 import { useAuthStore } from '@/stores/auth'
 import { useCalendarFilterStore } from '@/stores/calendarFilter'
 import { isPlaceholderRefreshing } from '@/lib/query'
@@ -129,9 +130,15 @@ const editorLockTimes = ref(false)
 const editorLockedTimeLabel = ref('')
 const editorResourceId = ref<number | null>(null)
 const editorRef = ref<{
-  requestClose: () => Promise<void>
+  isDirty: () => boolean
+  save: () => Promise<boolean>
+  requestClose: () => Promise<boolean>
   reloadFromServer: () => void
 } | null>(null)
+const { confirmLeave } = useUnsavedGuard({
+  isDirty: () => editorOpen.value && (editorRef.value?.isDirty() ?? false),
+  save: async () => editorRef.value?.save() ?? false,
+})
 const conflictDraft = ref<EventEditorDraft | null>(null)
 const historyOpen = ref(false)
 const copyOpen = ref(false)
@@ -301,7 +308,7 @@ watch(
       highlightedOccurrenceId.value = null
     }
     if (query.new === '1' || query.new === 'true') {
-      openCreate()
+      void openCreate()
       void router.replace({ query: omitNewQuery(query) })
     }
   },
@@ -367,7 +374,7 @@ onMounted(() => {
   } else {
     replaceQuery(view.value, date.value, pendingEventId.value)
   }
-  if (route.query.new === '1' || route.query.new === 'true') openCreate()
+  if (route.query.new === '1' || route.query.new === 'true') void openCreate()
 })
 
 function onDatesSet(info: CalendarDatesSet): void {
@@ -418,10 +425,10 @@ useHotkeys({
   today: () => {
     if (!calendarNavLocked()) onToday()
   },
-  create: () => openCreate(),
+  create: () => void openCreate(),
   escape: () => {
     if (!(editorOpen.value || detailOpen.value)) return false
-    onPanelOpenChange(false)
+    void onPanelOpenChange(false)
     return true
   },
 })
@@ -433,14 +440,13 @@ function onSelect(rangeInfo: CalendarSelectRange): void {
     return
   }
   clearEventHighlight()
-  if (detailOpen.value) closeDetails()
   const times = fcRangeToFormTimes(
     rangeInfo.start,
     rangeInfo.end,
     rangeInfo.allDay,
     timeZone.value,
   )
-  openCreate(
+  void openCreate(
     {
       allDay: rangeInfo.allDay,
       start: times.start,
@@ -483,11 +489,22 @@ function calendarNavLocked(): boolean {
   return editorOpen.value || detailOpen.value
 }
 
-function openOccurrenceDetails(occ: EventOccurrenceOut): void {
+async function openOccurrenceDetails(occ: EventOccurrenceOut): Promise<void> {
+  if (
+    detailOpen.value &&
+    !editorOpen.value &&
+    detailOcc.value &&
+    occurrenceEventId(detailOcc.value) === occurrenceEventId(occ)
+  ) {
+    return
+  }
+  if (!(await confirmLeave())) return
   clearEventHighlight()
   previewOcc.value = occ
   detailOcc.value = occ
   contextOpen.value = false
+  editorOpen.value = false
+  historyOpen.value = false
   detailOpen.value = true
 }
 
@@ -496,7 +513,7 @@ function onEventClick(click: CalendarEventClick): void {
   if (!occ) return
   lastEventEl.value = click.el
   if (detailOpen.value && detailOcc.value && occurrenceEventId(detailOcc.value) === click.id) return
-  openOccurrenceDetails(occ)
+  void openOccurrenceDetails(occ)
 }
 
 function onEventContextMenu(click: CalendarEventClick): void {
@@ -511,19 +528,24 @@ function onEventContextMenu(click: CalendarEventClick): void {
 function editFromDetails(): void {
   if (!detailOcc.value) return
   previewOcc.value = detailOcc.value
-  openEdit()
+  void openEdit()
 }
 
-function openCreate(
+async function openCreate(
   defaults?: Partial<EventEditorDraft>,
   lockTimes = false,
   lockedLabel = '',
-): void {
+): Promise<void> {
   if (writableCalendars.value.length === 0) {
     toasts.error(t('app.calendar.noWritable'))
     return
   }
+  if (!(await confirmLeave())) return
   clearEventHighlight()
+  detailOpen.value = false
+  historyOpen.value = false
+  detailOcc.value = null
+  replaceQuery(view.value, date.value, null)
   editorMode.value = 'create'
   editorResourceId.value = null
   previewOcc.value = null
@@ -545,14 +567,17 @@ function defaultCreateTimes(): Partial<EventEditorDraft> {
   }
 }
 
-function openEdit(): void {
+async function openEdit(): Promise<void> {
   const occ = previewOcc.value ?? detailOcc.value
   if (!occ || isOccReadonly(occ)) return
+  if (!(await confirmLeave())) return
   editorMode.value = 'edit'
   editorResourceId.value = occ.id
   editorLockTimes.value = false
   editorLockedTimeLabel.value = ''
   conflictDraft.value = null
+  detailOpen.value = false
+  historyOpen.value = false
   editorOpen.value = true
 }
 
@@ -609,20 +634,25 @@ async function showCreatedEvent(id: number): Promise<void> {
 
 function closeDetails(): void {
   detailOpen.value = false
+  detailOcc.value = null
   replaceQuery(view.value, date.value, null)
 }
 
-function onPanelOpenChange(next: boolean): void {
-  if (next) return
-  if (editorOpen.value) {
-    void editorRef.value?.requestClose()
-    return
-  }
+/** 关整栏：编辑、详情、历史一起清，不要留下 detailOcc 撑空壳。 */
+function closeEntirePanel(): void {
+  editorOpen.value = false
+  historyOpen.value = false
   closeDetails()
 }
 
-async function onEditorSave(payload: EditorSavePayload): Promise<void> {
-  if (editorSaving.value) return
+async function onPanelOpenChange(next: boolean): Promise<void> {
+  if (next) return
+  if (!(await confirmLeave())) return
+  closeEntirePanel()
+}
+
+async function onEditorSave(payload: EditorSavePayload): Promise<boolean> {
+  if (editorSaving.value) return false
   editorSaving.value = true
   try {
     if (payload.mode === 'create') {
@@ -631,9 +661,9 @@ async function onEditorSave(payload: EditorSavePayload): Promise<void> {
       await queryClient.invalidateQueries({ queryKey: queryKeys.events.all })
       editorOpen.value = false
       await showCreatedEvent(created.id)
-      return
+      return true
     }
-    if (payload.resourceId === null || !payload.etag) return
+    if (payload.resourceId === null || !payload.etag) return false
     await patchEvent(
       payload.resourceId,
       payload.body as Parameters<typeof patchEvent>[1],
@@ -672,12 +702,14 @@ async function onEditorSave(payload: EditorSavePayload): Promise<void> {
         /* keep current occurrence */
       }
     }
+    return true
   } catch (error) {
     if (isApiError(error) && error.isConflict) {
       handleConflict(payload.draft)
-      return
+      return false
     }
     toasts.error(error instanceof Error ? error.message : t('common.error.generic'))
+    return false
   } finally {
     editorSaving.value = false
   }
@@ -739,7 +771,7 @@ async function onDelete(): Promise<void> {
       scope,
       recurrenceId: scope === 'all' ? null : occ.recurrence_id,
     })
-    closeDetails()
+    closeEntirePanel()
     await queryClient.invalidateQueries({ queryKey: queryKeys.events.all })
     if (scope === 'all') {
       const id = occ.id
@@ -794,10 +826,11 @@ async function confirmCopy(): Promise<void> {
   }
 }
 
-function openHistory(): void {
+async function openHistory(): Promise<void> {
+  if (!(await confirmLeave())) return
   const occ = previewOcc.value ?? detailOcc.value
   if (occ) editorResourceId.value = occ.id
-  editorOpen.value = false
+  closeEntirePanel()
   historyOpen.value = true
 }
 
@@ -922,14 +955,15 @@ const showEmpty = computed(
           :locked-time-label="editorLockedTimeLabel"
           :conflict-draft="conflictDraft"
           :submitting="editorSaving"
-          @save="onEditorSave"
+          :persist="onEditorSave"
+          @dismiss="closeEntirePanel"
           @history="openHistory"
         />
         <template v-else-if="detailOcc">
-          <div class="flex h-full min-h-0 flex-col">
+          <div class="flex h-full min-h-0 flex-col" data-testid="event-details">
             <DrawerHeader class="flex-row items-center">
               <h2 class="text-foreground font-semibold">{{ t('app.calendar.details.title') }}</h2>
-              <Button type="button" variant="ghost" size="sm" class="ml-auto" @click="closeDetails">
+              <Button type="button" variant="ghost" size="sm" class="ml-auto" @click="closeEntirePanel">
                 {{ t('common.action.close') }}
               </Button>
             </DrawerHeader>

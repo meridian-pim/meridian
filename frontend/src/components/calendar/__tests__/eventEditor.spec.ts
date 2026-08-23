@@ -8,7 +8,9 @@ import type { EventOccurrenceOut, EventOut } from '@/api/events'
 import { fetchEvent } from '@/api/events'
 import { queryKeys } from '@/api/queryKeys'
 import EventEditor from '@/components/calendar/EventEditor.vue'
+import type { EditorSavePayload } from '@/components/calendar/EventEditor.vue'
 import type { EventEditorDraft } from '@/components/calendar/eventForm'
+import { resolveUnsaved, unsavedState } from '@/composables/useConfirm'
 import { createQueryClient } from '@/lib/query'
 
 const { toastConflict } = vi.hoisted(() => ({
@@ -173,7 +175,9 @@ function calendar(over: Partial<Collection> = {}): Collection {
 }
 
 type EditorExposed = {
-  requestClose: () => Promise<void>
+  isDirty: () => boolean
+  save: () => Promise<boolean>
+  requestClose: () => Promise<boolean>
   reloadFromServer: () => void
 }
 
@@ -190,6 +194,7 @@ function mountEditor(
     mode?: 'create' | 'edit'
     submitting?: boolean
     defaults?: Partial<EventEditorDraft>
+    persist?: (payload: EditorSavePayload) => Promise<boolean>
   } = {},
 ) {
   const queryClient = createQueryClient()
@@ -204,6 +209,7 @@ function mountEditor(
       conflictDraft: props.conflictDraft ?? null,
       submitting: props.submitting,
       defaults: props.defaults,
+      persist: props.persist,
     },
     global: {
       plugins: [[VueQueryPlugin, { queryClient }]],
@@ -462,6 +468,105 @@ describe('EventEditor validate', () => {
     await nextTick()
     expect(wrapper.find('[data-testid="error-end"]').exists()).toBe(false)
     expect(wrapper.emitted('save')).toHaveLength(1)
+    wrapper.unmount()
+  })
+})
+
+describe('EventEditor persist / requestClose', () => {
+  beforeEach(() => {
+    fetchEventMock.mockReset()
+    toastConflict.mockReset()
+    fetchEventMock.mockResolvedValue(makeEvent())
+    if (unsavedState.resolve) resolveUnsaved('cancel')
+  })
+
+  it('isDirty 在改标题后为 true', async () => {
+    const { wrapper } = mountEditor()
+    await flushPromises()
+    expect(exposed(wrapper).isDirty()).toBe(false)
+    await wrapper.get('[data-testid="summary"]').setValue('Local edit')
+    await nextTick()
+    expect(exposed(wrapper).isDirty()).toBe(true)
+    wrapper.unmount()
+  })
+
+  it('没有 persist 时 save 走 emit 并返回 true', async () => {
+    const { wrapper } = mountEditor({
+      mode: 'create',
+      resourceId: null,
+      defaults: {
+        summary: 'New event',
+        start: '2026-08-21T09:00',
+        end: '2026-08-21T10:00',
+        calendarId: 1,
+      },
+    })
+    await flushPromises()
+    await wrapper.get('[data-testid="summary"]').setValue('New event')
+    await nextTick()
+    await expect(exposed(wrapper).save()).resolves.toBe(true)
+    expect(wrapper.emitted('save')).toHaveLength(1)
+    wrapper.unmount()
+  })
+
+  it('有 persist 时 save 等它的结果，不 emit', async () => {
+    const persist = vi.fn(async () => false)
+    const { wrapper } = mountEditor({
+      mode: 'create',
+      resourceId: null,
+      persist,
+      defaults: {
+        summary: 'New event',
+        start: '2026-08-21T09:00',
+        end: '2026-08-21T10:00',
+        calendarId: 1,
+      },
+    })
+    await flushPromises()
+    await wrapper.get('[data-testid="summary"]').setValue('New event')
+    await nextTick()
+    await expect(exposed(wrapper).save()).resolves.toBe(false)
+    expect(persist).toHaveBeenCalledOnce()
+    expect(wrapper.emitted('save')).toBeUndefined()
+    wrapper.unmount()
+  })
+
+  it('干净 requestClose 返回 true，不弹守卫', async () => {
+    const { wrapper } = mountEditor()
+    await flushPromises()
+    await expect(exposed(wrapper).requestClose()).resolves.toBe(true)
+    expect(unsavedState.open).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('submitting 中 requestClose 返回 false', async () => {
+    const { wrapper } = mountEditor({ submitting: true })
+    await flushPromises()
+    await expect(exposed(wrapper).requestClose()).resolves.toBe(false)
+    wrapper.unmount()
+  })
+
+  it('脏时关闭走守卫，取消不 dismiss', async () => {
+    const { wrapper } = mountEditor()
+    await flushPromises()
+    await wrapper.get('[data-testid="summary"]').setValue('Local edit')
+    await nextTick()
+    const pending = wrapper.findAll('button').find((btn) => btn.text() === '关闭')!.trigger('click')
+    await nextTick()
+    expect(unsavedState.open).toBe(true)
+    resolveUnsaved('cancel')
+    await pending
+    expect(wrapper.emitted('dismiss')).toBeUndefined()
+    wrapper.unmount()
+  })
+
+  it('干净点关闭 emit dismiss，不改 open', async () => {
+    const { wrapper } = mountEditor()
+    await flushPromises()
+    await wrapper.findAll('button').find((btn) => btn.text() === '关闭')!.trigger('click')
+    await flushPromises()
+    expect(wrapper.emitted('dismiss')).toEqual([[]])
+    expect(wrapper.emitted('update:open')).toBeUndefined()
     wrapper.unmount()
   })
 })

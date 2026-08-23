@@ -10,7 +10,7 @@ import { ApiError } from '@/api/client'
 import ContactEditor from '@/components/contacts/ContactEditor.vue'
 import ContactForm from '@/components/contacts/ContactForm.vue'
 import type { ContactDraft } from '@/components/contacts/fields'
-import { confirm } from '@/composables/useConfirm'
+import { confirm, confirmUnsaved } from '@/composables/useConfirm'
 import { createQueryClient } from '@/lib/query'
 
 const { toastError } = vi.hoisted(() => ({
@@ -47,7 +47,7 @@ vi.mock('@/api/search', () => ({
 
 vi.mock('@/composables/useConfirm', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/composables/useConfirm')>()
-  return { ...actual, confirm: vi.fn() }
+  return { ...actual, confirm: vi.fn(), confirmUnsaved: vi.fn() }
 })
 
 vi.mock('@/composables/useToast', () => ({
@@ -65,6 +65,7 @@ const createContactMock = vi.mocked(createContact)
 const patchContactMock = vi.mocked(patchContact)
 const uploadPhotoMock = vi.mocked(uploadContactPhoto)
 const confirmMock = vi.mocked(confirm)
+const confirmUnsavedMock = vi.mocked(confirmUnsaved)
 
 const fakePhoto = { size: 4, type: 'image/jpeg' } as Blob
 
@@ -118,8 +119,10 @@ function makeContact(over: Partial<ContactOut> = {}): ContactOut {
 }
 
 type EditorExposed = {
-  requestClose: () => Promise<void>
+  requestClose: () => Promise<boolean>
   beginCreate: () => Promise<boolean>
+  isDirty: () => boolean
+  save: () => Promise<boolean>
 }
 
 function exposed(wrapper: VueWrapper): EditorExposed {
@@ -170,8 +173,10 @@ describe('ContactEditor duplicate-create guards', () => {
     patchContactMock.mockReset()
     uploadPhotoMock.mockReset()
     confirmMock.mockReset()
+    confirmUnsavedMock.mockReset()
     toastError.mockReset()
     confirmMock.mockResolvedValue(true)
+    confirmUnsavedMock.mockResolvedValue('cancel')
     createContactMock.mockResolvedValue({ id: 9, href: '/c/9', etag: '"e9"', uid: 'u9' })
     patchContactMock.mockResolvedValue({ id: 9, href: '/c/9', etag: '"e10"', uid: 'u9' })
     uploadPhotoMock.mockResolvedValue({ etag: '"e-photo"' })
@@ -189,11 +194,11 @@ describe('ContactEditor duplicate-create guards', () => {
     wrapper.unmount()
   })
 
-  it('已打开且 dirty 时 beginCreate 先确认，取消则保留草稿', async () => {
+  it('已打开且 dirty 时 beginCreate 走三按钮，取消则保留草稿', async () => {
     const wrapper = mountEditor({ mode: 'edit', contact: makeContact() })
     await flushPromises()
     await fillName(wrapper, 'Ada Lovelace')
-    confirmMock.mockResolvedValueOnce(false)
+    confirmUnsavedMock.mockResolvedValueOnce('cancel')
 
     await expect(exposed(wrapper).beginCreate()).resolves.toBe(false)
     expect((wrapper.get('#contact-fn').element as HTMLInputElement).value).toBe('Ada Lovelace')
@@ -205,6 +210,7 @@ describe('ContactEditor duplicate-create guards', () => {
     const wrapper = mountEditor({ mode: 'edit', contact: makeContact() })
     await flushPromises()
     await fillName(wrapper, 'Ada Lovelace')
+    confirmUnsavedMock.mockResolvedValueOnce('discard')
     confirmMock.mockResolvedValueOnce(true)
 
     await expect(exposed(wrapper).beginCreate()).resolves.toBe(true)

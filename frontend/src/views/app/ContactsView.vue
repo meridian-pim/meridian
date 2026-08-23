@@ -47,6 +47,7 @@ import {
 import { useHotkeys } from '@/composables/useHotkeys'
 import { usePoliteAppend } from '@/composables/usePoliteAppend'
 import { useToast } from '@/composables/useToast'
+import { useUnsavedGuard } from '@/composables/useUnsavedGuard'
 import { isPlaceholderRefreshing } from '@/lib/query'
 
 const { t } = useI18n()
@@ -62,10 +63,19 @@ const searchDraft = ref(typeof route.query.q === 'string' ? route.query.q : '')
 const editorOpen = ref(false)
 const editorMode = ref<'create' | 'edit'>('create')
 const editorRef = ref<{
-  requestClose: () => Promise<void>
+  requestClose: () => Promise<boolean>
   beginCreate: () => Promise<boolean>
+  isDirty: () => boolean
+  save: () => Promise<boolean>
 } | null>(null)
 const historyOpen = ref(false)
+const historyId = ref<number | ''>('')
+const editorEpoch = ref(0)
+
+const { confirmLeave } = useUnsavedGuard({
+  isDirty: () => editorOpen.value && (editorRef.value?.isDirty() ?? false),
+  save: async () => editorRef.value?.save() ?? false,
+})
 
 const searchParam = computed(() =>
   typeof route.query.q === 'string' && route.query.q.trim() ? route.query.q.trim() : undefined,
@@ -203,21 +213,24 @@ watch(
 watch(
   () => route.query.new,
   (value) => {
-    if (value === '1' || value === 'true') {
-      openCreate()
-      replaceQuery({ new: undefined })
-    }
+    if (value === '1' || value === 'true') void openCreate()
   },
   { immediate: true },
 )
 
-async function openCreate(): Promise<void> {
-  if (editorOpen.value) {
-    const editor = editorRef.value
-    if (!editor) return
-    const ok = await editor.beginCreate()
-    if (!ok) return
+function clearNewQuery(): void {
+  if (route.query.new === '1' || route.query.new === 'true') {
+    replaceQuery({ new: undefined })
   }
+}
+
+async function openCreate(): Promise<void> {
+  if (!(await confirmLeave())) {
+    clearNewQuery()
+    return
+  }
+  clearNewQuery()
+  editorEpoch.value += 1
   editorMode.value = 'create'
   editorOpen.value = true
 }
@@ -225,46 +238,48 @@ async function openCreate(): Promise<void> {
 function openEdit(): void {
   if (!detailQuery.data.value) return
   if (selectedCollection.value && isReadonlyCollection(selectedCollection.value)) return
+  historyOpen.value = false
   editorMode.value = 'edit'
   editorOpen.value = true
 }
 
-const pendingListAction = ref<null | 'edit' | 'delete' | 'history'>(null)
+const pendingListAction = ref<null | 'edit' | 'delete'>(null)
 
 function runPendingListAction(): void {
   const action = pendingListAction.value
   if (action == null || !detailQuery.data.value) return
   pendingListAction.value = null
   if (action === 'edit') openEdit()
-  else if (action === 'delete') void onDelete()
-  else historyOpen.value = true
+  else void onDelete()
 }
 
-function onListEdit(id: number): void {
-  if (selectedId.value === id && detailQuery.data.value) {
+async function onListEdit(id: number): Promise<void> {
+  if (!(await selectContact(id))) return
+  if (detailQuery.data.value?.id === id) {
     openEdit()
     return
   }
   pendingListAction.value = 'edit'
-  selectContact(id)
 }
 
-function onListDelete(id: number): void {
-  if (selectedId.value === id && detailQuery.data.value) {
+async function onListDelete(id: number): Promise<void> {
+  if (!(await selectContact(id))) return
+  if (detailQuery.data.value?.id === id) {
     void onDelete()
     return
   }
   pendingListAction.value = 'delete'
-  selectContact(id)
 }
 
 function onListHistory(id: number): void {
-  if (selectedId.value === id && detailQuery.data.value) {
-    historyOpen.value = true
-    return
-  }
-  pendingListAction.value = 'history'
-  selectContact(id)
+  void openHistory(id)
+}
+
+async function openHistory(id: number): Promise<void> {
+  if (!(await confirmLeave())) return
+  historyId.value = id
+  closePanel()
+  historyOpen.value = true
 }
 
 watch(
@@ -272,25 +287,37 @@ watch(
   () => runPendingListAction(),
 )
 
-function selectContact(id: number): void {
+async function selectContact(id: number): Promise<boolean> {
+  if (id !== selectedId.value) {
+    if (!(await confirmLeave())) return false
+    editorOpen.value = false
+  }
   void router.replace({
     name: 'app-contacts',
     params: { id: String(id) },
     query: route.query,
   })
+  return true
 }
 
-function clearSelection(): void {
+function closePanel(): void {
+  editorOpen.value = false
   void router.replace({ name: 'app-contacts', params: {}, query: route.query })
 }
 
-function onDetailOpenChange(open: boolean): void {
+async function clearSelection(): Promise<void> {
+  if (!(await confirmLeave())) return
+  closePanel()
+}
+
+async function onDetailOpenChange(open: boolean): Promise<void> {
   if (open) return
-  if (editorOpen.value) {
-    void editorRef.value?.requestClose()
-    return
-  }
-  clearSelection()
+  if (!(await confirmLeave())) return
+  closePanel()
+}
+
+function onEditorDismiss(): void {
+  closePanel()
 }
 
 function onAddressbook(value: unknown): void {
@@ -334,7 +361,7 @@ async function onDelete(): Promise<void> {
       },
     })
     await queryClient.invalidateQueries({ queryKey: queryKeys.contacts.all })
-    if (selectedId.value === id) clearSelection()
+    if (selectedId.value === id) closePanel()
   } catch (error) {
     toasts.error(isApiError(error) ? error.message : t('common.error.generic'))
   }
@@ -342,7 +369,11 @@ async function onDelete(): Promise<void> {
 
 function onSaved(id: number): void {
   editorMode.value = 'edit'
-  selectContact(id)
+  void router.replace({
+    name: 'app-contacts',
+    params: { id: String(id) },
+    query: route.query,
+  })
 }
 
 function onRestored(): void {
@@ -488,12 +519,14 @@ useHotkeys({
       >
         <ContactEditor
           v-if="editorOpen"
+          :key="editorEpoch"
           ref="editorRef"
           v-model:open="editorOpen"
           :mode="editorMode"
           :contact="editorMode === 'edit' ? detail : null"
           :default-addressbook-id="defaultAddressbookId"
           @saved="onSaved"
+          @dismiss="onEditorDismiss"
         />
         <template v-else>
           <div class="flex h-full min-h-0 flex-col">
@@ -538,7 +571,7 @@ useHotkeys({
                   :collection="selectedCollection"
                   @edit="openEdit"
                   @delete="onDelete"
-                  @history="historyOpen = true"
+                  @history="selectedId != null && openHistory(selectedId)"
                   @back="clearSelection"
                   @filter-tag="toggleTag"
                 />
@@ -552,7 +585,7 @@ useHotkeys({
     <HistoryDrawer
       v-model:open="historyOpen"
       kind="contact"
-      :resource-id="selectedId ?? ''"
+      :resource-id="historyId || selectedId || ''"
       @restored="onRestored"
     />
   </div>
