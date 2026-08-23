@@ -1,6 +1,6 @@
 import { fromDate, parseDateTime, toZoned } from '@internationalized/date'
 
-import { addDaysYmd, formatYmdInZone, todayInZone } from './date'
+import { addDaysYmd, eventDayKey, todayInZone } from './date'
 
 function pad2(n: number): string {
   return String(n).padStart(2, '0')
@@ -15,10 +15,7 @@ export function isoToDateTimeLocal(iso: string, timeZone: string): string {
 }
 
 export function isoToDateInput(iso: string, timeZone: string): string {
-  if (/^\d{4}-\d{2}-\d{2}$/.test(iso)) return iso
-  const date = new Date(iso)
-  if (Number.isNaN(date.getTime())) return iso.slice(0, 10)
-  return formatYmdInZone(date, timeZone)
+  return eventDayKey(iso, true, timeZone)
 }
 
 export function dateTimeLocalToIso(local: string, timeZone: string): string {
@@ -93,11 +90,18 @@ export function timePartOfFormTime(value: string): string | null {
   return FORM_TIME.exec(value)?.[1] ?? null
 }
 
-/** 全天 DTEND 是排他的；表单里显示最后一天（含）。 */
-export function exclusiveEndToInclusive(end: string, allDay: boolean): string {
+/**
+ * 全天 DTEND 是开区间。传入的 end / start 必须已是民用 `YYYY-MM-DD`。
+ * `end <= start` 说明已经是闭区间（或同一天），不再减一天。
+ */
+export function exclusiveEndToInclusive(end: string, allDay: boolean, start?: string): string {
   if (!allDay) return end
-  const ymd = end.slice(0, 10)
-  return addDaysYmd(ymd, -1)
+  const endYmd = end.slice(0, 10)
+  if (start !== undefined) {
+    const startYmd = start.slice(0, 10)
+    if (endYmd <= startYmd) return startYmd
+  }
+  return addDaysYmd(endYmd, -1)
 }
 
 export function inclusiveEndToExclusive(end: string, allDay: boolean): string {
@@ -147,7 +151,8 @@ export function formatEventWhen(
 ): string {
   if (allDay) {
     const start = isoToDateInput(startIso, timeZone)
-    const endInclusive = endIso ? exclusiveEndToInclusive(endIso, true) : start
+    const endCivil = endIso ? isoToDateInput(endIso, timeZone) : start
+    const endInclusive = exclusiveEndToInclusive(endCivil, true, start)
     const fmt = new Intl.DateTimeFormat(locale, {
       timeZone,
       dateStyle: 'medium',

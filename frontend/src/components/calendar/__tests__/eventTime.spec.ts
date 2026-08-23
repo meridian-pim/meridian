@@ -5,6 +5,7 @@ import {
   dateTimeLocalToIso,
   eventFormTimesForAllDay,
   exclusiveEndToInclusive,
+  formatEventWhen,
   inclusiveEndToExclusive,
   isoToDateTimeLocal,
 } from '../eventTime'
@@ -23,6 +24,34 @@ describe('all-day exclusive / inclusive ends', () => {
   it('leaves timed values unchanged', () => {
     expect(exclusiveEndToInclusive('2026-08-21T10:00', false)).toBe('2026-08-21T10:00')
     expect(inclusiveEndToExclusive('2026-08-21T10:00', false)).toBe('2026-08-21T10:00')
+  })
+
+  it('does not subtract when end is already inclusive', () => {
+    expect(exclusiveEndToInclusive('2026-08-21', true, '2026-08-21')).toBe('2026-08-21')
+    expect(exclusiveEndToInclusive('2026-08-20', true, '2026-08-21')).toBe('2026-08-21')
+  })
+})
+
+describe('formatEventWhen all-day', () => {
+  const shanghai = 'Asia/Shanghai'
+
+  it('UTC 瞬间不要画成 21–20', () => {
+    expect(
+      formatEventWhen(
+        '2026-08-20T16:00:00.000Z',
+        '2026-08-21T16:00:00.000Z',
+        true,
+        shanghai,
+        'zh-CN',
+      ),
+    ).toBe(formatEventWhen('2026-08-21', '2026-08-22', true, shanghai, 'zh-CN'))
+  })
+
+  it('already-inclusive same day stays one day', () => {
+    const one = formatEventWhen('2026-08-21', '2026-08-21', true, shanghai, 'zh-CN')
+    const exclusive = formatEventWhen('2026-08-21', '2026-08-22', true, shanghai, 'zh-CN')
+    expect(one).toBe(exclusive)
+    expect(one).not.toMatch(/20日/)
   })
 })
 

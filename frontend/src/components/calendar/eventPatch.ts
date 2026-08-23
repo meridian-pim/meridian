@@ -1,6 +1,7 @@
 import type { EventPatchIn, RecurrenceScope, TimeType } from '@/api/events'
 import { reminderPatchField, type AlarmComplexity } from '@/lib/reminder'
 
+import { addDaysYmd, eventDayKey } from './date'
 import { exclusiveEndToInclusive } from './eventTime'
 
 export interface EventPatchInput {
@@ -61,9 +62,11 @@ export function fcRangeToTimeFields(
   tzid: string,
 ): Pick<EventPatchIn, 'dtstart' | 'dtend' | 'time_type' | 'tzid'> {
   if (allDay) {
+    const startYmd = eventDayKey(start, true, tzid)
+    const endYmd = eventDayKey(end, true, tzid)
     return {
-      dtstart: start.slice(0, 10),
-      dtend: end.slice(0, 10),
+      dtstart: startYmd,
+      dtend: endYmd > startYmd ? endYmd : addDaysYmd(startYmd, 1),
       time_type: 'date',
       tzid: null,
     }
@@ -81,16 +84,15 @@ export function fcRangeToFormTimes(
   start: string,
   end: string,
   allDay: boolean,
+  timeZone: string,
 ): { start: string; end: string } {
   if (!allDay) {
     return { start: start.slice(0, 16), end: end.slice(0, 16) }
   }
-  const times = fcRangeToTimeFields(start, end, true, 'UTC')
-  const formStart = times.dtstart ?? start.slice(0, 10)
-  const exclusiveEnd = times.dtend ?? times.dtstart ?? formStart
-  const inclusiveEnd = exclusiveEndToInclusive(exclusiveEnd, true)
+  const startYmd = eventDayKey(start, true, timeZone)
+  const endYmd = eventDayKey(end, true, timeZone)
   return {
-    start: formStart,
-    end: inclusiveEnd < formStart ? formStart : inclusiveEnd,
+    start: startYmd,
+    end: exclusiveEndToInclusive(endYmd, true, startYmd),
   }
 }

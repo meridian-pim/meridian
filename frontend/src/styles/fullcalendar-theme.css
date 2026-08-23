@@ -167,6 +167,12 @@
   box-shadow: var(--shadow-overlay) !important;
 }
 
+/* 周/日全天行：没有全天事件时也不要塌成 0。一行事件约 22px（§9.3）。 */
+.meridian-calendar .fc-timegrid .fc-daygrid-body,
+.meridian-calendar .fc-timegrid .fc-daygrid-day-events {
+  min-height: 22px;
+}
+
 @media (max-width: 767px) {
   /* 手机上把 30 分钟格子抬到约 32px，长按拖拽才够得着。桌面仍走 expandRows。 */
   .meridian-calendar .fc-timegrid-slot {

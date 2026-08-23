@@ -66,20 +66,35 @@ describe('eventToOccurrence', () => {
 })
 
 describe('occurrenceToCalendarEvent', () => {
-  it('全天开始结束用 DATE 前缀，未知日历只读', () => {
+  it('全天纯 DATE 用日历日，未知日历只读', () => {
     const occ = eventToOccurrence(
       event({
         time_type: 'date',
-        dtstart: '2026-08-20T00:00:00.000Z',
-        dtend: '2026-08-21T00:00:00.000Z',
+        dtstart: '2026-08-20',
+        dtend: '2026-08-21',
         tzid: null,
       }),
     )
-    const mapped = occurrenceToCalendarEvent(occ, undefined)
+    const mapped = occurrenceToCalendarEvent(occ, undefined, 'Asia/Shanghai')
     expect(mapped.start).toBe('2026-08-20')
     expect(mapped.end).toBe('2026-08-21')
     expect(mapped.allDay).toBe(true)
     expect(mapped.readOnly).toBe(true)
     expect(mapped.tags).toEqual(['food'])
+  })
+
+  it('上海全天 UTC 瞬间画在 21 日，不是 20 日', () => {
+    const occ = eventToOccurrence(
+      event({
+        time_type: 'date',
+        dtstart: '2026-08-20T16:00:00.000Z',
+        dtend: '2026-08-21T16:00:00.000Z',
+        tzid: null,
+      }),
+    )
+    const mapped = occurrenceToCalendarEvent(occ, undefined, 'Asia/Shanghai')
+    expect(mapped.start).toBe('2026-08-21')
+    expect(mapped.end).toBe('2026-08-22')
+    expect(mapped.allDay).toBe(true)
   })
 })

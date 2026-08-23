@@ -63,8 +63,9 @@ describe('timezone date helpers', () => {
     })
   })
 
-  it('eventDayKey 全天取日期前缀，定时事件按时区', () => {
+  it('eventDayKey 全天纯 DATE 用日历日，瞬间按时区，定时事件按时区', () => {
     expect(eventDayKey('2026-08-20', true, shanghai)).toBe('2026-08-20')
+    expect(eventDayKey('2026-08-20T16:00:00.000Z', true, shanghai)).toBe('2026-08-21')
     expect(eventDayKey('2026-08-19T16:30:00.000Z', false, shanghai)).toBe('2026-08-20')
     expect(eventDayKey('2026-08-19T15:59:59.000Z', false, shanghai)).toBe('2026-08-19')
   })

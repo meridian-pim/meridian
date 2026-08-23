@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, nextTick, onMounted, ref, watch } from 'vue'
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/vue-query'
-import { useElementSize, useMediaQuery } from '@vueuse/core'
+import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/vue-query'
+import { useElementSize } from '@vueuse/core'
 import { CalendarDays } from '@lucide/vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
@@ -24,17 +24,9 @@ import EventEditor from '@/components/calendar/EventEditor.vue'
 import EventDetails from '@/components/calendar/EventDetails.vue'
 import type { EditorSavePayload } from '@/components/calendar/EventEditor.vue'
 import type { EventEditorDraft } from '@/components/calendar/eventForm'
-import {
-  eventTimePresetValueForDate,
-  isYmdToday,
-  type EventTimePreset,
-} from '@/components/calendar/eventTimePresets'
-import EventQuickAdd from '@/components/calendar/EventQuickAdd.vue'
 import RecurrenceScopeDialog from '@/components/calendar/RecurrenceScopeDialog.vue'
 import {
   calendarQuery,
-  addDaysYmd,
-  formatCivilDateLabel,
   parseCalendarDate,
   parseCalendarEventId,
   parseCalendarQuery,
@@ -48,12 +40,7 @@ import {
   resolveEventDeepLink,
 } from '@/components/calendar/deepLink'
 import { fcRangeToFormTimes, fcRangeToTimeFields } from '@/components/calendar/eventPatch'
-import {
-  dateTimeLocalToOffsetIso,
-  formatEventWhen,
-  isoToDateInput,
-  snappedCreateTimes,
-} from '@/components/calendar/eventTime'
+import { formatEventWhen, isoToDateInput, snappedCreateTimes } from '@/components/calendar/eventTime'
 import {
   occurrenceEventId,
   occurrenceToCalendarEvent,
@@ -89,13 +76,11 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { DrawerHeader } from '@/components/ui/drawer'
-import { Popover, PopoverAnchor, PopoverContent } from '@/components/ui/popover'
 import { useHotkeys } from '@/composables/useHotkeys'
 import { useToast } from '@/composables/useToast'
 import { useAuthStore } from '@/stores/auth'
 import { useCalendarFilterStore } from '@/stores/calendarFilter'
 import { isPlaceholderRefreshing } from '@/lib/query'
-import { normalizeTagName } from '@/lib/tags'
 
 const CalendarEngine = defineAsyncComponent(() => loadCalendarEngine())
 
@@ -106,7 +91,6 @@ const auth = useAuthStore()
 const filter = useCalendarFilterStore()
 const toasts = useToast()
 const queryClient = useQueryClient()
-const isMobile = useMediaQuery('(max-width: 767px)')
 const layoutRef = ref<HTMLElement | null>(null)
 const { width: layoutWidth } = useElementSize(layoutRef)
 const useSplitDetail = computed(() => layoutWidth.value >= 1200)
@@ -132,19 +116,12 @@ const engineRef = ref<{
   updateSize: () => void
 } | null>(null)
 
-const quickOpen = ref(false)
-const quickTitle = ref('')
-const quickTags = ref<string[]>([])
-const quickTimePreset = ref<EventTimePreset | null>(null)
-const quickRange = ref<CalendarSelectRange | null>(null)
-const quickCalendarId = ref<number | null>(null)
 const editorSaving = ref(false)
 const previewOcc = ref<EventOccurrenceOut | null>(null)
 const contextOpen = ref(false)
 const contextPos = ref({ x: 0, y: 0 })
 const detailOpen = ref(false)
 const detailOcc = ref<EventOccurrenceOut | null>(null)
-const anchor = ref({ x: 0, y: 0 })
 const editorOpen = ref(false)
 const editorMode = ref<'create' | 'edit'>('create')
 const editorDefaults = ref<Partial<EventEditorDraft>>({})
@@ -194,26 +171,6 @@ function defaultWritableCalendarId(): number | null {
   )
 }
 
-const quickRangeLabel = computed(() => {
-  const selected = quickRange.value
-  if (!selected) return ''
-  return formatEventWhen(
-    selected.start,
-    selected.end || selected.start,
-    selected.allDay,
-    timeZone.value,
-    locale.value,
-  )
-})
-
-const quickAnchorYmd = computed(() => quickRange.value?.start.slice(0, 10) ?? '')
-const quickAnchorIsToday = computed(() => isYmdToday(quickAnchorYmd.value, timeZone.value))
-const quickNextDayLabel = computed(() => {
-  const ymd = quickAnchorYmd.value
-  if (!ymd) return ''
-  return formatCivilDateLabel(addDaysYmd(ymd, 1), locale.value)
-})
-
 const eventsQuery = useQuery({
   queryKey: computed(() =>
     queryKeys.events.list({
@@ -236,9 +193,14 @@ const calendarEvents = computed(() =>
   occurrences.value
     .filter((occ) => filter.isVisible(occ.collection_id))
     .map((occ) =>
-      occurrenceToCalendarEvent(occ, collectionsById.value.get(occ.collection_id), {
-        highlighted: highlightedOccurrenceId.value === occurrenceEventId(occ),
-      }),
+      occurrenceToCalendarEvent(
+        occ,
+        collectionsById.value.get(occ.collection_id),
+        timeZone.value,
+        {
+          highlighted: highlightedOccurrenceId.value === occurrenceEventId(occ),
+        },
+      ),
     ),
 )
 
@@ -464,14 +426,6 @@ useHotkeys({
   },
 })
 
-function setAnchor(jsEvent: MouseEvent | null): void {
-  if (jsEvent) {
-    anchor.value = { x: jsEvent.clientX, y: jsEvent.clientY }
-    return
-  }
-  anchor.value = { x: Math.round(window.innerWidth / 2), y: Math.round(window.innerHeight / 3) }
-}
-
 function onSelect(rangeInfo: CalendarSelectRange): void {
   if (writableCalendars.value.length === 0) {
     toasts.error(t('app.calendar.noWritable'))
@@ -479,27 +433,31 @@ function onSelect(rangeInfo: CalendarSelectRange): void {
     return
   }
   clearEventHighlight()
-  setAnchor(rangeInfo.jsEvent)
-  quickRange.value = rangeInfo
-  quickTitle.value = ''
-  quickTags.value = []
-  quickTimePreset.value = null
-  quickCalendarId.value = defaultWritableCalendarId()
   if (detailOpen.value) closeDetails()
-  quickOpen.value = true
-}
-
-function closeQuick(): void {
-  quickOpen.value = false
+  const times = fcRangeToFormTimes(
+    rangeInfo.start,
+    rangeInfo.end,
+    rangeInfo.allDay,
+    timeZone.value,
+  )
+  openCreate(
+    {
+      allDay: rangeInfo.allDay,
+      start: times.start,
+      end: times.end,
+      tzid: timeZone.value,
+      calendarId: defaultWritableCalendarId(),
+    },
+    true,
+    formatEventWhen(
+      rangeInfo.start,
+      rangeInfo.end || rangeInfo.start,
+      rangeInfo.allDay,
+      timeZone.value,
+      locale.value,
+    ),
+  )
   engineRef.value?.unselect()
-}
-
-function onQuickOpenChange(open: boolean): void {
-  if (open) {
-    quickOpen.value = true
-    return
-  }
-  closeQuick()
 }
 
 function occurrenceByEventId(eventId: string): EventOccurrenceOut | undefined {
@@ -522,14 +480,13 @@ function isOccReadonly(occ: EventOccurrenceOut | null): boolean {
 }
 
 function calendarNavLocked(): boolean {
-  return editorOpen.value || detailOpen.value || quickOpen.value
+  return editorOpen.value || detailOpen.value
 }
 
 function openOccurrenceDetails(occ: EventOccurrenceOut): void {
   clearEventHighlight()
   previewOcc.value = occ
   detailOcc.value = occ
-  quickOpen.value = false
   contextOpen.value = false
   detailOpen.value = true
 }
@@ -538,7 +495,6 @@ function onEventClick(click: CalendarEventClick): void {
   const occ = occurrenceByEventId(click.id)
   if (!occ) return
   lastEventEl.value = click.el
-  setAnchor(click.jsEvent)
   if (detailOpen.value && detailOcc.value && occurrenceEventId(detailOcc.value) === click.id) return
   openOccurrenceDetails(occ)
 }
@@ -558,7 +514,11 @@ function editFromDetails(): void {
   openEdit()
 }
 
-function openCreate(defaults?: Partial<EventEditorDraft>, lockTimes = false): void {
+function openCreate(
+  defaults?: Partial<EventEditorDraft>,
+  lockTimes = false,
+  lockedLabel = '',
+): void {
   if (writableCalendars.value.length === 0) {
     toasts.error(t('app.calendar.noWritable'))
     return
@@ -569,9 +529,8 @@ function openCreate(defaults?: Partial<EventEditorDraft>, lockTimes = false): vo
   previewOcc.value = null
   editorDefaults.value = defaults ?? defaultCreateTimes()
   editorLockTimes.value = lockTimes
-  editorLockedTimeLabel.value = lockTimes ? quickRangeLabel.value : ''
+  editorLockedTimeLabel.value = lockTimes ? lockedLabel : ''
   conflictDraft.value = null
-  quickOpen.value = false
   editorOpen.value = true
 }
 
@@ -597,61 +556,6 @@ function openEdit(): void {
   editorOpen.value = true
 }
 
-function openFromQuickMore(): void {
-  const selected = quickRange.value
-  const title = quickTitle.value
-  closeQuick()
-  const times = selected
-    ? fcRangeToFormTimes(selected.start, selected.end, selected.allDay)
-    : { start: `${date.value}T09:00`, end: `${date.value}T10:00` }
-  openCreate(
-    {
-      summary: title,
-      tags: [...quickTags.value],
-      allDay: selected?.allDay ?? false,
-      start: times.start,
-      end: times.end,
-      tzid: timeZone.value,
-      calendarId: quickCalendarId.value ?? defaultWritableCalendarId(),
-    },
-    true,
-  )
-}
-
-function addQuickTag(name: string): void {
-  const normalized = normalizeTagName(name)
-  if (!normalized || quickTags.value.some((item) => normalizeTagName(item) === normalized)) return
-  quickTags.value = [...quickTags.value, name]
-}
-
-function applyQuickTimePreset(preset: EventTimePreset): void {
-  const selected = quickRange.value
-  if (!selected) return
-  const ymd = selected.start.slice(0, 10)
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(ymd)) return
-  const value = eventTimePresetValueForDate(preset, ymd)
-  const start = dateTimeLocalToOffsetIso(value.start, timeZone.value)
-  const end = dateTimeLocalToOffsetIso(value.end, timeZone.value)
-  quickTimePreset.value = preset
-  quickRange.value = { ...selected, allDay: false, start, end }
-  engineRef.value?.selectRange(start, end, false)
-}
-
-const createMutation = useMutation({
-  mutationFn: createEvent,
-  onSuccess: async () => {
-    toasts.success(t('app.calendar.created'))
-    await queryClient.invalidateQueries({ queryKey: queryKeys.events.all })
-    closeQuick()
-    editorOpen.value = false
-  },
-  onError: (error) => {
-    if (isApiError(error) && error.isConflict) return
-    toasts.error(error instanceof Error ? error.message : t('common.error.generic'))
-  },
-})
-
-const creating = computed(() => createMutation.isPending.value)
 const eventsPending = computed(() => eventsQuery.isPending.value)
 const eventsRefreshing = computed(() => isPlaceholderRefreshing(eventsQuery))
 const eventsError = computed(() => eventsQuery.isError.value)
@@ -661,34 +565,6 @@ const eventsErrorMessage = computed(() =>
     : t('common.error.generic'),
 )
 const eventsHasData = computed(() => eventsQuery.data.value != null)
-
-async function saveQuick(): Promise<void> {
-  const selected = quickRange.value
-  const summary = quickTitle.value.trim()
-  const calendarId = quickCalendarId.value ?? defaultWritableCalendarId()
-  if (!selected || !summary || calendarId == null || createMutation.isPending.value) return
-  const times = fcRangeToTimeFields(selected.start, selected.end, selected.allDay, timeZone.value)
-  try {
-    await createMutation.mutateAsync({
-      calendar_id: calendarId,
-      summary,
-      dtstart: times.dtstart ?? selected.start,
-      dtend: times.dtend,
-      time_type: times.time_type ?? (selected.allDay ? 'date' : 'zoned'),
-      tzid: times.tzid,
-      categories: quickTags.value,
-    })
-  } catch (error) {
-    if (isApiError(error) && error.isConflict) {
-      toasts.conflict(t('common.error.conflict'), {
-        label: t('common.action.reload'),
-        onClick: () => {
-          void queryClient.invalidateQueries({ queryKey: queryKeys.events.all })
-        },
-      })
-    }
-  }
-}
 
 function handleConflict(draft: EventEditorDraft): void {
   conflictDraft.value = draft
@@ -1072,58 +948,6 @@ const showEmpty = computed(
         </template>
       </ResponsiveDetailPanel>
     </div>
-
-    <Popover :open="quickOpen && !isMobile" @update:open="onQuickOpenChange">
-      <PopoverAnchor as-child>
-        <div
-          class="pointer-events-none fixed size-0"
-          :style="{ left: `${anchor.x}px`, top: `${anchor.y}px` }"
-        />
-      </PopoverAnchor>
-      <PopoverContent class="w-80" align="start">
-        <EventQuickAdd
-          v-model="quickTitle"
-          v-model:tags="quickTags"
-          v-model:calendar-id="quickCalendarId"
-          :submitting="creating"
-          :active-time-preset="quickTimePreset"
-          :range-label="quickRangeLabel"
-          :anchor-is-today="quickAnchorIsToday"
-          :next-day-label="quickNextDayLabel"
-          :calendars="writableCalendars"
-          @save="saveQuick"
-          @more="openFromQuickMore"
-          @tag="addQuickTag"
-          @time-preset="applyQuickTimePreset"
-        />
-      </PopoverContent>
-    </Popover>
-
-    <Dialog :open="quickOpen && isMobile" @update:open="onQuickOpenChange">
-      <DialogContent class="z-overlay sm:max-w-lg">
-        <DialogHeader>
-          <DialogTitle>{{ t('app.calendar.editor.createTitle') }}</DialogTitle>
-          <DialogDescription class="sr-only">{{
-            t('app.calendar.quickAdd.placeholder')
-          }}</DialogDescription>
-        </DialogHeader>
-        <EventQuickAdd
-          v-model="quickTitle"
-          v-model:tags="quickTags"
-          v-model:calendar-id="quickCalendarId"
-          :submitting="creating"
-          :active-time-preset="quickTimePreset"
-          :range-label="quickRangeLabel"
-          :anchor-is-today="quickAnchorIsToday"
-          :next-day-label="quickNextDayLabel"
-          :calendars="writableCalendars"
-          @save="saveQuick"
-          @more="openFromQuickMore"
-          @tag="addQuickTag"
-          @time-preset="applyQuickTimePreset"
-        />
-      </DialogContent>
-    </Dialog>
 
     <ItemContextMenu
       v-model:open="contextOpen"

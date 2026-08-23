@@ -71,10 +71,9 @@ export function dayBoundsIso(
 }
 
 export function eventDayKey(iso: string, isAllDay: boolean, timeZone: string): string {
-  if (isAllDay) {
-    const match = /^(\d{4}-\d{2}-\d{2})/.exec(iso)
-    if (match?.[1]) return match[1]
-  }
+  // 纯 DATE 就是民用日；带时刻的瞬间（上海全天 21 日是 20T16:00Z）必须按时区换，
+  // 不能取 UTC 前缀，否则会画到前一天。
+  if (isAllDay && /^\d{4}-\d{2}-\d{2}$/.test(iso)) return iso
   const date = new Date(iso)
   if (Number.isNaN(date.getTime())) {
     const fallback = /^(\d{4}-\d{2}-\d{2})/.exec(iso)

@@ -25,13 +25,16 @@ export function parseOccurrenceEventId(eventId: string): {
 export function occurrenceToCalendarEvent(
   occ: EventOccurrenceOut,
   collection: Collection | undefined,
+  timeZone: string,
   options?: { highlighted?: boolean },
 ): CalendarEvent {
   const readOnly = collection ? isReadonlyCollection(collection) : true
-  const start = occ.is_all_day ? eventDayKey(occ.instance_start, true, 'UTC') : occ.instance_start
+  const start = occ.is_all_day
+    ? eventDayKey(occ.instance_start, true, timeZone)
+    : occ.instance_start
   const end = occ.instance_end
     ? occ.is_all_day
-      ? eventDayKey(occ.instance_end, true, 'UTC')
+      ? eventDayKey(occ.instance_end, true, timeZone)
       : occ.instance_end
     : undefined
   return {

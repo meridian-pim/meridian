@@ -116,7 +116,7 @@ function draftFromOccurrence(occ: EventOccurrenceOut, tz: string): Partial<Event
     : isoToDateTimeLocal(occ.instance_start, tz)
   const rawEnd = occ.instance_end || occ.instance_start
   const end = allDay
-    ? exclusiveEndToInclusive(isoToDateInput(rawEnd, tz), true)
+    ? exclusiveEndToInclusive(isoToDateInput(rawEnd, tz), true, start)
     : isoToDateTimeLocal(rawEnd, tz)
   return {
     summary: occ.summary ?? '',
@@ -139,7 +139,7 @@ function draftFromEvent(event: EventOut, tz: string): EventEditorDraft {
     allDay,
     start: allDay ? isoToDateInput(startIso, tz) : isoToDateTimeLocal(startIso, tz),
     end: allDay
-      ? exclusiveEndToInclusive(isoToDateInput(endIso, tz), true)
+      ? exclusiveEndToInclusive(isoToDateInput(endIso, tz), true, isoToDateInput(startIso, tz))
       : isoToDateTimeLocal(endIso, tz),
     tzid: event.tzid ?? tz,
     calendarId: event.collection_id,
