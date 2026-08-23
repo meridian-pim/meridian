@@ -55,3 +55,25 @@ export function deleteCalendar(id: number): Promise<void> {
 export function fetchAddressbooks(signal?: AbortSignal): Promise<Page<Collection>> {
   return api.get<Page<Collection>>('/addressbooks', { signal })
 }
+
+export function createAddressbook(body: {
+  name: string
+  color?: string | null
+}): Promise<Collection> {
+  return api.post<Collection>('/addressbooks', body)
+}
+
+export function patchAddressbook(
+  id: number,
+  body: {
+    name?: string
+    color?: string | null
+    calendar_timezone?: string | null
+  },
+): Promise<Collection> {
+  return api.patch<Collection>(`/addressbooks/${id}`, body)
+}
+
+export function deleteAddressbook(id: number): Promise<void> {
+  return api.delete<void>(`/addressbooks/${id}`)
+}

@@ -37,24 +37,19 @@ import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { DrawerHeader } from '@/components/ui/drawer'
 import { Input } from '@/components/ui/input'
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select'
 import { useHotkeys } from '@/composables/useHotkeys'
 import { usePoliteAppend } from '@/composables/usePoliteAppend'
 import { useToast } from '@/composables/useToast'
 import { useUnsavedGuard } from '@/composables/useUnsavedGuard'
 import { isPlaceholderRefreshing } from '@/lib/query'
+import { useAddressbookFilterStore } from '@/stores/addressbookFilter'
 
 const { t } = useI18n()
 const route = useRoute()
 const router = useRouter()
 const toasts = useToast()
 const queryClient = useQueryClient()
+const filter = useAddressbookFilterStore()
 const layoutRef = ref<HTMLElement | null>(null)
 const { width: layoutWidth } = useElementSize(layoutRef)
 const useSplitDetail = computed(() => layoutWidth.value >= 1200)
@@ -89,24 +84,10 @@ const selectedId = computed(() => {
   return Number.isFinite(parsed) ? parsed : null
 })
 
-const addressbookFilter = computed(() => {
-  const raw = route.query.addressbook
-  const value = Array.isArray(raw) ? raw[0] : raw
-  if (!value) return null
-  const parsed = Number(value)
-  return Number.isFinite(parsed) ? parsed : null
-})
-
 const tagFilter = computed(() => {
   const raw = route.query.tag
   return typeof raw === 'string' && raw.length > 0 ? raw : null
 })
-
-const listParams = computed(() => ({
-  addressbooks: addressbookFilter.value != null ? [addressbookFilter.value] : undefined,
-  q: searchParam.value,
-  tags_any: tagFilter.value ? [tagFilter.value] : undefined,
-}))
 
 const addressbooksQuery = useQuery({
   queryKey: queryKeys.collections.addressbook,
@@ -118,10 +99,24 @@ const tagsQuery = useQuery({
   queryFn: ({ signal }) => fetchTags(signal),
 })
 
+const collections = computed(() => addressbooksQuery.data.value?.items ?? [])
+const visibleIds = computed(() =>
+  collections.value.filter((item) => filter.isVisible(item.id)).map((item) => item.id),
+)
+const someHidden = computed(() => collections.value.some((item) => !filter.isVisible(item.id)))
+const allHidden = computed(() => collections.value.length > 0 && visibleIds.value.length === 0)
+
+const listParams = computed(() => ({
+  addressbooks: someHidden.value ? visibleIds.value : undefined,
+  q: searchParam.value,
+  tags_any: tagFilter.value ? [tagFilter.value] : undefined,
+}))
+
 const listQuery = useInfiniteQuery({
   queryKey: computed(() => queryKeys.contacts.list(listParams.value)),
   queryFn: ({ pageParam, signal }) =>
     fetchContacts({ ...listParams.value, cursor: pageParam as string | undefined }, signal),
+  enabled: computed(() => !allHidden.value),
   placeholderData: keepPreviousData,
   ...cursorPagination<ContactListItemOut>(),
 })
@@ -133,8 +128,9 @@ const detailQuery = useQuery({
   placeholderData: keepPreviousData,
 })
 
-const collections = computed(() => addressbooksQuery.data.value?.items ?? [])
-const items = computed(() => flattenPages(listQuery.data.value?.pages))
+const items = computed(() =>
+  allHidden.value ? [] : flattenPages(listQuery.data.value?.pages),
+)
 const contactTags = computed(() =>
   (tagsQuery.data.value?.items ?? []).filter((tag) => tag.counts.contact > 0),
 )
@@ -157,32 +153,14 @@ const detail = computed(() => detailQuery.data.value)
 const writableAddressbooks = computed(() =>
   collections.value.filter((item) => !isReadonlyCollection(item)),
 )
-const defaultAddressbookId = computed(() => {
-  const filtered = addressbookFilter.value
-  if (filtered != null && writableAddressbooks.value.some((item) => item.id === filtered)) {
-    return filtered
-  }
-  return writableAddressbooks.value[0]?.id ?? null
-})
-
-const emptyAddressbookWritable = computed(
-  () =>
-    addressbookFilter.value != null &&
-    writableAddressbooks.value.some((item) => item.id === addressbookFilter.value),
+const defaultAddressbookId = computed(
+  () => writableAddressbooks.value.find((item) => filter.isVisible(item.id))?.id ?? null,
 )
 
 const selectedCollection = computed(() => {
   const collectionId = detailQuery.data.value?.collection_id
   if (collectionId == null) return undefined
   return collections.value.find((item) => item.id === collectionId)
-})
-
-const addressbookLabel = computed(() => {
-  if (addressbookFilter.value == null) return t('app.contacts.addressbookAll')
-  return (
-    collections.value.find((item) => item.id === addressbookFilter.value)?.name ??
-    t('app.contacts.addressbookAll')
-  )
 })
 
 function replaceQuery(patch: Record<string, string | undefined>): void {
@@ -320,18 +298,17 @@ function onEditorDismiss(): void {
   closePanel()
 }
 
-function onAddressbook(value: unknown): void {
-  if (typeof value !== 'string') return
-  replaceQuery({ addressbook: value === 'all' ? undefined : value })
-}
-
 function toggleTag(name: string): void {
   replaceQuery({ tag: tagFilter.value === name ? undefined : name })
 }
 
+function showAllBooks(): void {
+  for (const item of collections.value) filter.setVisible(item.id, true)
+}
+
 function clearFilters(): void {
   searchDraft.value = ''
-  replaceQuery({ q: undefined, tag: undefined, addressbook: undefined })
+  replaceQuery({ q: undefined, tag: undefined })
 }
 
 watch(
@@ -402,20 +379,6 @@ useHotkeys({
         :aria-label="t('app.contacts.searchPlaceholder')"
         @update:model-value="searchDraft = String($event)"
       />
-      <Select
-        :model-value="addressbookFilter == null ? 'all' : String(addressbookFilter)"
-        @update:model-value="onAddressbook"
-      >
-        <SelectTrigger class="h-8 w-40" :aria-label="t('app.contacts.filterAddressbook')">
-          <SelectValue>{{ addressbookLabel }}</SelectValue>
-        </SelectTrigger>
-        <SelectContent>
-          <SelectItem value="all">{{ t('app.contacts.addressbookAll') }}</SelectItem>
-          <SelectItem v-for="item in collections" :key="item.id" :value="String(item.id)">
-            {{ item.name }}
-          </SelectItem>
-        </SelectContent>
-      </Select>
     </ContentToolbar>
 
     <div v-if="contactTags.length" class="flex flex-wrap gap-1 px-4 py-2">
@@ -437,7 +400,13 @@ useHotkeys({
         class="flex min-h-0 w-full min-w-0 flex-1 flex-col"
         :aria-label="t('app.contacts.listLabel')"
       >
-        <ListSkeleton v-if="listPending" :rows="8" />
+        <EmptyState
+          v-if="allHidden"
+          :description="t('app.contacts.emptyAddressbook')"
+          :action-label="t('common.action.clear')"
+          @action="showAllBooks"
+        />
+        <ListSkeleton v-else-if="listPending" :rows="8" />
         <ErrorState
           v-else-if="listError"
           :message="listErr instanceof Error ? listErr.message : t('common.error.generic')"
@@ -450,7 +419,7 @@ useHotkeys({
           @action="clearFilters"
         />
         <EmptyState
-          v-else-if="items.length === 0 && addressbookFilter != null && emptyAddressbookWritable"
+          v-else-if="items.length === 0 && someHidden && defaultAddressbookId != null"
           :description="t('app.contacts.emptyAddressbook')"
           :action-label="t('app.contacts.emptyAction')"
           kbd="c"
@@ -458,10 +427,10 @@ useHotkeys({
           @action="openCreate"
         />
         <EmptyState
-          v-else-if="items.length === 0 && addressbookFilter != null"
+          v-else-if="items.length === 0 && someHidden"
           :description="t('app.contacts.emptyAddressbook')"
           :action-label="t('common.action.clear')"
-          @action="clearFilters"
+          @action="showAllBooks"
         />
         <EmptyState
           v-else-if="items.length === 0"

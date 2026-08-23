@@ -101,6 +101,7 @@ const enUS: typeof zhCN = {
       search: 'Advanced search',
       tags: 'Tag management',
       calendars: 'Calendars',
+      addressbooks: 'Address books',
       trash: 'Trash',
       settings: 'Settings',
     },
@@ -119,6 +120,7 @@ const enUS: typeof zhCN = {
       refresh: 'Refresh',
       userMenu: 'User menu',
       calendars: 'My calendars',
+      addressbooks: 'My address books',
       command: {
         title: 'Command palette',
         description: 'Search, navigate, or run an action',

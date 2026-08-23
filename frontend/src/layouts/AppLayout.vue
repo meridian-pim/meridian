@@ -5,6 +5,7 @@ import { useRoute } from 'vue-router'
 import type { Collection } from '@/api/collections'
 import CalendarCollectionNav from '@/components/calendar/CalendarCollectionNav.vue'
 import CollectionDetail from '@/components/calendar/CollectionDetail.vue'
+import AddressbookCollectionNav from '@/components/contacts/AddressbookCollectionNav.vue'
 import AppShell from '@/components/shell/AppShell.vue'
 import { useLiveInvalidation } from '@/composables/useLiveInvalidation'
 import { useTimeReminders } from '@/composables/useTimeReminders'
@@ -16,6 +17,10 @@ const showCalendarCollections = computed(
   () =>
     route.name === 'app-calendar' || route.name === 'app-tasks' || route.name === 'app-time',
 )
+const showAddressbookCollections = computed(() => route.name === 'app-contacts')
+const collectionsLabelKey = computed(() =>
+  showAddressbookCollections.value ? 'app.shell.addressbooks' : 'app.shell.calendars',
+)
 
 const detail = ref<Collection | null>(null)
 
@@ -25,9 +30,12 @@ watch(showCalendarCollections, (show) => {
 </script>
 
 <template>
-  <AppShell variant="app">
+  <AppShell variant="app" :collections-label-key="collectionsLabelKey">
     <template v-if="showCalendarCollections" #collections>
       <CalendarCollectionNav @details="detail = $event" />
+    </template>
+    <template v-else-if="showAddressbookCollections" #collections>
+      <AddressbookCollectionNav />
     </template>
     <div :class="showCalendarCollections && 'relative h-full min-h-0'">
       <RouterView />

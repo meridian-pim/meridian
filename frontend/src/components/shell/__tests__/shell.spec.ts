@@ -157,6 +157,40 @@ describe('AppLayout calendar collections', () => {
     expect(sidebar?.textContent).toContain('我的日历')
     wrapper.unmount()
   })
+
+  it('联系人页侧栏是通讯录勾选列表', async () => {
+    window.matchMedia = vi.fn((query: string) => ({
+      matches: query.includes('min-width: 768px'),
+      media: query,
+      onchange: null,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      dispatchEvent: vi.fn(),
+    })) as unknown as typeof window.matchMedia
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [appRoutes],
+    })
+    await router.push('/app/contacts')
+    await router.isReady()
+    const pinia = createPinia()
+    setActivePinia(pinia)
+    const queryClient = createQueryClient()
+    const wrapper = mount(AppLayout, {
+      attachTo: document.body,
+      global: {
+        plugins: [pinia, router, [VueQueryPlugin, { queryClient }]],
+        stubs: { teleport: false },
+      },
+    })
+    await nextTick()
+    const sidebar = document.querySelector('[data-slot="sidebar"]')
+    expect(sidebar?.textContent).toContain('我的通讯录')
+    expect(sidebar?.textContent).not.toContain('我的日历')
+    wrapper.unmount()
+  })
 })
 
 describe('app nav placement', () => {
@@ -168,6 +202,7 @@ describe('app nav placement', () => {
       'app-search',
       'app-tags',
       'app-calendars',
+      'app-addressbooks',
       'app-trash',
       'app-settings',
     ])
@@ -362,6 +397,7 @@ describe('AppShell', () => {
         { path: '/app/search', name: 'app-search', component: page },
         { path: '/app/tags', name: 'app-tags', component: page },
         { path: '/app/calendars', name: 'app-calendars', component: page },
+        { path: '/app/addressbooks', name: 'app-addressbooks', component: page },
         { path: '/app/trash', name: 'app-trash', component: page },
         { path: '/app/settings', name: 'app-settings', component: page },
       ],

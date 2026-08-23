@@ -106,6 +106,7 @@ export default {
       search: '高级搜索',
       tags: '标签管理',
       calendars: '日历管理',
+      addressbooks: '通讯录管理',
       trash: '回收站',
       settings: '设置',
     },
@@ -124,6 +125,7 @@ export default {
       refresh: '刷新',
       userMenu: '用户菜单',
       calendars: '我的日历',
+      addressbooks: '我的通讯录',
       command: {
         title: '命令面板',
         description: '搜索、导航或执行操作',

@@ -69,5 +69,11 @@ export const appRoutes: RouteRecordRaw = {
       component: () => import('@/views/app/CalendarsView.vue'),
       meta: { titleKey: 'app.nav.calendars' },
     },
+    {
+      path: 'addressbooks',
+      name: 'app-addressbooks',
+      component: () => import('@/views/app/AddressbooksView.vue'),
+      meta: { titleKey: 'app.nav.addressbooks' },
+    },
   ],
 }

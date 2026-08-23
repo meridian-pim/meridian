@@ -31,6 +31,7 @@ import { useUiStore } from '@/stores/ui'
 
 const props = defineProps<{
   variant: 'app' | 'admin'
+  collectionsLabelKey?: string
 }>()
 
 const ui = useUiStore()
@@ -136,7 +137,12 @@ useHotkeys(
       <AppTopbar :variant="variant" />
       <PendingRestartBanner v-if="variant === 'admin'" />
       <div class="flex min-h-0 min-w-0 flex-1">
-        <AppSidebar :variant="variant" :primary="primary" :footer="footer">
+        <AppSidebar
+          :variant="variant"
+          :primary="primary"
+          :footer="footer"
+          :collections-label-key="collectionsLabelKey"
+        >
           <template v-if="$slots.collections" #collections>
             <slot name="collections" />
           </template>

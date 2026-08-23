@@ -1,5 +1,6 @@
 import type { Component } from 'vue'
 import {
+  BookUser,
   Bug,
   CalendarDays,
   CalendarRange,
@@ -35,6 +36,7 @@ export const APP_FOOTER_NAV: ShellNavItem[] = [
   { name: 'app-search', titleKey: 'app.nav.search', icon: Search },
   { name: 'app-tags', titleKey: 'app.nav.tags', icon: Tags },
   { name: 'app-calendars', titleKey: 'app.nav.calendars', icon: CalendarRange },
+  { name: 'app-addressbooks', titleKey: 'app.nav.addressbooks', icon: BookUser },
   { name: 'app-trash', titleKey: 'app.nav.trash', icon: Trash2 },
   { name: 'app-settings', titleKey: 'app.nav.settings', icon: Settings },
 ]

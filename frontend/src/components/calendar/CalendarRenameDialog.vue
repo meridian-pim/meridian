@@ -4,7 +4,7 @@ import { useMutation, useQueryClient } from '@tanstack/vue-query'
 import { useI18n } from 'vue-i18n'
 
 import { ApiError } from '@/api/client'
-import { patchCalendar, type Collection } from '@/api/collections'
+import { patchAddressbook, patchCalendar, type Collection } from '@/api/collections'
 import { queryKeys } from '@/api/queryKeys'
 import { Button } from '@/components/ui/button'
 import {
@@ -20,6 +20,7 @@ import { Label } from '@/components/ui/label'
 import { useToast } from '@/composables/useToast'
 
 const item = defineModel<Collection | null>({ default: null })
+withDefaults(defineProps<{ showTimezone?: boolean }>(), { showTimezone: true })
 const { t } = useI18n()
 const queryClient = useQueryClient()
 const toasts = useToast()
@@ -47,15 +48,20 @@ const saveMutation = useMutation({
     if (!row) throw new Error('missing')
     const name = editName.value.trim()
     if (!name) throw new ApiError(400, 'invalid', t('app.calendar.manage.nameRequired'))
+    if (row.type === 'addressbook') return patchAddressbook(row.id, { name })
     return patchCalendar(row.id, {
       name,
       calendar_timezone: editTimezone.value.trim() || null,
     })
   },
   onSuccess: () => {
+    const key =
+      item.value?.type === 'addressbook'
+        ? queryKeys.collections.addressbook
+        : queryKeys.collections.calendar
     item.value = null
     toasts.success(t('app.calendar.manage.saved'))
-    void queryClient.invalidateQueries({ queryKey: queryKeys.collections.calendar })
+    void queryClient.invalidateQueries({ queryKey: key })
   },
   onError: writeError,
 })
@@ -75,7 +81,7 @@ const saving = computed(() => saveMutation.isPending.value)
           <Label for="calendar-edit-name">{{ t('app.calendar.manage.name') }}</Label>
           <Input id="calendar-edit-name" v-model="editName" autocomplete="off" />
         </div>
-        <div class="flex flex-col gap-1">
+        <div v-if="showTimezone" class="flex flex-col gap-1">
           <Label for="calendar-edit-tz">{{ t('app.calendar.manage.timezone') }}</Label>
           <Input
             id="calendar-edit-tz"

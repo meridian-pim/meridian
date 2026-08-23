@@ -20,11 +20,15 @@ import {
 import type { ShellNavItem } from '@/components/shell/nav'
 import { useHotkeys } from '@/composables/useHotkeys'
 
-const props = defineProps<{
-  variant: 'app' | 'admin'
-  primary: readonly ShellNavItem[]
-  footer: readonly ShellNavItem[]
-}>()
+const props = withDefaults(
+  defineProps<{
+    variant: 'app' | 'admin'
+    primary: readonly ShellNavItem[]
+    footer: readonly ShellNavItem[]
+    collectionsLabelKey?: string
+  }>(),
+  { collectionsLabelKey: 'app.shell.calendars' },
+)
 
 const { t } = useI18n()
 const route = useRoute()
@@ -67,7 +71,7 @@ const headerLabel = computed(() =>
 
       <SidebarGroup v-if="$slots.collections">
         <SidebarSeparator />
-        <SidebarGroupLabel>{{ t('app.shell.calendars') }}</SidebarGroupLabel>
+        <SidebarGroupLabel>{{ t(collectionsLabelKey) }}</SidebarGroupLabel>
         <SidebarGroupContent>
           <slot name="collections" />
         </SidebarGroupContent>
