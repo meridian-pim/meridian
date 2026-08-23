@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
-import { useQuery, useQueryClient } from '@tanstack/vue-query'
+import { useQuery } from '@tanstack/vue-query'
 import { useDebounceFn } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter, type RouteLocationRaw } from 'vue-router'
@@ -21,7 +21,7 @@ import { isApiError } from '@/api/client'
 import { queryKeys } from '@/api/queryKeys'
 import { fetchSearch, type SearchHitOut, type SearchKind } from '@/api/search'
 import { hitTo } from '@/components/search/hitTo'
-import { goNewItem, startUnlinkedTimer, type CreateKind } from '@/components/shell/createNav'
+import { goNewItem, goNewTimer, type CreateKind } from '@/components/shell/createNav'
 import { APP_FOOTER_NAV, APP_PRIMARY_NAV, ADMIN_PRIMARY_NAV } from '@/components/shell/nav'
 import {
   CommandEmpty,
@@ -35,7 +35,6 @@ import {
 } from '@/components/ui/command'
 import { Spinner } from '@/components/ui/spinner'
 import { modKeyLabel } from '@/composables/useHotkeys'
-import { useToast } from '@/composables/useToast'
 import { useAuthStore } from '@/stores/auth'
 import { useUiStore } from '@/stores/ui'
 import type { Theme } from '@/stores/ui'
@@ -48,8 +47,6 @@ const route = useRoute()
 const router = useRouter()
 const ui = useUiStore()
 const auth = useAuthStore()
-const toasts = useToast()
-const queryClient = useQueryClient()
 const { filterState } = useCommand()
 
 const isAdminArea = computed(() => route.path.startsWith('/admin'))
@@ -167,15 +164,9 @@ function goNew(kind: CreateKind): void {
   void goNewItem(router, route, kind)
 }
 
-async function startTimer(): Promise<void> {
+function startTimer(): void {
   ui.closeCommandPalette()
-  try {
-    await startUnlinkedTimer()
-    toasts.success(t('app.time.started'))
-    void queryClient.invalidateQueries({ queryKey: queryKeys.time.all })
-  } catch (error) {
-    toasts.error(isApiError(error) ? error.message : t('common.error.generic'))
-  }
+  void goNewTimer(router, route)
 }
 
 function openHit(hit: SearchHitOut): void {

@@ -1,8 +1,5 @@
 import type { LocationQuery, RouteLocationNormalizedLoaded, Router } from 'vue-router'
 
-import { createTimeRecord, type TimeRecordOut } from '@/api/time'
-import { ensureNotificationPermission } from '@/composables/useTimeReminders'
-
 export type CreateKind = 'event' | 'task' | 'contact'
 
 export const CREATE_ROUTE_BY_KIND = {
@@ -15,7 +12,12 @@ export type CreateRouteName = (typeof CREATE_ROUTE_BY_KIND)[CreateKind]
 
 /** 这些页的 `c` 由页面自己建当前类型，外壳不要再开新建菜单。 */
 export function isCreatePageRoute(name: RouteLocationNormalizedLoaded['name']): boolean {
-  return name === 'app-calendar' || name === 'app-tasks' || name === 'app-contacts'
+  return (
+    name === 'app-calendar' ||
+    name === 'app-tasks' ||
+    name === 'app-contacts' ||
+    name === 'app-time'
+  )
 }
 
 /**
@@ -43,9 +45,14 @@ export function goNewItem(
   return target.replace ? router.replace(to) : router.push(to)
 }
 
-export async function startUnlinkedTimer(): Promise<TimeRecordOut> {
-  await ensureNotificationPermission()
-  return createTimeRecord({ description: '' })
+export function goNewTimer(
+  router: Router,
+  current: Pick<RouteLocationNormalizedLoaded, 'name' | 'query'>,
+): ReturnType<Router['push']> {
+  if (current.name === 'app-time') {
+    return router.replace({ name: 'app-time', query: { ...current.query, new: '1' } })
+  }
+  return router.push({ name: 'app-time', query: { new: '1' } })
 }
 
 /** 消费 `new` 之后只删这一键，保留 view / date / tag。 */

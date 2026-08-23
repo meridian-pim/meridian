@@ -26,6 +26,7 @@ export default {
   noRecords: '还没有关联的工时',
   editor: {
     title: '编辑工时',
+    create: '新建工时',
     details: '工时详情',
     description: '描述',
     start: '开始',

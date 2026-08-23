@@ -26,6 +26,7 @@ export default {
   noRecords: 'No linked time yet',
   editor: {
     title: 'Edit time',
+    create: 'New time record',
     details: 'Time details',
     description: 'Description',
     start: 'Start',

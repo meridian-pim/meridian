@@ -3,6 +3,7 @@ import { createMemoryHistory, createRouter } from 'vue-router'
 
 import {
   goNewItem,
+  goNewTimer,
   isCreatePageRoute,
   newItemTarget,
   omitNewQuery,
@@ -69,10 +70,11 @@ describe('omitNewQuery', () => {
 })
 
 describe('isCreatePageRoute', () => {
-  it('日历 / 待办 / 联系人由页面自己处理 c', () => {
+  it('日历 / 待办 / 联系人 / 工时由页面自己处理 c', () => {
     expect(isCreatePageRoute('app-calendar')).toBe(true)
     expect(isCreatePageRoute('app-tasks')).toBe(true)
     expect(isCreatePageRoute('app-contacts')).toBe(true)
+    expect(isCreatePageRoute('app-time')).toBe(true)
     expect(isCreatePageRoute('app-overview')).toBe(false)
     expect(isCreatePageRoute('app-search')).toBe(false)
   })
@@ -93,5 +95,38 @@ describe('goNewItem', () => {
       date: '2026-09-15',
       new: '1',
     })
+  })
+})
+
+describe('goNewTimer', () => {
+  it('已在工时页 merge query 并 replace', async () => {
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [{ path: '/time', name: 'app-time', component: { template: '<div />' } }],
+    })
+    await router.push({ name: 'app-time', query: { date: '2026-08-23', tab: 'report' } })
+    await router.isReady()
+    await goNewTimer(router, router.currentRoute.value)
+    expect(router.currentRoute.value.name).toBe('app-time')
+    expect(router.currentRoute.value.query).toEqual({
+      date: '2026-08-23',
+      tab: 'report',
+      new: '1',
+    })
+  })
+
+  it('跨页只带 new，不把搜索 q 或日历 view 带到工时页', async () => {
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [
+        { path: '/search', name: 'app-search', component: { template: '<div />' } },
+        { path: '/time', name: 'app-time', component: { template: '<div />' } },
+      ],
+    })
+    await router.push({ name: 'app-search', query: { q: 'hello', view: 'month' } })
+    await router.isReady()
+    await goNewTimer(router, router.currentRoute.value)
+    expect(router.currentRoute.value.name).toBe('app-time')
+    expect(router.currentRoute.value.query).toEqual({ new: '1' })
   })
 })

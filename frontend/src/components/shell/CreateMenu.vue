@@ -1,21 +1,17 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { useQueryClient } from '@tanstack/vue-query'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import { useMediaQuery } from '@vueuse/core'
 import { CalendarPlus, SquareCheckBig, Timer, UserPlus } from '@lucide/vue'
 
-import { isApiError } from '@/api/client'
-import { queryKeys } from '@/api/queryKeys'
-import { goNewItem, startUnlinkedTimer, type CreateKind } from '@/components/shell/createNav'
+import { goNewItem, goNewTimer, type CreateKind } from '@/components/shell/createNav'
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
-import { useToast } from '@/composables/useToast'
 import { useUiStore } from '@/stores/ui'
 
 const props = defineProps<{
@@ -27,8 +23,6 @@ const { t } = useI18n()
 const route = useRoute()
 const router = useRouter()
 const ui = useUiStore()
-const toasts = useToast()
-const queryClient = useQueryClient()
 const isDesktop = useMediaQuery('(min-width: 768px)')
 const active = computed(() => (props.surface === 'desktop' ? isDesktop.value : !isDesktop.value))
 
@@ -36,14 +30,8 @@ function onSelect(kind: CreateKind): void {
   void goNewItem(router, route, kind)
 }
 
-async function onStartTimer(): Promise<void> {
-  try {
-    await startUnlinkedTimer()
-    toasts.success(t('app.time.started'))
-    void queryClient.invalidateQueries({ queryKey: queryKeys.time.all })
-  } catch (error) {
-    toasts.error(isApiError(error) ? error.message : t('common.error.generic'))
-  }
+function onStartTimer(): void {
+  void goNewTimer(router, route)
 }
 </script>
 
