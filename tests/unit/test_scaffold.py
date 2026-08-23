@@ -28,7 +28,20 @@ pytestmark = pytest.mark.unit
 def test_app_assembles_and_reports_health(settings: Settings) -> None:
     with TestClient(create_app(settings)) as client:
         assert client.get("/health").json() == {"status": "ok"}
-        assert client.get("/version").json()["version"] == __version__
+        version = client.get("/version").json()
+        assert version["version"] == __version__
+        assert version["dev_watermark"] is False
+        assert version.get("hostname") is None
+
+
+def test_version_includes_system_info_when_dev_watermark_on(settings: Settings) -> None:
+    on = settings.model_copy(update={"dev_watermark": True})
+    with TestClient(create_app(on)) as client:
+        body = client.get("/version").json()
+        assert body["dev_watermark"] is True
+        assert body["python"]
+        assert body["platform"]
+        assert body["hostname"]
 
 
 def test_domain_errors_map_to_http_status(settings: Settings) -> None:

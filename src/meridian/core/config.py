@@ -33,6 +33,8 @@ class Settings(BaseSettings):
     restart_strategy: Literal["exit", "touch", "disabled"] = "exit"
     scheduler_enabled: bool = True  # 本进程是否允许挂调度器；与注册表 scheduler.enabled 合取
     db_preflight: bool = True  # 单元测试关掉，避免 TestClient 生命周期连库
+    # 前端右下角 DEV 水印；默认关。生产不要开。
+    dev_watermark: bool = False
 
     # --- 启动期日志（连库前就要能打日志；热重载走 logging.*） --------------
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"

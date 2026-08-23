@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import platform
+import socket
+import sys
 import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
@@ -11,6 +14,7 @@ from fastapi import FastAPI, Request, Response
 from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from pydantic import BaseModel
 from sqlalchemy import text
 
 from meridian import __version__
@@ -37,6 +41,17 @@ from meridian.domain.app_settings.runtime import RuntimeSettings
 from meridian.domain.app_settings.service import load_live_snapshot
 
 log = get_logger(__name__)
+
+
+class VersionOut(BaseModel):
+    name: str
+    version: str
+    base_url: str
+    dev_watermark: bool
+    python: str | None = None
+    platform: str | None = None
+    hostname: str | None = None
+    git_commit: str | None = None
 
 
 @asynccontextmanager
@@ -409,12 +424,24 @@ def _register_system_routes(app: FastAPI, settings: Settings) -> None:
         )
 
     @app.get("/version", tags=["system"], summary="版本信息")
-    async def version() -> dict[str, str]:
-        from meridian.domain.app_settings.service import load_live_snapshot
+    async def version() -> VersionOut:
+        from meridian.domain.app_settings.build_info import GIT_COMMIT
 
         snapshot = await load_live_snapshot(getattr(app.state, "session_factory", None))
-        return {
-            "name": "meridian",
-            "version": __version__,
-            "base_url": join_public_url(snapshot.server.base_url),
-        }
+        if not settings.dev_watermark:
+            return VersionOut(
+                name="meridian",
+                version=__version__,
+                base_url=join_public_url(snapshot.server.base_url),
+                dev_watermark=False,
+            )
+        return VersionOut(
+            name="meridian",
+            version=__version__,
+            base_url=join_public_url(snapshot.server.base_url),
+            dev_watermark=True,
+            python=sys.version.split()[0],
+            platform=platform.system(),
+            hostname=socket.gethostname(),
+            git_commit=GIT_COMMIT,
+        )

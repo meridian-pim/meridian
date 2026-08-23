@@ -48,6 +48,7 @@ def settings() -> Iterator[Settings]:
     """不依赖 .env 的确定性配置（仅 Tier 0 / 启动期字段）。"""
     get_settings.cache_clear()
     yield Settings(
+        _env_file=None,
         database_url="postgresql+asyncpg://meridian:meridian@localhost:5432/meridian_test",
         app_secret="0" * 64,
         base_url="https://meridian.test",
@@ -101,6 +102,7 @@ def _test_url() -> str:
 def integration_settings() -> Settings:
     get_settings.cache_clear()
     settings = Settings(
+        _env_file=None,
         database_url=_test_url(),
         app_secret="0" * 64,
         base_url="https://meridian.test",

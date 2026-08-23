@@ -98,9 +98,10 @@ test(dav): add iOS 18 PROPFIND regression fixture
 标 `restart_required`。清单见 [09-settings.md](09-settings.md)。
 
 - **Tier 0**（bootstrap）：`DATABASE_URL`、`APP_SECRET`、
-  `AUTO_MIGRATE`、`RESTART_STRATEGY`，经 `core/config.py` 加载。改完必须
-  重启。清单与注释见 `.env.example`。[ADR 0008](adr/0008-mcp-token-auth.md)
-  把 `MCP_SECRET` 从本层拿掉，MCP 鉴权改走哈希 token 表。
+  `AUTO_MIGRATE`、`RESTART_STRATEGY`、可选 `DEV_WATERMARK`，经
+  `core/config.py` 加载。改完必须重启。清单与注释见 `.env.example`。
+  [ADR 0008](adr/0008-mcp-token-auth.md) 把 `MCP_SECRET` 从本层拿掉，
+  MCP 鉴权改走哈希 token 表。
 - **Tier 1.5**（注册表 + `restart_required`）：连接池。写库后当前进程仍按
   启动指纹跑，`GET /ready` 列出 `pending_restart`；优雅 SIGTERM 后由
   compose `restart: unless-stopped` 拉起才换引擎。

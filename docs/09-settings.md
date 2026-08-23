@@ -189,6 +189,9 @@ argon2id 参数、sync-token 前缀。改这些等于改协议行为，不是产
 `DATABASE_URL`、`APP_SECRET`、`AUTO_MIGRATE`、`RESTART_STRATEGY`
 （`exit` | `touch` | `disabled`，默认 `exit`）。
 
+可选 `DEV_WATERMARK`（默认 `false`）：开了以后 `/version` 带 `dev_watermark`
+以及 Python / 主机名，Web UI 所有页面右下角显示开发水印。生产不要开。
+
 可选的 `LOG_LEVEL` / `LOG_FORMAT` 只覆盖**连上数据库之前**的启动期日志，
 不是产品旋钮；运行时用 `meridian config set logging.level` /
 `logging.format`。不要把它们写进 `.env.example` 的必填清单。

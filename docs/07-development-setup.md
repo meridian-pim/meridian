@@ -24,6 +24,7 @@ Python 3.13 不需要手动安装，`uv sync` 会按 `.python-version` 自动下
 cp .env.example .env
 # 至少填写 APP_SECRET（openssl rand -hex 32）
 # DATABASE_URL 默认指向本机 5432；make start 会在容器内改成 postgres 主机名
+# 需要页面角标时加 DEV_WATERMARK=true（重启后所有 SPA 右下角显示版本/主机）
 ```
 
 ### 2.1 当实例用（推荐）

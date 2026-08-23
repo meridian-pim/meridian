@@ -3748,6 +3748,25 @@ export interface components {
             /** Context */
             ctx?: Record<string, never>;
         };
+        /** VersionOut */
+        VersionOut: {
+            /** Name */
+            name: string;
+            /** Version */
+            version: string;
+            /** Base Url */
+            base_url: string;
+            /** Dev Watermark */
+            dev_watermark: boolean;
+            /** Python */
+            python?: string | null;
+            /** Platform */
+            platform?: string | null;
+            /** Hostname */
+            hostname?: string | null;
+            /** Git Commit */
+            git_commit?: string | null;
+        };
         /**
          * WidgetDateOccurrence
          * @description Highlights 窗口内的一条派生事件，带 summary 与 generated_kind。
@@ -3889,9 +3908,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: string;
-                    };
+                    "application/json": components["schemas"]["VersionOut"];
                 };
             };
         };

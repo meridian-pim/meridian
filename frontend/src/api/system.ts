@@ -9,6 +9,11 @@ export interface VersionInfo {
   name: string
   version: string
   base_url: string
+  dev_watermark: boolean
+  python?: string | null
+  platform?: string | null
+  hostname?: string | null
+  git_commit?: string | null
 }
 
 export async function fetchVersion(): Promise<VersionInfo> {

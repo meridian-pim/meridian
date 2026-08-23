@@ -3,6 +3,7 @@ import { computed, onMounted, onUnmounted } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
+import DevWatermark from '@/components/common/DevWatermark.vue'
 import { Toaster } from '@/components/ui/sonner'
 import { useUiStore } from '@/stores/ui'
 
@@ -35,5 +36,6 @@ const toasterTheme = computed(() => {
     }"
   />
   <ConfirmDialog />
+  <DevWatermark />
   <RouterView />
 </template>
