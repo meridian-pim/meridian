@@ -205,6 +205,16 @@
   );
 }
 
+.meridian-event-bar-task {
+  background-image: repeating-linear-gradient(
+    to bottom,
+    var(--meridian-event-color) 0,
+    var(--meridian-event-color) 3px,
+    transparent 3px,
+    transparent 6px
+  );
+}
+
 .meridian-event-tag-bar {
   width: 3px;
   flex-shrink: 0;

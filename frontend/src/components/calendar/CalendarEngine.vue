@@ -123,6 +123,7 @@ const fcEvents = computed<EventInput[]>(() =>
       ? clampEventColor(event.color, scheme.value)
       : fallbackEventColor(event.calendarId ?? event.id, scheme.value)
     const readOnly = event.readOnly === true
+    const isTask = event.kind === 'task'
     const tags = event.tags ?? []
     return {
       id: event.id,
@@ -131,11 +132,12 @@ const fcEvents = computed<EventInput[]>(() =>
       end: event.end,
       allDay: event.allDay,
       color,
-      startEditable: props.editable && !readOnly,
-      durationEditable: props.editable && !readOnly,
-      editable: props.editable && !readOnly,
+      startEditable: props.editable && !readOnly && !isTask,
+      durationEditable: props.editable && !readOnly && !isTask,
+      editable: props.editable && !readOnly && !isTask,
       extendedProps: {
         readOnly,
+        kind: event.kind ?? 'event',
         cancelled: event.cancelled === true,
         completed: event.completed === true,
         hasReminder: event.hasReminder === true,
@@ -161,7 +163,7 @@ function toChange(info: EventDropInfo | EventResizeDoneInfo): CalendarEventChang
 }
 
 function onEventDrop(info: EventDropInfo): void {
-  if (info.event.extendedProps.readOnly === true) {
+  if (info.event.extendedProps.readOnly === true || info.event.extendedProps.kind === 'task') {
     info.revert()
     return
   }
@@ -169,7 +171,7 @@ function onEventDrop(info: EventDropInfo): void {
 }
 
 function onEventResize(info: EventResizeDoneInfo): void {
-  if (info.event.extendedProps.readOnly === true) {
+  if (info.event.extendedProps.readOnly === true || info.event.extendedProps.kind === 'task') {
     info.revert()
     return
   }
@@ -232,6 +234,7 @@ function eventClass(info: EventDisplayInfo): string {
     completed && 'meridian-event-completed',
     live && 'meridian-event-live',
     info.event.extendedProps.readOnly === true && 'meridian-event-readonly',
+    info.event.extendedProps.kind === 'task' && 'meridian-event-task',
     info.event.extendedProps.highlighted === true && 'meridian-event-highlighted',
     info.isDragging && !info.isMirror && 'meridian-event-dragging',
     info.isMirror && 'meridian-event-mirror',

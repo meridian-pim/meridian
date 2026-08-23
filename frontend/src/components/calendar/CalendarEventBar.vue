@@ -16,6 +16,7 @@ const props = defineProps<{
 
 const { t, locale } = useI18n()
 const readOnly = computed(() => props.arg.event.extendedProps.readOnly === true)
+const isTask = computed(() => props.arg.event.extendedProps.kind === 'task')
 const cancelled = computed(() => props.arg.event.extendedProps.cancelled === true)
 const completed = computed(() => props.arg.event.extendedProps.completed === true)
 const hasReminder = computed(() => props.arg.event.extendedProps.hasReminder === true)
@@ -83,7 +84,10 @@ const dragEnd = computed(() => {
       >
         <span
           class="meridian-event-bar"
-          :class="{ 'meridian-event-bar-readonly': readOnly }"
+          :class="{
+            'meridian-event-bar-readonly': readOnly && !isTask,
+            'meridian-event-bar-task': isTask,
+          }"
           aria-hidden="true"
         />
         <span class="flex min-w-0 flex-1 items-center gap-1 px-1">
@@ -145,6 +149,7 @@ const dragEnd = computed(() => {
     <TooltipContent>
       <div class="flex flex-col gap-0.5 text-left">
         <p class="font-medium">{{ titleText }}</p>
+        <p v-if="isTask">{{ t('app.calendar.task') }}</p>
         <p v-if="timeLine">{{ timeLine }}</p>
         <p v-if="calendarName">{{ calendarName }}</p>
         <p v-if="tags.length">{{ tags.map((name) => `#${name}`).join(' ') }}</p>

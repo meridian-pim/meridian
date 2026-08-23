@@ -19,6 +19,7 @@ function arg(over: {
   status?: string
   cancelled?: boolean
   completed?: boolean
+  kind?: 'event' | 'task'
   isDragging?: boolean
   isMirror?: boolean
   isResizing?: boolean
@@ -43,6 +44,7 @@ function arg(over: {
         readOnly: false,
         cancelled: over.cancelled === true,
         completed: over.completed === true,
+        kind: over.kind,
         hasReminder: false,
         tags: over.tags ?? ['work', 'focus', 'home'],
         tagColors: over.tagColors ?? ['#ff8800', '#112233', '#445566'],
@@ -123,6 +125,13 @@ describe('CalendarEventBar', () => {
     const done = mountBar({ completed: true })
     expect(done.find('[data-testid="event-live"]').exists()).toBe(false)
     done.unmount()
+  })
+
+  it('待办左条用虚线类，不当只读斜纹', () => {
+    const wrapper = mountBar({ kind: 'task' })
+    expect(wrapper.get('.meridian-event-bar').classes()).toContain('meridian-event-bar-task')
+    expect(wrapper.get('.meridian-event-bar').classes()).not.toContain('meridian-event-bar-readonly')
+    wrapper.unmount()
   })
 
   it('拖或缩放时在两端显示起止，松手后不留', () => {

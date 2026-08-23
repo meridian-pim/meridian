@@ -21,6 +21,8 @@ export default {
     action: 'New event',
   },
   untitled: 'Untitled',
+  showTasks: 'Show tasks',
+  task: 'Task',
   quickAdd: {
     placeholder: 'Add a title',
     more: 'More options',

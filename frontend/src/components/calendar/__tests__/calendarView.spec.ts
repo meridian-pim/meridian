@@ -7,11 +7,13 @@ import { createMemoryHistory, createRouter } from 'vue-router'
 
 import { fetchCalendars, type Collection } from '@/api/collections'
 import { copyEvent, fetchEventOccurrences, type EventOccurrenceOut } from '@/api/events'
+import { fetchTasks, type TaskOccurrenceOut } from '@/api/tasks'
 import { resolveUnsaved, unsavedState } from '@/composables/useConfirm'
 import { createQueryClient } from '@/lib/query'
 import { appRoutes } from '@/router/app.routes'
 import { useAuthStore } from '@/stores/auth'
 import { useCalendarFilterStore } from '@/stores/calendarFilter'
+import { CALENDAR_TASKS_STORAGE_KEY, useUiStore } from '@/stores/ui'
 import CalendarView from '@/views/app/CalendarView.vue'
 
 const { editorDirty } = vi.hoisted(() => ({
@@ -26,6 +28,11 @@ vi.mock('@/api/collections', async (importOriginal) => {
 vi.mock('@/api/events', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/api/events')>()
   return { ...actual, fetchEventOccurrences: vi.fn(), fetchEvent: vi.fn(), copyEvent: vi.fn() }
+})
+
+vi.mock('@/api/tasks', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/api/tasks')>()
+  return { ...actual, fetchTasks: vi.fn() }
 })
 
 vi.mock('@/components/calendar/EventEditor.vue', () => ({
@@ -61,6 +68,7 @@ vi.mock('@/components/calendar/EventEditor.vue', () => ({
 
 const fetchCalendarsMock = vi.mocked(fetchCalendars)
 const fetchOccsMock = vi.mocked(fetchEventOccurrences)
+const fetchTasksMock = vi.mocked(fetchTasks)
 const copyEventMock = vi.mocked(copyEvent)
 
 function calendar(over: Partial<Collection> = {}): Collection {
@@ -111,6 +119,55 @@ function occ(over: Partial<EventOccurrenceOut> = {}): EventOccurrenceOut {
     ...over,
   }
 }
+
+function taskOcc(over: Partial<TaskOccurrenceOut> = {}): TaskOccurrenceOut {
+  return {
+    id: 7,
+    uid: 'todo-7',
+    collection_id: 1,
+    recurrence_id: null,
+    instance_start: '2026-08-21',
+    instance_end: '2026-08-22',
+    summary: 'Buy milk',
+    status: 'NEEDS-ACTION',
+    tags: [],
+    etag: '"t7"',
+    location: null,
+    time_type: 'date',
+    is_all_day: true,
+    tzid: null,
+    is_recurring: false,
+    has_alarms: false,
+    due: '2026-08-21',
+    priority: null,
+    percent_complete: 0,
+    collection_name: 'Work',
+    collection_color: null,
+    undated: false,
+    ...over,
+  }
+}
+
+const TaskEditPanelStub = defineComponent({
+  name: 'TaskEditPanel',
+  props: {
+    open: { type: Boolean, default: false },
+    taskId: { type: [Number, null], default: null },
+  },
+  setup(props, { expose }) {
+    expose({
+      isDirty: () => false,
+      save: async () => true,
+    })
+    return () =>
+      props.open
+        ? h('div', {
+            'data-testid': 'task-edit-panel',
+            'data-task-id': props.taskId == null ? '' : String(props.taskId),
+          })
+        : null
+  },
+})
 
 const CalendarEngineStub = defineComponent({
   name: 'CalendarEngine',
@@ -163,6 +220,16 @@ const CalendarEngineStub = defineComponent({
           onClick: () =>
             emit('event-click', {
               id: '2',
+              el: document.createElement('div'),
+              jsEvent: new MouseEvent('click'),
+            }),
+        }),
+        h('button', {
+          type: 'button',
+          'data-testid': 'stub-task-7',
+          onClick: () =>
+            emit('event-click', {
+              id: 'task:7',
               el: document.createElement('div'),
               jsEvent: new MouseEvent('click'),
             }),
@@ -271,6 +338,7 @@ async function mountView() {
         RecurrenceScopeDialog: true,
         ItemContextMenu: true,
         CalendarToolbar: true,
+        TaskEditPanel: TaskEditPanelStub,
         CollectionPicker: CollectionPickerStub,
         Dialog: DialogStub,
         DialogContent: passthrough('DialogContent'),
@@ -288,11 +356,14 @@ async function mountView() {
 describe('CalendarView 侧栏守卫', () => {
   beforeEach(() => {
     editorDirty.value = false
+    localStorage.removeItem(CALENDAR_TASKS_STORAGE_KEY)
     if (unsavedState.resolve) resolveUnsaved('cancel')
     fetchCalendarsMock.mockReset()
     fetchOccsMock.mockReset()
+    fetchTasksMock.mockReset()
     fetchCalendarsMock.mockResolvedValue({ items: [calendar()], next_cursor: null })
     fetchOccsMock.mockResolvedValue([occ(), occ({ id: 2, uid: 'uid-2', summary: 'Other' })])
+    fetchTasksMock.mockResolvedValue({ items: [], next_cursor: null })
   })
 
   it('脏草稿换条会走守卫，取消仍留在编辑器', async () => {
@@ -360,14 +431,30 @@ describe('CalendarView 侧栏守卫', () => {
     expect(document.querySelector('[data-testid="detail-panel"]')).toBeNull()
     wrapper.unmount()
   })
+
+  it('点待办开待办侧栏，不当事件', async () => {
+    fetchTasksMock.mockResolvedValue({ items: [taskOcc()], next_cursor: null })
+    const wrapper = await mountView()
+    useUiStore().setCalendarShowTasks(true)
+    await flushPromises()
+    await wrapper.get('[data-testid="stub-task-7"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('[data-testid="task-edit-panel"]').attributes('data-task-id')).toBe('7')
+    expect(wrapper.find('[data-testid="event-details"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="item-editor"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
 })
 
 describe('CalendarView 复制', () => {
   beforeEach(() => {
     editorDirty.value = false
+    localStorage.removeItem(CALENDAR_TASKS_STORAGE_KEY)
     if (unsavedState.resolve) resolveUnsaved('cancel')
     fetchCalendarsMock.mockReset()
     fetchOccsMock.mockReset()
+    fetchTasksMock.mockReset()
+    fetchTasksMock.mockResolvedValue({ items: [], next_cursor: null })
     copyEventMock.mockReset()
     copyEventMock.mockResolvedValue({
       id: 99,

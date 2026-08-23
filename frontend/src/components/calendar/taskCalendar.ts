@@ -1,0 +1,93 @@
+import { isReadonlyCollection, type Collection } from '@/api/collections'
+import { fetchTasks, type TaskOccurrenceOut } from '@/api/tasks'
+import { addDaysYmd, eventDayKey } from '@/lib/datetime'
+
+import { isOccurrenceCompleted } from './occurrence'
+import type { CalendarEvent } from './types'
+
+const TASK_ID_PREFIX = 'task:'
+
+export function taskCalendarEventId(task: Pick<TaskOccurrenceOut, 'id' | 'recurrence_id'>): string {
+  return task.recurrence_id
+    ? `${TASK_ID_PREFIX}${task.id}:${task.recurrence_id}`
+    : `${TASK_ID_PREFIX}${task.id}`
+}
+
+export function parseTaskCalendarEventId(
+  eventId: string,
+): { resourceId: number; recurrenceId: string | null } | null {
+  if (!eventId.startsWith(TASK_ID_PREFIX)) return null
+  const rest = eventId.slice(TASK_ID_PREFIX.length)
+  const sep = rest.indexOf(':')
+  if (sep === -1) {
+    const resourceId = Number(rest)
+    return Number.isFinite(resourceId) ? { resourceId, recurrenceId: null } : null
+  }
+  const resourceId = Number(rest.slice(0, sep))
+  if (!Number.isFinite(resourceId)) return null
+  return { resourceId, recurrenceId: rest.slice(sep + 1) || null }
+}
+
+function taskIsAllDay(task: TaskOccurrenceOut): boolean {
+  if (task.is_all_day || task.time_type === 'date') return true
+  return !task.instance_start
+}
+
+/** 无日期待办画不上格子。全天 / 只有 due 走 DATE；有时段走起止瞬间。 */
+export function taskToCalendarEvent(
+  task: TaskOccurrenceOut,
+  collection: Collection | undefined,
+  timeZone: string,
+): CalendarEvent | null {
+  if (task.undated) return null
+  const startRaw = task.instance_start ?? task.due
+  if (!startRaw) return null
+  const readOnly = collection ? isReadonlyCollection(collection) : true
+  const allDay = taskIsAllDay(task)
+  let start: string
+  let end: string
+  if (allDay) {
+    start = eventDayKey(startRaw, true, timeZone)
+    const endRaw = task.instance_end
+    end = endRaw ? eventDayKey(endRaw, true, timeZone) : addDaysYmd(start, 1)
+    if (end <= start) end = addDaysYmd(start, 1)
+  } else {
+    start = task.instance_start ?? startRaw
+    end = task.instance_end ?? start
+  }
+  return {
+    id: taskCalendarEventId(task),
+    title: task.summary ?? '',
+    start,
+    end,
+    allDay,
+    color: task.collection_color ?? collection?.color ?? undefined,
+    calendarId: String(task.collection_id),
+    calendarName: task.collection_name ?? collection?.name ?? undefined,
+    readOnly,
+    status: task.status,
+    cancelled: task.status?.toUpperCase() === 'CANCELLED',
+    completed: isOccurrenceCompleted(task),
+    hasReminder: task.has_alarms,
+    tags: [...task.tags],
+    kind: 'task',
+  }
+}
+
+/** 窗口内全部页。上限 200/页，无日期行也会占位，必须翻完才滤。 */
+export async function fetchTaskOccurrencesInWindow(
+  window: { start: string; end: string },
+  signal?: AbortSignal,
+): Promise<TaskOccurrenceOut[]> {
+  const items: TaskOccurrenceOut[] = []
+  let cursor: string | null | undefined
+  do {
+    const page = await fetchTasks(
+      { view: 'all', start: window.start, end: window.end, limit: 200, cursor },
+      signal,
+    )
+    items.push(...page.items)
+    cursor = page.next_cursor
+  } while (cursor)
+  return items
+}

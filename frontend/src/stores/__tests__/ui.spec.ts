@@ -1,7 +1,7 @@
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { THEME_STORAGE_KEY, useUiStore } from '@/stores/ui'
+import { CALENDAR_TASKS_STORAGE_KEY, THEME_STORAGE_KEY, useUiStore } from '@/stores/ui'
 
 describe('ui theme store', () => {
   const listeners = new Set<(event: MediaQueryListEvent) => void>()
@@ -72,5 +72,28 @@ describe('ui theme store', () => {
     expect(store.theme).toBe('light')
     expect(document.documentElement.classList.contains('dark')).toBe(false)
     expect(localStorage.getItem(THEME_STORAGE_KEY)).toBe('light')
+  })
+})
+
+describe('ui calendarShowTasks', () => {
+  beforeEach(() => {
+    localStorage.removeItem(CALENDAR_TASKS_STORAGE_KEY)
+    setActivePinia(createPinia())
+  })
+
+  it('默认关，只有 localStorage true 才开', () => {
+    expect(useUiStore().calendarShowTasks).toBe(false)
+    localStorage.setItem(CALENDAR_TASKS_STORAGE_KEY, 'true')
+    setActivePinia(createPinia())
+    expect(useUiStore().calendarShowTasks).toBe(true)
+  })
+
+  it('setCalendarShowTasks 写入 localStorage', () => {
+    const store = useUiStore()
+    store.setCalendarShowTasks(true)
+    expect(localStorage.getItem(CALENDAR_TASKS_STORAGE_KEY)).toBe('true')
+    store.setCalendarShowTasks(false)
+    expect(localStorage.getItem(CALENDAR_TASKS_STORAGE_KEY)).toBe('false')
+    expect(store.calendarShowTasks).toBe(false)
   })
 })

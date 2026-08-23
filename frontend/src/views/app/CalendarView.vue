@@ -19,12 +19,22 @@ import {
   type EventOccurrenceOut,
 } from '@/api/events'
 import { queryKeys } from '@/api/queryKeys'
+import {
+  completeTask,
+  patchTask,
+  type TaskOccurrenceOut,
+} from '@/api/tasks'
 import CalendarToolbar from '@/components/calendar/CalendarToolbar.vue'
 import EventEditor from '@/components/calendar/EventEditor.vue'
 import EventDetails from '@/components/calendar/EventDetails.vue'
 import type { EditorSavePayload } from '@/components/calendar/EventEditor.vue'
 import type { EventEditorDraft } from '@/components/calendar/eventForm'
 import RecurrenceScopeDialog from '@/components/calendar/RecurrenceScopeDialog.vue'
+import {
+  fetchTaskOccurrencesInWindow,
+  parseTaskCalendarEventId,
+  taskToCalendarEvent,
+} from '@/components/calendar/taskCalendar'
 import {
   calendarQuery,
   parseCalendarDate,
@@ -68,6 +78,9 @@ import ErrorState from '@/components/common/ErrorState.vue'
 import RefreshingFrame from '@/components/common/RefreshingFrame.vue'
 import ResponsiveDetailPanel from '@/components/common/ResponsiveDetailPanel.vue'
 import HistoryDrawer from '@/components/history/HistoryDrawer.vue'
+import TaskEditPanel from '@/components/tasks/TaskEditPanel.vue'
+import TaskRecurrenceScopeDialog from '@/components/tasks/RecurrenceScopeDialog.vue'
+import { askRecurrenceScope } from '@/components/tasks/useRecurrenceScope'
 import { omitNewQuery } from '@/components/shell/createNav'
 import ContentToolbar from '@/components/shell/ContentToolbar.vue'
 import { Button } from '@/components/ui/button'
@@ -86,6 +99,7 @@ import { useToast } from '@/composables/useToast'
 import { useUnsavedGuard } from '@/composables/useUnsavedGuard'
 import { useAuthStore } from '@/stores/auth'
 import { useCalendarFilterStore } from '@/stores/calendarFilter'
+import { useUiStore } from '@/stores/ui'
 import { isPlaceholderRefreshing } from '@/lib/query'
 
 const CalendarEngine = defineAsyncComponent(() => loadCalendarEngine())
@@ -95,6 +109,7 @@ const route = useRoute()
 const router = useRouter()
 const auth = useAuthStore()
 const filter = useCalendarFilterStore()
+const ui = useUiStore()
 const toasts = useToast()
 const queryClient = useQueryClient()
 const layoutRef = ref<HTMLElement | null>(null)
@@ -140,9 +155,21 @@ const editorRef = ref<{
   requestClose: () => Promise<boolean>
   reloadFromServer: () => void
 } | null>(null)
+const taskPanelOpen = ref(false)
+const selectedTask = ref<TaskOccurrenceOut | null>(null)
+const taskPanelRef = ref<{
+  isDirty: () => boolean
+  save: () => Promise<boolean>
+} | null>(null)
 const { confirmLeave } = useUnsavedGuard({
-  isDirty: () => editorOpen.value && (editorRef.value?.isDirty() ?? false),
-  save: async () => editorRef.value?.save() ?? false,
+  isDirty: () =>
+    (editorOpen.value && (editorRef.value?.isDirty() ?? false)) ||
+    (taskPanelOpen.value && (taskPanelRef.value?.isDirty() ?? false)),
+  save: async () => {
+    if (editorOpen.value) return editorRef.value?.save() ?? false
+    if (taskPanelOpen.value) return taskPanelRef.value?.save() ?? false
+    return false
+  },
 })
 const conflictDraft = ref<EventEditorDraft | null>(null)
 const historyOpen = ref(false)
@@ -156,7 +183,7 @@ watch(timeZone, (tz) => {
   if (date.value !== next) date.value = next
 })
 
-watch([() => editorOpen.value || detailOpen.value, useSplitDetail], () => {
+watch([() => editorOpen.value || detailOpen.value || taskPanelOpen.value, useSplitDetail], () => {
   void nextTick(() => engineRef.value?.updateSize())
 })
 
@@ -205,8 +232,36 @@ const eventsQuery = useQuery({
 
 const occurrences = computed(() => eventsQuery.data.value ?? [])
 
-const calendarEvents = computed(() =>
-  occurrences.value
+const tasksQuery = useQuery({
+  queryKey: computed(() =>
+    queryKeys.tasks.list({
+      view: 'all',
+      start: range.value?.start ?? date.value,
+      end: range.value?.end ?? date.value,
+    }),
+  ),
+  queryFn: ({ signal }) => {
+    const window = range.value
+    if (!window) return Promise.resolve([] as TaskOccurrenceOut[])
+    return fetchTaskOccurrencesInWindow(window, signal)
+  },
+  enabled: computed(() => ui.calendarShowTasks && range.value !== null),
+  placeholderData: keepPreviousData,
+})
+
+const taskOccurrences = computed(() =>
+  ui.calendarShowTasks ? (tasksQuery.data.value ?? []) : [],
+)
+
+const selectedTaskWritable = computed(() => {
+  const task = selectedTask.value
+  if (!task) return false
+  const collection = collectionsById.value.get(task.collection_id)
+  return collection ? !isReadonlyCollection(collection) : false
+})
+
+const calendarEvents = computed(() => {
+  const events = occurrences.value
     .filter((occ) => filter.isVisible(occ.collection_id))
     .map((occ) =>
       occurrenceToCalendarEvent(
@@ -217,8 +272,13 @@ const calendarEvents = computed(() =>
           highlighted: highlightedOccurrenceId.value === occurrenceEventId(occ),
         },
       ),
-    ),
-)
+    )
+  const tasks = taskOccurrences.value
+    .filter((task) => filter.isVisible(task.collection_id))
+    .map((task) => taskToCalendarEvent(task, collectionsById.value.get(task.collection_id), timeZone.value))
+    .filter((item): item is NonNullable<typeof item> => item != null)
+  return [...events, ...tasks]
+})
 
 const toolbarLabels = computed(() => ({
   today: t('app.calendar.today'),
@@ -488,6 +548,79 @@ function collectionOf(occ: EventOccurrenceOut | null): Collection | undefined {
   return collectionsById.value.get(occ.collection_id)
 }
 
+function taskByCalendarId(eventId: string): TaskOccurrenceOut | undefined {
+  const parsed = parseTaskCalendarEventId(eventId)
+  if (!parsed) return undefined
+  return taskOccurrences.value.find((task) => {
+    if (task.id !== parsed.resourceId) return false
+    return (task.recurrence_id ?? null) === parsed.recurrenceId
+  })
+}
+
+function closeTaskPanel(): void {
+  taskPanelOpen.value = false
+  selectedTask.value = null
+}
+
+async function onShowTasksChange(show: boolean): Promise<void> {
+  if (!show && taskPanelOpen.value) {
+    if (!(await confirmLeave())) return
+    closeTaskPanel()
+  }
+  ui.setCalendarShowTasks(show)
+}
+
+async function openTaskPanel(task: TaskOccurrenceOut): Promise<void> {
+  if (
+    taskPanelOpen.value &&
+    selectedTask.value &&
+    selectedTask.value.id === task.id &&
+    (selectedTask.value.recurrence_id ?? null) === (task.recurrence_id ?? null)
+  ) {
+    return
+  }
+  if (!(await confirmLeave())) return
+  closeEntirePanel()
+  selectedTask.value = task
+  taskPanelOpen.value = true
+}
+
+async function onTaskToggle(item: TaskOccurrenceOut, completed: boolean): Promise<void> {
+  if (isReadonlyCollection(collectionsById.value.get(item.collection_id) ?? ({} as Collection))) {
+    return
+  }
+  let scope: 'this' | 'this_and_future' | 'all' = 'all'
+  if (item.is_recurring) {
+    const chosen = await askRecurrenceScope(Boolean(item.recurrence_id))
+    if (!chosen) return
+    scope = chosen
+  }
+  try {
+    if (completed) {
+      await completeTask(item.id, {
+        scope,
+        recurrenceId: item.recurrence_id,
+        etag: item.etag,
+      })
+    } else {
+      await patchTask(
+        item.id,
+        {
+          status: 'NEEDS-ACTION',
+          percent_complete: 0,
+          completed: null,
+          scope,
+          recurrence_id: item.recurrence_id,
+        },
+        item.etag,
+      )
+    }
+    await queryClient.invalidateQueries({ queryKey: queryKeys.tasks.all })
+  } catch (error) {
+    toasts.error(error instanceof Error ? error.message : t('common.error.generic'))
+  }
+}
+
 function isOccReadonly(occ: EventOccurrenceOut | null): boolean {
   if (!occ) return true
   const collection = collectionOf(occ)
@@ -495,7 +628,7 @@ function isOccReadonly(occ: EventOccurrenceOut | null): boolean {
 }
 
 function calendarNavLocked(): boolean {
-  return editorOpen.value || detailOpen.value
+  return editorOpen.value || detailOpen.value || taskPanelOpen.value
 }
 
 async function openOccurrenceDetails(occ: EventOccurrenceOut): Promise<void> {
@@ -508,6 +641,7 @@ async function openOccurrenceDetails(occ: EventOccurrenceOut): Promise<void> {
     return
   }
   if (!(await confirmLeave())) return
+  closeTaskPanel()
   clearEventHighlight()
   previewOcc.value = occ
   detailOcc.value = occ
@@ -518,6 +652,12 @@ async function openOccurrenceDetails(occ: EventOccurrenceOut): Promise<void> {
 }
 
 function onEventClick(click: CalendarEventClick): void {
+  const task = taskByCalendarId(click.id)
+  if (task) {
+    lastEventEl.value = click.el
+    void openTaskPanel(task)
+    return
+  }
   const occ = occurrenceByEventId(click.id)
   if (!occ) return
   lastEventEl.value = click.el
@@ -526,6 +666,12 @@ function onEventClick(click: CalendarEventClick): void {
 }
 
 function onEventContextMenu(click: CalendarEventClick): void {
+  const task = taskByCalendarId(click.id)
+  if (task) {
+    lastEventEl.value = click.el
+    void openTaskPanel(task)
+    return
+  }
   const occ = occurrenceByEventId(click.id)
   if (!occ) return
   lastEventEl.value = click.el
@@ -550,6 +696,7 @@ async function openCreate(
     return
   }
   if (!(await confirmLeave())) return
+  closeTaskPanel()
   clearEventHighlight()
   detailOpen.value = false
   historyOpen.value = false
@@ -580,6 +727,7 @@ async function openEdit(): Promise<void> {
   const occ = previewOcc.value ?? detailOcc.value
   if (!occ || isOccReadonly(occ)) return
   if (!(await confirmLeave())) return
+  closeTaskPanel()
   editorMode.value = 'edit'
   editorResourceId.value = occ.id
   editorLockTimes.value = false
@@ -647,10 +795,11 @@ function closeDetails(): void {
   replaceQuery(view.value, date.value, null)
 }
 
-/** 关整栏：编辑、详情、历史一起清，不要留下 detailOcc 撑空壳。 */
+/** 关整栏：编辑、详情、历史、待办一起清，不要留下 detailOcc 撑空壳。 */
 function closeEntirePanel(): void {
   editorOpen.value = false
   historyOpen.value = false
+  closeTaskPanel()
   closeDetails()
 }
 
@@ -725,6 +874,10 @@ async function onEditorSave(payload: EditorSavePayload): Promise<boolean> {
 }
 
 async function applyTimeChange(change: CalendarEventChange): Promise<void> {
+  if (parseTaskCalendarEventId(change.id)) {
+    change.revert()
+    return
+  }
   const occ = occurrenceByEventId(change.id)
   if (!occ || isOccReadonly(occ)) {
     change.revert()
@@ -895,7 +1048,10 @@ const emptyDescription = computed(() => {
 
 const showEmpty = computed(
   () =>
-    !eventsQuery.isPending.value && !eventsQuery.isError.value && calendarEvents.value.length === 0,
+    !eventsQuery.isPending.value &&
+    !eventsQuery.isError.value &&
+    !(ui.calendarShowTasks && tasksQuery.isPending.value && tasksQuery.data.value == null) &&
+    calendarEvents.value.length === 0,
 )
 </script>
 
@@ -906,10 +1062,13 @@ const showEmpty = computed(
         :controller="engineRef?.controller"
         :view="view"
         :labels="toolbarLabels"
+        :show-tasks="ui.calendarShowTasks"
+        :show-tasks-label="t('app.calendar.showTasks')"
         @change-view="setView"
         @today="onToday"
         @prev="onPrev"
         @next="onNext"
+        @update:show-tasks="onShowTasksChange"
       />
     </ContentToolbar>
     <div class="relative flex min-h-0 flex-1">
@@ -1021,6 +1180,17 @@ const showEmpty = computed(
           </div>
         </template>
       </ResponsiveDetailPanel>
+      <TaskEditPanel
+        ref="taskPanelRef"
+        v-model:open="taskPanelOpen"
+        :task-id="selectedTask?.id ?? null"
+        :occurrence="selectedTask"
+        :recurrence-id="selectedTask?.recurrence_id ?? null"
+        :writable="selectedTaskWritable"
+        intent="detail"
+        :split="useSplitDetail"
+        @toggle-complete="onTaskToggle"
+      />
     </div>
 
     <ItemContextMenu
@@ -1056,6 +1226,7 @@ const showEmpty = computed(
 
     <!-- 必须叠在事件编辑器之后，否则同层 z-overlay 会挡住范围框 -->
     <RecurrenceScopeDialog />
+    <TaskRecurrenceScopeDialog />
 
     <HistoryDrawer
       v-model:open="historyOpen"

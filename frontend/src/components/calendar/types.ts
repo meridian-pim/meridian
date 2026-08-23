@@ -27,6 +27,8 @@ export interface CalendarEvent {
   highlighted?: boolean
   /** 归一化标签名。颜色从 `['tags']` 目录查，不进集合色。 */
   tags?: string[]
+  /** 待办条：不拖时间，虚线左条区分日程。 */
+  kind?: 'event' | 'task'
 }
 
 export interface CalendarEventChange {

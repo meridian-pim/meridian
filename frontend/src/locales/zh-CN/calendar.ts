@@ -21,6 +21,8 @@ export default {
     action: '新建事件',
   },
   untitled: '无标题',
+  showTasks: '显示待办',
+  task: '待办',
   quickAdd: {
     placeholder: '添加标题',
     more: '更多选项',

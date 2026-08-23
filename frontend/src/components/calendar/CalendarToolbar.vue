@@ -3,6 +3,7 @@ import { ChevronLeft, ChevronRight } from '@lucide/vue'
 import { computed } from 'vue'
 
 import { Button } from '@/components/ui/button'
+import { Switch } from '@/components/ui/switch'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import type { CalendarToolbarController, CalendarToolbarLabels, CalendarViewName } from './types'
 import { DEFAULT_CALENDAR_TOOLBAR_LABELS } from './types'
@@ -13,6 +14,8 @@ const props = withDefaults(
     controller?: CalendarToolbarController | null
     view?: CalendarViewName
     labels?: CalendarToolbarLabels
+    showTasks?: boolean
+    showTasksLabel?: string
   }>(),
   {
     labels: () => ({ ...DEFAULT_CALENDAR_TOOLBAR_LABELS }),
@@ -24,6 +27,7 @@ const emit = defineEmits<{
   today: []
   prev: []
   next: []
+  'update:showTasks': [show: boolean]
 }>()
 
 const title = computed(() => props.controller?.view?.title ?? '')
@@ -95,5 +99,16 @@ function onViewChange(value: unknown): void {
       <ToggleGroupItem value="day">{{ labels.day }}</ToggleGroupItem>
       <ToggleGroupItem value="agenda">{{ labels.agenda }}</ToggleGroupItem>
     </ToggleGroup>
+    <label
+      v-if="showTasksLabel"
+      class="flex shrink-0 items-center gap-2 text-sm"
+      data-testid="calendar-show-tasks"
+    >
+      <Switch
+        :model-value="showTasks"
+        @update:model-value="emit('update:showTasks', $event === true)"
+      />
+      {{ showTasksLabel }}
+    </label>
   </div>
 </template>
