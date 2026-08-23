@@ -3,7 +3,7 @@ import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import WidgetLinkedText from '@/components/widget/WidgetLinkedText.vue'
-import { displayTitleWithTags, isTaskCompleted, isTaskOverdue } from '@/components/widget/status'
+import { isTaskCompleted, isTaskOverdue } from '@/components/widget/status'
 import type { WidgetOccurrence } from '@/components/widget/types'
 
 const props = defineProps<{
@@ -19,11 +19,10 @@ const emit = defineEmits<{
 
 const { t } = useI18n()
 
-const title = computed(() =>
-  displayTitleWithTags(props.item.summary, props.item.tags) || t('widget.status.untitled'),
-)
+const title = computed(() => (props.item.summary ?? '').trim() || t('widget.status.untitled'))
 const completed = computed(() => isTaskCompleted(props.item))
 const overdue = computed(() => isTaskOverdue(props.item, props.today, props.tzid))
+const rowTags = computed(() => props.item.tags.slice(0, 2))
 
 function onActivate(): void {
   if (!props.writable) return
@@ -33,12 +32,17 @@ function onActivate(): void {
 
 <template>
   <div
-    class="flex items-start gap-2 rounded-sm px-2 py-1 text-xs leading-tight"
+    class="flex items-start gap-2 rounded-sm px-2 py-1 text-sm leading-tight"
     :class="{
       'opacity-50': completed,
       'text-warning': overdue && !completed,
     }"
   >
+    <span
+      class="mt-1.5 size-2 shrink-0 rounded-full"
+      :style="item.collection_color ? { backgroundColor: item.collection_color } : undefined"
+      aria-hidden="true"
+    />
     <button
       v-if="writable"
       type="button"
@@ -53,8 +57,16 @@ function onActivate(): void {
       {{ completed ? '☑' : '□' }}
     </span>
     <div class="min-w-0 flex-1">
-      <WidgetLinkedText class="truncate" :text="title" />
-      <p v-if="overdue && !completed" class="text-warning mt-0.5 text-[11px]">
+      <div class="flex min-w-0 items-baseline gap-2">
+        <WidgetLinkedText class="min-w-0 flex-1 truncate" :text="title" />
+        <span
+          v-for="tag in rowTags"
+          :key="tag"
+          class="text-content-muted max-w-16 shrink-0 truncate text-xs"
+          >#{{ tag }}</span
+        >
+      </div>
+      <p v-if="overdue && !completed" class="text-warning mt-0.5 text-xs">
         {{ t('widget.status.overdue') }}
       </p>
     </div>

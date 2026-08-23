@@ -23,7 +23,7 @@ const when = computed(() =>
 </script>
 
 <template>
-  <div class="flex items-baseline gap-2 px-2 py-1 text-xs leading-tight">
+  <div class="flex items-baseline gap-2 px-2 py-1 text-sm leading-tight">
     <WidgetLinkedText class="min-w-0 truncate" :text="title" />
     <span v-if="when" class="text-content-muted ml-auto shrink-0 tabular-nums">{{ when }}</span>
   </div>
