@@ -8,6 +8,12 @@ import { fetchSearch } from '@/api/search'
 import type { SearchHitOut } from '@/api/search'
 import { fetchTags } from '@/api/tags'
 import { hitTo } from '@/components/search/hitTo'
+import {
+  parseSearchQuery,
+  priorityBandToMinMax,
+  searchRangeIso,
+  serializeSearchQuery,
+} from '@/components/search/urlState'
 import { resetHotkeysForTests } from '@/composables/useHotkeys'
 import SearchView from '@/views/app/SearchView.vue'
 import { createQueryClient } from '@/lib/query'
@@ -25,7 +31,17 @@ vi.mock('@/api/tags', () => ({
 const fetchSearchMock = vi.mocked(fetchSearch)
 const fetchTagsMock = vi.mocked(fetchTags)
 
-type SearchMountQuery = string | { q?: string; kind?: string | string[]; tag?: string | string[] }
+type SearchMountQuery =
+  | string
+  | {
+      q?: string
+      kind?: string | string[]
+      tag?: string | string[]
+      after?: string
+      before?: string
+      status?: string
+      priority?: string
+    }
 
 async function mountSearch(query: SearchMountQuery = {}) {
   const pinia = createPinia()
@@ -263,5 +279,83 @@ describe('hitTo', () => {
       name: 'app-calendar',
       query: { view: 'day', date: '2026-08-20', id: '42' },
     })
+  })
+})
+
+describe('search urlState extra filters', () => {
+  it('parses and serializes after/before/status/priority', () => {
+    const parsed = parseSearchQuery({
+      after: '2026-08-20',
+      before: '2026-08-22',
+      status: 'done',
+      priority: 'eq:high',
+    })
+    expect(parsed).toMatchObject({
+      after: '2026-08-20',
+      before: '2026-08-22',
+      status: 'done',
+      priorityOp: 'eq',
+      priorityBand: 'high',
+    })
+    expect(serializeSearchQuery(parsed)).toEqual({
+      after: '2026-08-20',
+      before: '2026-08-22',
+      status: 'done',
+      priority: 'eq:high',
+    })
+    expect(serializeSearchQuery(parseSearchQuery({ priority: 'high...low' }))).toEqual({
+      priority: 'high...low',
+    })
+  })
+
+  it('maps priority bands to iCal min/max', () => {
+    expect(priorityBandToMinMax('eq', 'high')).toEqual({ priority_min: 1, priority_max: 4 })
+    expect(priorityBandToMinMax('eq', 'none')).toEqual({ priority_min: 0, priority_max: 0 })
+    expect(priorityBandToMinMax('gt', 'medium')).toEqual({ priority_min: 1, priority_max: 4 })
+    expect(priorityBandToMinMax('gt', 'high')).toEqual({ priority_min: 1, priority_max: 0 })
+    expect(priorityBandToMinMax('lt', 'medium')).toEqual({ priority_min: 6, priority_max: 9 })
+    expect(priorityBandToMinMax('range', 'high', 'low')).toEqual({
+      priority_min: 1,
+      priority_max: 9,
+    })
+    expect(priorityBandToMinMax('eq', '')).toBeNull()
+  })
+
+  it('maps from/to dates to inclusive civil-day bounds', () => {
+    expect(searchRangeIso('2026-08-20', '', 'UTC')).toEqual({
+      start: '2026-08-20T00:00:00.000Z',
+    })
+    expect(searchRangeIso('', '2026-08-20', 'UTC')).toEqual({
+      end: '2026-08-21T00:00:00.000Z',
+    })
+    expect(searchRangeIso('2026-08-20', '2026-08-22', 'Asia/Shanghai')).toEqual({
+      start: '2026-08-19T16:00:00.000Z',
+      end: '2026-08-22T16:00:00.000Z',
+    })
+  })
+})
+
+describe('SearchView date-only criteria', () => {
+  beforeEach(() => {
+    resetHotkeysForTests()
+    fetchSearchMock.mockReset()
+    fetchTagsMock.mockReset()
+    fetchTagsMock.mockResolvedValue({ items: [], next_cursor: null })
+    fetchSearchMock.mockResolvedValue({
+      events: [],
+      tasks: [],
+      contacts: [],
+      items: [],
+      next_cursor: null,
+    })
+  })
+
+  it('only after date still requests search', async () => {
+    const { wrapper } = await mountSearch({ after: '2026-08-20' })
+    expect(wrapper.text()).not.toContain(idleEmptyText)
+    expect(fetchSearchMock).toHaveBeenCalled()
+    const query = fetchSearchMock.mock.calls[0]?.[0]
+    expect(query?.start).toBe('2026-08-20T00:00:00.000Z')
+    wrapper.unmount()
   })
 })

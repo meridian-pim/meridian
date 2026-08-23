@@ -15,7 +15,14 @@ import ListSkeleton from '@/components/common/ListSkeleton.vue'
 import RefreshingFrame from '@/components/common/RefreshingFrame.vue'
 import SearchFilters from '@/components/search/SearchFilters.vue'
 import SearchResults from '@/components/search/SearchResults.vue'
-import { parseSearchQuery, serializeSearchQuery, type SearchUrlState } from '@/components/search/urlState'
+import {
+  parseSearchQuery,
+  priorityBandToMinMax,
+  searchRangeIso,
+  serializeSearchQuery,
+  type SearchUrlState,
+} from '@/components/search/urlState'
+import { useAuthStore } from '@/stores/auth'
 import ContentToolbar from '@/components/shell/ContentToolbar.vue'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -27,6 +34,8 @@ import { isPlaceholderRefreshing, keepPreviousDataWhen } from '@/lib/query'
 const { t } = useI18n()
 const route = useRoute()
 const router = useRouter()
+const auth = useAuthStore()
+const timeZone = computed(() => auth.user?.default_tzid ?? 'UTC')
 
 const urlState = computed(() => parseSearchQuery(route.query))
 const draft = ref(urlState.value.q)
@@ -51,11 +60,25 @@ watch(draft, (value) => {
   applyDraft(value)
 })
 
+function statusParam(status: SearchUrlState['status']): 'NEEDS-ACTION' | 'COMPLETED' | undefined {
+  if (status === 'todo') return 'NEEDS-ACTION'
+  if (status === 'done') return 'COMPLETED'
+  return undefined
+}
+
+const priorityRange = computed(() =>
+  priorityBandToMinMax(urlState.value.priorityOp, urlState.value.priorityBand, urlState.value.priorityBandTo),
+)
+
 const hasSearchCriteria = computed(
   () =>
     urlState.value.q.length > 0 ||
     urlState.value.tags.length > 0 ||
-    urlState.value.kinds.length > 0,
+    urlState.value.kinds.length > 0 ||
+    urlState.value.after.length > 0 ||
+    urlState.value.before.length > 0 ||
+    urlState.value.status !== '' ||
+    priorityRange.value != null,
 )
 
 const searchKey = computed(() =>
@@ -63,6 +86,16 @@ const searchKey = computed(() =>
     q: urlState.value.q,
     ...(urlState.value.kinds.length > 0 ? { kinds: urlState.value.kinds } : {}),
     ...(urlState.value.tags.length > 0 ? { tags: urlState.value.tags } : {}),
+    ...(urlState.value.after ? { after: urlState.value.after } : {}),
+    ...(urlState.value.before ? { before: urlState.value.before } : {}),
+    ...(urlState.value.status ? { status: urlState.value.status } : {}),
+    ...(urlState.value.priorityBand
+      ? {
+          priorityOp: urlState.value.priorityOp,
+          priorityBand: urlState.value.priorityBand,
+          ...(urlState.value.priorityBandTo ? { priorityBandTo: urlState.value.priorityBandTo } : {}),
+        }
+      : {}),
   }),
 )
 
@@ -83,6 +116,9 @@ const searchQuery = useInfiniteQuery({
         ...(urlState.value.q ? { q: urlState.value.q } : {}),
         ...(urlState.value.kinds.length > 0 ? { kinds: [...urlState.value.kinds] } : {}),
         ...(urlState.value.tags.length > 0 ? { tags_any: [...urlState.value.tags] } : {}),
+        ...searchRangeIso(urlState.value.after, urlState.value.before, timeZone.value),
+        ...(statusParam(urlState.value.status) ? { status: statusParam(urlState.value.status) } : {}),
+        ...(priorityRange.value ?? {}),
         cursor: pageParam,
       },
       signal,
@@ -137,7 +173,17 @@ function focusInput(): void {
 
 function clearSearch(): void {
   draft.value = ''
-  replaceState({ q: '', tags: [], kinds: [] })
+  replaceState({
+    q: '',
+    tags: [],
+    kinds: [],
+    after: '',
+    before: '',
+    status: '',
+    priorityOp: 'eq',
+    priorityBand: '',
+    priorityBandTo: '',
+  })
 }
 
 useHotkeys({ commandSlash: () => focusInput() })
@@ -165,8 +211,20 @@ onMounted(() => {
       <SearchFilters
         :kinds="urlState.kinds"
         :tags="urlState.tags"
+        :after="urlState.after"
+        :before="urlState.before"
+        :status="urlState.status"
+        :priority-op="urlState.priorityOp"
+        :priority-band="urlState.priorityBand"
+        :priority-band-to="urlState.priorityBandTo"
         @update:kinds="replaceState({ kinds: $event })"
         @update:tags="replaceState({ tags: $event })"
+        @update:after="replaceState({ after: $event })"
+        @update:before="replaceState({ before: $event })"
+        @update:status="replaceState({ status: $event })"
+        @update:priority-op="replaceState({ priorityOp: $event })"
+        @update:priority-band="replaceState({ priorityBand: $event })"
+        @update:priority-band-to="replaceState({ priorityBandTo: $event })"
       />
     </ContentToolbar>
 

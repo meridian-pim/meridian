@@ -183,3 +183,37 @@ describe('SearchFilters tag dropdown filter', () => {
     wrapper.unmount()
   })
 })
+
+describe('SearchFilters status', () => {
+  beforeEach(() => {
+    fetchTagsMock.mockReset()
+    fetchTagsMock.mockResolvedValue({ items: [], next_cursor: null })
+  })
+
+  it('clicking done updates status', async () => {
+    const kinds = ref<SearchKind[]>([])
+    const status = ref<'' | 'todo' | 'done'>('')
+    const queryClient = createQueryClient()
+    queryClient.setDefaultOptions({ queries: { retry: false } })
+    const wrapper = mount(
+      {
+        components: { SearchFilters },
+        setup() {
+          return { kinds, status }
+        },
+        template: '<SearchFilters v-model:kinds="kinds" v-model:status="status" />',
+      },
+      {
+        global: {
+          plugins: [[VueQueryPlugin, { queryClient }]],
+        },
+      },
+    )
+    await flushPromises()
+    const done = wrapper.findAll('button').find((button) => button.text() === '已完成')
+    expect(done).toBeDefined()
+    await done!.trigger('click')
+    expect(status.value).toBe('done')
+    wrapper.unmount()
+  })
+})

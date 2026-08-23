@@ -7,7 +7,12 @@ import { ChevronDown } from '@lucide/vue'
 import { fetchTags } from '@/api/tags'
 import { queryKeys } from '@/api/queryKeys'
 import type { SearchKind } from '@/api/search'
-import { SEARCH_KINDS } from '@/components/search/urlState'
+import {
+  SEARCH_KINDS,
+  type SearchPriorityOp,
+  type SearchStatus,
+} from '@/components/search/urlState'
+import { PRIORITY_BANDS, type PriorityBand } from '@/components/tasks/priority'
 import { Button } from '@/components/ui/button'
 import {
   DropdownMenu,
@@ -18,9 +23,22 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { Input } from '@/components/ui/input'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
 
 const kinds = defineModel<SearchKind[]>('kinds', { default: () => [] })
 const tags = defineModel<string[]>('tags', { default: () => [] })
+const after = defineModel<string>('after', { default: '' })
+const before = defineModel<string>('before', { default: '' })
+const status = defineModel<SearchStatus>('status', { default: '' })
+const priorityOp = defineModel<SearchPriorityOp>('priorityOp', { default: 'eq' })
+const priorityBand = defineModel<PriorityBand | ''>('priorityBand', { default: '' })
+const priorityBandTo = defineModel<PriorityBand | ''>('priorityBandTo', { default: '' })
 
 const { t } = useI18n()
 
@@ -76,14 +94,42 @@ function clearTags(): void {
   tags.value = []
 }
 
+function asString(value: unknown): string {
+  return typeof value === 'string' ? value : String(value ?? '')
+}
+
+function onPriorityOp(value: unknown): void {
+  const next = asString(value)
+  if (next !== 'eq' && next !== 'gt' && next !== 'lt' && next !== 'range') return
+  priorityOp.value = next
+  if (next !== 'range') priorityBandTo.value = ''
+}
+
+function onPriorityBand(value: unknown): void {
+  const next = asString(value)
+  priorityBand.value = next === 'all' || !next ? '' : (next as PriorityBand)
+}
+
+function onPriorityBandTo(value: unknown): void {
+  const next = asString(value)
+  priorityBandTo.value = next === 'all' || !next ? '' : (next as PriorityBand)
+}
+
 const tagLabel = computed(() => {
   if (tags.value.length === 0) return t('app.search.allTags')
   return tags.value.map((tag) => `#${tag}`).join(', ')
 })
+
+const PRIORITY_OPS: { value: SearchPriorityOp; key: string }[] = [
+  { value: 'eq', key: 'priorityOpEq' },
+  { value: 'gt', key: 'priorityOpGt' },
+  { value: 'lt', key: 'priorityOpLt' },
+  { value: 'range', key: 'priorityOpRange' },
+]
 </script>
 
 <template>
-  <div class="flex min-w-0 items-center gap-2">
+  <div class="flex min-w-0 flex-wrap items-center gap-2">
     <div class="flex items-center gap-1" role="group" :aria-label="t('app.search.kindFilter')">
       <Button
         v-for="kind in SEARCH_KINDS"
@@ -129,5 +175,78 @@ const tagLabel = computed(() => {
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
+    <label class="flex items-center gap-1 text-sm">
+      <span class="text-content-muted shrink-0">{{ t('app.search.after') }}</span>
+      <Input v-model="after" type="date" class="h-8 w-[9.75rem]" />
+    </label>
+    <label class="flex items-center gap-1 text-sm">
+      <span class="text-content-muted shrink-0">{{ t('app.search.before') }}</span>
+      <Input v-model="before" type="date" class="h-8 w-[9.75rem]" />
+    </label>
+    <div class="flex items-center gap-1" role="group" :aria-label="t('app.search.status')">
+      <Button
+        type="button"
+        size="sm"
+        :variant="status === '' ? 'default' : 'outline'"
+        :aria-pressed="status === ''"
+        @click="status = ''"
+      >
+        {{ t('app.search.statusAll') }}
+      </Button>
+      <Button
+        type="button"
+        size="sm"
+        :variant="status === 'todo' ? 'default' : 'outline'"
+        :aria-pressed="status === 'todo'"
+        @click="status = 'todo'"
+      >
+        {{ t('app.search.statusTodo') }}
+      </Button>
+      <Button
+        type="button"
+        size="sm"
+        :variant="status === 'done' ? 'default' : 'outline'"
+        :aria-pressed="status === 'done'"
+        @click="status = 'done'"
+      >
+        {{ t('app.search.statusDone') }}
+      </Button>
+    </div>
+    <Select :model-value="priorityOp" @update:model-value="onPriorityOp">
+      <SelectTrigger size="sm" :aria-label="t('app.search.priority')">
+        <SelectValue />
+      </SelectTrigger>
+      <SelectContent>
+        <SelectItem v-for="item in PRIORITY_OPS" :key="item.value" :value="item.value">
+          {{ t(`app.search.${item.key}`) }}
+        </SelectItem>
+      </SelectContent>
+    </Select>
+    <Select :model-value="priorityBand || 'all'" @update:model-value="onPriorityBand">
+      <SelectTrigger size="sm" :aria-label="t('app.search.priority')">
+        <SelectValue />
+      </SelectTrigger>
+      <SelectContent>
+        <SelectItem value="all">{{ t('app.search.priorityAll') }}</SelectItem>
+        <SelectItem v-for="band in PRIORITY_BANDS" :key="band" :value="band">
+          {{ t(`app.tasks.priority.${band}`) }}
+        </SelectItem>
+      </SelectContent>
+    </Select>
+    <Select
+      v-if="priorityOp === 'range'"
+      :model-value="priorityBandTo || 'all'"
+      @update:model-value="onPriorityBandTo"
+    >
+      <SelectTrigger size="sm" :aria-label="t('app.search.priorityTo')">
+        <SelectValue />
+      </SelectTrigger>
+      <SelectContent>
+        <SelectItem value="all">{{ t('app.search.priorityAll') }}</SelectItem>
+        <SelectItem v-for="band in PRIORITY_BANDS" :key="band" :value="band">
+          {{ t(`app.tasks.priority.${band}`) }}
+        </SelectItem>
+      </SelectContent>
+    </Select>
   </div>
 </template>

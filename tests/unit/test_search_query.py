@@ -46,6 +46,9 @@ def _query(
     source: str | None = None,
     limit: int = 20,
     cursor: dict[str, object] | None = None,
+    priority: int | None = None,
+    priority_min: int | None = None,
+    priority_max: int | None = None,
 ) -> SearchQuery:
     return build_search_query(
         user_id=1,
@@ -59,7 +62,9 @@ def _query(
         tags_all=tags_all,
         tags_not=None,
         status=None,
-        priority=None,
+        priority=priority,
+        priority_min=priority_min,
+        priority_max=priority_max,
         source=source,
         limit=limit,
         cursor=cursor,
@@ -140,3 +145,13 @@ def test_time_range_and_limit_validation() -> None:
         _query(limit=0)
     with pytest.raises(InvalidPayloadError, match="kinds"):
         _query(kinds={"journal"})
+
+
+def test_priority_min_max_passthrough() -> None:
+    high = _query(priority_min=1, priority_max=4)
+    assert high.priority_min == 1
+    assert high.priority_max == 4
+    none = _query(priority_min=0, priority_max=0)
+    assert (none.priority_min, none.priority_max) == (0, 0)
+    empty = _query(priority_min=1, priority_max=0)
+    assert empty.priority_min > empty.priority_max

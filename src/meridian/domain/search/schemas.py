@@ -74,6 +74,8 @@ class SearchQuery:
     tags_not: tuple[str, ...]
     status: str | None
     priority: int | None
+    priority_min: int | None
+    priority_max: int | None
     source: str | None
     limit: int
     cursor_score: float | None
@@ -170,6 +172,8 @@ def build_search_query(
     tags_not: list[str] | None,
     status: str | None,
     priority: int | None,
+    priority_min: int | None = None,
+    priority_max: int | None = None,
     source: str | None,
     limit: int,
     cursor: dict[str, object] | None,
@@ -205,6 +209,8 @@ def build_search_query(
         tags_not=normalize_tag_names(tags_not),
         status=status_value,
         priority=priority,
+        priority_min=priority_min,
+        priority_max=priority_max,
         source=source_value,
         limit=limit,
         cursor_score=None if parsed_cursor is None else parsed_cursor[0],

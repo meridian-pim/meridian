@@ -168,8 +168,9 @@ class SearchRepository:
         )
         if params.status is not None:
             stmt = stmt.where(CalendarIndex.status == params.status)
-        if params.priority is not None:
-            stmt = stmt.where(CalendarIndex.priority == params.priority)
+        priority_clause = _priority_clause(params)
+        if priority_clause is not None:
+            stmt = stmt.where(priority_clause)
         keyword = _calendar_keyword(params.query)
         if keyword is not None:
             stmt = stmt.where(keyword)
@@ -236,6 +237,33 @@ def _collection_scope(
         clauses.append(DavCollection.source_type == source)
         clauses.append(DavResource.source_type == source)
     return clauses
+
+
+def _priority_clause(params: SearchQuery) -> ColumnElement[bool] | None:
+    col = CalendarIndex.priority
+    parts: list[ColumnElement[bool]] = []
+    if params.priority is not None:
+        parts.append(col == params.priority)
+    lo, hi = params.priority_min, params.priority_max
+    if lo is not None or hi is not None:
+        if lo is not None and hi is not None and lo > hi:
+            parts.append(false())
+        elif lo == 0 and hi == 0:
+            parts.append(or_(col.is_(None), col == 0))
+        else:
+            ranged: list[ColumnElement[bool]] = []
+            if lo is not None:
+                ranged.append(col >= lo)
+            if hi is not None:
+                ranged.append(col <= hi)
+            clause = and_(*ranged)
+            if (lo is None or lo <= 0) and (hi is None or hi >= 0):
+                parts.append(or_(col.is_(None), clause))
+            else:
+                parts.append(clause)
+    if not parts:
+        return None
+    return parts[0] if len(parts) == 1 else and_(*parts)
 
 
 def _tag_clauses(resource_id: Any, params: SearchQuery) -> list[ColumnElement[bool]]:

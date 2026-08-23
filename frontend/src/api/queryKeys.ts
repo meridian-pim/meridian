@@ -44,7 +44,17 @@ export const queryKeys = {
   },
   search: {
     all: ['search'] as const,
-    query: (params: { q: string; kinds?: readonly string[]; tags?: readonly string[] }) =>
+    query: (params: {
+      q: string
+      kinds?: readonly string[]
+      tags?: readonly string[]
+      after?: string
+      before?: string
+      status?: string
+      priorityOp?: string
+      priorityBand?: string
+      priorityBandTo?: string
+    }) =>
       ['search', params] as const,
     palette: (q: string) => ['search', 'palette', q] as const,
   },
