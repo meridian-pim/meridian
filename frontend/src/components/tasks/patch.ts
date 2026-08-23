@@ -14,6 +14,8 @@ export interface TaskPatchDraft {
   timeType: TimeType | null
   priority: number | null
   originalPriority: number | null
+  percentComplete: number | null
+  originalPercentComplete: number | null
   tags: string[]
   originalTags: string[]
   calendarId: number
@@ -36,6 +38,10 @@ export function sameTags(a: string[], b: string[]): boolean {
 
 function dueChanged(draft: TaskPatchDraft): boolean {
   return (draft.due ?? null) !== (draft.originalDue ?? null)
+}
+
+function samePercent(a: number | null, b: number | null): boolean {
+  return (a ?? 0) === (b ?? 0)
 }
 
 /**
@@ -61,6 +67,9 @@ export function buildTaskPatch(draft: TaskPatchDraft): TaskPatchIn {
     if (next.time_type) body.time_type = next.time_type
   }
   if (draft.priority !== draft.originalPriority) body.priority = draft.priority
+  if (!samePercent(draft.percentComplete, draft.originalPercentComplete)) {
+    body.percent_complete = draft.percentComplete ?? 0
+  }
   if (!sameTags(draft.tags, draft.originalTags)) body.categories = draft.tags
   if (draft.calendarId !== draft.originalCalendarId) body.calendar_id = draft.calendarId
   if ((draft.rrule ?? null) !== (draft.originalRrule ?? null)) body.rrule = draft.rrule

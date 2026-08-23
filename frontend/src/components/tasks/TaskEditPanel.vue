@@ -358,6 +358,7 @@ function draftToCreate(draft: Omit<TaskPatchDraft, 'scope'>): TaskCreateIn {
   if (draft.tags.length > 0) body.categories = draft.tags
   if (draft.rrule) body.rrule = draft.rrule
   if (draft.priority != null) body.priority = draft.priority
+  if ((draft.percentComplete ?? 0) !== 0) body.percent_complete = draft.percentComplete
   if (draft.reminderDirty) body.reminder_minutes = draft.reminderMinutes
   return body
 }

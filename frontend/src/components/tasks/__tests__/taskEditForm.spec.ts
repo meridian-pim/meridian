@@ -119,6 +119,8 @@ describe('TaskEditForm more + recurrenceId', () => {
         timeType: 'date',
         priority: 1,
         originalPriority: null,
+        percentComplete: 40,
+        originalPercentComplete: 0,
         tags: ['work'],
         originalTags: [],
         calendarId: 2,
@@ -141,8 +143,32 @@ describe('TaskEditForm more + recurrenceId', () => {
     expect(draft.summary).toBe('Stashed')
     expect(draft.tags).toEqual(['work'])
     expect(draft.priority).toBe(1)
+    expect(draft.percentComplete).toBe(40)
     expect(draft.rrule).toBe('FREQ=WEEKLY')
     expect(draft.calendarId).toBe(2)
     wrapper.unmount()
+  })
+
+  it('载入完成度 40 进 draft，改输入变脏，100 仍是完成度', async () => {
+    const wrapper = mountForm({ task: sampleTask({ percent_complete: 40 }) })
+    await nextTick()
+    const exposed = wrapper.vm as unknown as {
+      getDraft: () => Omit<TaskPatchDraft, 'scope'>
+      isDirty: () => boolean
+    }
+    expect(exposed.getDraft().percentComplete).toBe(40)
+    expect(exposed.isDirty()).toBe(false)
+    expect(wrapper.get('[data-testid="task-more"]').attributes('data-state')).toBe('open')
+    await wrapper.get('#task-percent').setValue(70)
+    await nextTick()
+    expect(exposed.isDirty()).toBe(true)
+    expect(exposed.getDraft().percentComplete).toBe(70)
+    wrapper.unmount()
+
+    const done = mountForm({ task: sampleTask({ percent_complete: 100 }) })
+    await nextTick()
+    const doneExposed = done.vm as unknown as { getDraft: () => Omit<TaskPatchDraft, 'scope'> }
+    expect(doneExposed.getDraft().percentComplete).toBe(100)
+    done.unmount()
   })
 })

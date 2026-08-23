@@ -13,6 +13,7 @@ import SmartTextInput from '@/components/form/SmartTextInput.vue'
 import StartTimerButton from '@/components/time/StartTimerButton.vue'
 import TrackedTimeSection from '@/components/time/TrackedTimeSection.vue'
 import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import { Label } from '@/components/ui/label'
 import { Spinner } from '@/components/ui/spinner'
@@ -69,6 +70,7 @@ const calendarId = ref<number | null>(null)
 const rrule = ref<string | null>(null)
 const reminderMinutes = ref<number | null>(null)
 const priority = ref<PriorityBand>('none')
+const percentComplete = ref(0)
 const titleError = ref('')
 const calendarError = ref('')
 
@@ -83,6 +85,7 @@ const original = ref({
   calendarId: 0,
   rrule: null as string | null,
   priority: null as number | null,
+  percentComplete: null as number | null,
 })
 
 const reminderRef = ref<{ dirty: boolean | { value: boolean }; markPristine: () => void } | null>(
@@ -108,6 +111,7 @@ function resetCreate(): void {
   rrule.value = null
   reminderMinutes.value = null
   priority.value = 'none'
+  percentComplete.value = 0
   original.value = {
     summary: '',
     description: '',
@@ -118,6 +122,7 @@ function resetCreate(): void {
     calendarId: props.defaultCalendarId ?? 0,
     rrule: null,
     priority: null,
+    percentComplete: null,
   }
   titleError.value = ''
   calendarError.value = ''
@@ -131,6 +136,7 @@ function hasAdvancedValues(task: TaskOut): boolean {
   if (task.rrule) return true
   if (task.reminder_minutes != null) return true
   if (priorityBand(task.priority) !== 'none') return true
+  if ((task.percent_complete ?? 0) !== 0) return true
   if (props.defaultCalendarId != null && task.collection_id !== props.defaultCalendarId) return true
   return false
 }
@@ -144,6 +150,7 @@ function resetFromTask(task: TaskOut): void {
   rrule.value = task.rrule
   reminderMinutes.value = task.reminder_minutes
   priority.value = priorityBand(task.priority)
+  percentComplete.value = task.percent_complete ?? 0
   original.value = {
     summary: task.summary,
     description: task.description,
@@ -154,6 +161,7 @@ function resetFromTask(task: TaskOut): void {
     calendarId: task.collection_id,
     rrule: task.rrule,
     priority: task.priority,
+    percentComplete: task.percent_complete,
   }
   titleError.value = ''
   calendarError.value = ''
@@ -197,6 +205,8 @@ function getDraft(): Omit<TaskPatchDraft, 'scope'> {
         ? original.value.priority
         : priorityToIcal(priority.value),
     originalPriority: original.value.priority,
+    percentComplete: percentComplete.value,
+    originalPercentComplete: original.value.percentComplete,
     tags: tags.value,
     originalTags: original.value.tags,
     calendarId: calendarId.value ?? props.task?.collection_id ?? original.value.calendarId,
@@ -219,6 +229,7 @@ function isDirty(): boolean {
       tags.value.length ||
       rrule.value ||
       priority.value !== 'none' ||
+      percentComplete.value !== 0 ||
       reminderDirty(),
     )
   }
@@ -228,6 +239,7 @@ function isDirty(): boolean {
   if ((draft.description || '') !== (draft.originalDescription ?? '')) return true
   if ((draft.due ?? null) !== (draft.originalDue ?? null)) return true
   if (draft.priority !== draft.originalPriority) return true
+  if ((draft.percentComplete ?? 0) !== (draft.originalPercentComplete ?? 0)) return true
   if (draft.calendarId !== draft.originalCalendarId) return true
   if ((draft.rrule ?? null) !== (draft.originalRrule ?? null)) return true
   if (!sameTags(draft.tags, draft.originalTags)) return true
@@ -255,6 +267,7 @@ function restoreFromYourChanges(): void {
   rrule.value = stash.rrule
   reminderMinutes.value = stash.reminderMinutes
   priority.value = priorityBand(stash.priority)
+  percentComplete.value = stash.percentComplete ?? 0
   moreOpen.value = true
 }
 
@@ -281,6 +294,11 @@ function onPriority(value: AcceptableValue): void {
   if (value === 'high' || value === 'medium' || value === 'low' || value === 'none') {
     priority.value = value
   }
+}
+
+function onPercent(value: string | number): void {
+  const n = Number(value)
+  percentComplete.value = Number.isFinite(n) ? Math.min(100, Math.max(0, Math.round(n))) : 0
 }
 
 function addSmartTag(name: string): void {
@@ -357,6 +375,18 @@ function onKeydown(event: KeyboardEvent): void {
               </SelectContent>
             </Select>
           </div>
+          <div class="flex flex-col gap-1">
+            <Label for="task-percent">{{ t('app.tasks.form.percentComplete') }}</Label>
+            <Input
+              id="task-percent"
+              type="number"
+              min="0"
+              max="100"
+              :model-value="percentComplete"
+              :disabled="!canEdit"
+              @update:model-value="onPercent"
+            />
+          </div>
           <TagInput v-model="tags" />
           <div class="flex flex-col gap-1">
             <Label for="task-notes">{{ t('app.tasks.form.description') }}</Label>
@@ -399,6 +429,7 @@ function onKeydown(event: KeyboardEvent): void {
           {{ t('app.tasks.form.priority') }}:
           {{ t(`app.tasks.priority.${priorityBand(yourChanges.priority)}`) }}
         </p>
+        <p>{{ t('app.tasks.form.percentComplete') }}: {{ yourChanges.percentComplete ?? 0 }}</p>
         <p>{{ t('form.collection.label') }}: {{ yourChanges.calendarId }}</p>
         <p>{{ t('form.recurrence.label') }}: {{ yourChanges.rrule || t('form.recurrence.none') }}</p>
         <p>{{ t('form.reminder.label') }}: {{ conflictReminderLabel(yourChanges.reminderMinutes) }}</p>

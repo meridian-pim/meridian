@@ -60,6 +60,7 @@ export default {
     description: 'Notes',
     descriptionPlaceholder: 'Notes',
     priority: 'Priority',
+    percentComplete: 'Progress',
     save: 'Save',
     delete: 'Delete',
     history: 'Version history',

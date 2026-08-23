@@ -60,6 +60,7 @@ export default {
     description: '描述',
     descriptionPlaceholder: '备注',
     priority: '优先级',
+    percentComplete: '完成度',
     save: '保存',
     delete: '删除',
     history: '历史版本',

@@ -26,6 +26,8 @@ function draft(overrides: Partial<TaskPatchDraft> = {}): TaskPatchDraft {
     timeType: 'date',
     priority: 5,
     originalPriority: 5,
+    percentComplete: 0,
+    originalPercentComplete: 0,
     tags: ['study'],
     originalTags: ['study'],
     calendarId: 1,
@@ -129,6 +131,23 @@ describe('buildTaskPatch reminder_minutes', () => {
       }),
     )
     expect(body.reminder_minutes).toBe(0)
+  })
+})
+
+describe('buildTaskPatch percent_complete', () => {
+  it('完成度未变不带 percent_complete', () => {
+    const body = buildTaskPatch(draft({ percentComplete: 0, originalPercentComplete: 0 }))
+    expect(body).not.toHaveProperty('percent_complete')
+  })
+
+  it('完成度 0→50 带 percent_complete', () => {
+    const body = buildTaskPatch(draft({ percentComplete: 50, originalPercentComplete: 0 }))
+    expect(body.percent_complete).toBe(50)
+  })
+
+  it('原始 null 与展示 0 视为未改', () => {
+    const body = buildTaskPatch(draft({ percentComplete: 0, originalPercentComplete: null }))
+    expect(body).not.toHaveProperty('percent_complete')
   })
 })
 

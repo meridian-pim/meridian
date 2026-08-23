@@ -39,6 +39,8 @@ function sampleDraft(): Omit<TaskPatchDraft, 'scope'> {
     timeType: null,
     priority: null,
     originalPriority: null,
+    percentComplete: null,
+    originalPercentComplete: null,
     tags: [],
     originalTags: [],
     calendarId: 1,
