@@ -5,6 +5,7 @@ import {
   dateTimeLocalToIso,
   eventFormTimesForAllDay,
   exclusiveEndToInclusive,
+  formatDragEdge,
   formatEventWhen,
   inclusiveEndToExclusive,
   isoToDateTimeLocal,
@@ -106,5 +107,22 @@ describe('zoned datetime-local conversion', () => {
     expect(
       convertDateTimeLocalBetweenZones('2026-08-21T09:00', 'America/New_York', 'America/New_York'),
     ).toBe('2026-08-21T09:00')
+  })
+})
+
+describe('formatDragEdge', () => {
+  const shanghai = 'Asia/Shanghai'
+
+  it('timed uses default_tzid clock', () => {
+    expect(
+      formatDragEdge('2026-08-21T01:00:00.000Z', false, shanghai, 'zh-CN', 'start'),
+    ).toBe('09:00')
+    expect(formatDragEdge('2026-08-21T02:00:00.000Z', false, shanghai, 'zh-CN', 'end')).toBe('10:00')
+  })
+
+  it('all-day shows inclusive civil dates', () => {
+    expect(formatDragEdge('2026-08-21', true, shanghai, 'zh-CN', 'start')).toBe('8月21日')
+    expect(formatDragEdge('2026-08-22', true, shanghai, 'zh-CN', 'end')).toBe('8月21日')
+    expect(formatDragEdge('2026-08-23', true, shanghai, 'zh-CN', 'end')).toBe('8月22日')
   })
 })

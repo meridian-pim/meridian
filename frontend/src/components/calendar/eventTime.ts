@@ -1,5 +1,7 @@
 import { fromDate, parseDateTime, toZoned } from '@internationalized/date'
 
+import { formatCivilDateLabel } from '@/lib/datetime'
+
 import { addDaysYmd, eventDayKey, todayInZone } from './date'
 
 function pad2(n: number): string {
@@ -171,4 +173,21 @@ export function formatEventWhen(
   const end = endIso ? new Date(endIso) : null
   if (!end || Number.isNaN(end.getTime())) return fmt.format(start)
   return `${fmt.format(start)} – ${fmt.format(end)}`
+}
+
+/** 拖/缩放时叠在条两端：计时 HH:mm，全天民用日（结束按闭区间）。 */
+export function formatDragEdge(
+  iso: string,
+  allDay: boolean,
+  timeZone: string,
+  locale: string,
+  edge: 'start' | 'end',
+): string {
+  if (allDay) {
+    const start = isoToDateInput(iso, timeZone)
+    const ymd = edge === 'end' ? exclusiveEndToInclusive(start, true) : start
+    return formatCivilDateLabel(ymd, locale)
+  }
+  const local = isoToDateTimeLocal(iso, timeZone)
+  return local.slice(11, 16)
 }

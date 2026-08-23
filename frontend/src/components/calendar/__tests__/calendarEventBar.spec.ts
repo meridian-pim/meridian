@@ -19,16 +19,26 @@ function arg(over: {
   status?: string
   cancelled?: boolean
   completed?: boolean
+  isDragging?: boolean
+  isMirror?: boolean
+  isResizing?: boolean
+  startStr?: string
+  endStr?: string
 } = {}): EventDisplayInfo {
   return {
     timeText: over.timeText ?? '09:00',
     isShort: over.isShort ?? false,
+    isDragging: over.isDragging ?? false,
+    isMirror: over.isMirror ?? false,
+    isResizing: over.isResizing ?? false,
     view: { type: over.viewType ?? 'timeGridWeek' },
     event: {
       title: over.title ?? 'Standup',
       allDay: over.allDay ?? false,
       start: over.start ?? new Date('2026-08-21T01:00:00.000Z'),
       end: over.end === undefined ? new Date('2026-08-21T02:00:00.000Z') : over.end,
+      startStr: over.startStr,
+      endStr: over.endStr,
       extendedProps: {
         readOnly: false,
         cancelled: over.cancelled === true,
@@ -50,7 +60,7 @@ function mountBar(over?: Parameters<typeof arg>[0]) {
       setup: () => ({ display: arg(over) }),
       template: `
         <TooltipProvider :delay-duration="0">
-          <CalendarEventBar :arg="display" />
+          <CalendarEventBar :arg="display" time-zone="Asia/Shanghai" />
         </TooltipProvider>
       `,
     },
@@ -113,6 +123,33 @@ describe('CalendarEventBar', () => {
     const done = mountBar({ completed: true })
     expect(done.find('[data-testid="event-live"]').exists()).toBe(false)
     done.unmount()
+  })
+
+  it('拖或缩放时在两端显示起止，松手后不留', () => {
+    const idle = mountBar({ isShort: true, timeText: '' })
+    expect(idle.find('[data-testid="event-drag-start"]').exists()).toBe(false)
+    idle.unmount()
+
+    const drag = mountBar({
+      isMirror: true,
+      isShort: true,
+      timeText: '',
+      startStr: '2026-08-21T01:00:00.000Z',
+      endStr: '2026-08-21T02:00:00.000Z',
+    })
+    expect(drag.get('[data-testid="event-drag-start"]').text()).toBe('09:00')
+    expect(drag.get('[data-testid="event-drag-end"]').text()).toBe('10:00')
+    drag.unmount()
+
+    const allDay = mountBar({
+      allDay: true,
+      isDragging: true,
+      startStr: '2026-08-21',
+      endStr: '2026-08-22',
+    })
+    expect(allDay.get('[data-testid="event-drag-start"]').text()).toBe('8月21日')
+    expect(allDay.get('[data-testid="event-drag-end"]').text()).toBe('8月21日')
+    allDay.unmount()
   })
 })
 

@@ -39,7 +39,12 @@ import {
   resolveCalendarOverlayDeepLink,
   resolveEventDeepLink,
 } from '@/components/calendar/deepLink'
-import { fcRangeToFormTimes, fcRangeToTimeFields } from '@/components/calendar/eventPatch'
+import {
+  fcRangeToFormTimes,
+  fcRangeToTimeFields,
+  timeFieldsFromOccurrence,
+  undoTargetFromWrite,
+} from '@/components/calendar/eventPatch'
 import { formatEventWhen, isoToDateInput, snappedCreateTimes } from '@/components/calendar/eventTime'
 import {
   occurrenceEventId,
@@ -728,23 +733,43 @@ async function applyTimeChange(change: CalendarEventChange): Promise<void> {
   }
   const scope = scopeResult === 'not-recurring' ? 'all' : scopeResult
   const times = fcRangeToTimeFields(change.start, change.end, change.allDay, timeZone.value)
+  const previous = timeFieldsFromOccurrence(occ, collectionOf(occ), timeZone.value)
   const etag = occ.etag
   if (!etag) {
     change.revert()
     return
   }
+  const recurrenceId = scope === 'all' ? null : occ.recurrence_id
   try {
-    await patchEvent(
+    const write = await patchEvent(
       occ.id,
       {
         ...times,
         scope,
-        recurrence_id: scope === 'all' ? null : occ.recurrence_id,
+        recurrence_id: recurrenceId,
       },
       etag,
     )
     await queryClient.invalidateQueries({ queryKey: queryKeys.events.all })
-    toasts.success(t('app.calendar.moved'))
+    const undo = undoTargetFromWrite(write, occ.id, scope, recurrenceId)
+    toasts.undo(t('app.calendar.moved'), {
+      label: t('common.action.undo'),
+      onClick: () => {
+        void patchEvent(
+          undo.id,
+          {
+            ...previous,
+            scope: undo.scope,
+            recurrence_id: undo.recurrenceId,
+          },
+          undo.etag,
+        )
+          .then(() => queryClient.invalidateQueries({ queryKey: queryKeys.events.all }))
+          .catch((error) => {
+            toasts.error(error instanceof Error ? error.message : t('common.error.generic'))
+          })
+      },
+    })
   } catch (error) {
     change.revert()
     if (isApiError(error) && error.isConflict) {

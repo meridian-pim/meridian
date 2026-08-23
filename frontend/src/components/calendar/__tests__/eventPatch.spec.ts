@@ -1,7 +1,15 @@
 import { describe, expect, it } from 'vitest'
 
+import type { EventOccurrenceOut } from '@/api/events'
+
 import { inclusiveEndToExclusive } from '../eventTime'
-import { buildEventPatch, fcRangeToFormTimes, fcRangeToTimeFields } from '../eventPatch'
+import {
+  buildEventPatch,
+  fcRangeToFormTimes,
+  fcRangeToTimeFields,
+  timeFieldsFromOccurrence,
+  undoTargetFromWrite,
+} from '../eventPatch'
 
 describe('buildEventPatch reminder_minutes', () => {
   it('omits reminder_minutes when the control was not touched', () => {
@@ -114,5 +122,60 @@ describe('fcRangeToFormTimes all-day exclusive end', () => {
       end: '2026-08-12',
     })
     expect(fcRangeToTimeFields('2026-08-12', '2026-08-12', true, shanghai).dtend).toBe('2026-08-13')
+  })
+})
+
+describe('time change undo helpers', () => {
+  it('maps an occurrence back to the PATCH time fields', () => {
+    const occ = {
+      id: 1,
+      uid: 'u',
+      collection_id: 1,
+      recurrence_id: null,
+      instance_start: '2026-08-21T01:00:00.000Z',
+      instance_end: '2026-08-21T02:00:00.000Z',
+      summary: 'Standup',
+      status: 'CONFIRMED',
+      tags: [],
+      etag: '"e"',
+      location: null,
+      time_type: 'zoned',
+      is_all_day: false,
+      tzid: 'Asia/Shanghai',
+      is_recurring: false,
+      has_alarms: false,
+      due: null,
+      priority: null,
+      percent_complete: null,
+      collection_name: 'Work',
+      collection_color: null,
+    } satisfies EventOccurrenceOut
+    expect(timeFieldsFromOccurrence(occ, undefined, 'Asia/Shanghai')).toMatchObject({
+      dtstart: '2026-08-21T01:00:00.000Z',
+      dtend: '2026-08-21T02:00:00.000Z',
+      time_type: 'zoned',
+    })
+  })
+
+  it('split write undoes the new exception; plain write keeps scope', () => {
+    expect(
+      undoTargetFromWrite(
+        { id: 1, href: '/e/1', etag: '"n"', collection_id: 1 },
+        1,
+        'this',
+        'rid',
+      ),
+    ).toEqual({ id: 1, etag: '"n"', scope: 'this', recurrenceId: 'rid' })
+    expect(
+      undoTargetFromWrite(
+        {
+          original: { id: 1, href: '/e/1', etag: '"o"', collection_id: 1 },
+          created: { id: 9, href: '/e/9', etag: '"c"', collection_id: 1 },
+        },
+        1,
+        'this',
+        'rid',
+      ),
+    ).toEqual({ id: 9, etag: '"c"', scope: 'all', recurrenceId: null })
   })
 })

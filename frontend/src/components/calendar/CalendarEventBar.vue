@@ -6,13 +6,15 @@ import { useI18n } from 'vue-i18n'
 
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 
+import { formatDragEdge } from './eventTime'
 import { isTimedEventLive } from './occurrence'
 
 const props = defineProps<{
   arg: EventDisplayInfo
+  timeZone: string
 }>()
 
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const readOnly = computed(() => props.arg.event.extendedProps.readOnly === true)
 const cancelled = computed(() => props.arg.event.extendedProps.cancelled === true)
 const completed = computed(() => props.arg.event.extendedProps.completed === true)
@@ -56,13 +58,26 @@ const live = computed(
     !completed.value &&
     isTimedEventLive(props.arg.event.allDay, props.arg.event.start, props.arg.event.end, new Date()),
 )
+const showDragTimes = computed(
+  () => props.arg.isDragging || props.arg.isMirror || props.arg.isResizing,
+)
+const dragStart = computed(() => {
+  const iso = props.arg.event.startStr || props.arg.event.start?.toISOString() || ''
+  if (!iso) return ''
+  return formatDragEdge(iso, props.arg.event.allDay, props.timeZone, locale.value, 'start')
+})
+const dragEnd = computed(() => {
+  const iso = props.arg.event.endStr || props.arg.event.end?.toISOString() || ''
+  if (!iso) return ''
+  return formatDragEdge(iso, props.arg.event.allDay, props.timeZone, locale.value, 'end')
+})
 </script>
 
 <template>
-  <Tooltip>
+  <Tooltip :disabled="showDragTimes">
     <TooltipTrigger as-child>
       <div
-        class="flex h-full min-h-0 w-full min-w-0 items-stretch overflow-hidden"
+        class="relative flex h-full min-h-0 w-full min-w-0 items-stretch overflow-hidden"
         :class="{ 'line-through': cancelled }"
         :aria-label="emptyTitle ? titleText : undefined"
       >
@@ -99,6 +114,32 @@ const live = computed(
           :style="{ backgroundColor: color }"
           aria-hidden="true"
         />
+        <div
+          v-if="showDragTimes && dragStart && dragEnd"
+          class="pointer-events-none absolute inset-0 text-xs tabular-nums"
+          aria-hidden="true"
+        >
+          <span
+            data-testid="event-drag-start"
+            :class="
+              arg.event.allDay
+                ? 'absolute top-1/2 left-1 -translate-y-1/2'
+                : 'absolute top-0 left-1/2 -translate-x-1/2'
+            "
+          >
+            {{ dragStart }}
+          </span>
+          <span
+            data-testid="event-drag-end"
+            :class="
+              arg.event.allDay
+                ? 'absolute top-1/2 right-1 -translate-y-1/2'
+                : 'absolute bottom-0 left-1/2 -translate-x-1/2'
+            "
+          >
+            {{ dragEnd }}
+          </span>
+        </div>
       </div>
     </TooltipTrigger>
     <TooltipContent>

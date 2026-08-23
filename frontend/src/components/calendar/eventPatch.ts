@@ -1,8 +1,17 @@
-import type { EventPatchIn, RecurrenceScope, TimeType } from '@/api/events'
+import type { Collection } from '@/api/collections'
+import {
+  isRecurrenceSplit,
+  type CalendarWriteOut,
+  type EventOccurrenceOut,
+  type EventPatchIn,
+  type RecurrenceScope,
+  type TimeType,
+} from '@/api/events'
 import { reminderPatchField, type AlarmComplexity } from '@/lib/reminder'
 
 import { addDaysYmd, eventDayKey } from './date'
 import { exclusiveEndToInclusive } from './eventTime'
+import { occurrenceToCalendarEvent } from './occurrence'
 
 export interface EventPatchInput {
   summary?: string
@@ -95,4 +104,30 @@ export function fcRangeToFormTimes(
     start: startYmd,
     end: exclusiveEndToInclusive(endYmd, true, startYmd),
   }
+}
+
+export function timeFieldsFromOccurrence(
+  occ: EventOccurrenceOut,
+  collection: Collection | undefined,
+  timeZone: string,
+): Pick<EventPatchIn, 'dtstart' | 'dtend' | 'time_type' | 'tzid'> {
+  const mapped = occurrenceToCalendarEvent(occ, collection, timeZone)
+  return fcRangeToTimeFields(
+    mapped.start,
+    mapped.end ?? mapped.start,
+    mapped.allDay === true,
+    timeZone,
+  )
+}
+
+export function undoTargetFromWrite(
+  write: CalendarWriteOut,
+  occId: number,
+  scope: RecurrenceScope,
+  recurrenceId: string | null,
+): { id: number; etag: string; scope: RecurrenceScope; recurrenceId: string | null } {
+  if (isRecurrenceSplit(write)) {
+    return { id: write.created.id, etag: write.created.etag, scope: 'all', recurrenceId: null }
+  }
+  return { id: occId, etag: write.etag, scope, recurrenceId }
 }
