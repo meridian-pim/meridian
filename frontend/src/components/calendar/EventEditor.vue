@@ -87,6 +87,7 @@ const form = reactive<EventEditorDraft>({
   tags: [],
   description: '',
   status: 'CONFIRMED',
+  priority: null,
 })
 
 const baseline = ref<EventEditorDraft | null>(null)
@@ -130,6 +131,7 @@ function draftFromOccurrence(occ: EventOccurrenceOut, tz: string): Partial<Event
     location: occ.location ?? '',
     tags: [...occ.tags],
     status: occ.status ?? 'CONFIRMED',
+    priority: occ.priority ?? null,
   }
 }
 
@@ -152,6 +154,7 @@ function draftFromEvent(event: EventOut, tz: string): EventEditorDraft {
     tags: [...event.tags],
     description: event.description ?? '',
     status: event.status ?? 'CONFIRMED',
+    priority: event.priority ?? null,
   }
 }
 
@@ -170,6 +173,7 @@ function resetCreate(): void {
     tags: [],
     description: '',
     status: 'CONFIRMED',
+    priority: null,
     ...props.defaults,
   })
   baseline.value = snapshot()
@@ -319,6 +323,7 @@ async function save(): Promise<boolean> {
         rrule: form.rrule,
         categories: form.tags,
         reminder_minutes: form.reminderMinutes,
+        ...(form.priority != null ? { priority: form.priority } : {}),
       },
     }
   } else {
@@ -339,6 +344,7 @@ async function save(): Promise<boolean> {
         form.description !== (base?.description ?? '') ? form.description || null : undefined,
       location: form.location !== (base?.location ?? '') ? form.location || null : undefined,
       status: form.status !== (base?.status ?? 'CONFIRMED') ? form.status : undefined,
+      priority: form.priority !== (base?.priority ?? null) ? form.priority : undefined,
       timeType:
         form.allDay !== base?.allDay || form.start !== base.start || form.end !== base.end
           ? form.allDay

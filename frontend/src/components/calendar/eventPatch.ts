@@ -25,6 +25,7 @@ export interface EventPatchInput {
   rrule?: string | null
   categories?: string[]
   calendarId?: number | null
+  priority?: number | null
   reminderDirty: boolean
   reminderMinutes: number | null
   alarmComplexity: AlarmComplexity
@@ -43,6 +44,7 @@ export function buildEventPatch(input: EventPatchInput): EventPatchIn {
   if (input.description !== undefined) body.description = input.description
   if (input.location !== undefined) body.location = input.location
   if (input.status !== undefined) body.status = input.status
+  if (input.priority !== undefined) body.priority = input.priority
   if (input.timeType !== undefined) body.time_type = input.timeType
   if (input.dtstart !== undefined) body.dtstart = input.dtstart
   if (input.dtend !== undefined) body.dtend = input.dtend

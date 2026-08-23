@@ -19,6 +19,7 @@ function draft(over: Partial<EventEditorDraft> = {}): EventEditorDraft {
     tags: [],
     description: '',
     status: 'CONFIRMED',
+    priority: null,
     ...over,
   }
 }
@@ -117,5 +118,6 @@ describe('hasEventAdvancedValues', () => {
     expect(hasEventAdvancedValues(draft({ rrule: 'FREQ=WEEKLY' }))).toBe(true)
     expect(hasEventAdvancedValues(draft({ tags: ['work'] }))).toBe(true)
     expect(hasEventAdvancedValues(draft({ location: 'Zoom' }))).toBe(true)
+    expect(hasEventAdvancedValues(draft({ priority: 1 }))).toBe(true)
   })
 })

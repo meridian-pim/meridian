@@ -23,6 +23,7 @@ const draft = (): EventEditorDraft => ({
   tags: [],
   description: '',
   status: 'CONFIRMED',
+  priority: null,
 })
 
 function sampleTask(): TaskOccurrenceOut {

@@ -24,6 +24,7 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { Switch } from '@/components/ui/switch'
+import { isPriorityBand, priorityBand, priorityToIcal } from '@/components/tasks/priority'
 import type { AlarmComplexity } from '@/lib/reminder'
 import { normalizeTagName } from '@/lib/tags'
 
@@ -101,6 +102,7 @@ const endId = useId()
 const locationId = useId()
 const descriptionId = useId()
 const statusId = useId()
+const priorityId = useId()
 const calendarErrorId = useId()
 const summaryErrorId = useId()
 const startErrorId = useId()
@@ -178,6 +180,11 @@ const conflictCalendarName = computed(() => {
   return props.collections.find((item) => item.id === id)?.name ?? String(id)
 })
 
+function setPriorityBand(value: unknown): void {
+  const band = String(value ?? 'none')
+  form.value.priority = priorityToIcal(isPriorityBand(band) ? band : 'none')
+}
+
 function conflictReminderLabel(minutes: number | null): string {
   if (minutes === null) return t('form.reminder.none')
   if (minutes === 0) return t('form.reminder.onTime')
@@ -225,6 +232,10 @@ defineExpose({ isReminderDirty, markReminderPristine })
         </p>
         <p>
           {{ t('form.reminder.label') }}: {{ conflictReminderLabel(conflictDraft.reminderMinutes) }}
+        </p>
+        <p v-if="priorityBand(conflictDraft.priority) !== 'none'">
+          {{ t('app.calendar.editor.priority') }}:
+          {{ t(`app.tasks.priority.${priorityBand(conflictDraft.priority)}`) }}
         </p>
         <Button
           type="button"
@@ -370,6 +381,20 @@ defineExpose({ isReminderDirty, markReminderPristine })
           v-model="form.reminderMinutes"
           :alarm-complexity="alarmComplexity"
         />
+        <div class="flex flex-col gap-1">
+          <Label :for="priorityId">{{ t('app.calendar.editor.priority') }}</Label>
+          <Select :model-value="priorityBand(form.priority)" @update:model-value="setPriorityBand">
+            <SelectTrigger :id="priorityId">
+              <SelectValue>{{ t(`app.tasks.priority.${priorityBand(form.priority)}`) }}</SelectValue>
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="none">{{ t('app.tasks.priority.none') }}</SelectItem>
+              <SelectItem value="high">{{ t('app.tasks.priority.high') }}</SelectItem>
+              <SelectItem value="medium">{{ t('app.tasks.priority.medium') }}</SelectItem>
+              <SelectItem value="low">{{ t('app.tasks.priority.low') }}</SelectItem>
+            </SelectContent>
+          </Select>
+        </div>
         <div class="flex flex-col gap-1">
           <Label :for="statusId">{{ t('app.calendar.editor.status') }}</Label>
           <Select

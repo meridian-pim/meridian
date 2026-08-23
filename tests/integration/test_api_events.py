@@ -328,6 +328,63 @@ def test_reminder_create_patch_and_clear(
     assert "BEGIN:VALARM" not in gone["raw_data"]
 
 
+def test_create_and_patch_event_priority(
+    api_client: TestClient, api_account: tuple[str, str]
+) -> None:
+    headers = login(api_client, api_account)
+    calendar_id = _calendar_id(api_client)
+    created = api_client.post(
+        "/api/v1/events",
+        json={
+            "calendar_id": calendar_id,
+            "summary": "Priority event",
+            "dtstart": "2026-09-07T09:00:00+08:00",
+            "dtend": "2026-09-07T10:00:00+08:00",
+            "time_type": "zoned",
+            "tzid": "Asia/Shanghai",
+            "priority": 1,
+        },
+        headers=headers,
+    )
+    assert created.status_code == 201, created.text
+    resource_id = created.json()["id"]
+    detail = api_client.get(f"/api/v1/events/{resource_id}")
+    assert detail.status_code == 200, detail.text
+    body = detail.json()
+    assert body["priority"] == 1
+    assert "PRIORITY:1" in body["raw_data"]
+
+    patched = api_client.patch(
+        f"/api/v1/events/{resource_id}",
+        json={"priority": 5},
+        headers=headers,
+    )
+    assert patched.status_code == 200, patched.text
+    after = api_client.get(f"/api/v1/events/{resource_id}").json()
+    assert after["priority"] == 5
+    assert "PRIORITY:5" in after["raw_data"]
+
+    omitted = api_client.patch(
+        f"/api/v1/events/{resource_id}",
+        json={"summary": "Priority event kept"},
+        headers=headers,
+    )
+    assert omitted.status_code == 200, omitted.text
+    kept = api_client.get(f"/api/v1/events/{resource_id}").json()
+    assert kept["priority"] == 5
+    assert kept["summary"] == "Priority event kept"
+
+    cleared = api_client.patch(
+        f"/api/v1/events/{resource_id}",
+        json={"priority": None},
+        headers=headers,
+    )
+    assert cleared.status_code == 200, cleared.text
+    gone = api_client.get(f"/api/v1/events/{resource_id}").json()
+    assert gone["priority"] is None
+    assert "PRIORITY:" not in gone["raw_data"]
+
+
 def test_complex_alarm_rejected_and_survives_unrelated_patch(
     api_client: TestClient,
     api_account: tuple[str, str],

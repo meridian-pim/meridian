@@ -57,6 +57,7 @@ export default {
     afternoon: '14:00',
     presetAt: '{date} {time}',
     more: 'More options',
+    priority: 'Priority',
     status: 'Status',
     statusConfirmed: 'Confirmed',
     statusTentative: 'Tentative',

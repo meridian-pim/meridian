@@ -57,6 +57,7 @@ export default {
     afternoon: '14:00',
     presetAt: '{date} {time}',
     more: '更多选项',
+    priority: '优先级',
     status: '状态',
     statusConfirmed: '已确认',
     statusTentative: '暂定',

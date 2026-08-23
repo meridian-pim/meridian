@@ -109,6 +109,7 @@ async def create_event(
         rrule=body.rrule,
         categories=list(body.categories),
         reminder_minutes=body.reminder_minutes,
+        priority=body.priority,
     )
     result = await EventWriteService(runtime).create(
         session,

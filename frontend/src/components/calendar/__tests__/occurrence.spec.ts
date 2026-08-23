@@ -32,6 +32,7 @@ function event(over: Partial<EventOut> = {}): EventOut {
     is_recurring: false,
     undated: false,
     reminder_minutes: 15,
+    priority: null,
     alarm_complexity: 'simple',
     raw_data: 'BEGIN:VEVENT',
     ...over,

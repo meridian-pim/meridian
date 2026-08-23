@@ -98,7 +98,7 @@ export function eventToOccurrence(event: EventOut): EventOccurrenceOut {
     is_recurring: event.is_recurring,
     has_alarms: event.alarm_complexity !== 'none',
     due: null,
-    priority: null,
+    priority: event.priority,
     percent_complete: null,
     collection_name: null,
     collection_color: null,

@@ -60,6 +60,18 @@ describe('buildEventPatch reminder_minutes', () => {
     expect(body.recurrence_id).toBe('20260819T010000Z')
     expect(body.scope).toBe('this_and_future')
   })
+
+  it('includes priority when passed', () => {
+    const body = buildEventPatch({
+      priority: 1,
+      reminderDirty: false,
+      reminderMinutes: null,
+      alarmComplexity: 'none',
+      scope: 'all',
+      recurrenceId: null,
+    })
+    expect(body.priority).toBe(1)
+  })
 })
 
 describe('fcRangeToFormTimes all-day exclusive end', () => {

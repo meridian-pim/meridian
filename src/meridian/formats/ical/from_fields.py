@@ -51,6 +51,7 @@ class EventFields:
     rrule: str | None = None
     categories: list[str] = field(default_factory=list)
     reminder_minutes: int | None = None
+    priority: int | None = None
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -110,7 +111,7 @@ def from_event_fields(fields: EventFields, *, uid: str, dtstamp: datetime) -> by
         categories=fields.categories,
         percent_complete=None,
         completed=None,
-        priority=None,
+        priority=fields.priority,
         reminder_minutes=fields.reminder_minutes,
         uid=uid,
         dtstamp=dtstamp,
@@ -163,6 +164,7 @@ def apply_partial(component: CalComponent, fields: object) -> None:
     _apply_time_patch(component, fields)
     if component.name == "VTODO":
         _apply_task_patch(component, fields)
+    _apply_priority(component, _attr(fields, "priority"))
     _apply_reminder(component, _attr(fields, "reminder_minutes"))
 
 
@@ -476,12 +478,15 @@ def _apply_task_patch(component: CalComponent, fields: object) -> None:
             component.remove_all("COMPLETED")
         elif isinstance(completed, datetime):
             component.replace("COMPLETED", _format_completed(completed))
-    priority = _attr(fields, "priority")
-    if not is_unset(priority):
-        if priority is None:
-            component.remove_all("PRIORITY")
-        else:
-            component.replace("PRIORITY", str(priority))
+
+
+def _apply_priority(component: CalComponent, value: object) -> None:
+    if is_unset(value):
+        return
+    if value is None:
+        component.remove_all("PRIORITY")
+        return
+    component.replace("PRIORITY", str(value))
 
 
 def _apply_reminder(component: CalComponent, value: object) -> None:

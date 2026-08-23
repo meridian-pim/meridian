@@ -119,6 +119,7 @@ function makeEvent(over: Partial<EventOut> = {}): EventOut {
     is_recurring: false,
     undated: false,
     reminder_minutes: 15,
+    priority: null,
     alarm_complexity: 'simple',
     raw_data: 'BEGIN:VEVENT',
     ...over,
@@ -299,6 +300,7 @@ describe('EventEditor hydrate and dirty refetch', () => {
       tags: ['work'],
       description: 'Notes',
       status: 'CONFIRMED',
+      priority: null,
     }
     const { wrapper, queryClient } = mountEditor({ conflictDraft })
     await flushPromises()
@@ -338,6 +340,7 @@ describe('EventEditor hydrate and dirty refetch', () => {
       tags: ['mine'],
       description: 'Stashed',
       status: 'TENTATIVE',
+      priority: null,
     }
     const { wrapper, queryClient } = mountEditor({ conflictDraft })
     await flushPromises()

@@ -283,6 +283,7 @@ async def parsed_resource_body(
         payload["priority"] = parsed.priority
         return TaskOut.model_validate(payload)
     payload["component_type"] = "VEVENT"
+    payload["priority"] = parsed.priority
     return EventOut.model_validate(payload)
 
 

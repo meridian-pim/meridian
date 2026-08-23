@@ -24,6 +24,7 @@ function draft(over: Partial<EventEditorDraft> = {}): EventEditorDraft {
     tags: [],
     description: '',
     status: 'CONFIRMED',
+    priority: null,
     ...over,
   }
 }

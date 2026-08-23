@@ -45,6 +45,7 @@ class EventCreateIn(BaseModel):
     rrule: str | None = None
     categories: list[str] = Field(default_factory=list)
     reminder_minutes: int | None = Field(default=None, ge=0)
+    priority: int | None = Field(default=None, ge=0, le=9)
 
 
 class EventPatchIn(BaseModel):
@@ -60,6 +61,7 @@ class EventPatchIn(BaseModel):
     rrule: str | None = None
     categories: list[str] | None = None
     reminder_minutes: int | None = Field(default=None, ge=0)
+    priority: int | None = Field(default=None, ge=0, le=9)
     calendar_id: int | None = None
     scope: RecurrenceScopeIn = "all"
     recurrence_id: str | None = None
@@ -115,6 +117,7 @@ class EventOut(BaseModel):
     is_recurring: bool
     undated: bool
     reminder_minutes: int | None
+    priority: int | None
     alarm_complexity: AlarmComplexityOut
     raw_data: str
 

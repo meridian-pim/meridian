@@ -1,3 +1,5 @@
+import { priorityBand } from '@/components/tasks/priority'
+
 export interface EventEditorDraft {
   summary: string
   allDay: boolean
@@ -11,12 +13,13 @@ export interface EventEditorDraft {
   tags: string[]
   description: string
   status: string
+  priority: number | null
 }
 
 export function hasEventAdvancedValues(
   form: Pick<
     EventEditorDraft,
-    'rrule' | 'tags' | 'location' | 'description' | 'reminderMinutes' | 'status'
+    'rrule' | 'tags' | 'location' | 'description' | 'reminderMinutes' | 'status' | 'priority'
   >,
 ): boolean {
   return (
@@ -25,6 +28,7 @@ export function hasEventAdvancedValues(
     Boolean(form.location.trim()) ||
     Boolean(form.description.trim()) ||
     form.reminderMinutes !== null ||
-    (form.status !== '' && form.status !== 'CONFIRMED')
+    (form.status !== '' && form.status !== 'CONFIRMED') ||
+    priorityBand(form.priority) !== 'none'
   )
 }

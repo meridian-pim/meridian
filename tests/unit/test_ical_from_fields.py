@@ -147,6 +147,22 @@ def test_summary_cr_does_not_inject_description() -> None:
     assert parsed.description is None
 
 
+def test_event_priority_emits_priority() -> None:
+    raw = from_event_fields(
+        EventFields(
+            summary="p",
+            dtstart=date(2026, 8, 17),
+            time_type="date",
+            priority=1,
+        ),
+        uid="pri@test",
+        dtstamp=_DTSTAMP,
+    )
+    parsed = parse(raw)
+    assert parsed.priority == 1
+    assert b"PRIORITY:1" in raw.replace(b"\r\n", b"\n")
+
+
 def test_status_rejects_cr() -> None:
     with pytest.raises(InvalidPayloadError):
         from_event_fields(

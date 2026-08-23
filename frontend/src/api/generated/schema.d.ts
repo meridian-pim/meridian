@@ -2546,6 +2546,8 @@ export interface components {
             categories?: string[];
             /** Reminder Minutes */
             reminder_minutes?: number | null;
+            /** Priority */
+            priority?: number | null;
         };
         /**
          * EventOccurrenceOut
@@ -2643,6 +2645,8 @@ export interface components {
             undated: boolean;
             /** Reminder Minutes */
             reminder_minutes: number | null;
+            /** Priority */
+            priority: number | null;
             alarm_complexity: components["schemas"]["AlarmComplexityOut"];
             /** Raw Data */
             raw_data: string;
@@ -2670,6 +2674,8 @@ export interface components {
             categories?: string[] | null;
             /** Reminder Minutes */
             reminder_minutes?: number | null;
+            /** Priority */
+            priority?: number | null;
             /** Calendar Id */
             calendar_id?: number | null;
             /** @default all */
