@@ -11,10 +11,11 @@ import { fetchHighlights, type HighlightOccurrenceOut } from '@/api/highlights'
 import { queryKeys } from '@/api/queryKeys'
 import { fetchTasks, type TaskOccurrenceOut } from '@/api/tasks'
 import OverviewPanel from '@/components/overview/OverviewPanel.vue'
+import OverviewRow from '@/components/overview/OverviewRow.vue'
 import { selectRecentTasks } from '@/components/overview/recentTasks'
 import { addDaysYmd, dayBoundsIso, eventDayKey, todayInZone } from '@/components/overview/window'
 import { overdueWindowStart } from '@/components/tasks/dates'
-import { Badge } from '@/components/ui/badge'
+import { isTaskOverdue } from '@/components/tasks/grouping'
 import { Button } from '@/components/ui/button'
 import { Spinner } from '@/components/ui/spinner'
 import { useAuthStore } from '@/stores/auth'
@@ -160,9 +161,9 @@ const highlightsRefreshing = computed(() => highlightsQuery.isFetching.value && 
 const highlightsHasMore = computed(() => Boolean(highlightsQuery.hasNextPage.value))
 const highlightsLoadingMore = computed(() => highlightsQuery.isFetchingNextPage.value)
 
-function formatWhen(item: EventOccurrenceOut): string {
-  if (item.is_all_day) return t('app.overview.allDay')
-  const date = new Date(item.instance_start)
+function formatHm(iso: string | null | undefined): string {
+  if (!iso) return ''
+  const date = new Date(iso)
   if (Number.isNaN(date.getTime())) return ''
   return new Intl.DateTimeFormat(locale.value, {
     timeZone: timeZone.value,
@@ -170,6 +171,16 @@ function formatWhen(item: EventOccurrenceOut): string {
     minute: '2-digit',
     hour12: false,
   }).format(date)
+}
+
+function formatWhen(item: EventOccurrenceOut): string {
+  if (item.is_all_day) return t('app.overview.allDay')
+  return formatHm(item.instance_start)
+}
+
+function formatTaskWhen(item: TaskOccurrenceOut): string {
+  if (item.undated || item.is_all_day) return ''
+  return formatHm(item.instance_start ?? item.due)
 }
 
 function formatHighlightWhen(item: HighlightOccurrenceOut): string {
@@ -233,23 +244,16 @@ function openHighlight(item: HighlightOccurrenceOut): void {
         :empty-to="{ name: 'app-calendar', query: { new: '1' } }"
         @retry="eventsQuery.refetch()"
       >
-        <li
+        <OverviewRow
           v-for="item in recentEvents.items"
           :key="`${item.id}:${item.recurrence_id ?? ''}`"
-          class="border-border-subtle flex h-10 items-center gap-3 border-b px-4 last:border-b-0"
-        >
-          <span class="text-content-muted w-12 shrink-0 text-xs tabular-nums">{{ formatWhen(item) }}</span>
-          <button
-            type="button"
-            class="text-content min-w-0 flex-1 truncate text-left text-sm"
-            @click="openEvent(item)"
-          >
-            {{ eventTitle(item) }}
-          </button>
-          <Badge v-if="nextEvent && nextEvent.id === item.id" variant="outline">
-            {{ t('app.overview.nextEvent') }}
-          </Badge>
-        </li>
+          :title="eventTitle(item)"
+          :when="formatWhen(item)"
+          :color="item.collection_color"
+          :tags="item.tags"
+          :badge="nextEvent && nextEvent.id === item.id ? t('app.overview.nextEvent') : undefined"
+          @click="openEvent(item)"
+        />
       </OverviewPanel>
 
       <OverviewPanel
@@ -263,20 +267,16 @@ function openHighlight(item: HighlightOccurrenceOut): void {
         :empty-to="{ name: 'app-tasks', query: { new: '1' } }"
         @retry="tasksQuery.refetch()"
       >
-        <li
+        <OverviewRow
           v-for="item in recentTasks.items"
           :key="`${item.id}:${item.recurrence_id ?? ''}`"
-          class="border-border-subtle flex h-10 items-center gap-3 border-b px-4 last:border-b-0"
-        >
-          <button
-            type="button"
-            class="text-content min-w-0 flex-1 truncate text-left text-sm"
-            :class="item.status === 'COMPLETED' && 'text-content-muted line-through'"
-            @click="openTask(item)"
-          >
-            {{ item.summary?.trim() || t('app.overview.untitled') }}
-          </button>
-        </li>
+          :title="item.summary?.trim() || t('app.overview.untitled')"
+          :when="formatTaskWhen(item)"
+          :color="item.collection_color"
+          :tags="item.tags"
+          :overdue="isTaskOverdue(item, todayYmd)"
+          @click="openTask(item)"
+        />
       </OverviewPanel>
 
       <OverviewPanel
@@ -290,22 +290,14 @@ function openHighlight(item: HighlightOccurrenceOut): void {
         :empty-to="{ name: 'app-contacts' }"
         @retry="highlightsQuery.refetch()"
       >
-        <li
+        <OverviewRow
           v-for="item in highlights"
           :key="`${item.resource_id}:${item.recurrence_id ?? ''}`"
-          class="border-border-subtle flex h-10 items-center gap-3 border-b px-4 last:border-b-0"
-        >
-          <span class="text-content-muted w-16 shrink-0 text-xs tabular-nums">
-            {{ formatHighlightWhen(item) }}
-          </span>
-          <button
-            type="button"
-            class="text-content min-w-0 flex-1 truncate text-left text-sm"
-            @click="openHighlight(item)"
-          >
-            {{ highlightTitle(item) }}
-          </button>
-        </li>
+          :title="highlightTitle(item)"
+          :when="formatHighlightWhen(item)"
+          :tags="item.tags"
+          @click="openHighlight(item)"
+        />
         <li v-if="highlightsHasMore" class="flex justify-center py-3">
           <Button
             type="button"
