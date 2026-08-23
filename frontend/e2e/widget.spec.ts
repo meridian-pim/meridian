@@ -51,9 +51,11 @@ for (const viewport of VIEWPORTS) {
     await page.goto('/widget')
     await expect(page.getByTestId('widget-board')).toBeVisible()
     await expect(page.getByTestId('widget-clock')).toBeVisible()
-    await expect(page.getByText('今日日程')).toBeVisible()
-    await expect(page.getByText('今日待办')).toBeVisible()
-    await expect(page.getByText('重要日期')).toBeVisible()
+    await expect(page.getByText('重要日期')).toHaveCount(0)
+    if (viewport.width >= 480) {
+      await expect(page.getByText('今日日程')).toBeVisible()
+      await expect(page.getByText('今日待办')).toBeVisible()
+    }
     await noHorizontalOverflow(page)
   })
 }
@@ -100,16 +102,15 @@ test('二十条日程时区块内滚动、时钟仍在', async ({ page }) => {
     await page.setViewportSize({ width: 400, height: 300 })
     await page.goto('/widget')
     await expect(page.getByTestId('widget-clock')).toBeVisible()
-    const eventsColumn = page.locator('section').filter({ hasText: '今日日程' })
-    await expect(eventsColumn.getByText(`${prefix} 1`, { exact: true })).toBeVisible()
-    const scroller = eventsColumn.locator('.overflow-auto')
+    const scroller = page.getByTestId('widget-stream')
+    await expect(scroller.getByText(`${prefix} 1`, { exact: true })).toBeVisible()
     await expect
       .poll(async () => scroller.evaluate((node) => node.scrollHeight - node.clientHeight > 8))
       .toBe(true)
     await scroller.evaluate((node) => {
       node.scrollTop = node.scrollHeight
     })
-    await expect(eventsColumn.getByText(`${prefix} 20`, { exact: true })).toBeVisible()
+    await expect(scroller.getByText(`${prefix} 20`, { exact: true })).toBeVisible()
     await expect(page.getByTestId('widget-clock')).toBeVisible()
   } finally {
     await deleteEventsMatching(page, prefix).catch(() => undefined)
@@ -128,7 +129,8 @@ test('新用户空看板没有新建按钮', async ({ page, browser }) => {
     await expect(guestPage.getByTestId('widget-board')).toBeVisible()
     await expect(guestPage.getByText('今天没有安排').first()).toBeVisible()
     await expect(guestPage.getByText('今天没有待办').first()).toBeVisible()
-    await expect(guestPage.getByText('接下来没有生日或纪念日').first()).toBeVisible()
+    await expect(guestPage.getByText('接下来没有生日或纪念日')).toHaveCount(0)
+    await expect(guestPage.getByText('重要日期')).toHaveCount(0)
     await expect(guestPage.getByRole('button', { name: '新建' })).toHaveCount(0)
   } finally {
     await guest.close()
@@ -198,10 +200,19 @@ test('hash token 无登录只读展示', async ({ page, browser }) => {
 })
 
 test('?sections=events 不渲染待办与日期列', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 720 })
   await loginViaUi(page)
   await page.goto('/widget?sections=events')
   await expect(page.getByTestId('widget-board')).toBeVisible()
   await expect(page.getByText('今日日程')).toBeVisible()
   await expect(page.getByText('今日待办')).toHaveCount(0)
   await expect(page.getByText('重要日期')).toHaveCount(0)
+})
+
+test('?sections=dates 能看到重要日期栏', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 720 })
+  await loginViaUi(page)
+  await page.goto('/widget?sections=dates')
+  await expect(page.getByTestId('widget-board')).toBeVisible()
+  await expect(page.getByText('重要日期')).toBeVisible()
 })

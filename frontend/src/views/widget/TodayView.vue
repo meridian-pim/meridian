@@ -249,18 +249,19 @@ onUnmounted(() => {
       </header>
 
       <div
-        class="border-border-subtle flex min-h-0 flex-col @min-[480px]:col-span-2 @min-[900px]:col-span-2 @min-[900px]:flex-row"
+        class="flex min-h-0 flex-col overflow-auto @min-[480px]:col-span-2 @min-[480px]:overflow-hidden @min-[900px]:flex-row [&_h2]:hidden @min-[480px]:[&_h2]:block"
+        data-testid="widget-stream"
       >
         <BoardColumn
-          v-if="sections.includes('events')"
-          class="border-border-subtle min-h-0 flex-1 @min-[900px]:border-r"
+          v-if="visibleSections.includes('events')"
+          class="min-h-0 shrink-0 @min-[480px]:flex-1 @min-[480px]:shrink @min-[900px]:border-border-subtle @min-[900px]:border-r"
           :title="t('widget.sections.events')"
         >
-          <p v-if="signedOut" class="text-content-muted px-2 py-2 text-xs">{{ t('widget.empty.signedOut') }}</p>
+          <p v-if="signedOut" class="text-content-muted px-2 py-2 text-sm">{{ t('widget.empty.signedOut') }}</p>
           <template v-else>
             <p
               v-if="allDayEvents.length === 0 && timedEvents.length === 0"
-              class="text-content-muted px-2 py-2 text-xs"
+              class="text-content-muted px-2 py-2 text-sm"
             >
               {{ t('widget.empty.events') }}
             </p>
@@ -285,16 +286,16 @@ onUnmounted(() => {
           </template>
         </BoardColumn>
 
-        <div class="flex min-h-0 min-w-0 flex-1 flex-col">
+        <div class="flex min-h-0 min-w-0 shrink-0 flex-col @min-[480px]:flex-1 @min-[480px]:shrink">
           <BoardColumn
-            v-if="sections.includes('tasks')"
-            class="border-border-subtle min-h-0 flex-1 @min-[900px]:border-b"
+            v-if="visibleSections.includes('tasks')"
+            class="min-h-0 shrink-0 @min-[480px]:flex-1 @min-[480px]:shrink"
             :title="t('widget.sections.tasks')"
           >
-            <p v-if="signedOut" class="text-content-muted px-2 py-2 text-xs">{{ t('widget.empty.signedOut') }}</p>
+            <p v-if="signedOut" class="text-content-muted px-2 py-2 text-sm">{{ t('widget.empty.signedOut') }}</p>
             <p
               v-else-if="(data?.tasks.length ?? 0) === 0"
-              class="text-content-muted px-2 py-2 text-xs"
+              class="text-content-muted px-2 py-2 text-sm"
             >
               {{ t('widget.empty.tasks') }}
             </p>
@@ -310,14 +311,14 @@ onUnmounted(() => {
           </BoardColumn>
 
           <BoardColumn
-            v-if="sections.includes('dates')"
-            class="min-h-0 flex-1"
+            v-if="visibleSections.includes('dates')"
+            class="min-h-0 shrink-0 @min-[480px]:flex-1 @min-[480px]:shrink"
             :title="t('widget.sections.dates')"
           >
-            <p v-if="signedOut" class="text-content-muted px-2 py-2 text-xs">{{ t('widget.empty.signedOut') }}</p>
+            <p v-if="signedOut" class="text-content-muted px-2 py-2 text-sm">{{ t('widget.empty.signedOut') }}</p>
             <p
               v-else-if="(data?.dates.length ?? 0) === 0"
-              class="text-content-muted px-2 py-2 text-xs"
+              class="text-content-muted px-2 py-2 text-sm"
             >
               {{ t('widget.empty.dates') }}
             </p>
