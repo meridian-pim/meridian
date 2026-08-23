@@ -28,6 +28,11 @@ export default {
     dates: '接下来没有生日或纪念日',
     signedOut: '看板需要登录或令牌才能显示内容',
   },
+  dateKind: {
+    birthday: '生日',
+    anniversary: '纪念日',
+    custom_date: '重要日子',
+  },
   status: {
     allDay: '全天',
     overdue: '逾期',

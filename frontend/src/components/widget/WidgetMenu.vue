@@ -53,7 +53,7 @@ function pickTheme(theme: Theme): void {
   <div v-if="!hidden" ref="root" class="absolute top-1 right-1 z-sticky">
     <button
       type="button"
-      class="text-content-muted/40 hover:text-content-muted focus-visible:text-content-muted size-5 rounded-sm text-[10px] leading-none"
+      class="text-content-muted hover:text-content focus-visible:text-content size-5 rounded-sm text-xs leading-none"
       :aria-label="t('widget.menu.open')"
       :aria-expanded="open"
       @click="open = !open"

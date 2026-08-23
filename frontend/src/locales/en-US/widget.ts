@@ -28,6 +28,11 @@ export default {
     dates: 'No upcoming birthdays or anniversaries',
     signedOut: 'Sign in or provide a board token to load this view',
   },
+  dateKind: {
+    birthday: 'Birthday',
+    anniversary: 'Anniversary',
+    custom_date: 'Special date',
+  },
   status: {
     allDay: 'All day',
     overdue: 'Overdue',

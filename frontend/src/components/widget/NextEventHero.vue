@@ -25,10 +25,10 @@ const timeLabel = computed(() => {
 
 <template>
   <div v-if="item" class="widget-next-breath border-brand/40 min-w-0 border-l-[3px] px-3 py-2">
-    <p class="text-content-muted text-[11px] tracking-wide uppercase">{{ t('widget.clock.next') }}</p>
+    <p class="text-content-muted text-xs tracking-wide uppercase">{{ t('widget.clock.next') }}</p>
     <p class="mt-1 flex min-w-0 items-baseline gap-2">
       <span class="text-content-muted shrink-0 text-sm tabular-nums">{{ timeLabel }}</span>
-      <WidgetLinkedText class="min-w-0 truncate text-sm font-medium" :text="title" />
+      <WidgetLinkedText class="min-w-0 truncate text-base font-medium" :text="title" />
     </p>
   </div>
   <p v-else class="text-content-muted px-3 py-2 text-xs">{{ t('widget.empty.events') }}</p>

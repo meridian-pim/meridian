@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { Cake, CalendarHeart, Heart } from '@lucide/vue'
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/vue-query'
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -14,7 +15,7 @@ import EventRow from '@/components/widget/EventRow.vue'
 import NextEventHero from '@/components/widget/NextEventHero.vue'
 import TaskRow from '@/components/widget/TaskRow.vue'
 import WidgetMenu from '@/components/widget/WidgetMenu.vue'
-import { isTaskCompleted } from '@/components/widget/status'
+import { isTaskCompleted, occurrenceDueKey } from '@/components/widget/status'
 import type { WidgetOccurrence, WidgetToday } from '@/components/widget/types'
 import { shouldRefreshForNewDay, todayInZone } from '@/lib/datetime'
 import { useUiStore, type Theme } from '@/stores/ui'
@@ -38,11 +39,23 @@ function scheduleTick(): void {
   }, msToNextMinute)
 }
 
-const sections = computed(() => {
+const DATE_KIND_ICON = {
+  birthday: Cake,
+  anniversary: Heart,
+  custom_date: CalendarHeart,
+} as const
+
+const sectionsQuery = computed(() => {
   const raw = route.query.sections
-  if (typeof raw !== 'string' || raw.length === 0) return ['events', 'tasks', 'dates']
+  if (typeof raw !== 'string' || raw.length === 0) return null
   return raw.split(',').filter(Boolean)
 })
+
+const visibleSections = computed(() => sectionsQuery.value ?? ['events', 'tasks'])
+
+const fetchSections = computed(() =>
+  (sectionsQuery.value ?? ['events', 'tasks', 'dates']).join(','),
+)
 
 const days = computed(() => {
   const raw = route.query.days
@@ -55,9 +68,9 @@ const chromeHidden = computed(() => route.query.chrome === '0')
 const forceReadonly = computed(() => route.query.interactive === '0')
 
 const todayQuery = useQuery({
-  queryKey: computed(() => queryKeys.widget.today({ days: days.value, sections: sections.value.join(',') })),
+  queryKey: computed(() => queryKeys.widget.today({ days: days.value, sections: fetchSections.value })),
   queryFn: ({ signal }) =>
-    fetchWidgetToday({ days: days.value, sections: sections.value.join(','), signal }),
+    fetchWidgetToday({ days: days.value, sections: fetchSections.value, signal }),
   refetchInterval: POLL_MS,
   refetchIntervalInBackground: false,
   placeholderData: keepPreviousData,
@@ -82,6 +95,13 @@ const nextEvent = computed(() => {
   return timedEvents.value.find((item) => item.id === id) ?? null
 })
 const currentIds = computed(() => new Set(data.value?.current_event_ids ?? []))
+
+const todayDateKinds = computed(() =>
+  (data.value?.dates ?? [])
+    .filter((item) => occurrenceDueKey(item, tzid.value) === boardDate.value)
+    .map((item) => item.generated_kind)
+    .filter((kind): kind is keyof typeof DATE_KIND_ICON => kind != null && kind in DATE_KIND_ICON),
+)
 
 const dateLabel = computed(() =>
   new Intl.DateTimeFormat(locale.value, {
@@ -114,7 +134,7 @@ const completeMutation = useMutation({
     }),
   onMutate: async (item) => {
     await queryClient.cancelQueries({ queryKey: queryKeys.widget.all })
-    const key = queryKeys.widget.today({ days: days.value, sections: sections.value.join(',') })
+    const key = queryKeys.widget.today({ days: days.value, sections: fetchSections.value })
     const previous = queryClient.getQueryData<WidgetToday>(key)
     if (previous) {
       queryClient.setQueryData<WidgetToday>(key, {
@@ -204,9 +224,18 @@ onUnmounted(() => {
         class="border-border-subtle flex shrink-0 flex-col justify-center border-b px-3 py-2 @min-[900px]:row-span-2 @min-[900px]:border-r @min-[900px]:border-b-0"
       >
         <div class="flex items-baseline justify-between gap-2 @min-[900px]:flex-col @min-[900px]:items-stretch">
-          <span class="text-sm font-medium @min-[900px]:text-base">{{ dateLabel }}</span>
+          <span class="flex items-center gap-1 text-base font-medium @min-[900px]:text-lg">
+            {{ dateLabel }}
+            <component
+              :is="DATE_KIND_ICON[kind]"
+              v-for="(kind, index) in todayDateKinds"
+              :key="`${kind}-${index}`"
+              class="text-content-muted size-3.5 shrink-0"
+              :aria-label="t(`widget.dateKind.${kind}`)"
+            />
+          </span>
           <span
-            class="text-content-muted text-lg font-medium tabular-nums @min-[900px]:text-4xl"
+            class="text-2xl font-medium tabular-nums @min-[900px]:text-5xl"
             data-testid="widget-clock"
             >{{ timeLabel }}</span
           >
