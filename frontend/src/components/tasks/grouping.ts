@@ -1,6 +1,7 @@
 import type { TaskOccurrenceOut } from '@/api/tasks'
 import { occurrenceRowKey } from '@/components/tasks/complete'
 import { calendarDateKey, isCancelledStatus, isCompletedStatus, todayKey } from '@/components/tasks/dates'
+import { sortTaskItems, type TaskSortKey } from '@/components/tasks/sort'
 import type { TaskView } from '@/components/tasks/urlState'
 import { addDaysYmd } from '@/lib/datetime'
 
@@ -19,6 +20,7 @@ export interface GroupTasksOptions {
   now?: Date
   overdueFilter?: boolean
   heldKeys?: ReadonlySet<string>
+  sortKeys?: readonly TaskSortKey[]
 }
 
 /** 将至视图的前瞻天数（含第 N 天）。 */
@@ -154,10 +156,14 @@ export function groupTasks(items: TaskOccurrenceOut[], options: GroupTasksOption
     })
   }
 
+  const sorted = options.sortKeys?.length
+    ? sortTaskItems(filtered, options.sortKeys)
+    : sortItems(filtered)
+
   if (options.view === 'completed') {
     const byDate = new Map<string, TaskOccurrenceOut[]>()
     const undated: TaskOccurrenceOut[] = []
-    for (const item of sortItems(filtered)) {
+    for (const item of sorted) {
       const key = occurrenceDueKey(item)
       if (!key) {
         undated.push(item)
@@ -167,13 +173,15 @@ export function groupTasks(items: TaskOccurrenceOut[], options: GroupTasksOption
       list.push(item)
       byDate.set(key, list)
     }
-    const groups: TaskGroup[] = [...byDate.entries()].map(([dateKey, groupItems]) => ({
-      id: `dated:${dateKey}`,
-      kind: 'dated',
-      dateKey,
-      items: groupItems,
-      defaultCollapsed: false,
-    }))
+    const groups: TaskGroup[] = [...byDate.entries()]
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([dateKey, groupItems]) => ({
+        id: `dated:${dateKey}`,
+        kind: 'dated' as const,
+        dateKey,
+        items: groupItems,
+        defaultCollapsed: false,
+      }))
     if (undated.length > 0) {
       groups.push({
         id: 'undated',
@@ -191,7 +199,7 @@ export function groupTasks(items: TaskOccurrenceOut[], options: GroupTasksOption
   const completed: TaskOccurrenceOut[] = []
   const byDate = new Map<string, TaskOccurrenceOut[]>()
 
-  for (const item of sortItems(filtered)) {
+  for (const item of sorted) {
     if (isTaskCompleted(item) && !isHeld(item, heldKeys)) {
       completed.push(item)
       continue
@@ -220,7 +228,7 @@ export function groupTasks(items: TaskOccurrenceOut[], options: GroupTasksOption
       defaultCollapsed: false,
     })
   }
-  for (const [dateKey, groupItems] of byDate) {
+  for (const [dateKey, groupItems] of [...byDate.entries()].sort(([a], [b]) => a.localeCompare(b))) {
     groups.push({
       id: `dated:${dateKey}`,
       kind: 'dated',

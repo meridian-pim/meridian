@@ -52,6 +52,16 @@ export default {
     low: '低',
     none: '无',
   },
+  sort: {
+    sort: '排序',
+    default: '默认排序',
+    priority: '优先级',
+    start: '开始',
+    end: '结束',
+    asc: '升序',
+    desc: '降序',
+    reset: '恢复默认',
+  },
   form: {
     title: '标题',
     titlePlaceholder: '待办标题',

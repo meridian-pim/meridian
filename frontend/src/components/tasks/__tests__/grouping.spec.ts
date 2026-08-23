@@ -277,6 +277,41 @@ describe('task grouping / overdue', () => {
     expect(groups[0]?.dateKey).toBe('2026-08-19')
   })
 
+  it('同一 overdue/dated 组内按 sortKeys 重排', () => {
+    const overdueHigh = task({
+      id: 1,
+      summary: 'Zed',
+      priority: 1,
+      due: '2026-08-01T00:00:00+00:00',
+    })
+    const overdueLow = task({
+      id: 2,
+      summary: 'Aye',
+      priority: 9,
+      due: '2026-08-01T00:00:00+00:00',
+    })
+    const todayHigh = task({
+      id: 3,
+      summary: 'Zed',
+      priority: 1,
+      due: '2026-08-19T00:00:00+00:00',
+    })
+    const todayLow = task({
+      id: 4,
+      summary: 'Aye',
+      priority: 9,
+      due: '2026-08-19T00:00:00+00:00',
+    })
+    const groups = groupTasks([overdueLow, overdueHigh, todayLow, todayHigh], {
+      view: 'all',
+      now,
+      sortKeys: [{ field: 'priority', dir: 'asc' }],
+    })
+    expect(groups.map((group) => group.kind)).toEqual(['overdue', 'dated'])
+    expect(groups[0]?.items.map((row) => row.id)).toEqual([1, 2])
+    expect(groups[1]?.items.map((row) => row.id)).toEqual([3, 4])
+  })
+
   it('没有 instance_start 时回退到 due', () => {
     const onlyDue = task({
       id: 12,

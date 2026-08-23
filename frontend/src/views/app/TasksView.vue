@@ -29,6 +29,7 @@ import {
   type TaskInfiniteData,
 } from '@/components/tasks/complete'
 import { viewForCreatedTask } from '@/components/tasks/grouping'
+import { readTaskSort, writeTaskSort, type TaskSortKey } from '@/components/tasks/sort'
 import { askRecurrenceScope } from '@/components/tasks/useRecurrenceScope'
 import {
   parseTaskSearch,
@@ -71,6 +72,12 @@ const { width: layoutWidth } = useElementSize(layoutRef)
 const useSplitDetail = computed(() => layoutWidth.value >= 1200)
 
 const urlState = computed(() => parseTaskSearch(route.query))
+const sortConfig = ref(readTaskSort())
+
+function onSortKeys(keys: TaskSortKey[]): void {
+  sortConfig.value = { keys, presetId: sortConfig.value.presetId }
+  writeTaskSort(sortConfig.value)
+}
 
 function replaceState(patch: Partial<TaskUrlState>): void {
   const next: TaskUrlState = { ...urlState.value, ...patch, focusQuickAdd: false }
@@ -406,11 +413,13 @@ watch(
         :tags="urlState.tags"
         :priorities="urlState.priorities"
         :overdue="urlState.overdue"
+        :sort-keys="sortConfig.keys"
         @update:view="onView"
         @update:calendar-ids="replaceState({ calendarIds: $event })"
         @update:tags="replaceState({ tags: $event })"
         @update:priorities="replaceState({ priorities: $event })"
         @update:overdue="replaceState({ overdue: $event })"
+        @update:sort-keys="onSortKeys"
       />
     </ContentToolbar>
     <div class="relative flex min-h-0 min-w-0 flex-1">
@@ -428,6 +437,7 @@ watch(
           :loading-more="listLoadingMore"
           :held-keys="heldKeys"
           :selected-key="selectedOccurrence ? occurrenceRowKey(selectedOccurrence) : null"
+          :sort-keys="sortConfig.keys"
           @toggle="onToggle"
           @open="onOpen"
           @edit="onContextEdit"

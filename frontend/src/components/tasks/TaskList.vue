@@ -12,6 +12,7 @@ import { Button } from '@/components/ui/button'
 import { Spinner } from '@/components/ui/spinner'
 import TaskGroup from '@/components/tasks/TaskGroup.vue'
 import { groupTasks } from '@/components/tasks/grouping'
+import type { TaskSortKey } from '@/components/tasks/sort'
 import type { TaskView } from '@/components/tasks/urlState'
 import { usePoliteAppend } from '@/composables/usePoliteAppend'
 
@@ -29,6 +30,7 @@ const props = defineProps<{
   now?: Date
   heldKeys?: ReadonlySet<string>
   selectedKey?: string | null
+  sortKeys?: readonly TaskSortKey[]
 }>()
 
 const emit = defineEmits<{
@@ -50,6 +52,7 @@ const groups = computed(() =>
     now: props.now,
     overdueFilter: props.overdueFilter,
     heldKeys: props.heldKeys,
+    sortKeys: props.sortKeys,
   }),
 )
 

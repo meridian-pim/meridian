@@ -52,6 +52,16 @@ export default {
     low: 'Low',
     none: 'None',
   },
+  sort: {
+    sort: 'Sort',
+    default: 'Default order',
+    priority: 'Priority',
+    start: 'Start',
+    end: 'End',
+    asc: 'Ascending',
+    desc: 'Descending',
+    reset: 'Reset to default',
+  },
   form: {
     title: 'Title',
     titlePlaceholder: 'Task title',

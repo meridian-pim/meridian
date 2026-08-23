@@ -25,6 +25,12 @@ import {
 } from '@/components/ui/sheet'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { PRIORITY_BANDS, type PriorityBand } from '@/components/tasks/priority'
+import {
+  TASK_SORT_FIELDS,
+  type TaskSortDir,
+  type TaskSortField,
+  type TaskSortKey,
+} from '@/components/tasks/sort'
 import { TASK_VIEWS, type TaskView } from '@/components/tasks/urlState'
 
 const view = defineModel<TaskView>('view', { default: 'today' })
@@ -32,6 +38,7 @@ const calendarIds = defineModel<number[]>('calendarIds', { default: () => [] })
 const tags = defineModel<string[]>('tags', { default: () => [] })
 const priorities = defineModel<PriorityBand[]>('priorities', { default: () => [] })
 const overdue = defineModel<boolean>('overdue', { default: false })
+const sortKeys = defineModel<TaskSortKey[]>('sortKeys', { default: () => [] })
 
 const { t } = useI18n()
 const filtersOpen = ref(false)
@@ -132,6 +139,32 @@ const priorityLabel = computed(() => {
   if (selected.length === 1 && only) return priorityBandLabel(only)
   return t('app.tasks.filter.priorityCount', { n: selected.length })
 })
+
+const unusedSortFields = computed(() =>
+  TASK_SORT_FIELDS.filter((field) => !sortKeys.value.some((key) => key.field === field)),
+)
+
+const sortLabel = computed(() => {
+  if (sortKeys.value.length === 0) return t('app.tasks.sort.default')
+  return sortKeys.value.map((key) => t(`app.tasks.sort.${key.field}`)).join(' → ')
+})
+
+function addSortKey(field: TaskSortField): void {
+  if (sortKeys.value.some((key) => key.field === field)) return
+  sortKeys.value = [...sortKeys.value, { field, dir: 'asc' }]
+}
+
+function setSortDir(index: number, dir: TaskSortDir): void {
+  sortKeys.value = sortKeys.value.map((key, i) => (i === index ? { ...key, dir } : key))
+}
+
+function removeSortKey(index: number): void {
+  sortKeys.value = sortKeys.value.filter((_, i) => i !== index)
+}
+
+function resetSort(): void {
+  sortKeys.value = []
+}
 </script>
 
 <template>
@@ -218,6 +251,43 @@ const priorityLabel = computed(() => {
               >
                 {{ priorityBandLabel(band) }}
               </DropdownMenuCheckboxItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+          <DropdownMenu>
+            <DropdownMenuTrigger as-child>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                class="w-full justify-between"
+                :aria-label="t('app.tasks.sort.sort')"
+              >
+                <span class="truncate">{{ sortLabel }}</span>
+                <ChevronDown class="size-4 opacity-50" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              <DropdownMenuItem
+                v-for="(key, index) in sortKeys"
+                :key="key.field"
+                class="justify-between gap-2"
+                @select.prevent="setSortDir(index, key.dir === 'asc' ? 'desc' : 'asc')"
+              >
+                <span>{{ t(`app.tasks.sort.${key.field}`) }} · {{ t(`app.tasks.sort.${key.dir}`) }}</span>
+                <button type="button" class="opacity-60" @click.stop="removeSortKey(index)">×</button>
+              </DropdownMenuItem>
+              <DropdownMenuSeparator v-if="sortKeys.length > 0 && unusedSortFields.length > 0" />
+              <DropdownMenuItem
+                v-for="field in unusedSortFields"
+                :key="field"
+                @select.prevent="addSortKey(field)"
+              >
+                {{ t(`app.tasks.sort.${field}`) }}
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem @select="resetSort">
+                {{ t('app.tasks.sort.reset') }}
+              </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
           <Button
@@ -307,6 +377,44 @@ const priorityLabel = computed(() => {
           >
             {{ priorityBandLabel(band) }}
           </DropdownMenuCheckboxItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+      <DropdownMenu>
+        <DropdownMenuTrigger as-child>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            class="h-8 max-w-48"
+            data-task-sort
+            :aria-label="t('app.tasks.sort.sort')"
+          >
+            <span class="truncate">{{ sortLabel }}</span>
+            <ChevronDown class="size-4 opacity-50" />
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end">
+          <DropdownMenuItem
+            v-for="(key, index) in sortKeys"
+            :key="key.field"
+            class="justify-between gap-2"
+            @select.prevent="setSortDir(index, key.dir === 'asc' ? 'desc' : 'asc')"
+          >
+            <span>{{ t(`app.tasks.sort.${key.field}`) }} · {{ t(`app.tasks.sort.${key.dir}`) }}</span>
+            <button type="button" class="opacity-60" @click.stop="removeSortKey(index)">×</button>
+          </DropdownMenuItem>
+          <DropdownMenuSeparator v-if="sortKeys.length > 0 && unusedSortFields.length > 0" />
+          <DropdownMenuItem
+            v-for="field in unusedSortFields"
+            :key="field"
+            @select.prevent="addSortKey(field)"
+          >
+            {{ t(`app.tasks.sort.${field}`) }}
+          </DropdownMenuItem>
+          <DropdownMenuSeparator />
+          <DropdownMenuItem @select="resetSort">
+            {{ t('app.tasks.sort.reset') }}
+          </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
       <Button
