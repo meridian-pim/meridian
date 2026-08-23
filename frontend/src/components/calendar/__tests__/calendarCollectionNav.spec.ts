@@ -45,9 +45,7 @@ async function mountNav(): Promise<VueWrapper> {
   setActivePinia(createPinia())
   const router = createRouter({
     history: createMemoryHistory(),
-    routes: [
-      { path: '/app/calendars', name: 'app-calendars', component: { template: '<div />' } },
-    ],
+    routes: [{ path: '/', component: { template: '<div />' } }],
   })
   await router.push('/')
   await router.isReady()
@@ -72,12 +70,11 @@ describe('CalendarCollectionNav', { timeout: 15_000 }, () => {
     fetchList.mockResolvedValue({ items: [collection()], next_cursor: null })
   })
 
-  it('links to calendar management instead of creating inline', async () => {
+  it('lists calendars without an inline manage link', async () => {
     const wrapper = await mountNav()
     expect(wrapper.text()).not.toContain('新建日历')
-    const link = wrapper.find('a[href="/app/calendars"]')
-    expect(link.exists()).toBe(true)
-    expect(link.text()).toContain('管理日历')
+    expect(wrapper.text()).not.toContain('管理日历')
+    expect(wrapper.find('a[href="/app/calendars"]').exists()).toBe(false)
     wrapper.unmount()
   })
 })

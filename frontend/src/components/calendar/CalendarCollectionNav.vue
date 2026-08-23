@@ -1,9 +1,8 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useQuery } from '@tanstack/vue-query'
-import { Lock, Settings2 } from '@lucide/vue'
+import { Lock } from '@lucide/vue'
 import { useI18n } from 'vue-i18n'
-import { RouterLink } from 'vue-router'
 
 import { fetchCalendars, isReadonlyCollection } from '@/api/collections'
 import { queryKeys } from '@/api/queryKeys'
@@ -58,14 +57,6 @@ function colorFor(id: number, color: string | null): string {
             :aria-label="t('app.calendar.readonlyLock')"
           />
         </label>
-      </SidebarMenuButton>
-    </SidebarMenuItem>
-    <SidebarMenuItem>
-      <SidebarMenuButton as-child :tooltip="t('app.calendar.manage.link')">
-        <RouterLink :to="{ name: 'app-calendars' }">
-          <Settings2 class="size-4" />
-          <span>{{ t('app.calendar.manage.link') }}</span>
-        </RouterLink>
       </SidebarMenuButton>
     </SidebarMenuItem>
   </SidebarMenu>
