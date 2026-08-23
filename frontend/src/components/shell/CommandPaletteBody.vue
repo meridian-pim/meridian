@@ -91,10 +91,17 @@ function syncPaletteSearch(open: boolean): void {
     debouncedSearch.value = ''
     return
   }
-  if (ui.commandQuery) filterState.search = ui.commandQuery
+  if (ui.commandQuery !== filterState.search) filterState.search = ui.commandQuery
 }
 
-watch(() => ui.commandPaletteOpen, syncPaletteSearch)
+watch([() => ui.commandPaletteOpen, () => ui.commandQuery], ([open]) => syncPaletteSearch(open))
+watch(
+  () => filterState.search,
+  (value) => {
+    if (!ui.commandPaletteOpen || value === ui.commandQuery) return
+    ui.commandQuery = value
+  },
+)
 onMounted(() => syncPaletteSearch(ui.commandPaletteOpen))
 
 const paletteQuery = useQuery({

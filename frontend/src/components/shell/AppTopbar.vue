@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useQueryClient } from '@tanstack/vue-query'
 import { Monitor, Moon, PanelLeft, Plus, RefreshCw, Search, Sun } from '@lucide/vue'
@@ -34,24 +34,14 @@ const themeIcon = computed(() => {
 })
 const searchShortcut = computed(() => '/')
 const sidebarShortcut = computed(() => `${modKeyLabel()}B`)
-const topQuery = ref('')
 
-function openSearch(query?: string): void {
-  ui.openCommandPalette(query ?? topQuery.value)
+function openSearch(): void {
+  ui.openCommandPalette()
 }
 
 function onTopQuery(event: Event): void {
-  const value = (event.target as HTMLInputElement).value
-  topQuery.value = value
-  ui.openCommandPalette(value)
+  ui.openCommandPalette((event.target as HTMLInputElement).value)
 }
-
-watch(
-  () => ui.commandPaletteOpen,
-  (open) => {
-    if (!open) topQuery.value = ''
-  },
-)
 
 function refresh(): void {
   void queryClient.invalidateQueries()
@@ -84,7 +74,7 @@ function refresh(): void {
     >
       <Search class="text-content-muted size-4 shrink-0" />
       <input
-        :value="topQuery"
+        :value="ui.commandQuery"
         type="search"
         autocomplete="off"
         class="placeholder:text-content-muted min-w-0 flex-1 bg-transparent outline-none"

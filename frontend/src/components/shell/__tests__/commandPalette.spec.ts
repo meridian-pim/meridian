@@ -103,6 +103,20 @@ describe('CommandPalette search', () => {
     wrapper.unmount()
   })
 
+  it('已打开后再写入查询会更新到完整词', async () => {
+    const { wrapper, ui } = await mountPalette()
+    ui.openCommandPalette('h')
+    await nextTick()
+    ui.openCommandPalette('hello')
+    await nextTick()
+    await nextTick()
+    const input = document.querySelector('[data-slot="command-input"]') as HTMLInputElement | null
+    expect(input?.value).toBe('hello')
+    await vi.waitFor(() => expect(fetchSearchMock).toHaveBeenCalled())
+    expect(fetchSearchMock.mock.calls.at(-1)?.[0]).toMatchObject({ q: 'hello', limit: 12 })
+    wrapper.unmount()
+  })
+
   it('输入后按事件/待办/联系人分组，点中走深链', async () => {
     fetchSearchMock.mockResolvedValue({
       events: [searchHit({ kind: 'event', id: 42, instance_start: '2026-08-19T09:00:00+00:00' })],
