@@ -8,23 +8,16 @@ import { fetchCalendars, type Collection } from '@/api/collections'
 import { fetchTags } from '@/api/tags'
 import {
   completeTask,
-  createTask,
-  fetchTask,
   fetchTasks,
   patchTask,
   type TaskOccurrenceOut,
-  type TaskOut,
 } from '@/api/tasks'
 import TaskList from '@/components/tasks/TaskList.vue'
-import { todayKey } from '@/components/tasks/dates'
-import { ALL_FUTURE_DAYS } from '@/components/tasks/grouping'
-import { addDaysYmd } from '@/lib/datetime'
 import { createQueryClient } from '@/lib/query'
 import { appRoutes } from '@/router/app.routes'
 import TasksView from '@/views/app/TasksView.vue'
 
-const { toastSuccess, toastUndo } = vi.hoisted(() => ({
-  toastSuccess: vi.fn(),
+const { toastUndo } = vi.hoisted(() => ({
   toastUndo: vi.fn(),
 }))
 
@@ -33,10 +26,8 @@ vi.mock('@/api/tasks', async (importOriginal) => {
   return {
     ...actual,
     fetchTasks: vi.fn(),
-    createTask: vi.fn(),
     completeTask: vi.fn(),
     patchTask: vi.fn(),
-    fetchTask: vi.fn(),
   }
 })
 
@@ -54,7 +45,7 @@ vi.mock('@/composables/useToast', async (importOriginal) => {
   return {
     ...actual,
     useToast: () => ({
-      success: toastSuccess,
+      success: vi.fn(),
       error: vi.fn(),
       warning: vi.fn(),
       info: vi.fn(),
@@ -67,10 +58,8 @@ vi.mock('@/composables/useToast', async (importOriginal) => {
 const fetchTasksMock = vi.mocked(fetchTasks)
 const fetchCalendarsMock = vi.mocked(fetchCalendars)
 const fetchTagsMock = vi.mocked(fetchTags)
-const createTaskMock = vi.mocked(createTask)
 const completeTaskMock = vi.mocked(completeTask)
 const patchTaskMock = vi.mocked(patchTask)
-const fetchTaskMock = vi.mocked(fetchTask)
 
 function task(overrides: Partial<TaskOccurrenceOut> = {}): TaskOccurrenceOut {
   return {
@@ -122,39 +111,6 @@ function calendar(overrides: Partial<Collection> = {}): Collection {
   }
 }
 
-function sampleTaskOut(overrides: Partial<TaskOut> = {}): TaskOut {
-  return {
-    id: 42,
-    href: '/tasks/42',
-    etag: '"n"',
-    uid: 'uid-42',
-    collection_id: 1,
-    component_type: 'VTODO',
-    summary: 'Inbox item',
-    description: null,
-    location: null,
-    status: 'NEEDS-ACTION',
-    classification: null,
-    categories: [],
-    rrule: null,
-    time_type: 'date',
-    tzid: null,
-    dtstart: null,
-    dtend: null,
-    tags: [],
-    is_recurring: false,
-    undated: true,
-    due: null,
-    percent_complete: 0,
-    completed: null,
-    priority: null,
-    reminder_minutes: null,
-    alarm_complexity: 'none',
-    raw_data: 'BEGIN:VTODO',
-    ...overrides,
-  }
-}
-
 const listProps = {
   items: [] as TaskOccurrenceOut[],
   view: 'all' as const,
@@ -182,27 +138,17 @@ async function mountTasksView(query: Record<string, string>) {
   return { wrapper, router }
 }
 
-describe('task list pagination / complete / create visibility', () => {
+describe('task list pagination / complete', () => {
   beforeEach(() => {
     fetchTasksMock.mockReset()
     fetchCalendarsMock.mockReset()
     fetchTagsMock.mockReset()
-    createTaskMock.mockReset()
     completeTaskMock.mockReset()
     patchTaskMock.mockReset()
-    fetchTaskMock.mockReset()
-    toastSuccess.mockReset()
     toastUndo.mockReset()
     fetchCalendarsMock.mockResolvedValue({ items: [calendar()], next_cursor: null })
     fetchTagsMock.mockResolvedValue({ items: [], next_cursor: null })
     fetchTasksMock.mockResolvedValue({ items: [], next_cursor: null })
-    createTaskMock.mockResolvedValue({
-      id: 42,
-      href: '/tasks/42',
-      etag: '"n"',
-      uid: 'uid-42',
-      collection_id: 1,
-    })
     completeTaskMock.mockResolvedValue({
       id: 1,
       href: '/tasks/1',
@@ -210,7 +156,6 @@ describe('task list pagination / complete / create visibility', () => {
       uid: 'u',
       collection_id: 1,
     })
-    fetchTaskMock.mockResolvedValue(sampleTaskOut())
   })
 
   it('空分组但还有下一页时不显示假空文案，仍显示加载更多', async () => {
@@ -261,65 +206,6 @@ describe('task list pagination / complete / create visibility', () => {
     expect(query?.view).toBe('today')
     expect(query).not.toHaveProperty('start')
     expect(query).not.toHaveProperty('end')
-    wrapper.unmount()
-  })
-
-  it('在将至添加无日期待办后切到今天并打开该条', async () => {
-    const { wrapper, router } = await mountTasksView({ view: 'upcoming' })
-    await wrapper.get('input[aria-label="添加待办"]').setValue('Inbox item')
-    await wrapper.get('form').trigger('submit')
-    await flushPromises()
-
-    expect(createTaskMock).toHaveBeenCalled()
-    expect(createTaskMock.mock.calls[0]?.[0]).not.toHaveProperty('due')
-    expect(toastSuccess).toHaveBeenCalledWith('已添加待办')
-    expect(router.currentRoute.value.query.view).toBe('today')
-    expect(router.currentRoute.value.query.id).toBe('42')
-    wrapper.unmount()
-  })
-
-  it('在今天添加无日期待办后留在今天，不因看不见而跳走', async () => {
-    const { wrapper, router } = await mountTasksView({ view: 'today' })
-    await wrapper.get('input[aria-label="添加待办"]').setValue('Inbox item')
-    await wrapper.get('form').trigger('submit')
-    await flushPromises()
-
-    expect(createTaskMock).toHaveBeenCalled()
-    expect(toastSuccess).toHaveBeenCalledWith('已添加待办')
-    expect(router.currentRoute.value.query.view).toBe('today')
-    expect(router.currentRoute.value.query.id).toBeUndefined()
-    wrapper.unmount()
-  })
-
-  it('在今天添加远期截止后切到全部并打开该条', async () => {
-    const due = addDaysYmd(todayKey(), 400)
-    const { wrapper, router } = await mountTasksView({ view: 'today' })
-    await wrapper.get('input[aria-label="添加待办"]').setValue('Far future')
-    await wrapper.get('input[type="date"]').setValue(due)
-    await wrapper.get('form').trigger('submit')
-    await flushPromises()
-
-    expect(createTaskMock.mock.calls[0]?.[0]).toMatchObject({
-      due,
-      time_type: 'date',
-    })
-    expect(router.currentRoute.value.query.view).toBe('all')
-    expect(router.currentRoute.value.query.id).toBe('42')
-    wrapper.unmount()
-  })
-
-  it('在全部添加超出窗口的远期截止时仍打开该条，不只 toast', async () => {
-    const due = addDaysYmd(todayKey(), ALL_FUTURE_DAYS + 40)
-    const { wrapper, router } = await mountTasksView({ view: 'all' })
-    await wrapper.get('input[aria-label="添加待办"]').setValue('Too far')
-    await wrapper.get('input[type="date"]').setValue(due)
-    await wrapper.get('form').trigger('submit')
-    await flushPromises()
-
-    expect(createTaskMock.mock.calls[0]?.[0]).toMatchObject({ due })
-    expect(toastSuccess).toHaveBeenCalledWith('已添加待办')
-    expect(router.currentRoute.value.query.view).toBe('all')
-    expect(router.currentRoute.value.query.id).toBe('42')
     wrapper.unmount()
   })
 

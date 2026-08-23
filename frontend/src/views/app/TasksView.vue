@@ -1,20 +1,17 @@
 <script setup lang="ts">
 import { computed, nextTick, onUnmounted, ref, watch } from 'vue'
-import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/vue-query'
+import { useInfiniteQuery, useQuery } from '@tanstack/vue-query'
 import { useElementSize } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 
 import { isReadonlyCollection, fetchCalendars, type Collection } from '@/api/collections'
-import { firstVisibleWritableCalendarId } from '@/components/calendar/eventCreate'
 import { ApiError, cursorPagination, flattenPages } from '@/api/client'
 import { queryKeys } from '@/api/queryKeys'
 import {
   completeTask,
-  createTask,
   fetchTasks,
   patchTask,
-  type TaskCreateIn,
   type TaskListQuery,
   type TaskOccurrenceOut,
 } from '@/api/tasks'
@@ -24,7 +21,6 @@ import RecurrenceScopeDialog from '@/components/tasks/RecurrenceScopeDialog.vue'
 import TaskEditPanel from '@/components/tasks/TaskEditPanel.vue'
 import TaskFilters from '@/components/tasks/TaskFilters.vue'
 import TaskList from '@/components/tasks/TaskList.vue'
-import TaskQuickAdd from '@/components/tasks/TaskQuickAdd.vue'
 import {
   applyCompleteOptimistic,
   COMPLETE_HOLD_MS,
@@ -32,7 +28,7 @@ import {
   type CompleteVariables,
   type TaskInfiniteData,
 } from '@/components/tasks/complete'
-import { createdTaskVisibleInView, viewForCreatedTask } from '@/components/tasks/grouping'
+import { viewForCreatedTask } from '@/components/tasks/grouping'
 import { askRecurrenceScope } from '@/components/tasks/useRecurrenceScope'
 import {
   parseTaskSearch,
@@ -54,8 +50,6 @@ const route = useRoute()
 const router = useRouter()
 const filter = useCalendarFilterStore()
 const toasts = useToast()
-const queryClient = useQueryClient()
-const quickAddRef = ref<{ focus: () => void; reset: () => void } | null>(null)
 const panelRef = ref<{
   maybeClose: () => Promise<void>
   isDirty: () => boolean
@@ -351,57 +345,11 @@ function onCreated(payload: { id: number; due: string | null }): void {
   replaceState({ view: next, taskId: payload.id, recurrenceId: null })
 }
 
-const createMutation = useMutation({
-  mutationFn: (body: TaskCreateIn) => createTask(body),
-  onSuccess: async (created, body) => {
-    toasts.success(t('app.tasks.toast.created'))
-    quickAddRef.value?.reset()
-    await queryClient.invalidateQueries({ queryKey: queryKeys.tasks.all })
-    const current = urlState.value.view
-    const due = body.due ?? null
-    const now = new Date()
-    const next = viewForCreatedTask(current, due, now)
-    if (next !== current || !createdTaskVisibleInView(next, due, now)) {
-      replaceState({ view: next, taskId: created.id, recurrenceId: null })
-    }
-  },
-  onError: (error) => {
-    toasts.error(error instanceof ApiError ? error.message : t('common.error.generic'))
-  },
-})
-
-function onQuickAdd(payload: {
-  summary: string
-  tags: string[]
-  due: string | null
-  calendarId: number
-}): void {
-  const body: TaskCreateIn = {
-    calendar_id: payload.calendarId,
-    summary: payload.summary,
-  }
-  if (payload.due) {
-    body.due = payload.due
-    body.time_type = 'date'
-  }
-  if (payload.tags.length > 0) body.categories = payload.tags
-  createMutation.mutate(body)
-}
-
 function onFilterTag(tag: string): void {
   const current = urlState.value.tags
   if (current.some((item) => item.toLowerCase() === tag.toLowerCase())) return
   replaceState({ tags: [...current, tag] })
 }
-
-const preferredCalendarId = computed(() => {
-  const fromUrl = urlState.value.calendarIds[0]
-  if (fromUrl != null && filter.isVisible(fromUrl)) return fromUrl
-  return firstVisibleWritableCalendarId(
-    calendars.value.filter((item) => !isReadonlyCollection(item) && supportsTodo(item)).map((item) => item.id),
-    (id) => filter.isVisible(id),
-  )
-})
 
 useHotkeys({
   create: () => void openCreate(),
@@ -428,7 +376,6 @@ const listPending = computed(() => listQuery.isPending.value)
 const listRefreshing = computed(() => isPlaceholderRefreshing(listQuery))
 const listHasMore = computed(() => Boolean(listQuery.hasNextPage.value))
 const listLoadingMore = computed(() => listQuery.isFetchingNextPage.value)
-const creating = computed(() => createMutation.isPending.value)
 
 watch(
   () => [urlState.value.taskId, urlState.value.recurrenceId, items.value] as const,
@@ -467,39 +414,29 @@ watch(
       />
     </ContentToolbar>
     <div class="relative flex min-h-0 min-w-0 flex-1">
-      <div class="flex min-h-0 min-w-0 flex-1 flex-col">
-        <TaskQuickAdd
-          ref="quickAddRef"
-          class="bg-surface shrink-0"
-          :calendars="calendars"
-          :submitting="creating"
-          :preferred-calendar-id="preferredCalendarId"
-          @submit="onQuickAdd"
+      <div class="min-h-0 min-w-0 flex-1 overflow-auto">
+        <TaskList
+          :items="items"
+          :view="urlState.view"
+          :pending="listPending"
+          :refreshing="listRefreshing"
+          :error-message="listError"
+          :readonly-ids="readonlyIds"
+          :overdue-filter="urlState.overdue"
+          :has-active-filters="hasActiveFilters"
+          :has-more="listHasMore"
+          :loading-more="listLoadingMore"
+          :held-keys="heldKeys"
+          :selected-key="selectedOccurrence ? occurrenceRowKey(selectedOccurrence) : null"
+          @toggle="onToggle"
+          @open="onOpen"
+          @edit="onContextEdit"
+          @delete="onContextDelete"
+          @history="onContextHistory"
+          @retry="listQuery.refetch()"
+          @load-more="listQuery.fetchNextPage()"
+          @empty-action="openCreate"
         />
-        <div class="min-h-0 flex-1 overflow-auto">
-          <TaskList
-            :items="items"
-            :view="urlState.view"
-            :pending="listPending"
-            :refreshing="listRefreshing"
-            :error-message="listError"
-            :readonly-ids="readonlyIds"
-            :overdue-filter="urlState.overdue"
-            :has-active-filters="hasActiveFilters"
-            :has-more="listHasMore"
-            :loading-more="listLoadingMore"
-            :held-keys="heldKeys"
-            :selected-key="selectedOccurrence ? occurrenceRowKey(selectedOccurrence) : null"
-            @toggle="onToggle"
-            @open="onOpen"
-            @edit="onContextEdit"
-            @delete="onContextDelete"
-            @history="onContextHistory"
-            @retry="listQuery.refetch()"
-            @load-more="listQuery.fetchNextPage()"
-            @empty-action="openCreate"
-          />
-        </div>
       </div>
       <TaskEditPanel
         ref="panelRef"

@@ -1,17 +1,22 @@
-import { expect, test } from '@playwright/test'
+import { expect, test, type Page } from '@playwright/test'
 
 import { deleteTasksMatching } from './helpers/api'
 import { loginAndOpen } from './helpers/auth'
+import { openNewItem } from './helpers/ui'
 import { unique } from './helpers/unique'
+
+async function createTaskFromTopbar(page: Page, title: string): Promise<void> {
+  await openNewItem(page, '任务')
+  await expect(page.getByRole('heading', { name: '新建待办' })).toBeVisible({ timeout: 20_000 })
+  await page.locator('#task-title').fill(title)
+  await page.getByRole('button', { name: '保存' }).click()
+}
 
 test('无日期待办添加后立刻出现，勾选后进入已完成', async ({ page, isMobile }) => {
   const title = unique('e2etodo')
   await loginAndOpen(page, '/app/tasks?view=all')
-  const add = page.getByLabel('添加待办')
-  await expect(add).toBeEnabled({ timeout: 20_000 })
   try {
-    await add.fill(title)
-    await page.getByRole('button', { name: '添加待办' }).click()
+    await createTaskFromTopbar(page, title)
     const row = page.getByRole('listitem').filter({ hasText: title })
     await expect(row).toBeVisible({ timeout: 15_000 })
     await expect(page.getByRole('button', { name: /^没有截止日期/ })).toBeVisible()
@@ -33,11 +38,8 @@ test('无日期待办添加后立刻出现，勾选后进入已完成', async ({
 test('今天视图无日期待办出现在没有截止日期，勾选完成仍留在列表', async ({ page }) => {
   const title = unique('e2etoday')
   await loginAndOpen(page, '/app/tasks?view=today')
-  const add = page.getByLabel('添加待办')
-  await expect(add).toBeEnabled({ timeout: 20_000 })
   try {
-    await add.fill(title)
-    await page.getByRole('button', { name: '添加待办' }).click()
+    await createTaskFromTopbar(page, title)
     const row = page.getByRole('listitem').filter({ hasText: title })
     await expect(row).toBeVisible({ timeout: 15_000 })
     await expect(page.getByRole('button', { name: /^没有截止日期/ })).toBeVisible()
