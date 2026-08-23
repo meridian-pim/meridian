@@ -246,7 +246,7 @@ async def delete_event(
 
 @router.post(
     "/{resource_id}/copy",
-    summary="复制到我的日历",
+    summary="复制",
     status_code=201,
     response_model=ResourceWriteOut,
 )

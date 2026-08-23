@@ -258,7 +258,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** 复制到我的日历 */
+        /** 复制 */
         post: operations["copy_event_api_v1_events__resource_id__copy_post"];
         delete?: never;
         options?: never;

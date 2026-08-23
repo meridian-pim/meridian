@@ -183,6 +183,10 @@ function defaultWritableCalendarId(): number | null {
   )
 }
 
+const copySourceCollection = computed(() =>
+  collectionOf(previewOcc.value ?? detailOcc.value ?? null),
+)
+
 const eventsQuery = useQuery({
   queryKey: computed(() =>
     queryKeys.events.list({
@@ -832,8 +836,7 @@ function viewSource(): void {
 }
 
 function openCopy(): void {
-  const first = writableCalendars.value[0]
-  copyTarget.value = first?.id ?? null
+  copyTarget.value = defaultWritableCalendarId()
   copyOpen.value = true
 }
 
@@ -841,10 +844,22 @@ async function confirmCopy(): Promise<void> {
   const occ = previewOcc.value ?? detailOcc.value
   const to = copyTarget.value
   if (!occ || to === null) return
+  if (!(await confirmLeave())) return
   try {
-    await copyEvent(occ.id, to)
+    const write = await copyEvent(occ.id, to)
     toasts.success(t('app.calendar.copied'))
     copyOpen.value = false
+    filter.setVisible(to, true)
+    previewOcc.value = null
+    detailOcc.value = null
+    detailOpen.value = false
+    historyOpen.value = false
+    editorMode.value = 'edit'
+    editorResourceId.value = write.id
+    editorLockTimes.value = false
+    editorLockedTimeLabel.value = ''
+    conflictDraft.value = null
+    editorOpen.value = true
     await queryClient.invalidateQueries({ queryKey: queryKeys.events.all })
   } catch (error) {
     toasts.error(error instanceof Error ? error.message : t('common.error.generic'))
@@ -1055,6 +1070,10 @@ const showEmpty = computed(
           <DialogTitle>{{ t('app.calendar.copy.title') }}</DialogTitle>
           <DialogDescription>{{ t('app.calendar.copy.description') }}</DialogDescription>
         </DialogHeader>
+        <p v-if="copySourceCollection" class="text-sm" data-testid="copy-source">
+          <span class="text-content-muted">{{ t('app.calendar.copy.source') }}</span>
+          {{ copySourceCollection.name }}
+        </p>
         <CollectionPicker
           v-if="writableCalendars.length > 0"
           v-model="copyTarget"
@@ -1067,7 +1086,12 @@ const showEmpty = computed(
           <Button type="button" variant="outline" @click="copyOpen = false">
             {{ t('common.action.cancel') }}
           </Button>
-          <Button type="button" :disabled="copyTarget === null" @click="confirmCopy">
+          <Button
+            type="button"
+            data-testid="copy-confirm"
+            :disabled="copyTarget === null"
+            @click="confirmCopy"
+          >
             {{ t('app.calendar.copy.confirm') }}
           </Button>
         </DialogFooter>

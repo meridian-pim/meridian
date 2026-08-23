@@ -212,6 +212,38 @@ def test_copy_event_to_another_calendar(
     assert copied_detail.json()["collection_id"] == dest_id
 
 
+def test_copy_event_to_same_calendar(
+    api_client: TestClient, api_account: tuple[str, str]
+) -> None:
+    headers = login(api_client, api_account)
+    calendar_id = _calendar_id(api_client)
+    created = api_client.post(
+        "/api/v1/events",
+        json={
+            "calendar_id": calendar_id,
+            "summary": "Same calendar copy",
+            "dtstart": "2026-09-07T09:00:00+08:00",
+            "dtend": "2026-09-07T10:00:00+08:00",
+            "time_type": "zoned",
+            "tzid": "Asia/Shanghai",
+        },
+        headers=headers,
+    )
+    assert created.status_code == 201, created.text
+    source = created.json()
+
+    copied = api_client.post(
+        f"/api/v1/events/{source['id']}/copy",
+        params={"to": calendar_id},
+        headers=headers,
+    )
+    assert copied.status_code == 201, copied.text
+    clone = copied.json()
+    assert clone["id"] != source["id"]
+    assert clone["uid"] != source["uid"]
+    assert clone["collection_id"] == calendar_id
+
+
 def _import_ics(
     client: TestClient,
     headers: dict[str, str],

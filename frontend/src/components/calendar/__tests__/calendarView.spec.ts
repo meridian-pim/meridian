@@ -6,11 +6,12 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createMemoryHistory, createRouter } from 'vue-router'
 
 import { fetchCalendars, type Collection } from '@/api/collections'
-import { fetchEventOccurrences, type EventOccurrenceOut } from '@/api/events'
+import { copyEvent, fetchEventOccurrences, type EventOccurrenceOut } from '@/api/events'
 import { resolveUnsaved, unsavedState } from '@/composables/useConfirm'
 import { createQueryClient } from '@/lib/query'
 import { appRoutes } from '@/router/app.routes'
 import { useAuthStore } from '@/stores/auth'
+import { useCalendarFilterStore } from '@/stores/calendarFilter'
 import CalendarView from '@/views/app/CalendarView.vue'
 
 const { editorDirty } = vi.hoisted(() => ({
@@ -24,13 +25,14 @@ vi.mock('@/api/collections', async (importOriginal) => {
 
 vi.mock('@/api/events', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/api/events')>()
-  return { ...actual, fetchEventOccurrences: vi.fn(), fetchEvent: vi.fn() }
+  return { ...actual, fetchEventOccurrences: vi.fn(), fetchEvent: vi.fn(), copyEvent: vi.fn() }
 })
 
 vi.mock('@/components/calendar/EventEditor.vue', () => ({
   default: defineComponent({
     name: 'EventEditor',
-    setup(_, { emit, expose }) {
+    props: { resourceId: { type: [Number, null], default: null }, mode: { type: String, default: 'create' } },
+    setup(props, { emit, expose }) {
       expose({
         isDirty: () => editorDirty.value,
         save: async () => true,
@@ -38,19 +40,28 @@ vi.mock('@/components/calendar/EventEditor.vue', () => ({
         reloadFromServer: () => {},
       })
       return () =>
-        h('div', { 'data-testid': 'item-editor' }, [
-          h(
-            'button',
-            { type: 'button', 'data-testid': 'editor-dismiss', onClick: () => emit('dismiss') },
-            '关闭',
-          ),
-        ])
+        h(
+          'div',
+          {
+            'data-testid': 'item-editor',
+            'data-resource-id': props.resourceId == null ? '' : String(props.resourceId),
+            'data-mode': props.mode,
+          },
+          [
+            h(
+              'button',
+              { type: 'button', 'data-testid': 'editor-dismiss', onClick: () => emit('dismiss') },
+              '关闭',
+            ),
+          ],
+        )
     },
   }),
 }))
 
 const fetchCalendarsMock = vi.mocked(fetchCalendars)
 const fetchOccsMock = vi.mocked(fetchEventOccurrences)
+const copyEventMock = vi.mocked(copyEvent)
 
 function calendar(over: Partial<Collection> = {}): Collection {
   return {
@@ -171,9 +182,57 @@ const EventDetailsStub = defineComponent({
           'data-testid': 'details-edit',
           onClick: () => emit('edit'),
         }),
+        h('button', {
+          type: 'button',
+          'data-testid': 'details-copy',
+          onClick: () => emit('copy'),
+        }),
       ])
   },
 })
+
+const CollectionPickerStub = defineComponent({
+  name: 'CollectionPicker',
+  props: {
+    modelValue: { type: [Number, null], default: null },
+    collections: { type: Array, default: () => [] },
+  },
+  emits: ['update:modelValue'],
+  setup(props, { emit }) {
+    return () =>
+      h('div', { 'data-testid': 'copy-picker' }, [
+        h('span', { 'data-testid': 'copy-target' }, String(props.modelValue ?? '')),
+        ...(props.collections as Collection[]).map((item) =>
+          h(
+            'button',
+            {
+              type: 'button',
+              'data-testid': `copy-cal-${item.id}`,
+              onClick: () => emit('update:modelValue', item.id),
+            },
+            item.name,
+          ),
+        ),
+      ])
+  },
+})
+
+const DialogStub = defineComponent({
+  name: 'Dialog',
+  props: { open: { type: Boolean, default: false } },
+  setup(props, { slots }) {
+    return () => (props.open ? h('div', { 'data-testid': 'copy-dialog' }, slots.default?.()) : null)
+  },
+})
+
+function passthrough(name: string) {
+  return defineComponent({
+    name,
+    setup(_, { slots }) {
+      return () => h('div', slots.default?.())
+    },
+  })
+}
 
 async function waitPanelGone(): Promise<void> {
   await vi.waitFor(() => {
@@ -212,6 +271,13 @@ async function mountView() {
         RecurrenceScopeDialog: true,
         ItemContextMenu: true,
         CalendarToolbar: true,
+        CollectionPicker: CollectionPickerStub,
+        Dialog: DialogStub,
+        DialogContent: passthrough('DialogContent'),
+        DialogHeader: passthrough('DialogHeader'),
+        DialogTitle: passthrough('DialogTitle'),
+        DialogDescription: passthrough('DialogDescription'),
+        DialogFooter: passthrough('DialogFooter'),
       },
     },
   })
@@ -292,6 +358,85 @@ describe('CalendarView 侧栏守卫', () => {
     expect(wrapper.find('[data-testid="item-editor"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="event-details"]').exists()).toBe(false)
     expect(document.querySelector('[data-testid="detail-panel"]')).toBeNull()
+    wrapper.unmount()
+  })
+})
+
+describe('CalendarView 复制', () => {
+  beforeEach(() => {
+    editorDirty.value = false
+    if (unsavedState.resolve) resolveUnsaved('cancel')
+    fetchCalendarsMock.mockReset()
+    fetchOccsMock.mockReset()
+    copyEventMock.mockReset()
+    copyEventMock.mockResolvedValue({
+      id: 99,
+      href: '/events/99',
+      etag: '"c99"',
+      uid: 'uid-copy',
+      collection_id: 2,
+    })
+  })
+
+  it('默认目标是侧栏第一本可见可写日历，同源也可复制', async () => {
+    fetchCalendarsMock.mockResolvedValue({
+      items: [
+        calendar({ id: 1, slug: 'hidden', name: 'Hidden' }),
+        calendar({ id: 2, slug: 'visible', name: 'Visible' }),
+      ],
+      next_cursor: null,
+    })
+    fetchOccsMock.mockResolvedValue([occ({ id: 2, uid: 'uid-2', collection_id: 2, collection_name: 'Visible' })])
+
+    const wrapper = await mountView()
+    useCalendarFilterStore().setVisible(1, false)
+
+    await wrapper.get('[data-testid="stub-event-2"]').trigger('click')
+    await flushPromises()
+    await wrapper.get('[data-testid="details-copy"]').trigger('click')
+    await flushPromises()
+
+    expect(document.body.textContent).toContain('源日历')
+    expect(document.body.textContent).toContain('Visible')
+    expect(document.querySelector('[data-testid="copy-target"]')?.textContent).toBe('2')
+
+    await wrapper.get('[data-testid="copy-confirm"]').trigger('click')
+    await flushPromises()
+    expect(copyEventMock).toHaveBeenCalledWith(2, 2)
+    const editor = wrapper.get('[data-testid="item-editor"]')
+    expect(editor.attributes('data-mode')).toBe('edit')
+    expect(editor.attributes('data-resource-id')).toBe('99')
+    wrapper.unmount()
+  })
+
+  it('复制到未勾选的日历会勾上并打开新条编辑', async () => {
+    fetchCalendarsMock.mockResolvedValue({
+      items: [
+        calendar({ id: 1, slug: 'work', name: 'Work' }),
+        calendar({ id: 2, slug: 'home', name: 'Home' }),
+      ],
+      next_cursor: null,
+    })
+    fetchOccsMock.mockResolvedValue([occ()])
+
+    const wrapper = await mountView()
+    const filter = useCalendarFilterStore()
+    filter.setVisible(2, false)
+    expect(filter.isVisible(2)).toBe(false)
+
+    await wrapper.get('[data-testid="stub-event-1"]').trigger('click')
+    await flushPromises()
+    await wrapper.get('[data-testid="details-copy"]').trigger('click')
+    await flushPromises()
+    expect(document.querySelector('[data-testid="copy-target"]')?.textContent).toBe('1')
+
+    await wrapper.get('[data-testid="copy-cal-2"]').trigger('click')
+    await wrapper.get('[data-testid="copy-confirm"]').trigger('click')
+    await flushPromises()
+
+    expect(copyEventMock).toHaveBeenCalledWith(1, 2)
+    expect(filter.isVisible(2)).toBe(true)
+    expect(wrapper.get('[data-testid="item-editor"]').attributes('data-resource-id')).toBe('99')
     wrapper.unmount()
   })
 })
