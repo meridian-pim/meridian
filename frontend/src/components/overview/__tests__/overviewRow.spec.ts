@@ -34,4 +34,17 @@ describe('OverviewRow', () => {
     expect(wrapper.emitted('click')).toHaveLength(1)
     wrapper.unmount()
   })
+
+  it('逾期行用 warning 左边、下一项是文字不是徽章', () => {
+    const wrapper = mountRow({
+      title: 'Pay rent',
+      when: '09:00',
+      overdue: true,
+      badge: '下一项',
+    })
+    expect(wrapper.get('li').classes().join(' ')).toContain('border-l-warning')
+    expect(wrapper.get('.text-brand').text()).toBe('下一项')
+    expect(wrapper.find('[data-slot="badge"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
 })

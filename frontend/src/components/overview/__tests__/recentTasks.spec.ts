@@ -4,13 +4,14 @@ import type { TaskOccurrenceOut } from '@/api/tasks'
 import { selectRecentTasks } from '@/components/overview/recentTasks'
 
 function task(overrides: Partial<TaskOccurrenceOut> = {}): TaskOccurrenceOut {
+  const due = overrides.due ?? '2026-08-19T00:00:00+00:00'
   return {
     id: 1,
     uid: 'u',
     collection_id: 1,
     recurrence_id: null,
-    instance_start: '2026-08-19T00:00:00+00:00',
-    instance_end: '2026-08-20T00:00:00+00:00',
+    instance_start: due,
+    instance_end: due,
     summary: 'Item',
     status: 'NEEDS-ACTION',
     tags: [],
@@ -21,7 +22,7 @@ function task(overrides: Partial<TaskOccurrenceOut> = {}): TaskOccurrenceOut {
     tzid: null,
     is_recurring: false,
     has_alarms: false,
-    due: '2026-08-19T00:00:00+00:00',
+    due,
     priority: null,
     percent_complete: 0,
     collection_name: 'Cal',

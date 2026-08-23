@@ -24,7 +24,11 @@ const emit = defineEmits<{
 
 <template>
   <section class="min-w-0">
-    <h2 class="text-content px-4 py-3 text-base font-medium">{{ title }}</h2>
+    <h2
+      class="bg-surface-sunken text-content-muted sticky top-0 z-sticky flex h-8 items-center px-4 text-xs font-medium"
+    >
+      {{ title }}
+    </h2>
     <ListSkeleton v-if="pending" :rows="4" />
     <ErrorState v-else-if="errorMessage" :message="errorMessage" @retry="emit('retry')" />
     <RefreshingFrame v-else :refreshing="refreshing">

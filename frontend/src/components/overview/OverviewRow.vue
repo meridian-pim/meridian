@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 
-import { Badge } from '@/components/ui/badge'
 import { useTagColors } from '@/composables/useTagColors'
 
 const props = defineProps<{
@@ -39,7 +38,11 @@ const rowTags = computed(() =>
         class="size-2 shrink-0 rounded-full"
         :style="color ? { backgroundColor: color } : undefined"
       />
-      <span v-if="when" class="text-content-muted shrink-0 text-xs tabular-nums">{{ when }}</span>
+      <span
+        v-if="when"
+        class="shrink-0 text-xs tabular-nums"
+        :class="overdue && !completed ? 'text-warning' : 'text-content-muted'"
+      >{{ when }}</span>
       <span
         class="text-content min-w-0 flex-1 truncate text-sm"
         :class="completed && 'text-content-muted line-through'"
@@ -55,7 +58,7 @@ const rowTags = computed(() =>
         :style="tag.color ? { color: tag.color } : undefined"
         >#{{ tag.name }}</span
       >
-      <Badge v-if="badge" variant="outline">{{ badge }}</Badge>
+      <span v-if="badge" class="text-brand shrink-0 text-xs">{{ badge }}</span>
     </button>
   </li>
 </template>

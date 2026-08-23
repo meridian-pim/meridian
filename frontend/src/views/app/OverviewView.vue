@@ -14,6 +14,7 @@ import OverviewPanel from '@/components/overview/OverviewPanel.vue'
 import OverviewRow from '@/components/overview/OverviewRow.vue'
 import { selectRecentTasks } from '@/components/overview/recentTasks'
 import { addDaysYmd, dayBoundsIso, eventDayKey, todayInZone } from '@/components/overview/window'
+import ContentToolbar from '@/components/shell/ContentToolbar.vue'
 import { overdueWindowStart } from '@/components/tasks/dates'
 import { isTaskOverdue } from '@/components/tasks/grouping'
 import { Button } from '@/components/ui/button'
@@ -229,10 +230,11 @@ function openHighlight(item: HighlightOccurrenceOut): void {
 </script>
 
 <template>
-  <div class="flex min-h-0 flex-1 flex-col overflow-y-auto">
-    <div class="mx-auto flex w-full max-w-3xl flex-col gap-6 px-4 py-6">
-      <h1 class="text-content px-0 text-xl font-semibold">{{ t('app.overview.title') }}</h1>
-
+  <div class="flex min-h-0 flex-1 flex-col">
+    <ContentToolbar>
+      <h1 class="text-sm font-semibold">{{ t('app.overview.title') }}</h1>
+    </ContentToolbar>
+    <div class="min-h-0 flex-1 overflow-y-auto">
       <OverviewPanel
         :title="eventsTitle"
         :pending="eventsPending"
