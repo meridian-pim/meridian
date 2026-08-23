@@ -146,6 +146,7 @@ export default {
       untitled: '无标题',
       kindFilter: '按类型筛选',
       tagFilter: '按标签筛选',
+      tagSearch: '搜索标签',
       allTags: '全部标签',
       kind: {
         event: '事件',

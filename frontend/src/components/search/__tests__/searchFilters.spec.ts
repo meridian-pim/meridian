@@ -44,6 +44,65 @@ async function mountFilters(initial: SearchKind[] = []) {
   return { wrapper, kinds }
 }
 
+async function mountFiltersWithTags(initialTags: string[] = []) {
+  const kinds = ref<SearchKind[]>([])
+  const tags = ref<string[]>([...initialTags])
+  const queryClient = createQueryClient()
+  queryClient.setDefaultOptions({ queries: { retry: false } })
+  const wrapper = mount(
+    {
+      components: { SearchFilters },
+      setup() {
+        return { kinds, tags }
+      },
+      template: '<SearchFilters v-model:kinds="kinds" v-model:tags="tags" />',
+    },
+    {
+      attachTo: document.body,
+      global: {
+        plugins: [[VueQueryPlugin, { queryClient }]],
+        stubs: { teleport: false },
+      },
+    },
+  )
+  await flushPromises()
+  return { wrapper, tags }
+}
+
+function tag(name: string, display_name = name) {
+  return { name, display_name, color: null, counts: { event: 0, task: 0, contact: 0 } }
+}
+
+const sampleTags = [
+  tag('work', '工作'),
+  tag('home', '家'),
+  tag('urgent', '紧急'),
+  tag('project-alpha', 'Alpha'),
+]
+
+function tagTrigger(wrapper: ReturnType<typeof mount>) {
+  const button = wrapper.findAll('button').find((item) => {
+    const text = item.text()
+    return text.includes('全部标签') || text.startsWith('#')
+  })
+  if (!button) throw new Error('tag trigger not found')
+  return button
+}
+
+function checkboxLabels(): string[] {
+  return [...document.querySelectorAll('[data-slot="dropdown-menu-checkbox-item"]')].map((item) =>
+    (item.textContent ?? '').replace(/\s+/g, ' ').trim(),
+  )
+}
+
+async function filterTags(value: string) {
+  const input = document.querySelector('input[type=search]') as HTMLInputElement | null
+  if (!input) throw new Error('tag search input not found')
+  input.value = value
+  input.dispatchEvent(new Event('input', { bubbles: true }))
+  await flushPromises()
+}
+
 function chip(wrapper: ReturnType<typeof mount>, label: string) {
   const button = kindButtons(wrapper).find((item) => item.text() === label)
   if (!button) throw new Error(`kind chip "${label}" not found`)
@@ -87,6 +146,40 @@ describe('SearchFilters kind chips', () => {
     await chip(wrapper, '联系人').trigger('click')
     expect(kinds.value).toEqual(['contact'])
     expect(pressedFlags(wrapper)).toEqual([false, false, true])
+    wrapper.unmount()
+  })
+})
+
+describe('SearchFilters tag dropdown filter', () => {
+  beforeEach(() => {
+    fetchTagsMock.mockReset()
+    fetchTagsMock.mockResolvedValue({ items: sampleTags, next_cursor: null })
+  })
+
+  it('输入过滤词后只显示匹配 display_name 或 name 的标签', async () => {
+    const { wrapper } = await mountFiltersWithTags()
+    await tagTrigger(wrapper).trigger('click')
+    await flushPromises()
+    expect(checkboxLabels()).toEqual(['#工作', '#家', '#紧急', '#Alpha'])
+
+    await filterTags('alpha')
+    expect(checkboxLabels()).toEqual(['#Alpha'])
+
+    await filterTags('工作')
+    expect(checkboxLabels()).toEqual(['#工作'])
+
+    await filterTags('work')
+    expect(checkboxLabels()).toEqual(['#工作'])
+    wrapper.unmount()
+  })
+
+  it('已选但不匹配过滤词的标签仍在列表顶部', async () => {
+    const { wrapper } = await mountFiltersWithTags(['home'])
+    await tagTrigger(wrapper).trigger('click')
+    await flushPromises()
+
+    await filterTags('alpha')
+    expect(checkboxLabels()).toEqual(['#家', '#Alpha'])
     wrapper.unmount()
   })
 })

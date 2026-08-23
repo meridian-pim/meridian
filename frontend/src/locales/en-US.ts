@@ -141,6 +141,7 @@ const enUS: typeof zhCN = {
       untitled: 'Untitled',
       kindFilter: 'Filter by type',
       tagFilter: 'Filter by tag',
+      tagSearch: 'Filter tags',
       allTags: 'All tags',
       kind: {
         event: 'Event',

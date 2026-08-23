@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useQuery } from '@tanstack/vue-query'
 import { useI18n } from 'vue-i18n'
 import { ChevronDown } from '@lucide/vue'
@@ -17,6 +17,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
+import { Input } from '@/components/ui/input'
 
 const kinds = defineModel<SearchKind[]>('kinds', { default: () => [] })
 const tags = defineModel<string[]>('tags', { default: () => [] })
@@ -29,6 +30,23 @@ const tagsQuery = useQuery({
 })
 
 const tagItems = computed(() => tagsQuery.data.value?.items ?? [])
+const tagsOpen = ref(false)
+const tagQuery = ref('')
+
+watch(tagsOpen, (open) => {
+  if (!open) tagQuery.value = ''
+})
+
+const visibleTags = computed(() => {
+  const q = tagQuery.value.trim().toLowerCase()
+  const selected = new Set(tags.value)
+  const hit = (name: string, display: string) =>
+    !q || name.toLowerCase().includes(q) || display.toLowerCase().includes(q)
+  return [
+    ...tagItems.value.filter((item) => selected.has(item.name)),
+    ...tagItems.value.filter((item) => !selected.has(item.name) && hit(item.name, item.display_name)),
+  ]
+})
 
 function isKindOn(kind: SearchKind): boolean {
   return kinds.value.length === 0 || kinds.value.includes(kind)
@@ -79,7 +97,7 @@ const tagLabel = computed(() => {
         {{ t(`app.search.kind.${kind}`) }}
       </Button>
     </div>
-    <DropdownMenu>
+    <DropdownMenu v-model:open="tagsOpen">
       <DropdownMenuTrigger as-child>
         <Button type="button" size="sm" variant="outline" class="max-w-48 shrink-0">
           <span class="truncate">{{ tagLabel }}</span>
@@ -87,8 +105,18 @@ const tagLabel = computed(() => {
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent class="w-56" align="end">
+        <div class="p-1" @click.stop>
+          <Input
+            v-model="tagQuery"
+            type="search"
+            :placeholder="t('app.search.tagSearch')"
+            :aria-label="t('app.search.tagFilter')"
+            @keydown.stop
+            @click.stop
+          />
+        </div>
         <DropdownMenuCheckboxItem
-          v-for="item in tagItems"
+          v-for="item in visibleTags"
           :key="item.name"
           :model-value="tags.includes(item.name)"
           @update:model-value="onTagChecked(item.name, $event)"
