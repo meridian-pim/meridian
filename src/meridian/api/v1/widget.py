@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime, timedelta
+from functools import cmp_to_key
 from typing import Any
 
 from fastapi import APIRouter, Query, Request, Response
@@ -23,12 +24,15 @@ from meridian.api.v1._serializers import (
     resolve_calendar_ids,
 )
 from meridian.core.clock import get_clock
-from meridian.core.errors import AuthenticationError, NotFoundError
+from meridian.core.errors import AuthenticationError, InvalidPayloadError, NotFoundError
 from meridian.db.types import SourceType
 from meridian.domain.app_settings.runtime import RuntimeSettings
 from meridian.domain.app_settings.service import AppSettingsService
 from meridian.domain.collections.service import CollectionService
 from meridian.domain.events.service import EventService
+from meridian.domain.task_sort_presets.compare import compare_tasks
+from meridian.domain.task_sort_presets.schemas import TaskSortKey, validate_keys
+from meridian.domain.task_sort_presets.service import TaskSortPresetService
 from meridian.domain.tasks.service import TaskService
 from meridian.domain.widget_tokens.service import WidgetTokenService
 
@@ -174,6 +178,7 @@ def _widget_tasks(
     now: datetime,
     today_start: datetime,
     today_end: datetime,
+    keys: list[TaskSortKey] | None = None,
 ) -> list[TaskOccurrenceOut]:
     kept: list[TaskOccurrenceOut] = []
     for item in items:
@@ -182,14 +187,29 @@ def _widget_tasks(
         if overdue or _task_overlaps_today(item, today_start, today_end):
             kept.append(item)
 
-    def sort_key(item: TaskOccurrenceOut) -> tuple[bool, datetime, int]:
-        marker = _task_marker(item)
-        overdue = marker is not None and marker < now
-        start = _parse_iso(item.instance_start) or marker or now
-        return (not overdue, start, item.id)
+    if keys:
+        kept.sort(key=cmp_to_key(lambda a, b: compare_tasks(a, b, keys)))
+    else:
 
-    kept.sort(key=sort_key)
+        def sort_key(item: TaskOccurrenceOut) -> tuple[bool, datetime, int]:
+            marker = _task_marker(item)
+            overdue = marker is not None and marker < now
+            start = _parse_iso(item.instance_start) or marker or now
+            return (not overdue, start, item.id)
+
+        kept.sort(key=sort_key)
     return kept[:_WIDGET_CAP]
+
+
+async def _default_task_sort_keys(session: Any, user_id: int) -> list[TaskSortKey] | None:
+    row = await TaskSortPresetService().get_default_for_user(session, user_id)
+    if row is None:
+        return None
+    try:
+        parsed = validate_keys(row.keys)
+    except InvalidPayloadError:
+        return None
+    return parsed or None
 
 
 async def _widget_events(
@@ -270,7 +290,14 @@ async def _list_widget_tasks(
         exclude_statuses=frozenset({"COMPLETED"}),
         item_model=TaskOccurrenceOut,
     )
-    return _widget_tasks(list(page.items), now=now, today_start=today_start, today_end=today_end)
+    keys = await _default_task_sort_keys(session, user.id)
+    return _widget_tasks(
+        list(page.items),
+        now=now,
+        today_start=today_start,
+        today_end=today_end,
+        keys=keys,
+    )
 
 
 async def _widget_dates(
