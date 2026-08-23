@@ -61,6 +61,7 @@ export default {
     statusConfirmed: '已确认',
     statusTentative: '暂定',
     statusCancelled: '已取消',
+    statusCompleted: '已完成',
     history: '历史版本',
     yourChanges: '你的修改',
     yourChangesHint: '重新载入后保留的未保存内容，不会自动覆盖当前表单',

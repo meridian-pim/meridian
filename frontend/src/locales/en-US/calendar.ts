@@ -61,6 +61,7 @@ export default {
     statusConfirmed: 'Confirmed',
     statusTentative: 'Tentative',
     statusCancelled: 'Cancelled',
+    statusCompleted: 'Completed',
     history: 'Version history',
     yourChanges: 'Your edits',
     yourChangesHint: 'Kept after reload; not applied automatically',

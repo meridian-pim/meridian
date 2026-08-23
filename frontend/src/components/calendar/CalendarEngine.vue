@@ -32,6 +32,7 @@ import { cn } from '@/lib/utils'
 import CalendarEventBar from './CalendarEventBar.vue'
 import { formatYmdInZone, resolveUrlDateFromDatesSet, todayInZone } from './date'
 import { clampEventColor, fallbackEventColor, type ColorScheme } from './eventColor'
+import { isTimedEventLive } from './occurrence'
 import type {
   CalendarDatesSet,
   CalendarEvent,
@@ -136,9 +137,12 @@ const fcEvents = computed<EventInput[]>(() =>
       extendedProps: {
         readOnly,
         cancelled: event.cancelled === true,
+        completed: event.completed === true,
         hasReminder: event.hasReminder === true,
         highlighted: event.highlighted === true,
         calendarColor: color,
+        calendarName: event.calendarName,
+        status: event.status ?? null,
         tags,
         tagColors: visibleTagColors(tags, tagColors.value),
       },
@@ -212,12 +216,21 @@ function onDatesSet(info: DatesSetInfo): void {
 }
 
 function eventClass(info: EventDisplayInfo): string {
+  const cancelled = info.event.extendedProps.cancelled === true
+  const completed = info.event.extendedProps.completed === true
+  // ponytail: live 只在 FC 重绘时更新；跨过整场会议再刷的话给 calendarOptions 加分钟钟
+  const live =
+    !cancelled &&
+    !completed &&
+    isTimedEventLive(info.event.allDay, info.event.start, info.event.end, new Date())
   return cn(
     'meridian-event group',
     info.view.type.startsWith('dayGrid') && 'meridian-event-month',
     info.isSelected && 'meridian-event-selected',
-    info.event.extendedProps.cancelled === true && 'meridian-event-cancelled',
+    cancelled && 'meridian-event-cancelled',
     info.isPast && 'meridian-event-past',
+    completed && 'meridian-event-completed',
+    live && 'meridian-event-live',
     info.event.extendedProps.readOnly === true && 'meridian-event-readonly',
     info.event.extendedProps.highlighted === true && 'meridian-event-highlighted',
     info.isDragging && !info.isMirror && 'meridian-event-dragging',

@@ -49,6 +49,7 @@ describe('tag color map', () => {
     { name: 'bad', color: 'red' },
     { name: 'short', color: '#fff' },
     { name: 'focus', color: '#112233' },
+    { name: 'deep', color: '#445566' },
   ])
 
   it('maps a normalized name to hex and skips null/invalid', () => {
@@ -61,9 +62,10 @@ describe('tag color map', () => {
   })
 
   it('keeps multiple colours and drops uncoloured names', () => {
-    expect(visibleTagColors(['work', 'home', 'focus', 'missing'], map)).toEqual([
+    expect(visibleTagColors(['work', 'home', 'focus', 'deep', 'missing'], map)).toEqual([
       '#ff8800',
       '#112233',
+      '#445566',
     ])
     expect(tagBadgeStyle(undefined)).toBeUndefined()
     expect(tagBadgeStyle('#ff8800')).toEqual({

@@ -22,6 +22,27 @@ export function parseOccurrenceEventId(eventId: string): {
   }
 }
 
+export function isOccurrenceCompleted(
+  occ: Pick<EventOccurrenceOut, 'status' | 'percent_complete'>,
+): boolean {
+  return occ.status?.toUpperCase() === 'COMPLETED' || occ.percent_complete === 100
+}
+
+/** 计时事件：现在落在 [start, end)。全天「今天」不算进行中。 */
+export function isTimedEventLive(
+  allDay: boolean,
+  start: Date | null | undefined,
+  end: Date | null | undefined,
+  now: Date,
+): boolean {
+  if (allDay || !start || !end) return false
+  const t = now.getTime()
+  const startMs = start.getTime()
+  const endMs = end.getTime()
+  if (endMs <= startMs) return false
+  return startMs <= t && t < endMs
+}
+
 export function occurrenceToCalendarEvent(
   occ: EventOccurrenceOut,
   collection: Collection | undefined,
@@ -45,8 +66,11 @@ export function occurrenceToCalendarEvent(
     allDay: occ.is_all_day,
     color: occ.collection_color ?? collection?.color ?? undefined,
     calendarId: String(occ.collection_id),
+    calendarName: occ.collection_name ?? collection?.name ?? undefined,
     readOnly,
+    status: occ.status,
     cancelled: occ.status?.toUpperCase() === 'CANCELLED',
+    completed: isOccurrenceCompleted(occ),
     hasReminder: occ.has_alarms,
     highlighted: options?.highlighted === true,
     tags: [...occ.tags],

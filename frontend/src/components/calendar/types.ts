@@ -18,7 +18,11 @@ export interface CalendarEvent {
   calendarId?: string
   readOnly?: boolean
   cancelled?: boolean
+  /** STATUS=COMPLETED 或待办 100%。 */
+  completed?: boolean
   hasReminder?: boolean
+  status?: string | null
+  calendarName?: string
   /** 搜索深链命中；只标锚点日上的那一条 occurrence，不是整个系列。 */
   highlighted?: boolean
   /** 归一化标签名。颜色从 `['tags']` 目录查，不进集合色。 */

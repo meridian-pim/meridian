@@ -79,14 +79,12 @@ export function tagBadgeStyle(color: string | undefined): Record<string, string>
 export function visibleTagColors(
   names: readonly string[],
   colors: ReadonlyMap<string, string>,
-  cap = 2,
 ): string[] {
   const out: string[] = []
   for (const name of names) {
     const color = lookupTagColor(colors, name)
     if (!color) continue
     out.push(color)
-    if (out.length >= cap) break
   }
   return out
 }

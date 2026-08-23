@@ -2,7 +2,12 @@ import { describe, expect, it } from 'vitest'
 
 import type { EventOut } from '@/api/events'
 
-import { eventToOccurrence, occurrenceToCalendarEvent } from '../occurrence'
+import {
+  eventToOccurrence,
+  isOccurrenceCompleted,
+  isTimedEventLive,
+  occurrenceToCalendarEvent,
+} from '../occurrence'
 
 function event(over: Partial<EventOut> = {}): EventOut {
   return {
@@ -96,5 +101,30 @@ describe('occurrenceToCalendarEvent', () => {
     expect(mapped.start).toBe('2026-08-21')
     expect(mapped.end).toBe('2026-08-22')
     expect(mapped.allDay).toBe(true)
+  })
+
+  it('COMPLETED 或 100% 算已完成，并带上日历名', () => {
+    const doneOcc = eventToOccurrence(event({ status: 'COMPLETED' }))
+    doneOcc.collection_name = 'Work'
+    const done = occurrenceToCalendarEvent(doneOcc, undefined, 'Asia/Shanghai')
+    expect(done.completed).toBe(true)
+    expect(done.calendarName).toBe('Work')
+    const occ = eventToOccurrence(event())
+    occ.percent_complete = 100
+    expect(occurrenceToCalendarEvent(occ, undefined, 'UTC').completed).toBe(true)
+    expect(isOccurrenceCompleted({ status: 'CONFIRMED', percent_complete: null })).toBe(false)
+  })
+})
+
+describe('isTimedEventLive', () => {
+  const start = new Date('2026-08-21T01:00:00.000Z')
+  const end = new Date('2026-08-21T02:00:00.000Z')
+
+  it('now ∈ [start, end) 且非全天才算进行中', () => {
+    expect(isTimedEventLive(false, start, end, new Date('2026-08-21T01:00:00.000Z'))).toBe(true)
+    expect(isTimedEventLive(false, start, end, new Date('2026-08-21T01:30:00.000Z'))).toBe(true)
+    expect(isTimedEventLive(false, start, end, new Date('2026-08-21T02:00:00.000Z'))).toBe(false)
+    expect(isTimedEventLive(true, start, end, new Date('2026-08-21T01:30:00.000Z'))).toBe(false)
+    expect(isTimedEventLive(false, start, null, new Date('2026-08-21T01:30:00.000Z'))).toBe(false)
   })
 })
