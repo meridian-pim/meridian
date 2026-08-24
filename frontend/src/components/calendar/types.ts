@@ -25,8 +25,11 @@ export interface CalendarEvent {
   calendarName?: string
   /** 搜索深链命中；只标锚点日上的那一条 occurrence，不是整个系列。 */
   highlighted?: boolean
+  /** 详情/编辑/待办侧栏当前打开的那条，网格描边。 */
+  selected?: boolean
   /** 归一化标签名。颜色从 `['tags']` 目录查，不进集合色。 */
   tags?: string[]
+  location?: string
   /** 待办条：不拖时间，虚线左条区分日程。 */
   kind?: 'event' | 'task'
 }

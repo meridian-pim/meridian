@@ -33,6 +33,7 @@ import RecurrenceScopeDialog from '@/components/calendar/RecurrenceScopeDialog.v
 import {
   fetchTaskOccurrencesInWindow,
   parseTaskCalendarEventId,
+  taskCalendarEventId,
   taskToCalendarEvent,
 } from '@/components/calendar/taskCalendar'
 import {
@@ -260,22 +261,40 @@ const selectedTaskWritable = computed(() => {
   return collection ? !isReadonlyCollection(collection) : false
 })
 
+const activeCalendarEventId = computed((): string | null => {
+  if (taskPanelOpen.value && selectedTask.value) {
+    return taskCalendarEventId(selectedTask.value)
+  }
+  const occ = previewOcc.value ?? detailOcc.value
+  if (occ && (detailOpen.value || editorOpen.value)) {
+    return occurrenceEventId(occ)
+  }
+  return null
+})
+
 const calendarEvents = computed(() => {
+  const activeId = activeCalendarEventId.value
   const events = occurrences.value
     .filter((occ) => filter.isVisible(occ.collection_id))
-    .map((occ) =>
-      occurrenceToCalendarEvent(
-        occ,
-        collectionsById.value.get(occ.collection_id),
-        timeZone.value,
-        {
-          highlighted: highlightedOccurrenceId.value === occurrenceEventId(occ),
-        },
-      ),
-    )
+    .map((occ) => {
+      const id = occurrenceEventId(occ)
+      return {
+        ...occurrenceToCalendarEvent(
+          occ,
+          collectionsById.value.get(occ.collection_id),
+          timeZone.value,
+          { highlighted: highlightedOccurrenceId.value === id },
+        ),
+        selected: activeId === id,
+      }
+    })
   const tasks = taskOccurrences.value
     .filter((task) => filter.isVisible(task.collection_id))
-    .map((task) => taskToCalendarEvent(task, collectionsById.value.get(task.collection_id), timeZone.value))
+    .map((task) => {
+      const mapped = taskToCalendarEvent(task, collectionsById.value.get(task.collection_id), timeZone.value)
+      if (!mapped) return null
+      return { ...mapped, selected: activeId === mapped.id }
+    })
     .filter((item): item is NonNullable<typeof item> => item != null)
   return [...events, ...tasks]
 })
@@ -532,7 +551,6 @@ function onSelect(rangeInfo: CalendarSelectRange): void {
       locale.value,
     ),
   )
-  engineRef.value?.unselect()
 }
 
 function occurrenceByEventId(eventId: string): EventOccurrenceOut | undefined {
@@ -801,6 +819,7 @@ function closeEntirePanel(): void {
   historyOpen.value = false
   closeTaskPanel()
   closeDetails()
+  engineRef.value?.unselect()
 }
 
 async function onPanelOpenChange(next: boolean): Promise<void> {
@@ -1029,6 +1048,7 @@ async function openHistory(): Promise<void> {
 
 watch(editorOpen, (open, wasOpen) => {
   if (wasOpen && !open) {
+    engineRef.value?.unselect()
     requestAnimationFrame(() => lastEventEl.value?.focus())
   }
 })

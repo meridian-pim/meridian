@@ -26,7 +26,7 @@ import { useI18n } from 'vue-i18n'
 
 import { useTagColors } from '@/composables/useTagColors'
 import { weekStartToFirstDay } from '@/lib/datetime'
-import { visibleTagColors } from '@/lib/tags'
+import { normalizeTagName, visibleTagColors } from '@/lib/tags'
 import { cn } from '@/lib/utils'
 
 import CalendarEventBar from './CalendarEventBar.vue'
@@ -142,11 +142,16 @@ const fcEvents = computed<EventInput[]>(() =>
         completed: event.completed === true,
         hasReminder: event.hasReminder === true,
         highlighted: event.highlighted === true,
+        selected: event.selected === true,
         calendarColor: color,
         calendarName: event.calendarName,
         status: event.status ?? null,
         tags,
         tagColors: visibleTagColors(tags, tagColors.value),
+        tagColorMap: Object.fromEntries(
+          tags.map((name) => [name, tagColors.value.get(normalizeTagName(name)) ?? null]),
+        ),
+        location: event.location ?? null,
       },
     }
   }),
@@ -236,6 +241,7 @@ function eventClass(info: EventDisplayInfo): string {
     info.event.extendedProps.readOnly === true && 'meridian-event-readonly',
     info.event.extendedProps.kind === 'task' && 'meridian-event-task',
     info.event.extendedProps.highlighted === true && 'meridian-event-highlighted',
+    info.event.extendedProps.selected === true && 'meridian-event-current',
     info.isDragging && !info.isMirror && 'meridian-event-dragging',
     info.isMirror && 'meridian-event-mirror',
   )
@@ -406,6 +412,7 @@ const calendarOptions = computed<CalendarOptions>(() => ({
   events: fcEvents.value,
   editable: props.editable,
   selectable: props.selectable,
+  unselectAuto: false,
   selectMirror: true,
   nowIndicator: true,
   allDaySlot: true,

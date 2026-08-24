@@ -74,6 +74,7 @@ export function occurrenceToCalendarEvent(
     hasReminder: occ.has_alarms,
     highlighted: options?.highlighted === true,
     tags: [...occ.tags],
+    location: occ.location ?? undefined,
   }
 }
 

@@ -149,8 +149,11 @@
 }
 
 .meridian-event-selected {
-  background-color: var(--color-brand) !important;
-  color: var(--color-brand-contrast) !important;
+  box-shadow: inset 0 0 0 1.5px var(--color-brand) !important;
+}
+
+.meridian-event-current {
+  box-shadow: inset 0 0 0 2px var(--meridian-event-color) !important;
 }
 
 .meridian-event-cancelled {
@@ -160,7 +163,7 @@
 
 .meridian-event-past:not(.meridian-event-cancelled),
 .meridian-event-completed:not(.meridian-event-cancelled) {
-  opacity: 0.85;
+  opacity: 0.9;
 }
 
 .meridian-event-readonly {

@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import type { EventDisplayInfo } from '@fullcalendar/vue3'
-import { Bell, Lock } from '@lucide/vue'
+import { Bell, Lock, SquareCheck } from '@lucide/vue'
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 
+import { Badge } from '@/components/ui/badge'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import { tagBadgeStyle } from '@/lib/tags'
 
 import { formatDragEdge } from './eventTime'
 import { isTimedEventLive } from './occurrence'
@@ -27,19 +29,25 @@ const showTime = computed(
 )
 const emptyTitle = computed(() => !props.arg.event.title)
 const titleText = computed(() => props.arg.event.title || t('app.calendar.untitled'))
-const tagColors = computed(() => {
-  const raw = props.arg.event.extendedProps.tagColors
-  return Array.isArray(raw) ? (raw as string[]) : []
+const tagColorMap = computed(() => {
+  const raw = props.arg.event.extendedProps.tagColorMap
+  return raw && typeof raw === 'object' ? (raw as Record<string, string | null>) : {}
 })
 const tags = computed(() => {
   const raw = props.arg.event.extendedProps.tags
   return Array.isArray(raw) ? (raw as string[]) : []
 })
 const visibleTags = computed(() => tags.value.slice(0, 2))
-const showTags = computed(() => showMeta.value && visibleTags.value.length > 0)
+const showTags = computed(() => visibleTags.value.length > 0)
+const showTagDots = computed(() => !showMeta.value)
+const showIcons = computed(() => showMeta.value && (hasReminder.value || readOnly.value))
 const calendarName = computed(() => {
   const name = props.arg.event.extendedProps.calendarName
   return typeof name === 'string' && name ? name : ''
+})
+const location = computed(() => {
+  const value = props.arg.event.extendedProps.location
+  return typeof value === 'string' && value ? value : ''
 })
 const statusLabel = computed(() => {
   const key = String(props.arg.event.extendedProps.status ?? '').toUpperCase()
@@ -72,6 +80,10 @@ const dragEnd = computed(() => {
   if (!iso) return ''
   return formatDragEdge(iso, props.arg.event.allDay, props.timeZone, locale.value, 'end')
 })
+
+function colorForTag(name: string): string | null {
+  return tagColorMap.value[name] ?? null
+}
 </script>
 
 <template>
@@ -90,34 +102,50 @@ const dragEnd = computed(() => {
           }"
           aria-hidden="true"
         />
-        <span class="flex min-w-0 flex-1 items-center gap-1 px-1">
-          <span
-            v-if="live"
-            class="bg-brand size-1.5 shrink-0 rounded-full"
-            data-testid="event-live"
-            aria-hidden="true"
-          />
-          <time v-if="showTime" class="text-xs tabular-nums shrink-0">{{ arg.timeText }}</time>
-          <span class="truncate">{{ titleText }}</span>
-          <span v-if="showTags" class="flex min-w-0 shrink items-center gap-1">
-            <span
-              v-for="name in visibleTags"
-              :key="name"
-              class="text-content-muted max-w-16 truncate text-xs"
-            >
-              #{{ name }}
-            </span>
-          </span>
-          <Bell v-if="hasReminder" class="size-3 shrink-0" aria-hidden="true" />
-          <Lock v-if="readOnly" class="size-3 shrink-0" aria-hidden="true" />
-        </span>
         <span
-          v-for="(color, index) in tagColors"
-          :key="index"
-          class="meridian-event-tag-bar"
-          :style="{ backgroundColor: color }"
-          aria-hidden="true"
-        />
+          class="flex min-w-0 flex-1 px-1"
+          :class="showMeta ? 'flex-col justify-center gap-0' : 'items-center gap-1'"
+        >
+          <span class="flex min-w-0 items-center gap-1">
+            <span
+              v-if="live"
+              class="bg-brand size-1.5 shrink-0 rounded-full"
+              data-testid="event-live"
+              aria-hidden="true"
+            />
+            <SquareCheck v-if="isTask" class="size-3 shrink-0" aria-hidden="true" />
+            <span class="truncate">{{ titleText }}</span>
+          </span>
+          <time v-if="showTime" class="text-xs tabular-nums shrink-0">{{ arg.timeText }}</time>
+          <span v-if="showTags" class="flex min-w-0 shrink items-center gap-1">
+            <template v-if="showTagDots">
+              <span
+                v-for="name in visibleTags"
+                :key="name"
+                class="size-1.5 shrink-0 rounded-full"
+                :class="{ 'bg-content-muted': !colorForTag(name) }"
+                :style="colorForTag(name) ? { backgroundColor: colorForTag(name)! } : undefined"
+                :title="name"
+                aria-hidden="true"
+              />
+            </template>
+            <template v-else>
+              <Badge
+                v-for="name in visibleTags"
+                :key="name"
+                class="max-w-16 truncate px-1 py-0 text-[10px] leading-4"
+                :variant="colorForTag(name) ? undefined : 'outline'"
+                :style="tagBadgeStyle(colorForTag(name) ?? undefined)"
+              >
+                #{{ name }}
+              </Badge>
+            </template>
+          </span>
+          <span v-if="showIcons" class="flex items-center gap-1">
+            <Bell v-if="hasReminder" class="size-3 shrink-0" aria-hidden="true" />
+            <Lock v-if="readOnly" class="size-3 shrink-0" aria-hidden="true" />
+          </span>
+        </span>
         <div
           v-if="showDragTimes && dragStart && dragEnd"
           class="pointer-events-none absolute inset-0 text-xs tabular-nums"
@@ -146,13 +174,14 @@ const dragEnd = computed(() => {
         </div>
       </div>
     </TooltipTrigger>
-    <TooltipContent>
+    <TooltipContent class="max-w-xs">
       <div class="flex flex-col gap-0.5 text-left">
-        <p class="font-medium">{{ titleText }}</p>
+        <p class="line-clamp-2 font-medium">{{ titleText }}</p>
         <p v-if="isTask">{{ t('app.calendar.task') }}</p>
         <p v-if="timeLine">{{ timeLine }}</p>
-        <p v-if="calendarName">{{ calendarName }}</p>
-        <p v-if="tags.length">{{ tags.map((name) => `#${name}`).join(' ') }}</p>
+        <p v-if="location" class="line-clamp-2">{{ location }}</p>
+        <p v-if="calendarName" class="line-clamp-2">{{ calendarName }}</p>
+        <p v-if="tags.length" class="line-clamp-2">{{ tags.map((name) => `#${name}`).join(' ') }}</p>
         <p v-if="statusLabel">{{ statusLabel }}</p>
       </div>
     </TooltipContent>

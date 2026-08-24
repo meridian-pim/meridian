@@ -15,7 +15,9 @@ function arg(over: {
   end?: Date | null
   tags?: string[]
   tagColors?: string[]
+  tagColorMap?: Record<string, string | null>
   calendarName?: string
+  location?: string
   status?: string
   cancelled?: boolean
   completed?: boolean
@@ -26,6 +28,14 @@ function arg(over: {
   startStr?: string
   endStr?: string
 } = {}): EventDisplayInfo {
+  const tags = over.tags ?? ['work', 'focus', 'home']
+  const tagColorMap =
+    over.tagColorMap ??
+    Object.fromEntries([
+      ['work', '#ff8800'],
+      ['focus', '#112233'],
+      ['home', null],
+    ])
   return {
     timeText: over.timeText ?? '09:00',
     isShort: over.isShort ?? false,
@@ -46,9 +56,11 @@ function arg(over: {
         completed: over.completed === true,
         kind: over.kind,
         hasReminder: false,
-        tags: over.tags ?? ['work', 'focus', 'home'],
+        tags,
         tagColors: over.tagColors ?? ['#ff8800', '#112233', '#445566'],
+        tagColorMap,
         calendarName: over.calendarName ?? 'Personal',
+        location: over.location ?? null,
         status: over.status ?? 'CONFIRMED',
       },
     },
@@ -75,12 +87,13 @@ describe('CalendarEventBar', () => {
     vi.useRealTimers()
   })
 
-  it('周/日非短条写下时间和两个标签，月视图只留标题', () => {
+  it('周/日非短条写下时间和两个标签芯片，月视图只留标题', () => {
     const week = mountBar()
     expect(week.get('time').text()).toBe('09:00')
     expect(week.text()).toContain('#work')
     expect(week.text()).toContain('#focus')
     expect(week.text()).not.toContain('#home')
+    expect(week.findAll('[data-slot="badge"]')).toHaveLength(2)
     week.unmount()
 
     const month = mountBar({ viewType: 'dayGridMonth' })
@@ -90,25 +103,36 @@ describe('CalendarEventBar', () => {
     month.unmount()
   })
 
-  it('全天不写钟点，有空间仍写标签', () => {
+  it('全天不写钟点，有空间仍写标签芯片', () => {
     const wrapper = mountBar({ allDay: true, timeText: '' })
     expect(wrapper.find('time').exists()).toBe(false)
     expect(wrapper.text()).toContain('#work')
     wrapper.unmount()
   })
 
-  it('右侧画全部带色标签竖条，没有则整组不渲染', () => {
+  it('不再渲染右侧竖条，有色标签用芯片、没色用 outline', () => {
     const withTags = mountBar()
-    const bars = withTags.findAll('.meridian-event-tag-bar')
-    expect(bars).toHaveLength(3)
-    expect(bars[0]?.attributes('style')).toContain('255, 136, 0')
-    const left = withTags.get('.meridian-event-bar')
-    expect(left.element.nextElementSibling?.classList.contains('meridian-event-tag-bar')).toBe(false)
+    expect(withTags.findAll('.meridian-event-tag-bar')).toHaveLength(0)
+    const badges = withTags.findAll('[data-slot="badge"]')
+    expect(badges).toHaveLength(2)
+    expect(badges[0]?.attributes('style')).toContain('255, 136, 0')
     withTags.unmount()
 
-    const none = mountBar({ tagColors: [] })
-    expect(none.findAll('.meridian-event-tag-bar')).toHaveLength(0)
-    none.unmount()
+    const colorless = mountBar({
+      tags: ['plain'],
+      tagColorMap: { plain: null },
+      tagColors: [],
+    })
+    const outline = colorless.get('[data-slot="badge"]')
+    expect(outline.classes().join(' ')).toMatch(/border/)
+    colorless.unmount()
+  })
+
+  it('短条用圆点代替芯片', () => {
+    const short = mountBar({ isShort: true })
+    expect(short.findAll('[data-slot="badge"]')).toHaveLength(0)
+    expect(short.findAll('.size-1\\.5.rounded-full').length).toBeGreaterThan(0)
+    short.unmount()
   })
 
   it('进行中显示静点，全天或已完成不显示', () => {
@@ -127,10 +151,11 @@ describe('CalendarEventBar', () => {
     done.unmount()
   })
 
-  it('待办左条用虚线类，不当只读斜纹', () => {
+  it('待办左条用虚线类并显示方框勾选图标', () => {
     const wrapper = mountBar({ kind: 'task' })
     expect(wrapper.get('.meridian-event-bar').classes()).toContain('meridian-event-bar-task')
     expect(wrapper.get('.meridian-event-bar').classes()).not.toContain('meridian-event-bar-readonly')
+    expect(wrapper.find('svg.lucide-square-check').exists()).toBe(true)
     wrapper.unmount()
   })
 
@@ -161,4 +186,3 @@ describe('CalendarEventBar', () => {
     allDay.unmount()
   })
 })
-
