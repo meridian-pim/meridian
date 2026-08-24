@@ -1,11 +1,13 @@
 import { nextTick } from 'vue'
 import { mount } from '@vue/test-utils'
 import { VueQueryPlugin } from '@tanstack/vue-query'
+import { createPinia } from 'pinia'
 import { describe, expect, it } from 'vitest'
 
 import EventEditorFields from '@/components/calendar/EventEditorFields.vue'
 import type { EventEditorDraft } from '@/components/calendar/eventForm'
 import { Spinner } from '@/components/ui/spinner'
+import { TooltipProvider } from '@/components/ui/tooltip'
 import TaskRow from '@/components/tasks/TaskRow.vue'
 import type { TaskOccurrenceOut } from '@/api/tasks'
 import { createQueryClient } from '@/lib/query'
@@ -60,10 +62,14 @@ describe('accessible names', () => {
   })
 
   it('待办行的打开按钮名字是标题，不是泛化的「打开待办」', () => {
-    const wrapper = mount(TaskRow, {
-      props: { item: sampleTask(), readonly: false },
-      global: { plugins: [[VueQueryPlugin, { queryClient: createQueryClient() }]] },
-    })
+    const wrapper = mount(
+      {
+        components: { TaskRow, TooltipProvider },
+        setup: () => ({ item: sampleTask() }),
+        template: '<TooltipProvider><TaskRow :item="item" :readonly="false" /></TooltipProvider>',
+      },
+      { global: { plugins: [[VueQueryPlugin, { queryClient: createQueryClient() }]] } },
+    )
     const open = wrapper.findAll('button').find((btn) => btn.text().includes('Write homework'))
     expect(open).toBeTruthy()
     expect(open!.attributes('aria-label')).toBeUndefined()
@@ -79,7 +85,7 @@ describe('accessible names', () => {
         collections: [],
       },
       global: {
-        plugins: [[VueQueryPlugin, { queryClient: createQueryClient() }]],
+        plugins: [createPinia(), [VueQueryPlugin, { queryClient: createQueryClient() }]],
       },
     })
     await nextTick()

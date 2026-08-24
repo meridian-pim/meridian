@@ -1,4 +1,4 @@
-import { computed, defineComponent, h, nextTick, onMounted } from 'vue'
+import { computed, defineComponent, h, nextTick, onMounted, ref } from 'vue'
 import { mount, flushPromises } from '@vue/test-utils'
 import { useQuery, VueQueryPlugin } from '@tanstack/vue-query'
 import { createPinia, setActivePinia } from 'pinia'
@@ -9,6 +9,7 @@ import { queryKeys } from '@/api/queryKeys'
 import { completeTask } from '@/api/tasks'
 import type { TaskOccurrenceOut } from '@/api/tasks'
 import TaskRow from '@/components/tasks/TaskRow.vue'
+import { TooltipProvider } from '@/components/ui/tooltip'
 import {
   applyCompleteOptimistic,
   type CompleteVariables,
@@ -91,19 +92,23 @@ describe('optimistic task completion', () => {
   it('TaskRow 勾选发出 toggle，完成态立刻变灰', async () => {
     const queryClient = createQueryClient()
     queryClient.setQueryData(queryKeys.tags.all, { items: [], next_cursor: null })
-    const wrapper = mount(TaskRow, {
-      props: { item: sampleTask(), readonly: false },
-      global: { plugins: [[VueQueryPlugin, { queryClient }]] },
-    })
-    expect(wrapper.attributes('data-completed')).toBe('false')
-    // 点真的 checkbox，不要手动 $emit：手动 emit 连 prop/事件名写错都测不出来。
-    await wrapper.get('[role="checkbox"]').trigger('click')
-    expect(wrapper.emitted('toggle')?.[0]).toEqual([true])
-    await wrapper.setProps({
-      item: sampleTask({ status: 'COMPLETED', percent_complete: 100 }),
-    })
-    expect(wrapper.attributes('data-completed')).toBe('true')
-    expect(wrapper.classes().join(' ')).toContain('opacity-50')
+    const item = ref(sampleTask())
+    const wrapper = mount(
+      {
+        components: { TaskRow, TooltipProvider },
+        setup: () => ({ item }),
+        template: '<TooltipProvider><TaskRow :item="item" :readonly="false" /></TooltipProvider>',
+      },
+      { global: { plugins: [[VueQueryPlugin, { queryClient }]] } },
+    )
+    const row = wrapper.findComponent(TaskRow)
+    expect(row.attributes('data-completed')).toBe('false')
+    await row.get('[role="checkbox"]').trigger('click')
+    expect(row.emitted('toggle')?.[0]).toEqual([true])
+    item.value = sampleTask({ status: 'COMPLETED', percent_complete: 100 })
+    await nextTick()
+    expect(row.attributes('data-completed')).toBe('true')
+    expect(row.classes().join(' ')).toContain('opacity-50')
     wrapper.unmount()
   })
 
@@ -151,7 +156,7 @@ describe('optimistic task completion', () => {
               etag: '"e1"',
             })
           })
-          return () => h(TaskRow, { item: item.value, readonly: false })
+          return () => h(TooltipProvider, () => h(TaskRow, { item: item.value, readonly: false }))
         },
       }),
       {
@@ -163,15 +168,16 @@ describe('optimistic task completion', () => {
 
     await nextTick()
     await flushPromises()
-    expect(wrapper.attributes('data-completed')).toBe('true')
-    expect(wrapper.classes().join(' ')).toContain('opacity-50')
+    const row = wrapper.findComponent(TaskRow)
+    expect(row.attributes('data-completed')).toBe('true')
+    expect(row.classes().join(' ')).toContain('opacity-50')
     expect(vi.mocked(completeTask)).toHaveBeenCalled()
 
     rejectComplete(new ApiError(500, 'server_error', '保存失败'))
     await flushPromises()
     await nextTick()
-    expect(wrapper.attributes('data-completed')).toBe('false')
-    expect(wrapper.classes().join(' ')).not.toContain('opacity-50')
+    expect(row.attributes('data-completed')).toBe('false')
+    expect(row.classes().join(' ')).not.toContain('opacity-50')
     wrapper.unmount()
   })
 })

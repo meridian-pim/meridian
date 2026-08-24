@@ -9,6 +9,7 @@ import { fetchTags } from '@/api/tags'
 import { fetchTasks, type TaskOccurrenceOut } from '@/api/tasks'
 import TaskFilters from '@/components/tasks/TaskFilters.vue'
 import TaskList from '@/components/tasks/TaskList.vue'
+import { TooltipProvider } from '@/components/ui/tooltip'
 import { createQueryClient } from '@/lib/query'
 import { appRoutes } from '@/router/app.routes'
 import { useCalendarFilterStore } from '@/stores/calendarFilter'
@@ -172,9 +173,13 @@ describe('task priority filter', () => {
     await router.isReady()
     const queryClient = createQueryClient()
     queryClient.setDefaultOptions({ queries: { retry: false } })
-    const wrapper = mount(TasksView, {
-      global: { plugins: [pinia, router, [VueQueryPlugin, { queryClient }]] },
-    })
+    const wrapper = mount(
+      {
+        components: { TasksView, TooltipProvider },
+        template: '<TooltipProvider><TasksView /></TooltipProvider>',
+      },
+      { global: { plugins: [pinia, router, [VueQueryPlugin, { queryClient }]] } },
+    )
     await flushPromises()
 
     expect(fetchTasksMock).toHaveBeenCalled()
@@ -223,9 +228,13 @@ describe('task priority filter', () => {
     await router.isReady()
     const queryClient = createQueryClient()
     queryClient.setDefaultOptions({ queries: { retry: false } })
-    const wrapper = mount(TasksView, {
-      global: { plugins: [pinia, router, [VueQueryPlugin, { queryClient }]] },
-    })
+    const wrapper = mount(
+      {
+        components: { TasksView, TooltipProvider },
+        template: '<TooltipProvider><TasksView /></TooltipProvider>',
+      },
+      { global: { plugins: [pinia, router, [VueQueryPlugin, { queryClient }]] } },
+    )
     await vi.waitFor(() => {
       const query = fetchTasksMock.mock.calls.map((item) => item[0]).find((item) => item?.calendars)
       expect(query?.calendars).toEqual([2])

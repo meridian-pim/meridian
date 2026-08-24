@@ -13,6 +13,7 @@ import {
   type TaskOccurrenceOut,
 } from '@/api/tasks'
 import TaskList from '@/components/tasks/TaskList.vue'
+import { TooltipProvider } from '@/components/ui/tooltip'
 import { createQueryClient } from '@/lib/query'
 import { appRoutes } from '@/router/app.routes'
 import TasksView from '@/views/app/TasksView.vue'
@@ -139,9 +140,13 @@ async function mountTasksView(query: Record<string, string>) {
   await router.isReady()
   const queryClient = createQueryClient()
   queryClient.setDefaultOptions({ queries: { retry: false }, mutations: { retry: false } })
-  const wrapper = mount(TasksView, {
-    global: { plugins: [pinia, router, [VueQueryPlugin, { queryClient }]] },
-  })
+  const wrapper = mount(
+    {
+      components: { TasksView, TooltipProvider },
+      template: '<TooltipProvider><TasksView /></TooltipProvider>',
+    },
+    { global: { plugins: [pinia, router, [VueQueryPlugin, { queryClient }]] } },
+  )
   await flushPromises()
   return { wrapper, router }
 }
