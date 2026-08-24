@@ -86,11 +86,14 @@ function record(over: Partial<TimeRecordOut> = {}): TimeRecordOut {
 function mountTimeline(props: Record<string, unknown> = {}) {
   const pinia = createPinia()
   setActivePinia(pinia)
+  const dayStarts = (props.dayStarts as number[] | undefined) ?? [
+    Date.parse('2026-08-23T00:00:00.000Z'),
+  ]
   return mount(
     {
       components: { TimeTimeline, TooltipProvider },
       setup: () => ({
-        dayStartMs: Date.parse('2026-08-23T00:00:00.000Z'),
+        dayStarts,
         records: [record()],
         events: [eventOcc()],
         tasks: [taskOcc()],
@@ -102,7 +105,7 @@ function mountTimeline(props: Record<string, unknown> = {}) {
       template: `
         <TooltipProvider :delay-duration="0">
           <TimeTimeline
-            :day-start-ms="dayStartMs"
+            :day-starts="dayStarts"
             :records="records"
             :events="events"
             :tasks="tasks"
@@ -159,6 +162,60 @@ describe('TimeTimeline', () => {
     })
     await flushPromises()
     expect(wrapper.find('[data-testid="time-draft"]').exists()).toBe(true)
+    wrapper.unmount()
+  })
+
+  it('周视图渲染 7 列，每列独立排布', async () => {
+    const dayStarts = Array.from({ length: 7 }, (_, index) =>
+      Date.parse(`2026-08-${String(17 + index).padStart(2, '0')}T00:00:00.000Z`),
+    )
+    const wrapper = mountTimeline({
+      dayStarts,
+      records: [
+        record({
+          id: 1,
+          started_at: '2026-08-17T01:00:00.000Z',
+          ended_at: '2026-08-17T02:00:00.000Z',
+        }),
+        record({
+          id: 2,
+          started_at: '2026-08-19T03:00:00.000Z',
+          ended_at: '2026-08-19T04:00:00.000Z',
+        }),
+      ],
+      events: [],
+      tasks: [],
+    })
+    await flushPromises()
+    expect(wrapper.html()).toContain('grid-cols-[3.5rem_repeat(7,minmax(0,1fr))]')
+    expect(wrapper.find('[data-testid="time-column-header-0"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="time-column-header-6"]').exists()).toBe(true)
+    expect(wrapper.findAll('[data-testid^="time-axis-"]').length).toBe(7)
+    expect(wrapper.find('[data-testid="time-axis-0"] button').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="time-axis-2"] button').exists()).toBe(true)
+    wrapper.unmount()
+  })
+
+  it('跨天记录只在重叠的列里出现', async () => {
+    const dayStarts = [
+      Date.parse('2026-08-23T00:00:00.000Z'),
+      Date.parse('2026-08-24T00:00:00.000Z'),
+    ]
+    const wrapper = mountTimeline({
+      dayStarts,
+      records: [
+        record({
+          id: 11,
+          started_at: '2026-08-23T22:00:00.000Z',
+          ended_at: '2026-08-24T02:00:00.000Z',
+        }),
+      ],
+      events: [],
+      tasks: [],
+    })
+    await flushPromises()
+    expect(wrapper.find('[data-testid="time-axis-0"] button').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="time-axis-1"] button').exists()).toBe(true)
     wrapper.unmount()
   })
 })
