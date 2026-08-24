@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { EventDisplayInfo } from '@fullcalendar/vue3'
-import { Bell, Lock, SquareCheck } from '@lucide/vue'
+import { Bell, Lock, SquareCheck, Timer } from '@lucide/vue'
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 
@@ -19,6 +19,8 @@ const props = defineProps<{
 const { t, locale } = useI18n()
 const readOnly = computed(() => props.arg.event.extendedProps.readOnly === true)
 const isTask = computed(() => props.arg.event.extendedProps.kind === 'task')
+const isTime = computed(() => props.arg.event.extendedProps.kind === 'time')
+const running = computed(() => props.arg.event.extendedProps.running === true)
 const cancelled = computed(() => props.arg.event.extendedProps.cancelled === true)
 const completed = computed(() => props.arg.event.extendedProps.completed === true)
 const hasReminder = computed(() => props.arg.event.extendedProps.hasReminder === true)
@@ -65,7 +67,8 @@ const live = computed(
   () =>
     !cancelled.value &&
     !completed.value &&
-    isTimedEventLive(props.arg.event.allDay, props.arg.event.start, props.arg.event.end, new Date()),
+    (running.value ||
+      isTimedEventLive(props.arg.event.allDay, props.arg.event.start, props.arg.event.end, new Date())),
 )
 const showDragTimes = computed(
   () => props.arg.isDragging || props.arg.isMirror || props.arg.isResizing,
@@ -91,7 +94,7 @@ function colorForTag(name: string): string | null {
     <TooltipTrigger as-child>
       <div
         class="relative flex h-full min-h-0 w-full min-w-0 items-stretch overflow-hidden"
-        :class="{ 'line-through': cancelled }"
+        :class="{ 'line-through': cancelled || completed }"
         :aria-label="emptyTitle ? titleText : undefined"
       >
         <span
@@ -114,7 +117,8 @@ function colorForTag(name: string): string | null {
               aria-hidden="true"
             />
             <SquareCheck v-if="isTask" class="size-3 shrink-0" aria-hidden="true" />
-            <span class="truncate">{{ titleText }}</span>
+            <Timer v-if="isTime" class="size-3 shrink-0" aria-hidden="true" />
+            <span class="truncate font-medium">{{ titleText }}</span>
           </span>
           <time v-if="showTime" class="text-xs tabular-nums shrink-0">{{ arg.timeText }}</time>
           <span v-if="showTags" class="flex min-w-0 shrink items-center gap-1">
@@ -178,6 +182,8 @@ function colorForTag(name: string): string | null {
       <div class="flex flex-col gap-0.5 text-left">
         <p class="line-clamp-2 font-medium">{{ titleText }}</p>
         <p v-if="isTask">{{ t('app.calendar.task') }}</p>
+        <p v-if="isTime">{{ t('app.calendar.timeRecord') }}</p>
+        <p v-if="isTime && running">{{ t('app.time.running') }}</p>
         <p v-if="timeLine">{{ timeLine }}</p>
         <p v-if="location" class="line-clamp-2">{{ location }}</p>
         <p v-if="calendarName" class="line-clamp-2">{{ calendarName }}</p>

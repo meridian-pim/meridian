@@ -159,6 +159,23 @@ describe('CalendarEventBar', () => {
     wrapper.unmount()
   })
 
+  it('标题加粗，已完成代办整行删除线', () => {
+    const wrapper = mountBar()
+    const titleSpan = wrapper.findAll('span.truncate').find((s) => s.text() === 'Standup')!
+    expect(titleSpan.classes()).toContain('font-medium')
+    wrapper.unmount()
+
+    const done = mountBar({ completed: true, kind: 'task' })
+    const container = done.get('.relative.flex')
+    expect(container.classes().join(' ')).toContain('line-through')
+    done.unmount()
+
+    const normal = mountBar({ completed: false })
+    const normalContainer = normal.get('.relative.flex')
+    expect(normalContainer.classes().join(' ')).not.toContain('line-through')
+    normal.unmount()
+  })
+
   it('拖或缩放时在两端显示起止，松手后不留', () => {
     const idle = mountBar({ isShort: true, timeText: '' })
     expect(idle.find('[data-testid="event-drag-start"]').exists()).toBe(false)
