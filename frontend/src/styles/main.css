@@ -85,6 +85,7 @@
   --z-topbar: 30;
   --z-dropdown: 40;
   --z-overlay: 50;
+  --z-confirm: 55;
   --z-toast: 60;
 
   --duration-fast: 120ms;
@@ -200,6 +201,9 @@
 }
 @utility z-overlay {
   z-index: var(--z-overlay);
+}
+@utility z-confirm {
+  z-index: var(--z-confirm);
 }
 @utility z-toast {
   z-index: var(--z-toast);
