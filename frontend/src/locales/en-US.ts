@@ -108,7 +108,7 @@ const enUS: typeof zhCN = {
     shell: {
       toggleSidebar: 'Collapse sidebar',
       openSidebar: 'Open sidebar',
-      searchPlaceholder: 'Search events, tasks, contacts',
+      searchPlaceholder: 'Search events, tasks, contacts, time records',
       searchHint: 'Open command palette',
       new: 'New',
       newEvent: 'Event',
@@ -134,8 +134,8 @@ const enUS: typeof zhCN = {
     },
     search: {
       title: 'Search',
-      placeholder: 'Search events, tasks, contacts',
-      emptyIdle: 'Type to search events, tasks, and contacts',
+      placeholder: 'Search events, tasks, contacts, time records',
+      emptyIdle: 'Type to search events, tasks, contacts, and time records',
       emptyIdleAction: 'Start searching',
       noResults: 'No matching results',
       untitled: 'Untitled',
@@ -160,11 +160,13 @@ const enUS: typeof zhCN = {
         event: 'Event',
         task: 'Task',
         contact: 'Contact',
+        time_record: 'Time record',
       },
       group: {
         events: 'Events',
         tasks: 'Tasks',
         contacts: 'Contacts',
+        timeRecords: 'Time records',
       },
     },
     trash: {

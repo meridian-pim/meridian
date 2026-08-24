@@ -124,6 +124,8 @@ const fcEvents = computed<EventInput[]>(() =>
       : fallbackEventColor(event.calendarId ?? event.id, scheme.value)
     const readOnly = event.readOnly === true
     const isTask = event.kind === 'task'
+    const isTime = event.kind === 'time'
+    const nonEditable = readOnly || isTask || isTime
     const tags = event.tags ?? []
     return {
       id: event.id,
@@ -132,14 +134,15 @@ const fcEvents = computed<EventInput[]>(() =>
       end: event.end,
       allDay: event.allDay,
       color,
-      startEditable: props.editable && !readOnly && !isTask,
-      durationEditable: props.editable && !readOnly && !isTask,
-      editable: props.editable && !readOnly && !isTask,
+      startEditable: props.editable && !nonEditable,
+      durationEditable: props.editable && !nonEditable,
+      editable: props.editable && !nonEditable,
       extendedProps: {
         readOnly,
         kind: event.kind ?? 'event',
         cancelled: event.cancelled === true,
         completed: event.completed === true,
+        running: event.running === true,
         hasReminder: event.hasReminder === true,
         highlighted: event.highlighted === true,
         selected: event.selected === true,
@@ -168,7 +171,8 @@ function toChange(info: EventDropInfo | EventResizeDoneInfo): CalendarEventChang
 }
 
 function onEventDrop(info: EventDropInfo): void {
-  if (info.event.extendedProps.readOnly === true || info.event.extendedProps.kind === 'task') {
+  const kind = info.event.extendedProps.kind
+  if (info.event.extendedProps.readOnly === true || kind === 'task' || kind === 'time') {
     info.revert()
     return
   }
@@ -176,7 +180,8 @@ function onEventDrop(info: EventDropInfo): void {
 }
 
 function onEventResize(info: EventResizeDoneInfo): void {
-  if (info.event.extendedProps.readOnly === true || info.event.extendedProps.kind === 'task') {
+  const kind = info.event.extendedProps.kind
+  if (info.event.extendedProps.readOnly === true || kind === 'task' || kind === 'time') {
     info.revert()
     return
   }
@@ -240,6 +245,7 @@ function eventClass(info: EventDisplayInfo): string {
     live && 'meridian-event-live',
     info.event.extendedProps.readOnly === true && 'meridian-event-readonly',
     info.event.extendedProps.kind === 'task' && 'meridian-event-task',
+    info.event.extendedProps.kind === 'time' && 'meridian-event-time-record',
     info.event.extendedProps.highlighted === true && 'meridian-event-highlighted',
     info.event.extendedProps.selected === true && 'meridian-event-current',
     info.isDragging && !info.isMirror && 'meridian-event-dragging',

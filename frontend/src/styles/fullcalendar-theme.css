@@ -218,6 +218,10 @@
   );
 }
 
+.meridian-event-time-record {
+  opacity: 0.7;
+}
+
 .meridian-event-tag-bar {
   width: 3px;
   flex-shrink: 0;

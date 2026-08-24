@@ -30,8 +30,10 @@ export interface CalendarEvent {
   /** 归一化标签名。颜色从 `['tags']` 目录查，不进集合色。 */
   tags?: string[]
   location?: string
-  /** 待办条：不拖时间，虚线左条区分日程。 */
-  kind?: 'event' | 'task'
+  /** 待办条：不拖时间，虚线左条区分日程。工时条：只读参考，浅色。 */
+  kind?: 'event' | 'task' | 'time'
+  /** 工时仍在计时；end 用当前时刻占位，条长不会自动伸长。 */
+  running?: boolean
 }
 
 export interface CalendarEventChange {

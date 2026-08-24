@@ -6,6 +6,7 @@ export type Theme = 'light' | 'dark' | 'auto'
 export const THEME_STORAGE_KEY = 'meridian.theme'
 export const SIDEBAR_STORAGE_KEY = 'meridian.sidebarCollapsed'
 export const CALENDAR_TASKS_STORAGE_KEY = 'meridian.calendarShowTasks'
+export const CALENDAR_TIME_RECORDS_STORAGE_KEY = 'meridian.calendarShowTimeRecords'
 
 function readStoredTheme(): Theme {
   const stored = localStorage.getItem(THEME_STORAGE_KEY)
@@ -21,6 +22,10 @@ function readCalendarShowTasks(): boolean {
   return localStorage.getItem(CALENDAR_TASKS_STORAGE_KEY) === 'true'
 }
 
+function readCalendarShowTimeRecords(): boolean {
+  return localStorage.getItem(CALENDAR_TIME_RECORDS_STORAGE_KEY) === 'true'
+}
+
 /**
  * UI 偏好。只持久化界面设置 —— 业务数据一律不缓存到 localStorage，
  * 否则会和服务端的 ETag / 版本语义打架。
@@ -30,6 +35,7 @@ export const useUiStore = defineStore('ui', () => {
   /** 桌面侧栏是否收成 56px 图标栏。手机 Sheet 开合不走这里。 */
   const sidebarCollapsed = ref(readSidebarCollapsed())
   const calendarShowTasks = ref(readCalendarShowTasks())
+  const calendarShowTimeRecords = ref(readCalendarShowTimeRecords())
   const commandPaletteOpen = ref(false)
   const commandQuery = ref('')
   const createMenuOpen = ref(false)
@@ -108,6 +114,11 @@ export const useUiStore = defineStore('ui', () => {
     localStorage.setItem(CALENDAR_TASKS_STORAGE_KEY, String(show))
   }
 
+  function setCalendarShowTimeRecords(show: boolean): void {
+    calendarShowTimeRecords.value = show
+    localStorage.setItem(CALENDAR_TIME_RECORDS_STORAGE_KEY, String(show))
+  }
+
   function openCommandPalette(query?: string): void {
     if (query != null) commandQuery.value = query
     commandPaletteOpen.value = true
@@ -134,6 +145,7 @@ export const useUiStore = defineStore('ui', () => {
     theme,
     sidebarCollapsed,
     calendarShowTasks,
+    calendarShowTimeRecords,
     commandPaletteOpen,
     commandQuery,
     createMenuOpen,
@@ -147,6 +159,7 @@ export const useUiStore = defineStore('ui', () => {
     setSidebarCollapsed,
     toggleSidebarCollapsed,
     setCalendarShowTasks,
+    setCalendarShowTimeRecords,
     openCommandPalette,
     closeCommandPalette,
     toggleCommandPalette,

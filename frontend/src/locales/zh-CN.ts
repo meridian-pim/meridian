@@ -113,7 +113,7 @@ export default {
     shell: {
       toggleSidebar: '折叠侧边栏',
       openSidebar: '打开侧边栏',
-      searchPlaceholder: '搜索事件、待办、联系人',
+      searchPlaceholder: '搜索事件、待办、联系人、工时',
       searchHint: '打开命令面板',
       new: '新建',
       newEvent: '事件',
@@ -139,8 +139,8 @@ export default {
     },
     search: {
       title: '搜索',
-      placeholder: '搜索事件、待办、联系人',
-      emptyIdle: '输入关键词搜索事件、待办和联系人',
+      placeholder: '搜索事件、待办、联系人、工时',
+      emptyIdle: '输入关键词搜索事件、待办、联系人和工时',
       emptyIdleAction: '开始搜索',
       noResults: '没有找到匹配的内容',
       untitled: '无标题',
@@ -165,11 +165,13 @@ export default {
         event: '事件',
         task: '待办',
         contact: '联系人',
+        time_record: '工时',
       },
       group: {
         events: '事件',
         tasks: '待办',
         contacts: '联系人',
+        timeRecords: '工时',
       },
     },
     trash: {
