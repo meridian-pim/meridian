@@ -1,3 +1,5 @@
+import { parseDate } from '@internationalized/date'
+
 import { formatYmdInZone, todayInZone } from '@/lib/datetime'
 
 import type { CalendarViewName } from './types'
@@ -109,4 +111,85 @@ export function resolveUrlDateFromDatesSet(input: {
 }): string {
   if (input.isInitial) return input.urlDate
   return resolveUrlDate(input)
+}
+
+/** 列表视图快速筛选。用 `cals`/`tag`，避免与深链 overlay 的 `calendar` 冲突。 */
+export interface CalendarAgendaFilters {
+  calendarIds: number[]
+  tags: string[]
+}
+
+function uniqueSortedInts(values: string[]): number[] {
+  const seen = new Set<number>()
+  const out: number[] = []
+  for (const raw of values) {
+    const n = Number(raw)
+    if (!Number.isInteger(n) || n <= 0 || seen.has(n)) continue
+    seen.add(n)
+    out.push(n)
+  }
+  return out.sort((a, b) => a - b)
+}
+
+function uniqueSortedTags(values: string[]): string[] {
+  const seen = new Set<string>()
+  const out: string[] = []
+  for (const raw of values) {
+    const tag = raw.trim()
+    if (!tag || seen.has(tag)) continue
+    seen.add(tag)
+    out.push(tag)
+  }
+  return out.sort((a, b) => a.localeCompare(b))
+}
+
+export function parseAgendaFilters(query: Record<string, unknown>): CalendarAgendaFilters {
+  const all = (value: unknown): string[] => {
+    if (typeof value === 'string') return value ? [value] : []
+    if (!Array.isArray(value)) return []
+    return value.filter((item): item is string => typeof item === 'string' && item.length > 0)
+  }
+  return {
+    calendarIds: uniqueSortedInts(all(query.cals)),
+    tags: uniqueSortedTags(all(query.tag)),
+  }
+}
+
+export function agendaFilterQuery(
+  calendarIds: number[],
+  tags: string[],
+): Record<string, string | string[] | undefined> {
+  return {
+    cals: calendarIds.length > 0 ? calendarIds.map(String) : undefined,
+    tag: tags.length > 0 ? uniqueSortedTags(tags) : undefined,
+  }
+}
+
+/** ISO day of week (1=Mon … 7=Sun) for civil `YYYY-MM-DD`. */
+function isoDayOfWeek(ymd: string): number {
+  const [year, month, day] = ymd.split('-').map(Number) as [number, number, number]
+  const jsDow = new Date(Date.UTC(year, month - 1, day)).getUTCDay()
+  return jsDow === 0 ? 7 : jsDow
+}
+
+/** Start of the week containing `ymd`, aligned to ISO `weekStart` (1=Mon … 7=Sun). */
+function startOfWeekYmd(ymd: string, weekStart: number): string {
+  const offset = (isoDayOfWeek(ymd) - weekStart + 7) % 7
+  return parseDate(ymd).subtract({ days: offset }).toString()
+}
+
+/**
+ * 1-based week index within the anchor date's month. Weeks count from the first
+ * `weekStart`-aligned week that touches the month (may begin in the prior month).
+ */
+export function weekOfMonth(
+  ymd: string,
+  weekStart: number,
+): { year: number; month: number; week: number } {
+  const anchor = parseDate(ymd)
+  const monthStart = parseDate(`${anchor.year}-${String(anchor.month).padStart(2, '0')}-01`)
+  const firstWeekStart = parseDate(startOfWeekYmd(monthStart.toString(), weekStart))
+  const anchorWeekStart = parseDate(startOfWeekYmd(ymd, weekStart))
+  const week = Math.floor(anchorWeekStart.compare(firstWeekStart) / 7) + 1
+  return { year: anchor.year, month: anchor.month, week }
 }

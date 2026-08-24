@@ -25,6 +25,7 @@ import {
   type TaskOccurrenceOut,
 } from '@/api/tasks'
 import CalendarToolbar from '@/components/calendar/CalendarToolbar.vue'
+import EventQuickFilters from '@/components/calendar/EventQuickFilters.vue'
 import EventEditor from '@/components/calendar/EventEditor.vue'
 import EventDetails from '@/components/calendar/EventDetails.vue'
 import type { EditorSavePayload } from '@/components/calendar/EventEditor.vue'
@@ -37,7 +38,14 @@ import {
   taskToCalendarEvent,
 } from '@/components/calendar/taskCalendar'
 import {
+  fetchTimeRecordsInWindow,
+  parseTimeCalendarEventId,
+  timeRecordToCalendarEvent,
+} from '@/components/calendar/timeCalendar'
+import {
   calendarQuery,
+  parseAgendaFilters,
+  agendaFilterQuery,
   parseCalendarDate,
   parseCalendarEventId,
   parseCalendarQuery,
@@ -126,6 +134,39 @@ const date = ref(parsed.date)
 const pendingEventId = ref<number | null>(parsed.eventId)
 const highlightedOccurrenceId = ref<string | null>(null)
 const range = ref<{ start: string; end: string } | null>(null)
+
+const agendaFilters = parseAgendaFilters(route.query)
+const selectedCalendars = ref(agendaFilters.calendarIds)
+const selectedTags = ref(agendaFilters.tags)
+
+function arraysEqual(a: readonly number[] | readonly string[], b: readonly number[] | readonly string[]): boolean {
+  if (a.length !== b.length) return false
+  for (let i = 0; i < a.length; i += 1) {
+    if (a[i] !== b[i]) return false
+  }
+  return true
+}
+
+function replaceAgendaFilters(nextCalendarIds: number[], nextTagNames: string[]): void {
+  const filterQuery = agendaFilterQuery(nextCalendarIds, nextTagNames)
+  const current = route.query
+  const nextCals = filterQuery.cals
+  const nextTagQuery = filterQuery.tag
+  const currentParsed = parseAgendaFilters(current)
+  if (
+    arraysEqual(currentParsed.calendarIds, nextCalendarIds) &&
+    arraysEqual(currentParsed.tags, nextTagNames)
+  ) {
+    return
+  }
+  void router.replace({
+    query: {
+      ...current,
+      cals: nextCals,
+      tag: nextTagQuery,
+    },
+  })
+}
 
 const engineRef = ref<{
   controller: CalendarToolbarController
@@ -216,16 +257,38 @@ const copySourceCollection = computed(() =>
 )
 
 const eventsQuery = useQuery({
-  queryKey: computed(() =>
-    queryKeys.events.list({
+  queryKey: computed(() => {
+    const filters =
+      view.value === 'agenda'
+        ? {
+            ...(selectedCalendars.value.length > 0
+              ? { calendars: selectedCalendars.value }
+              : {}),
+            ...(selectedTags.value.length > 0 ? { tags_any: selectedTags.value } : {}),
+          }
+        : {}
+    return queryKeys.events.list({
       start: range.value?.start ?? date.value,
       end: range.value?.end ?? date.value,
-    }),
-  ),
+      ...filters,
+    })
+  }),
   queryFn: ({ signal }) => {
     const window = range.value
     if (!window) return Promise.resolve([] as EventOccurrenceOut[])
-    return fetchEventOccurrences({ start: window.start, end: window.end }, signal)
+    const params: Parameters<typeof fetchEventOccurrences>[0] = {
+      start: window.start,
+      end: window.end,
+    }
+    if (view.value === 'agenda') {
+      if (selectedCalendars.value.length > 0) {
+        params.calendars = selectedCalendars.value.map(String)
+      }
+      if (selectedTags.value.length > 0) {
+        params.tags_any = [...selectedTags.value]
+      }
+    }
+    return fetchEventOccurrences(params, signal)
   },
   enabled: computed(() => range.value !== null),
   placeholderData: keepPreviousData,
@@ -252,6 +315,26 @@ const tasksQuery = useQuery({
 
 const taskOccurrences = computed(() =>
   ui.calendarShowTasks ? (tasksQuery.data.value ?? []) : [],
+)
+
+const recordsQuery = useQuery({
+  queryKey: computed(() =>
+    queryKeys.time.list({
+      start: range.value?.start ?? date.value,
+      end: range.value?.end ?? date.value,
+    }),
+  ),
+  queryFn: ({ signal }) => {
+    const window = range.value
+    if (!window) return Promise.resolve([])
+    return fetchTimeRecordsInWindow(window, signal)
+  },
+  enabled: computed(() => ui.calendarShowTimeRecords && range.value !== null),
+  placeholderData: keepPreviousData,
+})
+
+const timeRecords = computed(() =>
+  ui.calendarShowTimeRecords ? (recordsQuery.data.value ?? []) : [],
 )
 
 const selectedTaskWritable = computed(() => {
@@ -296,7 +379,8 @@ const calendarEvents = computed(() => {
       return { ...mapped, selected: activeId === mapped.id }
     })
     .filter((item): item is NonNullable<typeof item> => item != null)
-  return [...events, ...tasks]
+  const records = timeRecords.value.map((record) => timeRecordToCalendarEvent(record))
+  return [...events, ...tasks, ...records]
 })
 
 const toolbarLabels = computed(() => ({
@@ -387,6 +471,13 @@ watch(
     const next = parseCalendarQuery(query, timeZone.value)
     if (next.view !== view.value) view.value = next.view
     if (next.date !== date.value) date.value = next.date
+    const filters = parseAgendaFilters(query)
+    if (!arraysEqual(selectedCalendars.value, filters.calendarIds)) {
+      selectedCalendars.value = filters.calendarIds
+    }
+    if (!arraysEqual(selectedTags.value, filters.tags)) {
+      selectedTags.value = filters.tags
+    }
     if (next.eventId != null) {
       if (query.date == null) {
         void resolveEventReference(next.eventId)
@@ -401,6 +492,11 @@ watch(
     }
   },
 )
+
+watch([selectedCalendars, selectedTags], ([nextCalendars, nextTags]) => {
+  if (view.value !== 'agenda') return
+  replaceAgendaFilters(nextCalendars, nextTags)
+})
 
 async function resolveEventReference(id: number): Promise<void> {
   pendingEventId.value = null
@@ -489,6 +585,11 @@ function onPrev(): void {
 function onNext(): void {
   clearEventHighlight()
   engineRef.value?.goNext()
+}
+
+function onDateJump(nextDate: string): void {
+  clearEventHighlight()
+  date.value = nextDate
 }
 
 useHotkeys({
@@ -588,6 +689,10 @@ async function onShowTasksChange(show: boolean): Promise<void> {
   ui.setCalendarShowTasks(show)
 }
 
+function onShowTimeRecordsChange(show: boolean): void {
+  ui.setCalendarShowTimeRecords(show)
+}
+
 async function openTaskPanel(task: TaskOccurrenceOut): Promise<void> {
   if (
     taskPanelOpen.value &&
@@ -670,6 +775,7 @@ async function openOccurrenceDetails(occ: EventOccurrenceOut): Promise<void> {
 }
 
 function onEventClick(click: CalendarEventClick): void {
+  if (parseTimeCalendarEventId(click.id)) return
   const task = taskByCalendarId(click.id)
   if (task) {
     lastEventEl.value = click.el
@@ -684,6 +790,7 @@ function onEventClick(click: CalendarEventClick): void {
 }
 
 function onEventContextMenu(click: CalendarEventClick): void {
+  if (parseTimeCalendarEventId(click.id)) return
   const task = taskByCalendarId(click.id)
   if (task) {
     lastEventEl.value = click.el
@@ -893,7 +1000,7 @@ async function onEditorSave(payload: EditorSavePayload): Promise<boolean> {
 }
 
 async function applyTimeChange(change: CalendarEventChange): Promise<void> {
-  if (parseTaskCalendarEventId(change.id)) {
+  if (parseTaskCalendarEventId(change.id) || parseTimeCalendarEventId(change.id)) {
     change.revert()
     return
   }
@@ -1071,24 +1178,63 @@ const showEmpty = computed(
     !eventsQuery.isPending.value &&
     !eventsQuery.isError.value &&
     !(ui.calendarShowTasks && tasksQuery.isPending.value && tasksQuery.data.value == null) &&
+    !(ui.calendarShowTimeRecords && recordsQuery.isPending.value && recordsQuery.data.value == null) &&
     calendarEvents.value.length === 0,
 )
 </script>
 
 <template>
   <div ref="layoutRef" class="flex h-full min-h-0 flex-col">
-    <ContentToolbar class="px-2">
+    <ContentToolbar
+      :class="
+        view === 'agenda'
+          ? 'h-auto min-h-(--toolbar-height) flex-col items-stretch overflow-visible px-2 py-2'
+          : 'px-2'
+      "
+    >
+      <EventQuickFilters
+        v-if="view === 'agenda'"
+        v-model:calendar-ids="selectedCalendars"
+        v-model:tags="selectedTags"
+      >
+        <CalendarToolbar
+          class="min-w-0 flex-1"
+          :controller="engineRef?.controller"
+          :view="view"
+          :date="date"
+          :week-start="weekStart"
+          :labels="toolbarLabels"
+          :show-tasks="ui.calendarShowTasks"
+          :show-tasks-label="t('app.calendar.showTasks')"
+          :show-time-records="ui.calendarShowTimeRecords"
+          :show-time-records-label="t('app.calendar.showTimeRecords')"
+          @change-view="setView"
+          @update:date="onDateJump"
+          @today="onToday"
+          @prev="onPrev"
+          @next="onNext"
+          @update:show-tasks="onShowTasksChange"
+          @update:show-time-records="onShowTimeRecordsChange"
+        />
+      </EventQuickFilters>
       <CalendarToolbar
+        v-else
         :controller="engineRef?.controller"
         :view="view"
+        :date="date"
+        :week-start="weekStart"
         :labels="toolbarLabels"
         :show-tasks="ui.calendarShowTasks"
         :show-tasks-label="t('app.calendar.showTasks')"
+        :show-time-records="ui.calendarShowTimeRecords"
+        :show-time-records-label="t('app.calendar.showTimeRecords')"
         @change-view="setView"
+        @update:date="onDateJump"
         @today="onToday"
         @prev="onPrev"
         @next="onNext"
         @update:show-tasks="onShowTasksChange"
+        @update:show-time-records="onShowTimeRecordsChange"
       />
     </ContentToolbar>
     <div class="relative flex min-h-0 flex-1">

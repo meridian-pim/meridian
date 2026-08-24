@@ -12,6 +12,8 @@ export default {
   today: 'Today',
   prev: 'Previous',
   next: 'Next',
+  jumpToDate: 'Jump to date',
+  weekTitle: 'Week {week} of {month} {year}',
   empty: {
     week: 'Nothing scheduled this week',
     month: 'Nothing scheduled this month',
@@ -22,7 +24,19 @@ export default {
   },
   untitled: 'Untitled',
   showTasks: 'Show tasks',
+  showTimeRecords: 'Show time records',
   task: 'Task',
+  timeRecord: 'Time record',
+  filter: {
+    button: 'Filters',
+    calendar: 'Calendar',
+    tag: 'Tag',
+    tagAll: 'All tags',
+    calendarAll: 'All calendars',
+    calendarCount: '{n} calendars',
+    tagCount: '{n} tags',
+    clear: 'Clear filters',
+  },
   quickAdd: {
     placeholder: 'Add a title',
     more: 'More options',

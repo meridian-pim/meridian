@@ -2,7 +2,7 @@
 import { computed, ref } from 'vue'
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
 import { useI18n } from 'vue-i18n'
-import { ChevronDown } from '@lucide/vue'
+import { ChevronDown, ListFilter } from '@lucide/vue'
 
 import { isApiError } from '@/api/client'
 import { fetchCalendars } from '@/api/collections'
@@ -53,6 +53,7 @@ const sortKeys = defineModel<TaskSortKey[]>('sortKeys', { default: () => [] })
 
 const { t } = useI18n()
 const filtersOpen = ref(false)
+const filtersExpanded = ref(false)
 
 const calendarsQuery = useQuery({
   queryKey: queryKeys.collections.calendar,
@@ -247,10 +248,29 @@ async function removePreset(id: number): Promise<void> {
           </TabsTrigger>
         </TabsList>
       </Tabs>
+      <Button
+        type="button"
+        size="icon-sm"
+        variant="outline"
+        class="relative hidden shrink-0 md:inline-flex"
+        :aria-expanded="filtersExpanded"
+        :aria-label="t('app.tasks.filter.button')"
+        @click="filtersExpanded = !filtersExpanded"
+      >
+        <ListFilter class="size-4" />
+        <span
+          v-if="hasFilters"
+          class="bg-danger absolute -top-0.5 -right-0.5 size-1.5 rounded-full"
+        />
+      </Button>
       <Sheet v-model:open="filtersOpen">
         <SheetTrigger as-child>
-          <Button type="button" size="sm" variant="outline" class="md:hidden">
+          <Button type="button" size="sm" variant="outline" class="relative md:hidden">
             {{ t('app.tasks.filter.button') }}
+            <span
+              v-if="hasFilters"
+              class="bg-danger absolute -top-0.5 -right-0.5 size-1.5 rounded-full"
+            />
           </Button>
         </SheetTrigger>
         <SheetContent class="z-overlay flex flex-col gap-3">
@@ -414,7 +434,7 @@ async function removePreset(id: number): Promise<void> {
         </SheetContent>
       </Sheet>
     </div>
-    <div class="hidden items-center gap-2 md:flex">
+    <div v-if="filtersExpanded" class="hidden items-center gap-2 md:flex">
       <DropdownMenu>
         <DropdownMenuTrigger as-child>
           <Button type="button" size="sm" variant="outline" class="h-8 max-w-40">

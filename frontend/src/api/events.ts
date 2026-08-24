@@ -16,6 +16,8 @@ export type RecurrenceSplitOut = components['schemas']['RecurrenceSplitOut']
 export interface EventListParams {
   start: string
   end: string
+  calendars?: string[]
+  tags_any?: string[]
   cursor?: string
   limit?: number
 }
@@ -35,6 +37,8 @@ export async function fetchEventOccurrences(
       query: {
         start: params.start,
         end: params.end,
+        calendars: params.calendars,
+        tags_any: params.tags_any,
         cursor,
         limit: params.limit ?? 200,
       },

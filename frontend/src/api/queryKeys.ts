@@ -8,8 +8,12 @@
 export const queryKeys = {
   events: {
     all: ['events'] as const,
-    list: (params: { calendars?: readonly (string | number)[]; start?: string; end?: string }) =>
-      ['events', params] as const,
+    list: (params: {
+      calendars?: readonly (string | number)[]
+      tags_any?: readonly string[]
+      start?: string
+      end?: string
+    }) => ['events', params] as const,
     detail: (id: string | number) => ['event', id] as const,
   },
   tasks: {

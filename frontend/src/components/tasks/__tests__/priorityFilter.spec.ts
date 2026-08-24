@@ -88,6 +88,8 @@ describe('task priority filter', () => {
       props: { view: 'all', calendarIds: [], tags: [], priorities: [], overdue: false },
       global: { plugins: [pinia, [VueQueryPlugin, { queryClient }]] },
     })
+    const expandBtn = empty.find('button[aria-label="筛选"]')
+    if (expandBtn.exists()) await expandBtn.trigger('click')
     expect(empty.get('[data-priority-filter]').text()).toContain('全部优先级')
     expect(empty.get('[data-priority-filter]').text()).not.toContain('未设置')
     expect(empty.text()).not.toContain('清除筛选')
@@ -97,6 +99,8 @@ describe('task priority filter', () => {
       props: { view: 'all', calendarIds: [], tags: [], priorities: ['none'], overdue: false },
       global: { plugins: [pinia, [VueQueryPlugin, { queryClient }]] },
     })
+    const expandBtn2 = unset.find('button[aria-label="筛选"]')
+    if (expandBtn2.exists()) await expandBtn2.trigger('click')
     expect(unset.get('[data-priority-filter]').text()).toContain('未设置')
     expect(unset.get('[data-priority-filter]').text()).not.toContain('全部优先级')
     expect(unset.get('[data-priority-filter]').text()).not.toContain('无')

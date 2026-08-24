@@ -12,6 +12,8 @@ export default {
   today: '今天',
   prev: '上一页',
   next: '下一页',
+  jumpToDate: '跳转到日期',
+  weekTitle: '{year}年{month}月第{week}周',
   empty: {
     week: '这一周没有安排',
     month: '这一个月没有安排',
@@ -22,7 +24,19 @@ export default {
   },
   untitled: '无标题',
   showTasks: '显示待办',
+  showTimeRecords: '显示工时',
   task: '待办',
+  timeRecord: '工时',
+  filter: {
+    button: '筛选',
+    calendar: '日历',
+    tag: '标签',
+    tagAll: '全部标签',
+    calendarAll: '全部日历',
+    calendarCount: '{n} 个日历',
+    tagCount: '{n} 个标签',
+    clear: '清除筛选',
+  },
   quickAdd: {
     placeholder: '添加标题',
     more: '更多选项',
