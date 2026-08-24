@@ -1,40 +1,79 @@
 <script setup lang="ts">
 import { ChevronLeft, ChevronRight } from '@lucide/vue'
-import { computed } from 'vue'
+import { computed, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 
+import NaturalDateInput from '@/components/form/NaturalDateInput.vue'
 import { Button } from '@/components/ui/button'
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { Switch } from '@/components/ui/switch'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import type { CalendarToolbarController, CalendarToolbarLabels, CalendarViewName } from './types'
 import { DEFAULT_CALENDAR_TOOLBAR_LABELS } from './types'
+import { weekOfMonth } from './date'
 import { fromFcView } from './views'
 
 const props = withDefaults(
   defineProps<{
     controller?: CalendarToolbarController | null
     view?: CalendarViewName
+    date?: string
+    weekStart?: number
     labels?: CalendarToolbarLabels
     showTasks?: boolean
     showTasksLabel?: string
+    showTimeRecords?: boolean
+    showTimeRecordsLabel?: string
   }>(),
   {
+    weekStart: 1,
     labels: () => ({ ...DEFAULT_CALENDAR_TOOLBAR_LABELS }),
   },
 )
 
 const emit = defineEmits<{
   'change-view': [view: CalendarViewName]
+  'update:date': [date: string]
   today: []
   prev: []
   next: []
   'update:showTasks': [show: boolean]
+  'update:showTimeRecords': [show: boolean]
 }>()
 
-const title = computed(() => props.controller?.view?.title ?? '')
+const { t, locale } = useI18n()
+const pickerOpen = ref(false)
+const pickerDate = ref<string | null>(null)
+
 const view = computed(
   () => props.view ?? fromFcView(props.controller?.view?.type ?? 'timeGridWeek'),
 )
+
+const title = computed(() => {
+  if (view.value === 'week' && props.date) {
+    const { year, month, week } = weekOfMonth(props.date, props.weekStart)
+    const monthLabel = locale.value.startsWith('zh')
+      ? String(month)
+      : new Intl.DateTimeFormat(locale.value, {
+          month: 'long',
+          timeZone: 'UTC',
+        }).format(new Date(Date.UTC(year, month - 1, 1)))
+    return t('app.calendar.weekTitle', { year, month: monthLabel, week })
+  }
+  return props.controller?.view?.title ?? ''
+})
+
 const buttons = computed(() => props.controller?.getButtonState() ?? {})
+
+watch(pickerOpen, (open) => {
+  if (open) pickerDate.value = props.date ?? null
+})
+
+function onPickerDate(value: string | null): void {
+  if (!value) return
+  emit('update:date', value)
+  pickerOpen.value = false
+}
 
 function onViewChange(value: unknown): void {
   const next = Array.isArray(value) ? value[0] : value
@@ -79,11 +118,21 @@ function onViewChange(value: unknown): void {
       </Button>
     </div>
 
-    <h2
-      class="text-content min-w-0 flex-1 basis-full break-words text-sm font-medium whitespace-normal sm:basis-0"
-    >
-      {{ title }}
-    </h2>
+    <Popover v-model:open="pickerOpen">
+      <PopoverTrigger as-child>
+        <button
+          type="button"
+          class="text-content hover:text-accent-foreground min-w-0 flex-1 basis-full break-words text-left text-sm font-medium whitespace-normal hover:underline sm:basis-0"
+          data-testid="calendar-toolbar-title"
+          :aria-label="t('app.calendar.jumpToDate')"
+        >
+          {{ title }}
+        </button>
+      </PopoverTrigger>
+      <PopoverContent class="w-auto p-3" align="start">
+        <NaturalDateInput v-model="pickerDate" @update:model-value="onPickerDate" />
+      </PopoverContent>
+    </Popover>
 
     <ToggleGroup
       type="single"
@@ -109,6 +158,17 @@ function onViewChange(value: unknown): void {
         @update:model-value="emit('update:showTasks', $event === true)"
       />
       {{ showTasksLabel }}
+    </label>
+    <label
+      v-if="showTimeRecordsLabel"
+      class="flex shrink-0 items-center gap-2 text-sm"
+      data-testid="calendar-show-time-records"
+    >
+      <Switch
+        :model-value="showTimeRecords"
+        @update:model-value="emit('update:showTimeRecords', $event === true)"
+      />
+      {{ showTimeRecordsLabel }}
     </label>
   </div>
 </template>

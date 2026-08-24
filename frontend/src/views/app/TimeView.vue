@@ -17,8 +17,12 @@ import TimeRecordEditor from '@/components/time/TimeRecordEditor.vue'
 import TimeReport from '@/components/time/TimeReport.vue'
 import TimeTimeline from '@/components/time/TimeTimeline.vue'
 import TimerBar from '@/components/time/TimerBar.vue'
+import NaturalDateInput from '@/components/form/NaturalDateInput.vue'
 import { Button } from '@/components/ui/button'
-import { addDaysYmd, dayBoundsIso, todayInZone } from '@/lib/datetime'
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
+import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
+import { parseDate } from '@internationalized/date'
+import { addDaysYmd, dayBoundsIso, formatCivilDateLabel, todayInZone } from '@/lib/datetime'
 import { useCalendarFilterStore } from '@/stores/calendarFilter'
 import { useAuthStore } from '@/stores/auth'
 import { confirm } from '@/composables/useConfirm'
@@ -26,7 +30,7 @@ import { useHotkeys } from '@/composables/useHotkeys'
 import { useUnsavedGuard } from '@/composables/useUnsavedGuard'
 import { useToast } from '@/composables/useToast'
 
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const auth = useAuthStore()
 const filters = useCalendarFilterStore()
 const toasts = useToast()
@@ -38,17 +42,59 @@ const { width: layoutWidth } = useElementSize(layoutRef)
 const useSplitDetail = computed(() => layoutWidth.value >= 1200)
 
 const timeZone = computed(() => auth.user?.default_tzid ?? 'UTC')
+const weekStart = computed(() => auth.user?.week_start ?? 1)
 const today = computed(() => todayInZone(timeZone.value))
 const date = computed(() => {
   const raw = typeof route.query.date === 'string' ? route.query.date : ''
   return /^\d{4}-\d{2}-\d{2}$/.test(raw) ? raw : today.value
 })
+const rangeMode = computed((): 'day' | 'week' => (route.query.range === 'week' ? 'week' : 'day'))
 const tab = computed(() => (route.query.tab === 'report' ? 'report' : 'timeline'))
-const bounds = computed(() => dayBoundsIso(date.value, timeZone.value))
+
+function isoDayOfWeek(ymd: string): number {
+  const [year, month, day] = ymd.split('-').map(Number) as [number, number, number]
+  const jsDow = new Date(Date.UTC(year, month - 1, day)).getUTCDay()
+  return jsDow === 0 ? 7 : jsDow
+}
+
+function startOfWeekYmd(ymd: string): string {
+  const offset = (isoDayOfWeek(ymd) - weekStart.value + 7) % 7
+  return parseDate(ymd).subtract({ days: offset }).toString()
+}
+
+const weekStartYmd = computed(() => startOfWeekYmd(date.value))
+const bounds = computed(() =>
+  rangeMode.value === 'week'
+    ? dayBoundsIso(weekStartYmd.value, timeZone.value, 7)
+    : dayBoundsIso(date.value, timeZone.value),
+)
 const isToday = computed(() => date.value === today.value)
+const includesToday = computed(() => {
+  if (rangeMode.value === 'day') return isToday.value
+  const weekEnd = addDaysYmd(weekStartYmd.value, 6)
+  return today.value >= weekStartYmd.value && today.value <= weekEnd
+})
+const headerTitle = computed(() => {
+  if (rangeMode.value === 'day') return date.value
+  const start = formatCivilDateLabel(weekStartYmd.value, locale.value)
+  const end = formatCivilDateLabel(addDaysYmd(weekStartYmd.value, 6), locale.value)
+  return t('app.time.weekRange', { start, end })
+})
 
 function setDate(ymd: string): void {
   void router.replace({ query: { ...route.query, date: ymd === today.value ? undefined : ymd } })
+}
+
+function setRangeMode(mode: 'day' | 'week'): void {
+  void router.replace({ query: { ...route.query, range: mode === 'week' ? mode : undefined } })
+}
+
+function stepDate(delta: number): void {
+  if (rangeMode.value === 'week') {
+    setDate(addDaysYmd(weekStartYmd.value, delta * 7))
+    return
+  }
+  setDate(addDaysYmd(date.value, delta))
 }
 
 function setTab(next: 'timeline' | 'report'): void {
@@ -109,6 +155,18 @@ const { confirmLeave } = useUnsavedGuard({
 const contextOpen = ref(false)
 const contextPos = ref({ x: 0, y: 0 })
 const contextRecord = ref<TimeRecordOut | null>(null)
+const pickerOpen = ref(false)
+const pickerDate = ref<string | null>(null)
+
+watch(pickerOpen, (open) => {
+  if (open) pickerDate.value = date.value
+})
+
+function onPickerDate(value: string | null): void {
+  if (!value) return
+  setDate(value)
+  pickerOpen.value = false
+}
 
 function closeEditor(): void {
   selected.value = null
@@ -173,7 +231,13 @@ const patchTimes = useMutation({
 })
 
 const records = computed(() => recordsQuery.data.value ?? [])
-const dayStartMs = computed(() => Date.parse(bounds.value.start))
+const dayStarts = computed(() =>
+  Array.from({ length: rangeMode.value === 'week' ? 7 : 1 }, (_, index) => {
+    const ymd =
+      rangeMode.value === 'week' ? addDaysYmd(weekStartYmd.value, index) : date.value
+    return Date.parse(dayBoundsIso(ymd, timeZone.value).start)
+  }),
+)
 
 watch(
   () => route.query,
@@ -200,18 +264,48 @@ useHotkeys({
   <div ref="layoutRef" class="flex h-full min-h-0 min-w-0 flex-1 flex-col">
     <header class="flex flex-wrap items-center justify-between gap-3 px-4 pt-4">
       <div class="flex items-center gap-2">
-        <Button type="button" variant="outline" size="icon-sm" @click="setDate(addDaysYmd(date, -1))">
+        <Button type="button" variant="outline" size="icon-sm" @click="stepDate(-1)">
           <ChevronLeft class="size-4" />
-          <span class="sr-only">{{ t('app.time.prev') }}</span>
+          <span class="sr-only">{{
+            rangeMode === 'week' ? t('app.time.prevWeek') : t('app.time.prev')
+          }}</span>
         </Button>
-        <h1 class="text-content text-lg font-semibold tabular-nums">{{ date }}</h1>
-        <Button type="button" variant="outline" size="icon-sm" @click="setDate(addDaysYmd(date, 1))">
+        <Popover v-model:open="pickerOpen">
+          <PopoverTrigger as-child>
+            <button
+              type="button"
+              class="text-content hover:text-accent-foreground text-lg font-semibold tabular-nums hover:underline"
+              data-testid="time-view-date"
+              :aria-label="t('app.time.jumpToDate')"
+            >
+              {{ headerTitle }}
+            </button>
+          </PopoverTrigger>
+          <PopoverContent class="w-auto p-3" align="start">
+            <NaturalDateInput v-model="pickerDate" @update:model-value="onPickerDate" />
+          </PopoverContent>
+        </Popover>
+        <Button type="button" variant="outline" size="icon-sm" @click="stepDate(1)">
           <ChevronRight class="size-4" />
-          <span class="sr-only">{{ t('app.time.next') }}</span>
+          <span class="sr-only">{{
+            rangeMode === 'week' ? t('app.time.nextWeek') : t('app.time.next')
+          }}</span>
         </Button>
-        <Button v-if="!isToday" type="button" variant="ghost" size="sm" @click="setDate(today)">
+        <Button v-if="!includesToday" type="button" variant="ghost" size="sm" @click="setDate(today)">
           {{ t('app.time.today') }}
         </Button>
+        <ToggleGroup
+          type="single"
+          variant="outline"
+          size="sm"
+          class="ml-1 shrink-0"
+          :model-value="rangeMode"
+          :aria-label="t('app.time.rangeViews')"
+          @update:model-value="(value) => value && setRangeMode(value as 'day' | 'week')"
+        >
+          <ToggleGroupItem value="day">{{ t('app.time.day') }}</ToggleGroupItem>
+          <ToggleGroupItem value="week">{{ t('app.time.week') }}</ToggleGroupItem>
+        </ToggleGroup>
       </div>
       <div class="flex gap-1">
         <Button
@@ -239,7 +333,7 @@ useHotkeys({
       <div class="min-h-0 min-w-0 flex-1 overflow-auto px-4 pb-4">
         <TimeTimeline
           v-if="tab === 'timeline'"
-          :day-start-ms="dayStartMs"
+          :day-starts="dayStarts"
           :records="records"
           :events="visibleEvents"
           :tasks="visibleTasks"
