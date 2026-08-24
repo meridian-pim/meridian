@@ -1,11 +1,12 @@
 import { VueQueryPlugin } from '@tanstack/vue-query'
-import { mount, type VueWrapper } from '@vue/test-utils'
+import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { describe, expect, it } from 'vitest'
 
 import { queryKeys } from '@/api/queryKeys'
 import type { Tag } from '@/api/tags'
 import type { TaskOccurrenceOut } from '@/api/tasks'
 import TaskRow from '@/components/tasks/TaskRow.vue'
+import { TooltipProvider } from '@/components/ui/tooltip'
 import { createQueryClient } from '@/lib/query'
 
 function task(overrides: Partial<TaskOccurrenceOut> = {}): TaskOccurrenceOut {
@@ -47,38 +48,61 @@ function mountRow(
 ): VueWrapper {
   const queryClient = createQueryClient()
   queryClient.setQueryData(queryKeys.tags.all, { items: tags, next_cursor: null })
-  return mount(TaskRow, {
-    props: {
-      item,
-      readonly: false,
-      now: new Date(2026, 7, 19, 12, 0, 0),
-      selected: extras.selected,
+  const now = new Date(2026, 7, 19, 12, 0, 0)
+  return mount(
+    {
+      components: { TaskRow, TooltipProvider },
+      setup: () => ({ item, selected: extras.selected, now }),
+      template: `
+        <TooltipProvider :delay-duration="0">
+          <TaskRow :item="item" :readonly="false" :now="now" :selected="selected" />
+        </TooltipProvider>
+      `,
     },
-    global: { plugins: [[VueQueryPlugin, { queryClient }]] },
-  })
+    {
+      global: { plugins: [[VueQueryPlugin, { queryClient }]], stubs: { teleport: false } },
+    },
+  )
 }
 
 describe('TaskRow', () => {
-  it('逾期高优先级行有警告色、标签、title 和铃铛名称', () => {
+  it('逾期高优先级行有警告色、标签芯片、title 和铃铛名称', () => {
     const item = task()
     const wrapper = mountRow(item, { selected: true })
-    expect(wrapper.attributes('aria-current')).toBe('true')
-    expect(wrapper.classes().join(' ')).toContain('bg-warning/15')
+    const row = wrapper.get('li')
+    expect(row.attributes('aria-current')).toBe('true')
+    expect(row.classes().join(' ')).toContain('bg-warning/15')
+    expect(row.classes().join(' ')).toContain('ring-brand')
     expect(wrapper.text()).toContain('高')
     expect(wrapper.text()).toContain('#work')
+    expect(wrapper.findAll('[data-slot="badge"]')).toHaveLength(2)
     expect(wrapper.get('span.truncate').attributes('title')).toBe(item.summary)
     expect(wrapper.get('svg').attributes('aria-label') || wrapper.html()).toContain('提醒')
     wrapper.unmount()
   })
 
-  it('有色标签上色，null 色保持 muted', () => {
+  it('有色标签用芯片、没色用 outline', () => {
     const wrapper = mountRow(task(), {}, [catalogTag('work', '#ff8800'), catalogTag('home', null)])
-    const work = wrapper.findAll('span').find((node) => node.text() === '#work')
-    const home = wrapper.findAll('span').find((node) => node.text() === '#home')
+    const work = wrapper.findAll('[data-slot="badge"]').find((node) => node.text() === '#work')
+    const home = wrapper.findAll('[data-slot="badge"]').find((node) => node.text() === '#home')
     if (!work || !home) throw new Error('未找到标签节点')
-    expect((work.element as HTMLElement).style.color).toBe('rgb(255, 136, 0)')
-    expect(home.classes().join(' ')).toContain('text-content-muted')
+    expect(work.attributes('style')).toContain('255, 136, 0')
+    expect(home.classes().join(' ')).toMatch(/border/)
     expect(home.attributes('style') ?? '').not.toContain('color:')
+    wrapper.unmount()
+  })
+
+  it('悬停浮窗包含标题、到期、日历、标签、优先级和状态', async () => {
+    const wrapper = mountRow(task())
+    await wrapper.get('[data-slot="tooltip-trigger"]').trigger('mouseenter')
+    await wrapper.get('[data-slot="tooltip-trigger"]').trigger('focus')
+    await flushPromises()
+    const tooltip = document.body.querySelector('[data-slot="tooltip-content"]')
+    expect(tooltip?.textContent).toContain('A very long overdue title that should truncate')
+    expect(tooltip?.textContent).toContain('Cal')
+    expect(tooltip?.textContent).toContain('#work')
+    expect(tooltip?.textContent).toContain('#home')
+    expect(tooltip?.textContent).toContain('高')
     wrapper.unmount()
   })
 })

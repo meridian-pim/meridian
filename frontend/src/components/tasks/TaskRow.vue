@@ -1,16 +1,26 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Bell, Lock } from '@lucide/vue'
 
 import type { TaskOccurrenceOut } from '@/api/tasks'
 import ItemContextMenu from '@/components/common/ItemContextMenu.vue'
+import { Badge } from '@/components/ui/badge'
 import { Checkbox } from '@/components/ui/checkbox'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { isTaskCompleted, isTaskOverdue, occurrenceDueKey } from '@/components/tasks/grouping'
 import { todayKey } from '@/components/tasks/dates'
 import { priorityBand } from '@/components/tasks/priority'
 import { occurrenceRowKey } from '@/components/tasks/complete'
 import { useTagColors } from '@/composables/useTagColors'
+import { tagBadgeStyle } from '@/lib/tags'
+
+const STATUS_I18N = {
+  'NEEDS-ACTION': 'needsAction',
+  'IN-PROCESS': 'inProcess',
+  COMPLETED: 'completed',
+  CANCELLED: 'cancelled',
+} as const
 
 const props = defineProps<{
   item: TaskOccurrenceOut
@@ -69,6 +79,40 @@ const priorityClass = computed(() => {
 const rowTags = computed(() =>
   props.item.tags.slice(0, 2).map((name) => ({ name, color: colorFor(name) })),
 )
+const titleText = computed(() => props.item.summary || t('app.calendar.untitled'))
+const statusLabel = computed(() => {
+  const raw = props.item.status
+  if (!raw) return ''
+  const key = STATUS_I18N[raw.toUpperCase() as keyof typeof STATUS_I18N]
+  return key ? t(`app.tasks.status.${key}`) : raw
+})
+const tooltipTagsLine = computed(() =>
+  props.item.tags.length ? props.item.tags.map((name) => `#${name}`).join(' ') : '',
+)
+
+const contextMenuOpen = ref(false)
+
+function onContextMenu(): void {
+  contextMenuOpen.value = true
+}
+
+function onPointerDown(event: PointerEvent): void {
+  if (event.button !== 2) contextMenuOpen.value = false
+}
+
+function onKeyDown(event: KeyboardEvent): void {
+  if (event.key === 'Escape') contextMenuOpen.value = false
+}
+
+onMounted(() => {
+  document.addEventListener('pointerdown', onPointerDown)
+  document.addEventListener('keydown', onKeyDown)
+})
+
+onUnmounted(() => {
+  document.removeEventListener('pointerdown', onPointerDown)
+  document.removeEventListener('keydown', onKeyDown)
+})
 
 function onChecked(value: boolean | 'indeterminate'): void {
   if (props.readonly) return
@@ -85,7 +129,7 @@ function onChecked(value: boolean | 'indeterminate'): void {
     class="border-border-subtle border-b"
     :class="[
       completed && 'opacity-50',
-      selected && 'bg-surface-sunken',
+      selected && 'bg-surface-sunken ring-2 ring-inset ring-brand',
       overdue && !completed && 'border-l-warning bg-warning/15 border-l-2',
     ]"
     :aria-current="selected ? 'true' : undefined"
@@ -99,61 +143,78 @@ function onChecked(value: boolean | 'indeterminate'): void {
     @delete="emit('delete')"
     @history="emit('history')"
   >
-  <div
-    class="flex min-h-10 items-center gap-3 px-4 transition-opacity duration-fast"
-  >
-    <span
-      class="size-2 shrink-0 rounded-full"
-      :class="readonly && 'readonly-stripe'"
-      :style="item.collection_color ? { backgroundColor: item.collection_color } : undefined"
-    />
-    <Lock v-if="readonly" class="text-readonly size-4 shrink-0" />
-    <Checkbox
-      v-else
-      :model-value="completed"
-      :aria-label="completed ? t('app.tasks.incomplete') : t('app.tasks.complete')"
-      class="duration-fast"
-      @update:model-value="onChecked"
-      @click.stop
-    />
-    <button
-      type="button"
-      class="flex min-w-0 flex-1 items-center gap-2 py-1 text-left"
-      @click="emit('open')"
-    >
-      <span
-        class="text-content min-w-0 flex-1 truncate text-sm"
-        :class="completed && 'text-content-muted line-through'"
-        :title="item.summary || undefined"
-      >
-        {{ item.summary }}
-      </span>
-      <span
-        v-for="tag in rowTags"
-        :key="tag.name"
-        class="max-w-16 shrink-0 truncate text-xs"
-        :class="tag.color ? undefined : 'text-content-muted'"
-        :style="tag.color ? { color: tag.color } : undefined"
-        >#{{ tag.name }}</span
-      >
-      <Bell
-        v-if="item.has_alarms"
-        class="text-content-muted size-3 shrink-0"
-        :aria-label="t('form.reminder.label')"
-      />
-      <span v-if="priorityLabel" class="shrink-0 text-xs" :class="priorityClass">{{
-        priorityLabel
-      }}</span>
-      <span v-if="item.undated" class="sr-only">{{ t('app.tasks.dueNone') }}</span>
-      <span
-        v-else-if="dueLabel"
-        class="text-xs tabular-nums"
-        :class="overdue && !completed ? 'text-warning' : 'text-content-muted'"
-      >
-        {{ dueLabel }}
-      </span>
-    </button>
-  </div>
+    <Tooltip :disabled="contextMenuOpen">
+      <TooltipTrigger as-child>
+        <div
+          class="flex min-h-10 items-center gap-3 px-4 transition-opacity duration-fast"
+          @contextmenu="onContextMenu"
+        >
+          <span
+            class="size-2 shrink-0 rounded-full"
+            :class="readonly && 'readonly-stripe'"
+            :style="item.collection_color ? { backgroundColor: item.collection_color } : undefined"
+          />
+          <Lock v-if="readonly" class="text-readonly size-4 shrink-0" />
+          <Checkbox
+            v-else
+            :model-value="completed"
+            :aria-label="completed ? t('app.tasks.incomplete') : t('app.tasks.complete')"
+            class="duration-fast"
+            @update:model-value="onChecked"
+            @click.stop
+          />
+          <button
+            type="button"
+            class="flex min-w-0 flex-1 items-center gap-2 py-1 text-left"
+            @click="emit('open')"
+          >
+            <span
+              class="text-content min-w-0 flex-1 truncate text-sm"
+              :class="completed && 'text-content-muted line-through'"
+              :title="item.summary || undefined"
+            >
+              {{ titleText }}
+            </span>
+            <Badge
+              v-for="tag in rowTags"
+              :key="tag.name"
+              class="h-4 max-w-16 shrink-0 truncate px-1 text-[10px]"
+              :variant="tag.color ? undefined : 'outline'"
+              :style="tagBadgeStyle(tag.color ?? undefined)"
+            >
+              #{{ tag.name }}
+            </Badge>
+            <Bell
+              v-if="item.has_alarms"
+              class="text-content-muted size-3 shrink-0"
+              :aria-label="t('form.reminder.label')"
+            />
+            <span v-if="priorityLabel" class="shrink-0 text-xs" :class="priorityClass">{{
+              priorityLabel
+            }}</span>
+            <span v-if="item.undated" class="sr-only">{{ t('app.tasks.dueNone') }}</span>
+            <span
+              v-else-if="dueLabel"
+              class="text-xs tabular-nums"
+              :class="overdue && !completed ? 'text-warning' : 'text-content-muted'"
+            >
+              {{ dueLabel }}
+            </span>
+          </button>
+        </div>
+      </TooltipTrigger>
+      <TooltipContent class="max-w-xs">
+        <div class="flex flex-col gap-0.5 text-left">
+          <p class="line-clamp-2 font-medium">{{ titleText }}</p>
+          <p v-if="item.undated">{{ t('app.tasks.dueNone') }}</p>
+          <p v-else-if="dueLabel">{{ dueLabel }}</p>
+          <p v-if="item.collection_name" class="line-clamp-2">{{ item.collection_name }}</p>
+          <p v-if="tooltipTagsLine" class="line-clamp-2">{{ tooltipTagsLine }}</p>
+          <p v-if="priorityLabel">{{ priorityLabel }}</p>
+          <p v-if="statusLabel">{{ statusLabel }}</p>
+        </div>
+      </TooltipContent>
+    </Tooltip>
   </ItemContextMenu>
   </li>
 </template>
