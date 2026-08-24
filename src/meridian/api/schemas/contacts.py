@@ -94,6 +94,12 @@ class ContactListItemOut(BaseModel):
     display_name: str | None
     sort_name: str | None
     organization: str | None
+    nickname: str | None = None
+    notes: str | None = None
+    job_title: str | None = None
+    email: str | None = None
+    phone: str | None = None
+    tags: list[str] = []
     has_photo: bool
     photo_hash: str | None = None
     collection_id: int

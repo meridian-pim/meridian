@@ -56,6 +56,12 @@ def test_contacts_list_openapi_uses_typed_page(settings: Settings) -> None:
         "display_name",
         "sort_name",
         "organization",
+        "nickname",
+        "notes",
+        "job_title",
+        "email",
+        "phone",
+        "tags",
         "has_photo",
         "collection_id",
     }

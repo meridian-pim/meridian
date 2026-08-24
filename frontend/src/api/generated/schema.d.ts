@@ -2374,6 +2374,18 @@ export interface components {
             sort_name: string | null;
             /** Organization */
             organization: string | null;
+            /** Nickname */
+            nickname?: string | null;
+            /** Notes */
+            notes?: string | null;
+            /** Job Title */
+            job_title?: string | null;
+            /** Email */
+            email?: string | null;
+            /** Phone */
+            phone?: string | null;
+            /** Tags */
+            tags?: string[];
             /** Has Photo */
             has_photo: boolean;
             /** Photo Hash */

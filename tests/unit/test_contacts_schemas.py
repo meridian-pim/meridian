@@ -25,6 +25,9 @@ def test_contact_list_item_dump_matches_legacy_dict() -> None:
         display_name="Ada",
         sort_name="lovelace",
         organization=None,
+        nickname=None,
+        notes=None,
+        job_title=None,
         has_photo=False,
         collection_id=3,
         photo_hash=None,
@@ -35,10 +38,43 @@ def test_contact_list_item_dump_matches_legacy_dict() -> None:
         "display_name": "Ada",
         "sort_name": "lovelace",
         "organization": None,
+        "nickname": None,
+        "notes": None,
+        "job_title": None,
+        "email": None,
+        "phone": None,
+        "tags": [],
         "has_photo": False,
         "photo_hash": None,
         "collection_id": 3,
     }
+
+
+def test_contact_list_item_includes_enriched_fields() -> None:
+    row = SimpleNamespace(
+        resource_id=9,
+        display_name="Ada Lovelace",
+        sort_name="lovelace",
+        organization="Analytical Engine",
+        nickname="Ada",
+        notes="First programmer\nMore notes",
+        job_title="Mathematician",
+        has_photo=True,
+        collection_id=3,
+        photo_hash="abc",
+    )
+    dumped = _list_item(
+        row,
+        tags=["math", "history"],
+        email="ada@example.com",
+        phone="+1 555",
+    ).model_dump()
+    assert dumped["nickname"] == "Ada"
+    assert dumped["notes"] == "First programmer\nMore notes"
+    assert dumped["job_title"] == "Mathematician"
+    assert dumped["email"] == "ada@example.com"
+    assert dumped["phone"] == "+1 555"
+    assert dumped["tags"] == ["math", "history"]
 
 
 def test_contact_page_dump_preserves_cursor_envelope() -> None:
@@ -47,6 +83,12 @@ def test_contact_page_dump_preserves_cursor_envelope() -> None:
         display_name=None,
         sort_name=None,
         organization=None,
+        nickname=None,
+        notes=None,
+        job_title=None,
+        email=None,
+        phone=None,
+        tags=[],
         has_photo=True,
         photo_hash="abc",
         collection_id=2,
@@ -59,6 +101,12 @@ def test_contact_page_dump_preserves_cursor_envelope() -> None:
                 "display_name": None,
                 "sort_name": None,
                 "organization": None,
+                "nickname": None,
+                "notes": None,
+                "job_title": None,
+                "email": None,
+                "phone": None,
+                "tags": [],
                 "has_photo": True,
                 "photo_hash": "abc",
                 "collection_id": 2,

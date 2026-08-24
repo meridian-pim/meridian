@@ -6,6 +6,7 @@ import asyncio
 from typing import Any, cast
 
 from fastapi import APIRouter, Query, Request, Response
+from sqlalchemy import select
 from starlette.datastructures import UploadFile
 
 from meridian.api.deps import ApiSession, ApiUser, resource_service, rest_write_meta
@@ -37,6 +38,7 @@ from meridian.domain.contacts.service import ContactService
 from meridian.domain.contacts.write import ContactWriteService
 from meridian.domain.tags.schemas import normalize_tag_name
 from meridian.domain.tags.service import TagService
+from meridian.db.models.contact_index import ContactEmail, ContactPhone
 from meridian.formats.vcard.parse import parse as parse_vcard
 from meridian.formats.vcard.parse import unstructured_properties
 
@@ -151,16 +153,64 @@ def _cursor_key(payload: dict[str, Any] | None) -> tuple[str, int] | None:
     return (sort_name, resource_id)
 
 
-def _list_item(row: Any) -> ContactListItemOut:
+def _list_item(
+    row: Any,
+    *,
+    tags: list[str] | None = None,
+    email: str | None = None,
+    phone: str | None = None,
+) -> ContactListItemOut:
     return ContactListItemOut(
         id=row.resource_id,
         display_name=row.display_name,
         sort_name=row.sort_name,
         organization=row.organization,
+        nickname=row.nickname,
+        notes=row.notes,
+        job_title=row.job_title,
+        email=email,
+        phone=phone,
+        tags=tags or [],
         has_photo=row.has_photo,
         photo_hash=row.photo_hash,
         collection_id=row.collection_id,
     )
+
+
+async def _preferred_channels(
+    session: Any, resource_ids: list[int]
+) -> tuple[dict[int, str], dict[int, str]]:
+    if not resource_ids:
+        return {}, {}
+    emails: dict[int, str] = {}
+    email_stmt = (
+        select(ContactEmail.resource_id, ContactEmail.value)
+        .where(ContactEmail.resource_id.in_(resource_ids))
+        .order_by(
+            ContactEmail.resource_id,
+            ContactEmail.is_preferred.desc(),
+            ContactEmail.position,
+        )
+    )
+    for resource_id, value in (await session.execute(email_stmt)).all():
+        rid = int(resource_id)
+        if rid not in emails:
+            emails[rid] = value
+    phones: dict[int, str] = {}
+    phone_stmt = (
+        select(ContactPhone.resource_id, ContactPhone.value)
+        .where(ContactPhone.resource_id.in_(resource_ids))
+        .order_by(
+            ContactPhone.resource_id,
+            ContactPhone.is_preferred.desc(),
+            ContactPhone.position,
+        )
+    )
+    for resource_id, value in (await session.execute(phone_stmt)).all():
+        rid = int(resource_id)
+        if rid not in phones:
+            phones[rid] = value
+    return emails, phones
 
 
 def _channels(items: list[Any]) -> list[ContactValueIn]:
@@ -274,7 +324,21 @@ async def list_contacts(
         next_cursor = encode_cursor(
             {"sort_name": last.sort_name or "", "resource_id": last.resource_id}
         )
-    return PageOut(items=[_list_item(row) for row in page], next_cursor=next_cursor)
+    page_ids = [int(row.resource_id) for row in page]
+    tag_map = await TagService().list_for_resources(session, page_ids) if page_ids else {}
+    email_map, phone_map = await _preferred_channels(session, page_ids)
+    return PageOut(
+        items=[
+            _list_item(
+                row,
+                tags=[tag.name for tag in tag_map.get(int(row.resource_id), [])],
+                email=email_map.get(int(row.resource_id)),
+                phone=phone_map.get(int(row.resource_id)),
+            )
+            for row in page
+        ],
+        next_cursor=next_cursor,
+    )
 
 
 @router.post("", summary="创建联系人", response_model=ContactWriteOut, status_code=201)
