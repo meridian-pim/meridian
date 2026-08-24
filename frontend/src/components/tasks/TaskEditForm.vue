@@ -1,22 +1,28 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, nextTick, ref, useId, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ChevronDown } from '@lucide/vue'
 
 import type { TaskOccurrenceOut, TaskOut } from '@/api/tasks'
 import CollectionPicker from '@/components/form/CollectionPicker.vue'
-import NaturalDateInput from '@/components/form/NaturalDateInput.vue'
+import { TimezonePicker } from '@/components/form'
 import RecurrenceEditor from '@/components/form/RecurrenceEditor.vue'
 import ReminderSelector from '@/components/form/ReminderSelector.vue'
 import TagInput from '@/components/form/TagInput.vue'
 import SmartTextInput from '@/components/form/SmartTextInput.vue'
 import StartTimerButton from '@/components/time/StartTimerButton.vue'
 import TrackedTimeSection from '@/components/time/TrackedTimeSection.vue'
+import {
+  convertDateTimeLocalBetweenZones,
+  eventFormTimesForAllDay,
+  isoToDateTimeLocal,
+} from '@/components/calendar/eventTime'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import { Label } from '@/components/ui/label'
 import { Spinner } from '@/components/ui/spinner'
+import { Switch } from '@/components/ui/switch'
 import {
   Select,
   SelectContent,
@@ -29,6 +35,7 @@ import { sameTags, type TaskPatchDraft } from '@/components/tasks/patch'
 import { priorityBand, priorityToIcal, type PriorityBand } from '@/components/tasks/priority'
 import { focusFirstInvalid } from '@/lib/focusInvalid'
 import { normalizeTagName } from '@/lib/tags'
+import { useAuthStore } from '@/stores/auth'
 import type { AcceptableValue } from 'reka-ui'
 
 const props = withDefaults(
@@ -61,10 +68,16 @@ const emit = defineEmits<{
 }>()
 
 const { t } = useI18n()
+const auth = useAuthStore()
+
+const defaultTzid = computed(() => auth.user?.default_tzid ?? 'UTC')
 
 const summary = ref('')
 const description = ref('')
+const dtstart = ref<string | null>(null)
 const due = ref<string | null>(null)
+const allDay = ref(true)
+const tzid = ref('UTC')
 const tags = ref<string[]>([])
 const calendarId = ref<number | null>(null)
 const rrule = ref<string | null>(null)
@@ -78,8 +91,12 @@ const moreOpen = ref(false)
 const original = ref({
   summary: '' as string | null,
   description: '' as string | null,
+  dtstart: null as string | null,
+  dtstartRaw: null as string | null,
   due: null as string | null,
   dueRaw: null as string | null,
+  allDay: true,
+  tzid: null as string | null,
   timeType: null as TaskOut['time_type'] | null,
   tags: [] as string[],
   calendarId: 0,
@@ -87,6 +104,10 @@ const original = ref({
   priority: null as number | null,
   percentComplete: null as number | null,
 })
+
+const startId = useId()
+const endId = useId()
+const lastTimedClock = ref({ start: '09:00', end: '10:00' })
 
 const reminderRef = ref<{ dirty: boolean | { value: boolean }; markPristine: () => void } | null>(
   null,
@@ -102,10 +123,19 @@ function reminderDirty(): boolean {
   return dirty?.value ?? false
 }
 
+function taskFormDate(iso: string | null | undefined, isAllDay: boolean, zone: string): string | null {
+  if (!iso) return null
+  if (isAllDay) return calendarDateKey(iso, true)
+  return isoToDateTimeLocal(iso, zone)
+}
+
 function resetCreate(): void {
   summary.value = ''
   description.value = ''
+  dtstart.value = null
   due.value = null
+  allDay.value = true
+  tzid.value = defaultTzid.value
   tags.value = []
   calendarId.value = props.defaultCalendarId
   rrule.value = null
@@ -115,8 +145,12 @@ function resetCreate(): void {
   original.value = {
     summary: '',
     description: '',
+    dtstart: null,
+    dtstartRaw: null,
     due: null,
     dueRaw: null,
+    allDay: true,
+    tzid: defaultTzid.value,
     timeType: null,
     tags: [],
     calendarId: props.defaultCalendarId ?? 0,
@@ -126,25 +160,19 @@ function resetCreate(): void {
   }
   titleError.value = ''
   calendarError.value = ''
-  moreOpen.value = false
+  moreOpen.value = true
   void nextTick(() => reminderRef.value?.markPristine?.())
 }
 
-function hasAdvancedValues(task: TaskOut): boolean {
-  if (task.tags.length > 0) return true
-  if (task.description) return true
-  if (task.rrule) return true
-  if (task.reminder_minutes != null) return true
-  if (priorityBand(task.priority) !== 'none') return true
-  if ((task.percent_complete ?? 0) !== 0) return true
-  if (props.defaultCalendarId != null && task.collection_id !== props.defaultCalendarId) return true
-  return false
-}
-
 function resetFromTask(task: TaskOut): void {
+  const isAllDay = task.time_type === 'date'
+  const zone = task.tzid ?? defaultTzid.value
   summary.value = task.summary ?? ''
   description.value = task.description ?? ''
-  due.value = calendarDateKey(task.due, task.time_type === 'date')
+  dtstart.value = taskFormDate(task.dtstart, isAllDay, zone)
+  due.value = taskFormDate(task.due, isAllDay, zone)
+  allDay.value = isAllDay
+  tzid.value = zone
   tags.value = [...task.tags]
   calendarId.value = task.collection_id
   rrule.value = task.rrule
@@ -154,8 +182,12 @@ function resetFromTask(task: TaskOut): void {
   original.value = {
     summary: task.summary,
     description: task.description,
+    dtstart: dtstart.value,
+    dtstartRaw: task.dtstart,
     due: due.value,
     dueRaw: task.due,
+    allDay: isAllDay,
+    tzid: task.tzid,
     timeType: task.time_type,
     tags: [...task.tags],
     calendarId: task.collection_id,
@@ -165,7 +197,7 @@ function resetFromTask(task: TaskOut): void {
   }
   titleError.value = ''
   calendarError.value = ''
-  moreOpen.value = hasAdvancedValues(task)
+  moreOpen.value = true
   void nextTick(() => reminderRef.value?.markPristine?.())
 }
 
@@ -196,9 +228,16 @@ function getDraft(): Omit<TaskPatchDraft, 'scope'> {
     originalSummary: original.value.summary,
     description: description.value,
     originalDescription: original.value.description,
+    dtstart: dtstart.value,
+    originalDtstart: original.value.dtstart,
+    originalDtstartRaw: original.value.dtstartRaw,
     due: due.value,
     originalDue: original.value.due,
     originalDueRaw: original.value.dueRaw,
+    allDay: allDay.value,
+    originalAllDay: original.value.allDay,
+    tzid: tzid.value,
+    originalTzid: original.value.tzid,
     timeType: original.value.timeType,
     priority:
       priority.value === priorityBand(original.value.priority)
@@ -225,7 +264,9 @@ function isDirty(): boolean {
     return Boolean(
       summary.value.trim() ||
       description.value ||
+      dtstart.value ||
       due.value ||
+      !allDay.value ||
       tags.value.length ||
       rrule.value ||
       priority.value !== 'none' ||
@@ -237,7 +278,10 @@ function isDirty(): boolean {
   if (draft.reminderDirty) return true
   if (draft.summary.trim() !== (draft.originalSummary ?? '').trim()) return true
   if ((draft.description || '') !== (draft.originalDescription ?? '')) return true
+  if ((draft.dtstart ?? null) !== (draft.originalDtstart ?? null)) return true
   if ((draft.due ?? null) !== (draft.originalDue ?? null)) return true
+  if (draft.allDay !== draft.originalAllDay) return true
+  if (!draft.allDay && (draft.tzid ?? '') !== (draft.originalTzid ?? '')) return true
   if (draft.priority !== draft.originalPriority) return true
   if ((draft.percentComplete ?? 0) !== (draft.originalPercentComplete ?? 0)) return true
   if (draft.calendarId !== draft.originalCalendarId) return true
@@ -261,7 +305,10 @@ function restoreFromYourChanges(): void {
   if (!stash) return
   summary.value = stash.summary
   description.value = stash.description
+  dtstart.value = stash.dtstart
   due.value = stash.due
+  allDay.value = stash.allDay
+  tzid.value = stash.tzid
   tags.value = [...stash.tags]
   calendarId.value = stash.calendarId
   rrule.value = stash.rrule
@@ -269,6 +316,42 @@ function restoreFromYourChanges(): void {
   priority.value = priorityBand(stash.priority)
   percentComplete.value = stash.percentComplete ?? 0
   moreOpen.value = true
+}
+
+function onAllDayChange(next: boolean): void {
+  if (next === allDay.value) return
+  const converted = eventFormTimesForAllDay(
+    dtstart.value ?? '',
+    due.value ?? '',
+    next,
+    lastTimedClock.value,
+  )
+  allDay.value = next
+  dtstart.value = converted.start || null
+  due.value = converted.end || null
+}
+
+function onDtstartInput(value: string | number): void {
+  dtstart.value = String(value) || null
+}
+
+function onDueInput(value: string | number): void {
+  due.value = String(value) || null
+}
+
+function onTzidChange(next: unknown): void {
+  const toTzid = String(next ?? '').trim()
+  if (!toTzid || toTzid === tzid.value) return
+  if (!allDay.value) {
+    const fromTzid = tzid.value
+    if (dtstart.value) {
+      dtstart.value = convertDateTimeLocalBetweenZones(dtstart.value, fromTzid, toTzid)
+    }
+    if (due.value) {
+      due.value = convertDateTimeLocalBetweenZones(due.value, fromTzid, toTzid)
+    }
+  }
+  tzid.value = toTzid
 }
 
 function onSave(): void {
@@ -344,7 +427,40 @@ function onKeydown(event: KeyboardEvent): void {
           {{ titleError }}
         </p>
       </div>
-      <NaturalDateInput v-model="due" />
+      <label class="flex items-center gap-2 text-sm">
+        <Switch :model-value="allDay" @update:model-value="onAllDayChange($event === true)" />
+        {{ t('app.tasks.form.allDay') }}
+      </label>
+      <div class="grid gap-3 md:grid-cols-2">
+        <div class="flex flex-col gap-1">
+          <Label :for="startId">{{ t('app.tasks.form.start') }}</Label>
+          <Input
+            :id="startId"
+            data-testid="task-dtstart"
+            :type="allDay ? 'date' : 'datetime-local'"
+            :model-value="dtstart ?? ''"
+            :disabled="!canEdit"
+            @update:model-value="onDtstartInput"
+          />
+        </div>
+        <div class="flex flex-col gap-1">
+          <Label :for="endId">{{ t('app.tasks.form.end') }}</Label>
+          <Input
+            :id="endId"
+            data-testid="task-due"
+            :type="allDay ? 'date' : 'datetime-local'"
+            :model-value="due ?? ''"
+            :disabled="!canEdit"
+            @update:model-value="onDueInput"
+          />
+        </div>
+      </div>
+      <TimezonePicker
+        v-if="!allDay"
+        :model-value="tzid"
+        data-testid="task-tzid"
+        @update:model-value="onTzidChange"
+      />
       <Collapsible v-model:open="moreOpen">
         <CollapsibleTrigger as-child>
           <Button type="button" variant="ghost" size="sm" class="px-0" data-testid="task-more">
@@ -420,7 +536,8 @@ function onKeydown(event: KeyboardEvent): void {
       <CollapsibleContent class="text-content-muted flex flex-col gap-1 text-xs" data-testid="task-conflict-stash">
         <p>{{ t('app.tasks.form.yourChangesHint') }}</p>
         <p>{{ t('app.tasks.form.title') }}: {{ yourChanges.summary }}</p>
-        <p v-if="yourChanges.due">{{ t('app.tasks.form.due') }}: {{ yourChanges.due }}</p>
+        <p v-if="yourChanges.dtstart">{{ t('app.tasks.form.start') }}: {{ yourChanges.dtstart }}</p>
+        <p v-if="yourChanges.due">{{ t('app.tasks.form.end') }}: {{ yourChanges.due }}</p>
         <p v-if="yourChanges.description">
           {{ t('app.tasks.form.description') }}: {{ yourChanges.description }}
         </p>

@@ -235,11 +235,11 @@ describe('EventEditorFields more options', () => {
     wrapper.unmount()
   })
 
-  it('starts collapsed for an empty create draft', async () => {
+  it('starts expanded for an empty create draft', async () => {
     const form = reactive(draft())
     const wrapper = mountFields(form)
     await nextTick()
-    expect(wrapper.get('[data-testid="event-more"]').attributes('aria-expanded')).toBe('false')
+    expect(wrapper.get('[data-testid="event-more"]').attributes('aria-expanded')).toBe('true')
     wrapper.unmount()
   })
 })

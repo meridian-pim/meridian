@@ -1,6 +1,6 @@
 import type { TimeType } from '@/api/events'
 import type { AlarmComplexity, RecurrenceScope, TaskPatchIn } from '@/api/tasks'
-import { dueValueForPatch } from '@/components/tasks/dates'
+import { taskDateValueForPatch } from '@/components/tasks/dates'
 import { reminderPatchField } from '@/lib/reminder'
 
 export interface TaskPatchDraft {
@@ -8,9 +8,16 @@ export interface TaskPatchDraft {
   originalSummary: string | null
   description: string
   originalDescription: string | null
+  dtstart: string | null
+  originalDtstart: string | null
+  originalDtstartRaw: string | null
   due: string | null
   originalDue: string | null
   originalDueRaw: string | null
+  allDay: boolean
+  originalAllDay: boolean
+  tzid: string
+  originalTzid: string | null
   timeType: TimeType | null
   priority: number | null
   originalPriority: number | null
@@ -36,8 +43,13 @@ export function sameTags(a: string[], b: string[]): boolean {
   return left.every((item, index) => item === right[index])
 }
 
-function dueChanged(draft: TaskPatchDraft): boolean {
-  return (draft.due ?? null) !== (draft.originalDue ?? null)
+function datesChanged(draft: TaskPatchDraft): boolean {
+  return (
+    (draft.dtstart ?? null) !== (draft.originalDtstart ?? null) ||
+    (draft.due ?? null) !== (draft.originalDue ?? null) ||
+    draft.allDay !== draft.originalAllDay ||
+    (!draft.allDay && (draft.tzid ?? '') !== (draft.originalTzid ?? ''))
+  )
 }
 
 function samePercent(a: number | null, b: number | null): boolean {
@@ -61,10 +73,18 @@ export function buildTaskPatch(draft: TaskPatchDraft): TaskPatchIn {
   if ((draft.description || '') !== (draft.originalDescription ?? '')) {
     body.description = draft.description.trim() ? draft.description : null
   }
-  if (dueChanged(draft)) {
-    const next = dueValueForPatch(draft.due, draft.originalDueRaw, draft.timeType)
-    body.due = next.due
-    if (next.time_type) body.time_type = next.time_type
+  if (datesChanged(draft)) {
+    const tzid = draft.tzid || 'UTC'
+    body.dtstart = taskDateValueForPatch(draft.dtstart, draft.allDay, tzid)
+    body.due = taskDateValueForPatch(draft.due, draft.allDay, tzid)
+    if (draft.allDay !== draft.originalAllDay) {
+      body.time_type = draft.allDay ? 'date' : 'zoned'
+    } else if (!draft.allDay) {
+      body.time_type = 'zoned'
+    } else if (body.dtstart != null || body.due != null) {
+      body.time_type = 'date'
+    }
+    if (!draft.allDay) body.tzid = draft.tzid
   }
   if (draft.priority !== draft.originalPriority) body.priority = draft.priority
   if (!samePercent(draft.percentComplete, draft.originalPercentComplete)) {

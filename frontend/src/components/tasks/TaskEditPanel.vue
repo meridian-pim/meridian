@@ -33,6 +33,7 @@ import {
   patchHasWritableFields,
   type TaskPatchDraft,
 } from '@/components/tasks/patch'
+import { taskDateValueForPatch } from '@/components/tasks/dates'
 import { askRecurrenceScope } from '@/components/tasks/useRecurrenceScope'
 
 const open = defineModel<boolean>('open', { default: false })
@@ -350,9 +351,13 @@ function draftToCreate(draft: Omit<TaskPatchDraft, 'scope'>): TaskCreateIn {
     calendar_id: draft.calendarId,
     summary: draft.summary.trim(),
   }
-  if (draft.due) {
-    body.due = draft.due
-    body.time_type = 'date'
+  const tzid = draft.tzid || 'UTC'
+  const hasDates = Boolean(draft.dtstart || draft.due)
+  if (hasDates) {
+    body.time_type = draft.allDay ? 'date' : 'zoned'
+    if (draft.dtstart) body.dtstart = taskDateValueForPatch(draft.dtstart, draft.allDay, tzid)
+    if (draft.due) body.due = taskDateValueForPatch(draft.due, draft.allDay, tzid)
+    if (!draft.allDay) body.tzid = draft.tzid
   }
   if (draft.description.trim()) body.description = draft.description
   if (draft.tags.length > 0) body.categories = draft.tags

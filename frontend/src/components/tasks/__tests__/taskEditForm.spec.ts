@@ -7,6 +7,7 @@ import { describe, expect, it } from 'vitest'
 import type { TaskOut } from '@/api/tasks'
 import TaskEditForm from '@/components/tasks/TaskEditForm.vue'
 import type { TaskPatchDraft } from '@/components/tasks/patch'
+import { Switch } from '@/components/ui/switch'
 import { createQueryClient } from '@/lib/query'
 
 function sampleTask(overrides: Partial<TaskOut> = {}): TaskOut {
@@ -46,7 +47,7 @@ const stubs = {
   CollectionPicker: true,
   RecurrenceEditor: true,
   TagInput: true,
-  NaturalDateInput: true,
+  TimezonePicker: true,
   ReminderSelector: true,
 }
 
@@ -68,10 +69,10 @@ function mountForm(props: Record<string, unknown> = {}) {
 }
 
 describe('TaskEditForm more + recurrenceId', () => {
-  it('无高级字段时「更多选项」默认收起', async () => {
+  it('无高级字段时「更多选项」默认展开', async () => {
     const wrapper = mountForm({ defaultCalendarId: 1 })
     await nextTick()
-    expect(wrapper.get('[data-testid="task-more"]').attributes('data-state')).toBe('closed')
+    expect(wrapper.get('[data-testid="task-more"]').attributes('data-state')).toBe('open')
     expect(wrapper.get('[data-testid="task-more"]').text()).toContain('更多选项')
     wrapper.unmount()
   })
@@ -95,6 +96,7 @@ describe('TaskEditForm more + recurrenceId', () => {
     const wrapper = mountForm({
       task: sampleTask({
         time_type: 'zoned',
+        tzid: 'Asia/Shanghai',
         due: '2026-08-21T14:00:00+08:00',
       }),
     })
@@ -103,6 +105,8 @@ describe('TaskEditForm more + recurrenceId', () => {
     const draft = exposed.getDraft()
     expect(draft.timeType).toBe('zoned')
     expect(draft.originalDueRaw).toBe('2026-08-21T14:00:00+08:00')
+    expect(draft.allDay).toBe(false)
+    expect(draft.due).toBe('2026-08-21T14:00')
     wrapper.unmount()
   })
 
@@ -113,9 +117,16 @@ describe('TaskEditForm more + recurrenceId', () => {
         originalSummary: 'Old title',
         description: 'notes',
         originalDescription: null,
+        dtstart: '2026-08-21',
+        originalDtstart: null,
+        originalDtstartRaw: null,
         due: '2026-08-22',
         originalDue: '2026-08-19',
         originalDueRaw: '2026-08-19',
+        allDay: true,
+        originalAllDay: true,
+        tzid: 'UTC',
+        originalTzid: null,
         timeType: 'date',
         priority: 1,
         originalPriority: null,
@@ -170,5 +181,57 @@ describe('TaskEditForm more + recurrenceId', () => {
     const doneExposed = done.vm as unknown as { getDraft: () => Omit<TaskPatchDraft, 'scope'> }
     expect(doneExposed.getDraft().percentComplete).toBe(100)
     done.unmount()
+  })
+})
+
+describe('TaskEditForm date/time inputs', () => {
+  it('新建时默认全天、开始/截止为空', async () => {
+    const wrapper = mountForm({ mode: 'create', task: null, defaultCalendarId: 1 })
+    await nextTick()
+    const exposed = wrapper.vm as unknown as { getDraft: () => Omit<TaskPatchDraft, 'scope'> }
+    const draft = exposed.getDraft()
+    expect(draft.allDay).toBe(true)
+    expect(draft.dtstart).toBeNull()
+    expect(draft.due).toBeNull()
+    expect(wrapper.get('[data-testid="task-dtstart"]').attributes('type')).toBe('date')
+    expect(wrapper.get('[data-testid="task-due"]').attributes('type')).toBe('date')
+    wrapper.unmount()
+  })
+
+  it('切换为非全天时显示 datetime-local 和时区选择', async () => {
+    const wrapper = mountForm({ mode: 'create', task: null, defaultCalendarId: 1 })
+    await nextTick()
+    await wrapper.getComponent(Switch).vm.$emit('update:modelValue', false)
+    await nextTick()
+    expect(wrapper.get('[data-testid="task-dtstart"]').attributes('type')).toBe('datetime-local')
+    expect(wrapper.get('[data-testid="task-due"]').attributes('type')).toBe('datetime-local')
+    expect(wrapper.find('[data-testid="task-tzid"]').exists()).toBe(true)
+    wrapper.unmount()
+  })
+
+  it('编辑带 dtstart 的任务时载入开始日期', async () => {
+    const wrapper = mountForm({
+      task: sampleTask({
+        dtstart: '2026-08-18',
+        due: '2026-08-19',
+      }),
+    })
+    await nextTick()
+    const exposed = wrapper.vm as unknown as { getDraft: () => Omit<TaskPatchDraft, 'scope'> }
+    const draft = exposed.getDraft()
+    expect(draft.dtstart).toBe('2026-08-18')
+    expect(draft.due).toBe('2026-08-19')
+    wrapper.unmount()
+  })
+
+  it('改截止日期后 isDirty', async () => {
+    const wrapper = mountForm()
+    await nextTick()
+    const exposed = wrapper.vm as unknown as { isDirty: () => boolean }
+    expect(exposed.isDirty()).toBe(false)
+    await wrapper.get('[data-testid="task-due"]').setValue('2026-08-25')
+    await nextTick()
+    expect(exposed.isDirty()).toBe(true)
+    wrapper.unmount()
   })
 })

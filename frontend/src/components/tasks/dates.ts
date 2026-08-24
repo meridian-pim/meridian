@@ -1,4 +1,5 @@
 import type { TimeType } from '@/api/events'
+import { dateTimeLocalToOffsetIso } from '@/components/calendar/eventTime'
 import { toIsoDate } from '@/lib/naturalDate'
 
 /** 全天到期用日历日（ISO 前缀）；带时刻的用本地日。 */
@@ -34,6 +35,20 @@ export function isCancelledStatus(status: string | null | undefined): boolean {
   return (status ?? '').toUpperCase() === 'CANCELLED'
 }
 
+/** 表单日期/时刻 → PATCH 值：全天写 YYYY-MM-DD；定时写带偏移 ISO。 */
+export function taskDateValueForPatch(
+  formValue: string | null | undefined,
+  allDay: boolean,
+  tzid: string,
+): string | null {
+  if (!formValue) return null
+  if (allDay) {
+    const match = /^(\d{4}-\d{2}-\d{2})/.exec(formValue)
+    return match?.[1] ?? null
+  }
+  return dateTimeLocalToOffsetIso(formValue, tzid)
+}
+
 /** 表单只改日历日：全天写 date；带时刻的拼回原钟点，不把 datetime 打成全天。 */
 export function dueValueForPatch(
   dateKey: string | null,
@@ -47,4 +62,12 @@ export function dueValueForPatch(
     return { due: dateKey, time_type: 'date' }
   }
   return { due: dateKey + raw.slice(tIndex), time_type: timeType as TimeType }
+}
+
+export function startValueForPatch(
+  formValue: string | null | undefined,
+  allDay: boolean,
+  tzid: string,
+): string | null {
+  return taskDateValueForPatch(formValue, allDay, tzid)
 }

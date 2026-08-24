@@ -20,9 +20,16 @@ function draft(overrides: Partial<TaskPatchDraft> = {}): TaskPatchDraft {
     originalSummary: 'Old title',
     description: '',
     originalDescription: null,
+    dtstart: null,
+    originalDtstart: null,
+    originalDtstartRaw: null,
     due: '2026-08-19',
     originalDue: '2026-08-19',
     originalDueRaw: '2026-08-19',
+    allDay: true,
+    originalAllDay: true,
+    tzid: 'Asia/Shanghai',
+    originalTzid: null,
     timeType: 'date',
     priority: 5,
     originalPriority: 5,
@@ -79,28 +86,71 @@ function sampleTask(overrides: Partial<TaskOut> = {}): TaskOut {
 const formStubs = {
   CollectionPicker: true,
   RecurrenceEditor: true,
-  NaturalDateInput: true,
+  TimezonePicker: true,
 }
 
 describe('buildTaskPatch reminder_minutes', () => {
+describe('buildTaskPatch dates', () => {
   it('清空截止日期时不发送后端拒绝的 null time_type', () => {
     const body = buildTaskPatch(draft({ due: null, originalDue: '2026-08-19' }))
     expect(body.due).toBeNull()
     expect(body).not.toHaveProperty('time_type')
   })
 
-  it('改日期键时保留原 datetime 钟点和 time_type，不打成 date', () => {
+  it('改 timed due 时发送 zoned time_type、due 和 tzid', () => {
     const body = buildTaskPatch(
       draft({
-        due: '2026-08-22',
-        originalDue: '2026-08-21',
-        originalDueRaw: '2026-08-21T14:00:00+08:00',
-        timeType: 'zoned',
+        allDay: false,
+        originalAllDay: true,
+        due: '2026-08-22T14:00',
+        originalDue: '2026-08-19',
+        originalDueRaw: '2026-08-19',
+        tzid: 'Asia/Shanghai',
+        originalTzid: null,
       }),
     )
-    expect(body.due).toBe('2026-08-22T14:00:00+08:00')
     expect(body.time_type).toBe('zoned')
+    expect(body.due).toBe('2026-08-22T14:00:00+08:00')
+    expect(body.tzid).toBe('Asia/Shanghai')
   })
+
+  it('改 dtstart 时发送 dtstart 和 time_type', () => {
+    const body = buildTaskPatch(
+      draft({
+        dtstart: '2026-08-20',
+        originalDtstart: null,
+        originalDtstartRaw: null,
+      }),
+    )
+    expect(body.dtstart).toBe('2026-08-20')
+    expect(body.time_type).toBe('date')
+  })
+
+  it('清空 dtstart 时发送 null', () => {
+    const body = buildTaskPatch(
+      draft({
+        dtstart: null,
+        originalDtstart: '2026-08-20',
+        originalDtstartRaw: '2026-08-20',
+      }),
+    )
+    expect(body.dtstart).toBeNull()
+  })
+
+  it('切换为 timed 时发送 zoned time_type 和 tzid', () => {
+    const body = buildTaskPatch(
+      draft({
+        allDay: false,
+        originalAllDay: true,
+        due: '2026-08-22T14:00',
+        originalDue: '2026-08-19',
+        tzid: 'Asia/Shanghai',
+      }),
+    )
+    expect(body.time_type).toBe('zoned')
+    expect(body.tzid).toBe('Asia/Shanghai')
+  })
+})
 
   it('没动过提醒控件时 PATCH 不含 reminder_minutes（改标题也不带）', () => {
     const body = buildTaskPatch(draft({ reminderDirty: false, reminderMinutes: 15, alarmComplexity: 'simple' }))

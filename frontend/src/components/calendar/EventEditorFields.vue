@@ -29,7 +29,7 @@ import type { AlarmComplexity } from '@/lib/reminder'
 import { normalizeTagName } from '@/lib/tags'
 
 import { addDaysYmd, formatCivilDateLabel } from './date'
-import { hasEventAdvancedValues, type EventEditorDraft } from './eventForm'
+import type { EventEditorDraft } from './eventForm'
 import {
   convertDateTimeLocalBetweenZones,
   datePartOfFormTime,
@@ -63,7 +63,7 @@ const moreOpen = ref(false)
 watch(
   () => props.openNonce,
   () => {
-    moreOpen.value = hasEventAdvancedValues(form.value)
+    moreOpen.value = true
   },
   { immediate: true },
 )
