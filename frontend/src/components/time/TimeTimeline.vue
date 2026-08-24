@@ -1,28 +1,43 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref } from 'vue'
+import { useQuery } from '@tanstack/vue-query'
 import { useNow } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
 
+import { fetchCalendars, isReadonlyCollection, type Collection } from '@/api/collections'
 import type { EventOccurrenceOut } from '@/api/events'
+import { queryKeys } from '@/api/queryKeys'
 import type { TaskOccurrenceOut } from '@/api/tasks'
 import type { TimeRecordOut } from '@/api/time'
+import { formatDragEdge } from '@/components/calendar/eventTime'
 import TimeRecordBlock from '@/components/time/TimeRecordBlock.vue'
 import { useTagColors } from '@/composables/useTagColors'
-import { visibleTagColors } from '@/lib/tags'
 import { packIntervals, snapMs, type TimeInterval } from '@/lib/timePack'
 import { tagsFromDescription } from '@/lib/timeTags'
+import { useAuthStore } from '@/stores/auth'
 
 const PX_PER_HOUR = 56
 const DAY_MS = 24 * 60 * 60 * 1000
 
 interface AxisItem extends TimeInterval {
   lane: 'planned' | 'actual'
+  kind: 'event' | 'task'
   title: string
   color: string | null
-  tagColors: string[]
+  tags: string[]
+  tagColorMap: Record<string, string | null>
+  timeText: string
   record?: TimeRecordOut
   deleted?: boolean
   running?: boolean
+  past?: boolean
+  readOnly?: boolean
+  hasReminder?: boolean
+  calendarName?: string
+  location?: string | null
+  status?: string | null
+  selected?: boolean
+  draft?: boolean
 }
 
 const props = defineProps<{
@@ -31,6 +46,8 @@ const props = defineProps<{
   events: EventOccurrenceOut[]
   tasks: TaskOccurrenceOut[]
   isToday: boolean
+  selectedId?: number | null
+  draft?: { started_at: string; ended_at: string | null } | null
 }>()
 
 const emit = defineEmits<{
@@ -40,11 +57,22 @@ const emit = defineEmits<{
   context: [record: TimeRecordOut, event: MouseEvent]
 }>()
 
-const { t } = useI18n()
-const { colors } = useTagColors()
+const { t, locale } = useI18n()
+const auth = useAuthStore()
+const timeZone = computed(() => auth.user?.default_tzid ?? 'UTC')
+const { colorFor } = useTagColors()
+const calendarsQuery = useQuery({
+  queryKey: queryKeys.collections.calendar,
+  queryFn: ({ signal }) => fetchCalendars(signal),
+})
+const collectionsById = computed(() => {
+  const map = new Map<number, Collection>()
+  for (const item of calendarsQuery.data.value?.items ?? []) map.set(item.id, item)
+  return map
+})
 const now = useNow({ interval: 1000 })
 const axis = ref<HTMLElement | null>(null)
-const draft = ref<{ start: number; end: number } | null>(null)
+const dragDraft = ref<{ start: number; end: number } | null>(null)
 let ignoreClickUntil = 0
 const resizing = ref<{
   id: number
@@ -55,15 +83,57 @@ const resizing = ref<{
 
 const hours = Array.from({ length: 24 }, (_, hour) => hour)
 
+function tagColorMapFor(names: readonly string[]): Record<string, string | null> {
+  const map: Record<string, string | null> = {}
+  for (const name of names) map[name] = colorFor(name) ?? null
+  return map
+}
+
+function formatBlockTime(startMs: number, endMs: number): string {
+  const startIso = new Date(startMs).toISOString()
+  const endIso = new Date(endMs).toISOString()
+  const startLabel = formatDragEdge(startIso, false, timeZone.value, locale.value, 'start')
+  const endLabel = formatDragEdge(endIso, false, timeZone.value, locale.value, 'end')
+  return `${startLabel} – ${endLabel}`
+}
+
+function collectionReadOnly(collectionId: number): boolean {
+  const collection = collectionsById.value.get(collectionId)
+  return collection ? isReadonlyCollection(collection) : true
+}
+
 function linkedColor(id: number): string | null {
   const event = props.events.find((item) => item.id === id)
   if (event) return event.collection_color
   return props.tasks.find((item) => item.id === id)?.collection_color ?? null
 }
 
+function linkedMeta(id: number, componentType: 'VEVENT' | 'VTODO' | null): {
+  calendarName?: string
+  location?: string | null
+  status?: string | null
+  kind: 'event' | 'task'
+} {
+  if (componentType === 'VTODO') {
+    const task = props.tasks.find((item) => item.id === id)
+    return {
+      kind: 'task',
+      calendarName: task?.collection_name ?? undefined,
+      location: task?.location ?? null,
+      status: task?.status ?? null,
+    }
+  }
+  const event = props.events.find((item) => item.id === id)
+  return {
+    kind: 'event',
+    calendarName: event?.collection_name ?? undefined,
+    location: event?.location ?? null,
+    status: event?.status ?? null,
+  }
+}
+
 const packed = computed(() => {
   const items: AxisItem[] = []
-  const tagMap = colors.value
   for (const event of props.events) {
     if (event.is_all_day) continue
     const start = Date.parse(event.instance_start)
@@ -72,11 +142,19 @@ const packed = computed(() => {
     items.push({
       id: `event:${event.id}:${event.recurrence_id ?? ''}`,
       lane: 'planned',
+      kind: 'event',
       title: event.summary || t('app.time.untitled'),
       start,
       end,
       color: event.collection_color,
-      tagColors: visibleTagColors(event.tags, tagMap),
+      tags: [...event.tags],
+      tagColorMap: tagColorMapFor(event.tags),
+      timeText: formatBlockTime(start, end),
+      readOnly: collectionReadOnly(event.collection_id),
+      hasReminder: event.has_alarms,
+      calendarName: event.collection_name ?? undefined,
+      location: event.location,
+      status: event.status,
     })
   }
   for (const task of props.tasks) {
@@ -88,11 +166,19 @@ const packed = computed(() => {
     items.push({
       id: `task:${task.id}:${task.recurrence_id ?? ''}`,
       lane: 'planned',
+      kind: 'task',
       title: task.summary || t('app.time.untitled'),
       start,
       end,
       color: task.collection_color,
-      tagColors: visibleTagColors(task.tags, tagMap),
+      tags: [...task.tags],
+      tagColorMap: tagColorMapFor(task.tags),
+      timeText: formatBlockTime(start, end),
+      readOnly: collectionReadOnly(task.collection_id),
+      hasReminder: task.has_alarms,
+      calendarName: task.collection_name ?? undefined,
+      location: task.location,
+      status: task.status,
     })
   }
   const nowMs = now.value.getTime()
@@ -100,20 +186,56 @@ const packed = computed(() => {
     const start = Date.parse(record.started_at)
     const end = record.ended_at ? Date.parse(record.ended_at) : nowMs
     if (!Number.isFinite(start) || !Number.isFinite(end)) continue
+    const tags = tagsFromDescription(record.description)
+    const linked =
+      record.linked_resource_id != null
+        ? linkedMeta(record.linked_resource_id, record.linked_component_type)
+        : { kind: 'event' as const }
     items.push({
       id: record.id,
       lane: 'actual',
+      kind: linked.kind,
       start,
       end,
       record,
       title: record.description || record.linked_summary || t('app.time.untitled'),
       color: record.linked_resource_id != null ? linkedColor(record.linked_resource_id) : null,
-      tagColors: visibleTagColors(tagsFromDescription(record.description), tagMap),
+      tags,
+      tagColorMap: tagColorMapFor(tags),
+      timeText: record.ended_at
+        ? formatBlockTime(start, end)
+        : `${formatDragEdge(record.started_at, false, timeZone.value, locale.value, 'start')} – …`,
       deleted: record.linked_summary != null && record.linked_resource_id == null,
       running: record.ended_at == null,
+      past: record.ended_at != null && end <= nowMs,
+      calendarName: linked.calendarName,
+      location: linked.location,
+      status: linked.status,
+      selected: props.selectedId != null && record.id === props.selectedId,
     })
   }
   return packIntervals(items)
+})
+
+const editorDraftBlock = computed((): AxisItem | null => {
+  const draft = props.draft
+  if (!draft) return null
+  const start = Date.parse(draft.started_at)
+  const end = draft.ended_at ? Date.parse(draft.ended_at) : start + 15 * 60_000
+  if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) return null
+  return {
+    id: 'editor-draft',
+    lane: 'actual',
+    kind: 'event',
+    title: t('app.time.editor.create'),
+    start,
+    end,
+    color: null,
+    tags: [],
+    tagColorMap: {},
+    timeText: formatBlockTime(start, end),
+    draft: true,
+  }
 })
 
 const nowTop = computed(() => msToY(now.value.getTime()))
@@ -147,17 +269,23 @@ function pointerY(event: PointerEvent): number {
 }
 
 function onDraftStart(event: PointerEvent): void {
-  if ((event.target as HTMLElement).closest('button')) return
+  if ((event.target as HTMLElement).closest('button, [data-testid="time-draft"], [data-testid="time-planned"]')) return
   const ms = snapMs(yToMs(pointerY(event)))
-  draft.value = { start: ms, end: ms + 15 * 60_000 }
+  dragDraft.value = { start: ms, end: ms + 15 * 60_000 }
   axis.value?.setPointerCapture(event.pointerId)
 }
 
 function onPointerMove(event: PointerEvent): void {
   const ms = snapMs(yToMs(pointerY(event)))
-  if (draft.value) {
-    if (ms >= draft.value.start) draft.value = { start: draft.value.start, end: Math.max(ms, draft.value.start + 15 * 60_000) }
-    else draft.value = { start: ms, end: draft.value.start }
+  if (dragDraft.value) {
+    if (ms >= dragDraft.value.start) {
+      dragDraft.value = {
+        start: dragDraft.value.start,
+        end: Math.max(ms, dragDraft.value.start + 15 * 60_000),
+      }
+    } else {
+      dragDraft.value = { start: ms, end: dragDraft.value.start }
+    }
     return
   }
   const resize = resizing.value
@@ -170,9 +298,9 @@ function onPointerMove(event: PointerEvent): void {
 }
 
 function onPointerUp(): void {
-  if (draft.value) {
-    const { start, end } = draft.value
-    draft.value = null
+  if (dragDraft.value) {
+    const { start, end } = dragDraft.value
+    dragDraft.value = null
     if (end - start >= 15 * 60_000) {
       emit('create', new Date(start).toISOString(), new Date(end).toISOString())
     }
@@ -206,8 +334,12 @@ function onResize(record: TimeRecordOut, edge: 'start' | 'end', event: PointerEv
   axis.value?.setPointerCapture(event.pointerId)
 }
 
+function isDragging(item: AxisItem): boolean {
+  return resizing.value?.id === item.record?.id
+}
+
 onBeforeUnmount(() => {
-  draft.value = null
+  dragDraft.value = null
   resizing.value = null
 })
 </script>
@@ -218,7 +350,7 @@ onBeforeUnmount(() => {
       ref="axis"
       class="relative grid grid-cols-[3.5rem_1fr]"
       :style="{ height: `${24 * PX_PER_HOUR}px` }"
-      @pointerdown="onDraftStart"
+      @pointerdown.capture="onDraftStart"
       @pointermove="onPointerMove"
       @pointerup="onPointerUp"
     >
@@ -243,11 +375,22 @@ onBeforeUnmount(() => {
           <TimeRecordBlock
             v-if="clip(item.start, item.end)"
             :title="item.title"
+            :time-text="item.timeText"
+            :tags="item.tags"
+            :tag-color-map="item.tagColorMap"
+            :kind="item.kind"
             :variant="item.lane"
             :running="item.running"
+            :past="item.past"
             :deleted="item.deleted"
+            :read-only="item.readOnly"
+            :has-reminder="item.hasReminder"
+            :selected="item.selected"
+            :calendar-name="item.calendarName"
+            :location="item.location ?? undefined"
+            :status="item.status"
+            :dragging="isDragging(item)"
             :color="item.color"
-            :tag-colors="item.tagColors"
             :top="clip(item.start, item.end)!.top"
             :height="clip(item.start, item.end)!.height"
             v-bind="laneStyle(item.column, item.columns)"
@@ -256,15 +399,30 @@ onBeforeUnmount(() => {
             @resize="(edge, event) => item.record && onResize(item.record, edge, event)"
           />
         </template>
-        <div
-          v-if="draft && clip(draft.start, draft.end)"
-          class="border-brand/50 bg-brand/20 pointer-events-none absolute rounded-md border border-dashed"
-          :style="{
-            top: `${clip(draft.start, draft.end)!.top}px`,
-            height: `${clip(draft.start, draft.end)!.height}px`,
-            left: '0',
-            width: '100%',
-          }"
+        <TimeRecordBlock
+          v-if="editorDraftBlock && clip(editorDraftBlock.start, editorDraftBlock.end)"
+          :title="editorDraftBlock.title"
+          :time-text="editorDraftBlock.timeText"
+          :variant="editorDraftBlock.lane"
+          :kind="editorDraftBlock.kind"
+          :draft="true"
+          :color="editorDraftBlock.color"
+          :top="clip(editorDraftBlock.start, editorDraftBlock.end)!.top"
+          :height="clip(editorDraftBlock.start, editorDraftBlock.end)!.height"
+          left="0"
+          width="100%"
+        />
+        <TimeRecordBlock
+          v-if="dragDraft && clip(dragDraft.start, dragDraft.end)"
+          :title="t('app.time.editor.create')"
+          :time-text="formatBlockTime(dragDraft.start, dragDraft.end)"
+          variant="actual"
+          kind="event"
+          :draft="true"
+          :top="clip(dragDraft.start, dragDraft.end)!.top"
+          :height="clip(dragDraft.start, dragDraft.end)!.height"
+          left="0"
+          width="100%"
         />
       </div>
       <div

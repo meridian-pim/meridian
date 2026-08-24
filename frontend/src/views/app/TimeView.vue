@@ -244,6 +244,8 @@ useHotkeys({
           :events="visibleEvents"
           :tasks="visibleTasks"
           :is-today="isToday"
+          :selected-id="selected?.id ?? null"
+          :draft="draft"
           @create="(start, end) => void openCreateDraft(start, end)"
           @patch="(id, start, end) => patchTimes.mutate({ id, start, end })"
           @select="openRecord($event)"
