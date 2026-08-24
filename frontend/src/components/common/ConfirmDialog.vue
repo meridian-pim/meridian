@@ -45,7 +45,7 @@ function onUnsavedOpenChange(open: boolean): void {
 
 <template>
   <AlertDialog :open="confirmState.open" @update:open="onOpenChange">
-    <AlertDialogContent class="z-confirm">
+    <AlertDialogContent>
       <AlertDialogHeader>
         <AlertDialogTitle>{{ confirmState.options.title }}</AlertDialogTitle>
         <AlertDialogDescription>{{ confirmState.options.description }}</AlertDialogDescription>
@@ -65,7 +65,7 @@ function onUnsavedOpenChange(open: boolean): void {
   </AlertDialog>
 
   <AlertDialog :open="unsavedState.open" @update:open="onUnsavedOpenChange">
-    <AlertDialogContent class="z-confirm" data-testid="unsaved-dialog">
+    <AlertDialogContent data-testid="unsaved-dialog">
       <AlertDialogHeader>
         <AlertDialogTitle>{{ unsavedState.options.title }}</AlertDialogTitle>
         <AlertDialogDescription>{{ unsavedState.options.description }}</AlertDialogDescription>

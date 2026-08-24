@@ -42,7 +42,7 @@ function onSelect(value: RecurrenceScope): void {
 
 <template>
   <AlertDialog :open="recurrenceScopeState.open" @update:open="onOpenChange">
-    <AlertDialogContent class="z-overlay" data-testid="recurrence-scope-dialog">
+    <AlertDialogContent data-testid="recurrence-scope-dialog">
       <AlertDialogHeader>
         <AlertDialogTitle>{{ t('app.calendar.scope.title') }}</AlertDialogTitle>
         <AlertDialogDescription>

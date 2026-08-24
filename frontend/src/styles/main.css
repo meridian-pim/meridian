@@ -202,9 +202,6 @@
 @utility z-overlay {
   z-index: var(--z-overlay);
 }
-@utility z-confirm {
-  z-index: var(--z-confirm);
-}
 @utility z-toast {
   z-index: var(--z-toast);
 }

@@ -42,7 +42,7 @@ function confirm(): void {
 
 <template>
   <AlertDialog :open="recurrenceScopeState.open" @update:open="onOpenChange">
-    <AlertDialogContent class="z-overlay">
+    <AlertDialogContent>
       <AlertDialogHeader>
         <AlertDialogTitle>{{ t('app.tasks.scope.title') }}</AlertDialogTitle>
         <AlertDialogDescription>{{
