@@ -52,6 +52,7 @@ describe('SearchResults timezone', () => {
         events: [searchHit({ kind: 'event', id: 42, instance_start: instanceStart })],
         tasks: [],
         contacts: [],
+        timeRecords: [],
       },
       global: {
         plugins: [pinia],

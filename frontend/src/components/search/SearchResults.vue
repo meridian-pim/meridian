@@ -7,11 +7,17 @@ import { hitTo } from '@/components/search/hitTo'
 import { Badge } from '@/components/ui/badge'
 import { useAuthStore } from '@/stores/auth'
 
-const props = defineProps<{
-  events: SearchHitOut[]
-  tasks: SearchHitOut[]
-  contacts: SearchHitOut[]
-}>()
+const props = withDefaults(
+  defineProps<{
+    events: SearchHitOut[]
+    tasks: SearchHitOut[]
+    contacts: SearchHitOut[]
+    timeRecords?: SearchHitOut[]
+  }>(),
+  {
+    timeRecords: () => [],
+  },
+)
 
 const { t, locale } = useI18n()
 const auth = useAuthStore()
@@ -21,6 +27,7 @@ const groups = computed(() => {
     { key: 'event', hits: props.events },
     { key: 'task', hits: props.tasks },
     { key: 'contact', hits: props.contacts },
+    { key: 'time_record', hits: props.timeRecords },
   ]
   return items.filter((group) => group.hits.length > 0)
 })
@@ -45,6 +52,7 @@ const groupTitleKey: Record<SearchKind, string> = {
   event: 'app.search.group.events',
   task: 'app.search.group.tasks',
   contact: 'app.search.group.contacts',
+  time_record: 'app.search.group.timeRecords',
 }
 </script>
 

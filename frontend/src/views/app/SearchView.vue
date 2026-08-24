@@ -137,7 +137,15 @@ function mergeHits(picker: (page: SearchOut) => SearchHitOut[]): SearchHitOut[] 
 const events = computed(() => mergeHits((page) => page.events))
 const tasks = computed(() => mergeHits((page) => page.tasks))
 const contacts = computed(() => mergeHits((page) => page.contacts))
-const hasHits = computed(() => events.value.length + tasks.value.length + contacts.value.length > 0)
+const timeRecords = computed(() => mergeHits((page) => page.time_records ?? []))
+const hasHits = computed(
+  () =>
+    events.value.length +
+    tasks.value.length +
+    contacts.value.length +
+    timeRecords.value.length >
+    0,
+)
 const searchDescription = computed(() => {
   if (urlState.value.q) return urlState.value.q
   if (urlState.value.tags.length > 0) return urlState.value.tags.map((tag) => `#${tag}`).join(' ')
@@ -150,7 +158,9 @@ const errorMessage = computed(() => {
   return isApiError(err) ? err.message : t('common.error.generic')
 })
 
-const hitCount = computed(() => events.value.length + tasks.value.length + contacts.value.length)
+const hitCount = computed(
+  () => events.value.length + tasks.value.length + contacts.value.length + timeRecords.value.length,
+)
 const skeletonRows = ref(8)
 watch(hitCount, (count) => {
   if (count > 0) skeletonRows.value = Math.min(count, 12)
@@ -253,7 +263,12 @@ onMounted(() => {
         />
         <div v-else>
           <p class="sr-only" aria-live="polite">{{ appendMessage }}</p>
-          <SearchResults :events="events" :tasks="tasks" :contacts="contacts" />
+          <SearchResults
+            :events="events"
+            :tasks="tasks"
+            :contacts="contacts"
+            :time-records="timeRecords"
+          />
           <div v-if="hasMore" class="flex justify-center py-4">
             <Button
               type="button"

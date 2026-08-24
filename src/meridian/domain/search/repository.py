@@ -30,12 +30,14 @@ from meridian.db.models.collection import DavCollection
 from meridian.db.models.contact_index import ContactEmail, ContactIndex, ContactPhone
 from meridian.db.models.resource import DavResource
 from meridian.db.models.tag import ResourceTag, Tag
+from meridian.db.models.time_record import TimeRecord
 from meridian.db.types import CollectionType, ComponentType
 from meridian.domain.search.schemas import (
     CONTACT_RECENCY,
     KIND_CONTACT,
     KIND_EVENT,
     KIND_TASK,
+    KIND_TIME_RECORD,
     RECENCY_HALFLIFE_DAYS,
     TYPE_WEIGHT,
     UNDATED_RECENCY,
@@ -80,17 +82,28 @@ class SearchRepository:
         inner = combined.subquery("search_hits")
         stmt = select(inner)
         if params.cursor_score is not None and params.cursor_id is not None:
-            stmt = stmt.where(
-                or_(
-                    inner.c.score < params.cursor_score,
+            tiebreaker = and_(
+                inner.c.score == params.cursor_score,
+                inner.c.resource_id < params.cursor_id,
+            )
+            if params.cursor_kind is not None:
+                tiebreaker = or_(
                     and_(
-                        inner.c.score == params.cursor_score, inner.c.resource_id < params.cursor_id
+                        inner.c.score == params.cursor_score,
+                        inner.c.resource_id == params.cursor_id,
+                        inner.c.kind < params.cursor_kind,
+                    ),
+                    and_(
+                        inner.c.score == params.cursor_score,
+                        inner.c.resource_id < params.cursor_id,
                     ),
                 )
+            stmt = stmt.where(
+                or_(inner.c.score < params.cursor_score, tiebreaker)
             )
-        return stmt.order_by(inner.c.score.desc(), inner.c.resource_id.desc()).limit(
-            params.limit + 1
-        )
+        return stmt.order_by(
+            inner.c.score.desc(), inner.c.resource_id.desc(), inner.c.kind.desc()
+        ).limit(params.limit + 1)
 
     def calendar_select(self, params: SearchQuery, kind: str) -> Select[Any] | CompoundSelect[Any]:
         parts = self._calendar_kind_parts(params, kind)
@@ -98,6 +111,9 @@ class SearchRepository:
 
     def contact_select(self, params: SearchQuery) -> Select[Any]:
         return self._contact_select(params)
+
+    def time_record_select(self, params: SearchQuery) -> Select[Any]:
+        return self._time_record_select(params)
 
     def _kind_selects(self, params: SearchQuery) -> list[Select[Any]]:
         parts: list[Select[Any]] = []
@@ -107,6 +123,8 @@ class SearchRepository:
             parts.extend(self._calendar_kind_parts(params, KIND_TASK))
         if KIND_CONTACT in params.kinds:
             parts.append(self._contact_select(params))
+        if KIND_TIME_RECORD in params.kinds:
+            parts.append(self._time_record_select(params))
         return parts
 
     def _calendar_kind_parts(self, params: SearchQuery, kind: str) -> list[Select[Any]]:
@@ -176,6 +194,13 @@ class SearchRepository:
             stmt = stmt.where(keyword)
         if undated_only:
             stmt = stmt.where(CalendarIndex.dtstart_utc.is_(None))
+            due_clauses: list[ColumnElement[bool]] = []
+            if params.start is not None:
+                due_clauses.append(CalendarIndex.due_utc >= params.start)
+            if params.end is not None:
+                due_clauses.append(CalendarIndex.due_utc < params.end)
+            if due_clauses:
+                stmt = stmt.where(CalendarIndex.due_utc.is_not(None), *due_clauses)
         return stmt
 
     def _contact_select(self, params: SearchQuery) -> Select[Any]:
@@ -213,6 +238,47 @@ class SearchRepository:
         keyword = _contact_keyword(params)
         if keyword is not None:
             stmt = stmt.where(keyword)
+        return stmt
+
+    def _time_record_select(self, params: SearchQuery) -> Select[Any]:
+        summary = func.coalesce(
+            func.nullif(func.trim(TimeRecord.description), ""),
+            TimeRecord.linked_summary,
+        )
+        trgm_text = func.coalesce(TimeRecord.description, TimeRecord.linked_summary, "")
+        stmt = (
+            select(
+                *_hit_columns(
+                    kind=KIND_TIME_RECORD,
+                    resource_id=TimeRecord.id,
+                    collection_id=literal(0),
+                    uid=cast(null(), Text),
+                    summary=summary,
+                    snippet=_snippet(trgm_text, params.query),
+                    search_vector=cast(null(), CalendarIndex.search_vector.type),
+                    trgm_text=trgm_text,
+                    instance_start=TimeRecord.started_at,
+                    status=cast(null(), Text),
+                    priority=cast(null(), CalendarIndex.priority.type),
+                    source_type=cast(null(), Text),
+                    params=params,
+                )
+            )
+            .select_from(TimeRecord)
+            .where(TimeRecord.user_id == params.user_id)
+        )
+        keyword = _time_record_keyword(params.query)
+        if keyword is not None:
+            stmt = stmt.where(keyword)
+        if params.start is not None and params.end is not None:
+            stmt = stmt.where(
+                TimeRecord.started_at < params.end,
+                or_(TimeRecord.ended_at.is_(None), TimeRecord.ended_at > params.start),
+            )
+        elif params.start is not None:
+            stmt = stmt.where(or_(TimeRecord.ended_at.is_(None), TimeRecord.ended_at > params.start))
+        elif params.end is not None:
+            stmt = stmt.where(TimeRecord.started_at < params.end)
         return stmt
 
 
@@ -353,6 +419,16 @@ def _calendar_keyword(query: str | None) -> ColumnElement[bool] | None:
     fts = CalendarIndex.search_vector.op("@@")(_tsquery(query))
     trgm = CalendarIndex.summary.ilike(like_contains(query), escape="\\")
     return or_(fts, trgm)
+
+
+def _time_record_keyword(query: str | None) -> ColumnElement[bool] | None:
+    if query is None:
+        return None
+    pattern = like_contains(query)
+    return or_(
+        TimeRecord.description.ilike(pattern, escape="\\"),
+        TimeRecord.linked_summary.ilike(pattern, escape="\\"),
+    )
 
 
 def _contact_keyword(params: SearchQuery) -> ColumnElement[bool] | None:

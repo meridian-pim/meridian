@@ -18,6 +18,7 @@ from meridian.domain.search.schemas import (
     KIND_CONTACT,
     KIND_EVENT,
     KIND_TASK,
+    KIND_TIME_RECORD,
     SearchHit,
     SearchQuery,
     SearchResult,
@@ -176,6 +177,8 @@ class SearchService:
             stmt: Select[Any] | CompoundSelect[Any] = self._repo.contact_select(params)
         elif target in {KIND_EVENT, KIND_TASK}:
             stmt = self._repo.calendar_select(params, target)
+        elif target == KIND_TIME_RECORD:
+            stmt = self._repo.time_record_select(params)
         else:
             ranked = self._repo.ranked_select(params)
             if ranked is None:
@@ -188,10 +191,12 @@ def _group_hits(hits: list[SearchHit], next_cursor: dict[str, object] | None) ->
     events = [hit for hit in hits if hit.kind == KIND_EVENT]
     tasks = [hit for hit in hits if hit.kind == KIND_TASK]
     contacts = [hit for hit in hits if hit.kind == KIND_CONTACT]
+    time_records = [hit for hit in hits if hit.kind == KIND_TIME_RECORD]
     return SearchResult(
         events=events,
         tasks=tasks,
         contacts=contacts,
+        time_records=time_records,
         next_cursor=next_cursor,
         items=hits,
     )

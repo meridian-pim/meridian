@@ -2384,8 +2384,11 @@ export interface components {
             email?: string | null;
             /** Phone */
             phone?: string | null;
-            /** Tags */
-            tags?: string[];
+            /**
+             * Tags
+             * @default []
+             */
+            tags: string[];
             /** Has Photo */
             has_photo: boolean;
             /** Photo Hash */
@@ -3196,7 +3199,7 @@ export interface components {
             uid?: string | null;
         };
         /** @enum {string} */
-        ResourceKind: "event" | "task" | "contact";
+        ResourceKind: "event" | "task" | "contact" | "time_record";
         /** ResourceWriteOut */
         ResourceWriteOut: {
             /** Id */
@@ -3254,6 +3257,8 @@ export interface components {
             tasks: components["schemas"]["SearchHitOut"][];
             /** Contacts */
             contacts: components["schemas"]["SearchHitOut"][];
+            /** Time Records */
+            time_records: components["schemas"]["SearchHitOut"][];
             /** Items */
             items: components["schemas"]["SearchHitOut"][];
             /** Next Cursor */

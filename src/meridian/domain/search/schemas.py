@@ -13,7 +13,8 @@ from meridian.domain.tags.schemas import normalize_tag_name
 KIND_EVENT = "event"
 KIND_TASK = "task"
 KIND_CONTACT = "contact"
-SEARCH_KINDS = frozenset({KIND_EVENT, KIND_TASK, KIND_CONTACT})
+KIND_TIME_RECORD = "time_record"
+SEARCH_KINDS = frozenset({KIND_EVENT, KIND_TASK, KIND_CONTACT, KIND_TIME_RECORD})
 
 # score = w_fts * ts_rank(search_vector, query)
 #       + w_trgm * greatest(trgm_similarity, 0)
@@ -27,6 +28,7 @@ TYPE_WEIGHT: dict[str, float] = {
     KIND_EVENT: 1.0,
     KIND_TASK: 0.9,
     KIND_CONTACT: 0.8,
+    KIND_TIME_RECORD: 0.7,
 }
 RECENCY_HALFLIFE_DAYS = 30.0
 CONTACT_RECENCY = 0.5
@@ -53,11 +55,17 @@ class SearchResult:
     events: list[SearchHit]
     tasks: list[SearchHit]
     contacts: list[SearchHit]
+    time_records: list[SearchHit]
     next_cursor: dict[str, object] | None
     items: list[SearchHit] = field(default_factory=list)
 
     def by_kind(self) -> dict[str, list[SearchHit]]:
-        return {KIND_EVENT: self.events, KIND_TASK: self.tasks, KIND_CONTACT: self.contacts}
+        return {
+            KIND_EVENT: self.events,
+            KIND_TASK: self.tasks,
+            KIND_CONTACT: self.contacts,
+            KIND_TIME_RECORD: self.time_records,
+        }
 
 
 @dataclass(frozen=True, slots=True)
@@ -80,6 +88,7 @@ class SearchQuery:
     limit: int
     cursor_score: float | None
     cursor_id: int | None
+    cursor_kind: str | None
     now: datetime
     phone_suffix: str | None
 
@@ -106,7 +115,7 @@ def resolve_kinds(kinds: set[str] | None) -> frozenset[str]:
     return frozenset(kinds)
 
 
-def parse_search_cursor(cursor: dict[str, object] | None) -> tuple[float, int] | None:
+def parse_search_cursor(cursor: dict[str, object] | None) -> tuple[float, int, str | None] | None:
     if cursor is None:
         return None
     score = cursor.get("score")
@@ -115,11 +124,14 @@ def parse_search_cursor(cursor: dict[str, object] | None) -> tuple[float, int] |
         raise InvalidPayloadError("非法 cursor")
     if isinstance(resource_id, bool) or not isinstance(resource_id, int):
         raise InvalidPayloadError("非法 cursor")
-    return float(score), resource_id
+    kind = cursor.get("kind")
+    if kind is not None and not isinstance(kind, str):
+        raise InvalidPayloadError("非法 cursor")
+    return float(score), resource_id, kind
 
 
 def cursor_payload(hit: SearchHit) -> dict[str, object]:
-    return {"score": hit.score, "resource_id": hit.resource_id}
+    return {"score": hit.score, "resource_id": hit.resource_id, "kind": hit.kind}
 
 
 def normalize_query_text(query: str | None) -> str | None:
@@ -215,6 +227,7 @@ def build_search_query(
         limit=limit,
         cursor_score=None if parsed_cursor is None else parsed_cursor[0],
         cursor_id=None if parsed_cursor is None else parsed_cursor[1],
+        cursor_kind=None if parsed_cursor is None else parsed_cursor[2],
         now=now,
         phone_suffix=phone_suffix_from_query(text, suffix_digits=phone_suffix_digits),
     )

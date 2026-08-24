@@ -64,7 +64,7 @@ async function mountSearch(query: SearchMountQuery = {}) {
   return { wrapper, router }
 }
 
-const idleEmptyText = '输入关键词搜索事件、待办和联系人'
+const idleEmptyText = '输入关键词搜索事件、待办、联系人和工时'
 
 describe('SearchView no-results', () => {
   beforeEach(() => {
@@ -163,12 +163,19 @@ function emptySearch(overrides: Partial<{
   events: SearchHitOut[]
   tasks: SearchHitOut[]
   contacts: SearchHitOut[]
+  time_records: SearchHitOut[]
 }> = {}) {
   return {
     events: overrides.events ?? [],
     tasks: overrides.tasks ?? [],
     contacts: overrides.contacts ?? [],
-    items: [...(overrides.events ?? []), ...(overrides.tasks ?? []), ...(overrides.contacts ?? [])],
+    time_records: overrides.time_records ?? [],
+    items: [
+      ...(overrides.events ?? []),
+      ...(overrides.tasks ?? []),
+      ...(overrides.contacts ?? []),
+      ...(overrides.time_records ?? []),
+    ],
     next_cursor: null,
   }
 }
@@ -246,6 +253,22 @@ describe('hitTo', () => {
     expect(hitTo(searchHit({ kind: 'contact', id: 3 }))).toEqual({
       name: 'app-contacts',
       params: { id: '3' },
+    })
+  })
+
+  it('routes time records to the time view on the started day', () => {
+    expect(
+      hitTo(
+        searchHit({
+          kind: 'time_record',
+          id: 5,
+          instance_start: '2026-08-19T16:30:00.000Z',
+        }),
+        'Asia/Shanghai',
+      ),
+    ).toEqual({
+      name: 'app-time',
+      query: { date: '2026-08-20' },
     })
   })
 

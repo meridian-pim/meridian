@@ -97,6 +97,7 @@ async def search(
         events=[_hit_out(hit) for hit in result.events],
         tasks=[_hit_out(hit) for hit in result.tasks],
         contacts=[_hit_out(hit) for hit in result.contacts],
+        time_records=[_hit_out(hit) for hit in result.time_records],
         items=[_hit_out(hit) for hit in result.items],
         next_cursor=next_cursor,
     )

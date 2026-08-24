@@ -80,6 +80,7 @@ function refresh(): void {
         class="placeholder:text-content-muted min-w-0 flex-1 bg-transparent outline-none"
         :placeholder="t('app.shell.searchPlaceholder')"
         :aria-label="t('app.shell.searchPlaceholder')"
+        @focus="openSearch"
         @input="onTopQuery"
       />
       <Kbd>{{ searchShortcut }}</Kbd>

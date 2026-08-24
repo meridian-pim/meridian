@@ -6,7 +6,7 @@ from typing import Literal, TypedDict
 
 from pydantic import BaseModel, ConfigDict, Field
 
-type ResourceKind = Literal["event", "task", "contact"]
+type ResourceKind = Literal["event", "task", "contact", "time_record"]
 # 回收站不按类型过滤时会列出该用户全部软删资源，其中可能有 DAV 客户端存进来的
 # VJOURNAL / VFREEBUSY。这些 Meridian 没有对应视图，但必须能列出来让用户恢复或清空，
 # 所以比 ResourceKind 多两档；否则一条 VJOURNAL 会让整个回收站响应校验失败。
@@ -166,6 +166,7 @@ class SearchOut(BaseModel):
     events: list[SearchHitOut]
     tasks: list[SearchHitOut]
     contacts: list[SearchHitOut]
+    time_records: list[SearchHitOut]
     items: list[SearchHitOut]
     next_cursor: str | None = None
 

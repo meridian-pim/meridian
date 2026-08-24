@@ -115,11 +115,11 @@ describe('SearchFilters kind chips', () => {
     fetchTagsMock.mockResolvedValue({ items: [], next_cursor: null })
   })
 
-  it('默认空 kinds 时三个芯片都是选中态', async () => {
+  it('默认空 kinds 时四个芯片都是选中态', async () => {
     const { wrapper, kinds } = await mountFilters([])
     expect(kinds.value).toEqual([])
-    expect(kindButtons(wrapper)).toHaveLength(3)
-    expect(pressedFlags(wrapper)).toEqual([true, true, true])
+    expect(kindButtons(wrapper)).toHaveLength(4)
+    expect(pressedFlags(wrapper)).toEqual([true, true, true, true])
     wrapper.unmount()
   })
 
@@ -127,25 +127,25 @@ describe('SearchFilters kind chips', () => {
     const { wrapper, kinds } = await mountFilters([])
     await chip(wrapper, '事件').trigger('click')
     expect(kinds.value).toEqual(['event'])
-    expect(pressedFlags(wrapper)).toEqual([true, false, false])
+    expect(pressedFlags(wrapper)).toEqual([true, false, false, false])
     wrapper.unmount()
   })
 
   it('再点已独占的事件回到全部', async () => {
     const { wrapper, kinds } = await mountFilters(['event'])
-    expect(pressedFlags(wrapper)).toEqual([true, false, false])
+    expect(pressedFlags(wrapper)).toEqual([true, false, false, false])
     await chip(wrapper, '事件').trigger('click')
     expect(kinds.value).toEqual([])
-    expect(pressedFlags(wrapper)).toEqual([true, true, true])
+    expect(pressedFlags(wrapper)).toEqual([true, true, true, true])
     wrapper.unmount()
   })
 
   it('遗留多种类时点联系人跳到只要联系人', async () => {
     const { wrapper, kinds } = await mountFilters(['event', 'task'])
-    expect(pressedFlags(wrapper)).toEqual([true, true, false])
+    expect(pressedFlags(wrapper)).toEqual([true, true, false, false])
     await chip(wrapper, '联系人').trigger('click')
     expect(kinds.value).toEqual(['contact'])
-    expect(pressedFlags(wrapper)).toEqual([false, false, true])
+    expect(pressedFlags(wrapper)).toEqual([false, false, true, false])
     wrapper.unmount()
   })
 })

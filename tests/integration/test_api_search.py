@@ -170,6 +170,7 @@ def test_search_hides_other_users(
     assert body["events"] == []
     assert body["tasks"] == []
     assert body["contacts"] == []
+    assert body["time_records"] == []
     assert body["items"] == []
 
 
@@ -210,3 +211,34 @@ def test_search_syntax_hash_tag(api_client: TestClient, api_account: tuple[str, 
     assert found.status_code == 200, found.text
     events = found.json()["events"]
     assert any(hit["summary"] == "考试" for hit in events)
+
+
+def test_search_time_records(api_client: TestClient, api_account: tuple[str, str]) -> None:
+    headers = login(api_client, api_account)
+    created = api_client.post(
+        "/api/v1/time-records",
+        headers=headers,
+        json={
+            "description": "review pull requests",
+            "started_at": "2026-09-07T09:00:00+08:00",
+            "ended_at": "2026-09-07T10:00:00+08:00",
+        },
+    )
+    assert created.status_code == 201, created.text
+    record_id = created.json()["id"]
+
+    found = api_client.get(
+        "/api/v1/search",
+        params=[("q", "pull requests"), ("kinds", "time_record")],
+    )
+    assert found.status_code == 200, found.text
+    body = found.json()
+    assert "time_records" in body
+    records = body["time_records"]
+    assert records
+    hit = next(item for item in records if item["id"] == record_id)
+    _hit_keys(hit)
+    assert hit["kind"] == "time_record"
+    assert hit["summary"] == "review pull requests"
+    assert hit["instance_start"] == "2026-09-07T01:00:00+00:00"
+    assert hit["id"] in {item["id"] for item in body["items"]}

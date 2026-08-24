@@ -1,6 +1,6 @@
 import type { SearchHitOut } from '@/api/search'
 import { calendarQuery, parseCalendarDate, parseCalendarEventId } from '@/components/calendar/date'
-import { eventDayKey } from '@/lib/datetime'
+import { eventDayKey, formatYmdInZone, todayInZone } from '@/lib/datetime'
 
 export type SearchHitLocation = {
   name: string
@@ -15,6 +15,12 @@ export function hitTo(hit: SearchHitOut, timeZone = 'UTC'): SearchHitLocation {
   }
   if (hit.kind === 'task') {
     return { name: 'app-tasks', query: { id: String(hit.id) } }
+  }
+  if (hit.kind === 'time_record') {
+    const date = hit.instance_start
+      ? formatYmdInZone(new Date(hit.instance_start), timeZone)
+      : todayInZone(timeZone)
+    return { name: 'app-time', query: { date } }
   }
   const eventId = parseCalendarEventId(hit.id)
   // ponytail: SearchHitOut has no is_all_day; DATE vs datetime via `T`. Use the field when the API adds it.

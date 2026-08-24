@@ -2,7 +2,7 @@ import type { SearchKind } from '@/api/search'
 import { isPriorityBand, type PriorityBand } from '@/components/tasks/priority'
 import { dayBoundsIso } from '@/lib/datetime'
 
-export const SEARCH_KINDS: readonly SearchKind[] = ['event', 'task', 'contact']
+export const SEARCH_KINDS: readonly SearchKind[] = ['event', 'task', 'contact', 'time_record']
 
 export type SearchStatus = '' | 'todo' | 'done'
 export type SearchPriorityOp = 'eq' | 'gt' | 'lt' | 'range'
@@ -117,7 +117,7 @@ function parsePriority(raw: string | null): Pick<
 }
 
 export function isSearchKind(value: string): value is SearchKind {
-  return value === 'event' || value === 'task' || value === 'contact'
+  return value === 'event' || value === 'task' || value === 'contact' || value === 'time_record'
 }
 
 export function parseSearchQuery(query: Record<string, unknown>): SearchUrlState {

@@ -110,7 +110,15 @@ const paletteQuery = useQuery({
 const events = computed(() => paletteQuery.data.value?.events ?? [])
 const tasks = computed(() => paletteQuery.data.value?.tasks ?? [])
 const contacts = computed(() => paletteQuery.data.value?.contacts ?? [])
-const hasHits = computed(() => events.value.length + tasks.value.length + contacts.value.length > 0)
+const timeRecords = computed(() => paletteQuery.data.value?.time_records ?? [])
+const hasHits = computed(
+  () =>
+    events.value.length +
+    tasks.value.length +
+    contacts.value.length +
+    timeRecords.value.length >
+    0,
+)
 const pending = computed(
   () => contentSearchEnabled.value && paletteQuery.isPending.value && !paletteQuery.data.value,
 )
@@ -127,6 +135,11 @@ const groupMeta: { key: SearchKind; hits: () => SearchHitOut[]; headingKey: stri
   { key: 'event', hits: () => events.value, headingKey: 'app.search.group.events' },
   { key: 'task', hits: () => tasks.value, headingKey: 'app.search.group.tasks' },
   { key: 'contact', hits: () => contacts.value, headingKey: 'app.search.group.contacts' },
+  {
+    key: 'time_record',
+    hits: () => timeRecords.value,
+    headingKey: 'app.search.group.timeRecords',
+  },
 ]
 
 const resultGroups = computed(() =>
@@ -139,6 +152,7 @@ const kindIcon = {
   event: CalendarDays,
   task: ListTodo,
   contact: Users,
+  time_record: Timer,
 } as const
 
 function titleOf(hit: SearchHitOut): string {
