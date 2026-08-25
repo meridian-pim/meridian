@@ -8,7 +8,6 @@ from typing import Any, cast
 from fastapi import APIRouter, Query, Request, Response
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from meridian import __version__
 from meridian.api.deps import ApiAdmin, ApiSession, client_ip, rest_write_meta
 from meridian.api.pagination import clamp_limit, decode_cursor, encode_cursor
 from meridian.api.schemas.admin import (
@@ -79,7 +78,7 @@ from meridian.dav.paths import COMPAT_ROOT, DAV_ROOT, collection_path
 from meridian.db.models.jobs import JobQueueItem, JobRun
 from meridian.db.models.user import User
 from meridian.db.types import JobRunStatus, JobState, JobTrigger
-from meridian.domain.app_settings.build_info import BUILD_TIME, GIT_COMMIT
+from meridian.domain.app_settings.build_info import BUILD_TIME
 from meridian.domain.app_settings.redact import is_secret_setting_key
 from meridian.domain.app_settings.runtime import RuntimeSettings
 from meridian.domain.app_settings.service import (
@@ -89,6 +88,7 @@ from meridian.domain.app_settings.service import (
     pending_restart_keys,
 )
 from meridian.domain.app_settings.system import SystemInfoService
+from meridian.domain.app_settings.version_info import get_version_info
 from meridian.domain.audit.service import AuditService
 from meridian.domain.collections.service import CollectionService
 from meridian.domain.dav_clients.service import DavClientStatsService
@@ -310,9 +310,10 @@ async def admin_system(request: Request, session: ApiSession, user: ApiAdmin) ->
     database = await info.database_info(session, engine=engine)
     migrations = await info.migration_info(session)
     counts = await info.data_counts(session)
+    ver = get_version_info()
     return AdminSystemOut(
         name="meridian",
-        version=__version__,
+        version=ver.version,
         base_url=join_public_url(runtime.server.base_url),
         pending_restart=pending_restart_keys(runtime),
         restart_strategy=settings.restart_strategy,
@@ -337,7 +338,11 @@ async def admin_system(request: Request, session: ApiSession, user: ApiAdmin) ->
             vcard=counts.vcard,
             vjournal=counts.vjournal,
         ),
-        build=AdminBuildOut(git_commit=GIT_COMMIT, build_time=BUILD_TIME),
+        build=AdminBuildOut(
+            git_commit=ver.commit_id,
+            build_time=BUILD_TIME,
+            commit_offset=ver.commit_offset,
+        ),
     )
 
 

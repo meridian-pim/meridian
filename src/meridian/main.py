@@ -54,6 +54,14 @@ class VersionOut(BaseModel):
     git_commit: str | None = None
 
 
+class VersionInfoOut(BaseModel):
+    """任意环境可查的运行版本（源码 git / 镜像嵌入戳 / ``dev`` 站位）。"""
+
+    version: str
+    commit_id: str | None
+    commit_offset: int
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     settings: Settings = app.state.settings
@@ -425,23 +433,36 @@ def _register_system_routes(app: FastAPI, settings: Settings) -> None:
 
     @app.get("/version", tags=["system"], summary="版本信息")
     async def version() -> VersionOut:
-        from meridian.domain.app_settings.build_info import GIT_COMMIT
+        from meridian.domain.app_settings.version_info import get_version_info
 
+        info = get_version_info()
         snapshot = await load_live_snapshot(getattr(app.state, "session_factory", None))
         if not settings.dev_watermark:
             return VersionOut(
                 name="meridian",
-                version=__version__,
+                version=info.version,
                 base_url=join_public_url(snapshot.server.base_url),
                 dev_watermark=False,
+                git_commit=info.commit_id,
             )
         return VersionOut(
             name="meridian",
-            version=__version__,
+            version=info.version,
             base_url=join_public_url(snapshot.server.base_url),
             dev_watermark=True,
             python=sys.version.split()[0],
             platform=platform.system(),
             hostname=socket.gethostname(),
-            git_commit=GIT_COMMIT,
+            git_commit=info.commit_id,
+        )
+
+    @app.get("/api/get-version-info", tags=["system"], summary="运行版本（探针）")
+    async def get_version_info_api() -> VersionInfoOut:
+        from meridian.domain.app_settings.version_info import get_version_info
+
+        info = get_version_info()
+        return VersionInfoOut(
+            version=info.version,
+            commit_id=info.commit_id,
+            commit_offset=info.commit_offset,
         )

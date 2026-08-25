@@ -158,8 +158,20 @@ gen-types: ## 从 OpenAPI 生成前端 TypeScript 类型
 
 .PHONY: docker
 docker: ## 构建生产镜像（带版本戳）
+	@tag=$$(git describe --tags --abbrev=0 2>/dev/null || true); \
+	if [ -n "$$tag" ]; then \
+	  version="$$tag"; \
+	  offset=$$(git rev-list --count "$$tag..HEAD" 2>/dev/null || echo 0); \
+	else \
+	  version=dev; \
+	  offset=0; \
+	fi; \
+	commit=$$(git rev-parse HEAD 2>/dev/null || true); \
 	docker build -t meridian:latest \
-		--build-arg GIT_COMMIT="$$(git rev-parse --short HEAD 2>/dev/null || echo '')" \
+		--build-arg VERSION="$$version" \
+		--build-arg COMMIT_ID="$$commit" \
+		--build-arg COMMIT_OFFSET="$$offset" \
+		--build-arg GIT_COMMIT="$$commit" \
 		--build-arg BUILD_TIME="$$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
 		.
 

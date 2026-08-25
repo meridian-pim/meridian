@@ -92,7 +92,11 @@ jobs:
           load: true
           tags: meridian:ci
           build-args: |
+            VERSION=dev
+            COMMIT_ID=${{ github.sha }}
+            COMMIT_OFFSET=0
             GIT_COMMIT=${{ github.sha }}
+            BUILD_TIME=1970-01-01T00:00:00Z
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
@@ -107,5 +111,10 @@ jobs:
           EXPECTED: ${{ github.sha }}
         run: >-
           docker run --rm --entrypoint python -e EXPECTED meridian:ci
-          -c 'import os; from meridian.domain.app_settings.build_info import GIT_COMMIT as g;
-          assert g == os.environ["EXPECTED"], (g, os.environ["EXPECTED"]); print("build stamp ok:", g)'
+          -c 'import os; from meridian.domain.app_settings.build_info import COMMIT_ID, VERSION;
+          from meridian.domain.app_settings.version_info import get_version_info;
+          assert COMMIT_ID == os.environ["EXPECTED"], COMMIT_ID;
+          assert VERSION == "dev", VERSION;
+          info = get_version_info();
+          assert info.version == "dev" and info.commit_id == os.environ["EXPECTED"] and info.commit_offset == 0, info;
+          print("build stamp ok:", info)'

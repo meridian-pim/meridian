@@ -10,6 +10,12 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
+      args:
+        VERSION: ${MERIDIAN_VERSION:-dev}
+        COMMIT_ID: ${MERIDIAN_COMMIT_ID:-}
+        COMMIT_OFFSET: ${MERIDIAN_COMMIT_OFFSET:-0}
+        GIT_COMMIT: ${MERIDIAN_COMMIT_ID:-}
+        BUILD_TIME: ${MERIDIAN_BUILD_TIME:-}
     container_name: meridian
     restart: unless-stopped
 

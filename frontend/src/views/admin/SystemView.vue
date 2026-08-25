@@ -91,6 +91,10 @@ async function onRestart(): Promise<void> {
             </dd>
           </div>
           <div class="flex justify-between gap-4 px-4 py-3">
+            <dt class="text-content-muted">{{ t('admin.system.commitOffset') }}</dt>
+            <dd class="text-content tabular-nums">{{ system.build.commit_offset }}</dd>
+          </div>
+          <div class="flex justify-between gap-4 px-4 py-3">
             <dt class="text-content-muted">{{ t('admin.system.buildTime') }}</dt>
             <dd class="text-content tabular-nums text-xs">
               {{ formatUnknown(system.build.build_time, t('admin.common.unknown')) }}

@@ -11,7 +11,6 @@ from datetime import timedelta
 import pytest
 from fastapi.testclient import TestClient
 
-from meridian import __version__
 from meridian.core.clock import FrozenClock
 from meridian.core.config import Settings
 from meridian.core.errors import PreconditionFailedError
@@ -19,6 +18,7 @@ from meridian.core.hashing import content_hash, etag_for, parse_etag_list
 from meridian.core.urls import join_public_url
 from meridian.domain.app_settings.runtime import RuntimeSettings
 from meridian.domain.app_settings.service import prime_snapshot_cache
+from meridian.domain.app_settings.version_info import get_version_info
 from meridian.main import create_app
 from meridian.mcp.settings import effective_mcp_enabled
 
@@ -29,9 +29,13 @@ def test_app_assembles_and_reports_health(settings: Settings) -> None:
     with TestClient(create_app(settings)) as client:
         assert client.get("/health").json() == {"status": "ok"}
         version = client.get("/version").json()
-        assert version["version"] == __version__
+        assert version["version"] == get_version_info().version
         assert version["dev_watermark"] is False
         assert version.get("hostname") is None
+        info = client.get("/api/get-version-info").json()
+        assert info["version"] == get_version_info().version
+        assert "commit_id" in info
+        assert isinstance(info["commit_offset"], int)
 
 
 def test_version_includes_system_info_when_dev_watermark_on(settings: Settings) -> None:

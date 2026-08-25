@@ -11,7 +11,8 @@ URL 布局必须在 Phase 0 一次定好。DAV 客户端会把发现到的 URL �
 /.well-known/carddav       → 301 /dav/
 /health                    → 存活探针，无需认证
 /ready                     → 就绪探针（数据库；JSON 含 pending_restart / restart_strategy / base_url）
-/version                   → 版本信息（`DEV_WATERMARK=true` 时另含系统信息）
+/version                   → 版本信息（含 git_commit；`DEV_WATERMARK=true` 时另含系统信息）
+/api/get-version-info      → 运行版本探针（version / commit_id / commit_offset；源码读 git，镜像用构建戳）
 
 /dav/                      → Full DAV      ← 主要目标客户端
 /compat/                   → Compat DAV    ← 能力较弱的客户端

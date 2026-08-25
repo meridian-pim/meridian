@@ -83,6 +83,7 @@ export default {
     restart: '重启进程',
     build: '构建',
     gitCommit: 'Git commit',
+    commitOffset: '距标签提交数',
     buildTime: '构建时间',
     database: '数据库',
     dbVersion: 'PostgreSQL',

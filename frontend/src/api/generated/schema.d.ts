@@ -1390,6 +1390,11 @@ export interface components {
             git_commit: string | null;
             /** Build Time */
             build_time: string | null;
+            /**
+             * Commit Offset
+             * @default 0
+             */
+            commit_offset: number;
         };
         /** @enum {string} */
         AdminCollectionKind: "calendar" | "addressbook";

@@ -73,6 +73,7 @@ class AdminCountsOut(BaseModel):
 class AdminBuildOut(BaseModel):
     git_commit: str | None
     build_time: str | None
+    commit_offset: int = 0
 
 
 class AdminSystemOut(BaseModel):

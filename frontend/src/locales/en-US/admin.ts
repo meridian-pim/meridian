@@ -84,6 +84,7 @@ export default {
     restart: 'Restart process',
     build: 'Build',
     gitCommit: 'Git commit',
+    commitOffset: 'Commits since tag',
     buildTime: 'Build time',
     database: 'Database',
     dbVersion: 'PostgreSQL',

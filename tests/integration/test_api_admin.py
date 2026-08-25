@@ -156,8 +156,10 @@ def test_admin_system_ok_for_admin(api_client: TestClient, admin_account: tuple[
         "vjournal",
     ):
         assert counts[key] >= 0
-    assert body["build"]["git_commit"] is None
+    assert body["build"]["git_commit"] is None or isinstance(body["build"]["git_commit"], str)
     assert body["build"]["build_time"] is None
+    assert isinstance(body["build"]["commit_offset"], int)
+    assert body["build"]["commit_offset"] >= 0
     assert "restart_strategy" in body
 
 

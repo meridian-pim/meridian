@@ -44,9 +44,16 @@ COPY pyproject.toml uv.lock README.md ./
 COPY src/ ./src/
 
 # 版本戳。构建方传入，例如：
-#   docker build --build-arg GIT_COMMIT="$(git rev-parse --short HEAD)" \
-#                --build-arg BUILD_TIME="$(date -u +%Y-%m-%dT%H:%M:%SZ)" .
-# 不传就保持 None，管理端「系统状态」显示为未知。
+#   docker build \
+#     --build-arg VERSION="$(git describe --tags --abbrev=0 2>/dev/null || echo dev)" \
+#     --build-arg COMMIT_ID="$(git rev-parse HEAD)" \
+#     --build-arg COMMIT_OFFSET=0 \
+#     --build-arg GIT_COMMIT="$(git rev-parse HEAD)" \
+#     --build-arg BUILD_TIME="$(date -u +%Y-%m-%dT%H:%M:%SZ)" .
+# 不传则字面量为 None；镜像内无 .git，运行时回落为 version=dev。
+ARG VERSION=""
+ARG COMMIT_ID=""
+ARG COMMIT_OFFSET=""
 ARG GIT_COMMIT=""
 ARG BUILD_TIME=""
 
@@ -55,12 +62,17 @@ ARG BUILD_TIME=""
 RUN set -eu; \
     safe() { printf '%s' "$1" | tr -cd 'A-Za-z0-9.:+_-'; }; \
     lit() { v="$(safe "$1")"; if [ -n "$v" ]; then printf '"%s"' "$v"; else printf 'None'; fi; }; \
+    intlit() { v="$(printf '%s' "$1" | tr -cd '0-9')"; if [ -n "$v" ]; then printf '%s' "$v"; else printf 'None'; fi; }; \
+    commit="$(safe "${COMMIT_ID:-$GIT_COMMIT}")"; \
     { \
-      echo '"""构建阶段生成的版本戳，勿手改。见 Dockerfile 的 GIT_COMMIT / BUILD_TIME。"""'; \
+      echo '"""构建阶段生成的版本戳，勿手改。见 Dockerfile 的 VERSION / COMMIT_*。"""'; \
       echo ''; \
       echo 'from __future__ import annotations'; \
       echo ''; \
-      echo "GIT_COMMIT: str | None = $(lit "$GIT_COMMIT")"; \
+      echo "VERSION: str | None = $(lit "$VERSION")"; \
+      echo "COMMIT_ID: str | None = $(if [ -n "$commit" ]; then printf '"%s"' "$commit"; else printf 'None'; fi)"; \
+      echo "COMMIT_OFFSET: int | None = $(intlit "$COMMIT_OFFSET")"; \
+      echo "GIT_COMMIT: str | None = $(if [ -n "$commit" ]; then printf '"%s"' "$commit"; else printf 'None'; fi)"; \
       echo "BUILD_TIME: str | None = $(lit "$BUILD_TIME")"; \
     } > src/meridian/domain/app_settings/build_info.py
 
