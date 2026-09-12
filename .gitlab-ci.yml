@@ -1,0 +1,93 @@
+# 打生产镜像并推到本实例 Container Registry。
+# 镜像名由 GitLab 注入，例如 registry.example.com/hexianglong/meridian
+#
+# Runner 任选其一（1Panel 常见是后一种）：
+#   - docker executor + privileged=true（本文件默认走 DinD）
+#   - 把宿主机 /var/run/docker.sock 挂进 job（检测到 socket 就改用它）
+#
+# Runner 与 GitLab 若在同一台 NAS：/etc/hosts 里把
+# registry.example.com 指到内网或 127.0.0.1，避免解析到公网 IP 后 hairpin 失败。
+
+stages:
+  - image
+
+variables:
+  FF_NETWORK_PER_BUILD: "true"
+  DOCKER_TLS_CERTDIR: ""
+  DOCKER_HOST: tcp://docker:2375
+  DOCKER_DRIVER: overlay2
+  DOCKER_BUILDKIT: "1"
+  IMAGE: $CI_REGISTRY_IMAGE
+
+workflow:
+  rules:
+    - if: $CI_COMMIT_TAG
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+    - if: $CI_COMMIT_BRANCH
+      when: never
+
+build-image:
+  stage: image
+  image: docker:27
+  services:
+    - name: docker:27-dind
+      alias: docker
+      command: ["--tls=false"]
+  resource_group: meridian-image
+  timeout: 1h
+  interruptible: true
+  variables:
+    GIT_DEPTH: "0"
+  before_script:
+    - |
+      if [ -S /var/run/docker.sock ]; then
+        export DOCKER_HOST=unix:///var/run/docker.sock
+      fi
+    - docker info
+    - docker login -u "$CI_REGISTRY_USER" -p "$CI_REGISTRY_PASSWORD" "$CI_REGISTRY"
+  script:
+    - |
+      set -eu
+      if [ -n "${CI_COMMIT_TAG:-}" ]; then
+        VERSION="$CI_COMMIT_TAG"
+        OFFSET=0
+      else
+        VERSION="$(git describe --tags --abbrev=0 2>/dev/null || echo dev)"
+        if [ "$VERSION" != "dev" ]; then
+          OFFSET="$(git rev-list --count "${VERSION}..HEAD" 2>/dev/null || echo 0)"
+        else
+          OFFSET=0
+        fi
+      fi
+      BUILD_TIME="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+      echo "stamping VERSION=${VERSION} OFFSET=${OFFSET} COMMIT=${CI_COMMIT_SHA} TIME=${BUILD_TIME}"
+      docker build \
+        --build-arg VERSION="$VERSION" \
+        --build-arg COMMIT_ID="$CI_COMMIT_SHA" \
+        --build-arg COMMIT_OFFSET="$OFFSET" \
+        --build-arg GIT_COMMIT="$CI_COMMIT_SHA" \
+        --build-arg BUILD_TIME="$BUILD_TIME" \
+        -t "$IMAGE:$CI_COMMIT_SHA" \
+        -t "$IMAGE:$CI_COMMIT_SHORT_SHA" \
+        .
+    - docker run --rm --entrypoint test "$IMAGE:$CI_COMMIT_SHA"
+        -f /app/src/meridian/web/dist/index.html
+    - docker run --rm --entrypoint python
+        --env EXPECTED="$CI_COMMIT_SHA"
+        "$IMAGE:$CI_COMMIT_SHA"
+        -c "import os; from meridian.domain.app_settings.build_info import COMMIT_ID; from meridian.domain.app_settings.version_info import get_version_info; expected=os.environ['EXPECTED']; assert COMMIT_ID==expected, COMMIT_ID; info=get_version_info(); assert info.commit_id==expected, info; print('build stamp ok:', info)"
+    - docker push "$IMAGE:$CI_COMMIT_SHA"
+    - docker push "$IMAGE:$CI_COMMIT_SHORT_SHA"
+    - |
+      set -eu
+      if [ "${CI_COMMIT_BRANCH:-}" = "$CI_DEFAULT_BRANCH" ]; then
+        docker tag "$IMAGE:$CI_COMMIT_SHA" "$IMAGE:latest"
+        docker push "$IMAGE:latest"
+      fi
+      if [ -n "${CI_COMMIT_TAG:-}" ]; then
+        docker tag "$IMAGE:$CI_COMMIT_SHA" "$IMAGE:$CI_COMMIT_TAG"
+        docker push "$IMAGE:$CI_COMMIT_TAG"
+      fi
+  rules:
+    - if: $CI_COMMIT_TAG
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
