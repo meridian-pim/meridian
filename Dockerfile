@@ -1,14 +1,27 @@
 # syntax=docker/dockerfile:1
 
+# CI 会把 NODE / PYTHON / UV 换成国内镜像前缀；本地默认官方名，
+# 若 Docker daemon 配了 registry-mirrors（如 docker.1ms.run）同样走加速。
+ARG NODE_IMAGE=node:22-bookworm-slim
+ARG PYTHON_IMAGE=python:3.13-slim
+ARG UV_IMAGE=ghcr.io/astral-sh/uv:0.12.10
+
 # ---------------------------------------------------------------------------
 # Stage 1 — 前端构建
 # ---------------------------------------------------------------------------
-FROM node:22-alpine AS frontend
+# 不用 alpine：Vite 8 / rolldown 依赖 `@rolldown/binding-linux-x64-*` 这类
+# optional native 包。npm ci 在 musl 上常触发 npm#4828，绑定没装上仍报成功，
+# 下一层 `vite build` 才炸。glibc 与本机 / CI（ubuntu）一致。
+FROM ${NODE_IMAGE} AS frontend
+
+ARG NPM_CONFIG_REGISTRY=https://registry.npmmirror.com
+ENV NPM_CONFIG_REGISTRY=${NPM_CONFIG_REGISTRY}
 
 WORKDIR /build
 
 COPY frontend/package.json frontend/package-lock.json* ./
-RUN npm ci
+# 探测绑在同一层：optional 安装失败时 npm ci 仍会成功，单独缓存会让 vite 必挂。
+RUN npm ci && node --input-type=module -e "await import('rolldown')"
 
 COPY frontend/ ./
 # vite.config.ts 的 outDir 指向仓库内的 src/meridian/web/dist，
@@ -24,13 +37,17 @@ RUN npx vite build --outDir dist --emptyOutDir
 # ---------------------------------------------------------------------------
 # Stage 2 — Python 依赖
 # ---------------------------------------------------------------------------
-FROM python:3.13-slim AS deps
+FROM ${PYTHON_IMAGE} AS deps
 
-COPY --from=ghcr.io/astral-sh/uv:latest /uv /uvx /bin/
+ARG UV_IMAGE
+ARG UV_DEFAULT_INDEX=https://pypi.tuna.tsinghua.edu.cn/simple
+
+COPY --from=${UV_IMAGE} /uv /uvx /bin/
 
 ENV UV_COMPILE_BYTECODE=1 \
     UV_LINK_MODE=copy \
-    UV_PYTHON_DOWNLOADS=never
+    UV_PYTHON_DOWNLOADS=never \
+    UV_DEFAULT_INDEX=${UV_DEFAULT_INDEX}
 
 WORKDIR /app
 
@@ -83,7 +100,7 @@ RUN --mount=type=cache,target=/root/.cache/uv \
 # ---------------------------------------------------------------------------
 # Stage 3 — 运行时
 # ---------------------------------------------------------------------------
-FROM python:3.13-slim AS runtime
+FROM ${PYTHON_IMAGE} AS runtime
 
 ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
