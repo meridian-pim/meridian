@@ -6,10 +6,10 @@
 # 空库会在启动时建表；库不完整或未配置则进程退出。首次 Web UI 走 /setup。
 services:
   meridian:
-    # 本机构建：保持 meridian:latest。从 GitLab Registry 拉：
+    # 本机构建：meridian:latest。从 GitLab Registry 拉：
     #   MERIDIAN_IMAGE=registry.example.com/hexianglong/meridian:latest
     #   docker compose pull && docker compose up -d --no-build
-    image: ${MERIDIAN_IMAGE:-meridian:latest}
+    image: ${MERIDIAN_IMAGE:-registry.example.com/hexianglong/meridian:latest}
     build:
       context: .
       dockerfile: Dockerfile
