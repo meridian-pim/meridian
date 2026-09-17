@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import sys
 from functools import lru_cache
+from pathlib import Path
 from typing import Literal
 
 from pydantic import PostgresDsn, ValidationError, field_validator
@@ -35,6 +36,8 @@ class Settings(BaseSettings):
     db_preflight: bool = True  # 单元测试关掉，避免 TestClient 生命周期连库
     # 前端右下角 DEV 水印；默认关。生产不要开。
     dev_watermark: bool = False
+    # 第三方插件目录（只扫下一层子目录）。空 = 只加载一等 src/meridian/plugins/<id>/。
+    meridian_plugins_dir: Path | None = None
 
     # --- 启动期日志（连库前就要能打日志；热重载走 logging.*） --------------
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"

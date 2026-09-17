@@ -1,0 +1,175 @@
+"""插件登记收集器。本模块只 append，不挂 FastAPI / MCP / 调度器。"""
+
+from __future__ import annotations
+
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING, Any
+
+from fastapi import APIRouter
+
+from meridian.core.job_registry import JobDescriptor
+from meridian.core.settings_registry import SettingDescriptor
+from meridian.plugins.errors import PluginLoadError
+from meridian.plugins.manifest import PLUGIN_ID_RE, PluginInfo
+from meridian.plugins.names import is_plugin_kind_for, plugin_kind_prefix
+
+if TYPE_CHECKING:
+    from meridian.domain.app_settings.runtime import RuntimeSettings
+    from meridian.plugins.sdk import PluginHost
+
+JobHandler = Callable[..., Awaitable[Any]]
+SearchQuery = Callable[..., Awaitable[Any]] | Callable[..., Any]
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class JobRegistration:
+    descriptor: JobDescriptor
+    handler: JobHandler
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class McpToolRegistration:
+    name: str
+    handler: Callable[..., Any]
+    description: str = ""
+    write: bool = True
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class SearchKindRegistration:
+    kind: str
+    query: SearchQuery
+
+
+class PluginContext:
+    """单个插件在 ``register(ctx)`` 里用的收集器。"""
+
+    def __init__(self, info: PluginInfo) -> None:
+        self.info = info
+        self.admin_settings: list[SettingDescriptor] = []
+        self.user_settings: list[SettingDescriptor] = []
+        self.jobs: list[JobRegistration] = []
+        self.routers: list[APIRouter] = []
+        self.mcp_tools: list[McpToolRegistration] = []
+        self.search_kinds: list[SearchKindRegistration] = []
+        self.live_kinds: list[str] = []
+
+    def register_admin_setting(self, descriptor: SettingDescriptor) -> None:
+        _validate_plugin_setting_key(descriptor.key, reserved_enabled=True)
+        self.admin_settings.append(descriptor)
+
+    def register_user_setting(self, descriptor: SettingDescriptor) -> None:
+        _validate_plugin_setting_key(descriptor.key, reserved_enabled=False)
+        self.user_settings.append(descriptor)
+
+    def register_job(self, descriptor: JobDescriptor, handler: JobHandler) -> None:
+        self.jobs.append(JobRegistration(descriptor=descriptor, handler=handler))
+
+    def register_router(self, router: APIRouter) -> None:
+        self.routers.append(router)
+
+    def register_mcp_tool(
+        self,
+        name: str,
+        handler: Callable[..., Any],
+        *,
+        description: str = "",
+        write: bool = True,
+    ) -> None:
+        self.mcp_tools.append(
+            McpToolRegistration(name=name, handler=handler, description=description, write=write)
+        )
+
+    def register_search_kind(self, kind: str, query: SearchQuery) -> None:
+        _require_plugin_kind(kind, self.info.id)
+        if any(item.kind == kind for item in self.search_kinds):
+            raise PluginLoadError(f"重复 search kind {kind}", plugin_id=self.info.id)
+        self.search_kinds.append(SearchKindRegistration(kind=kind, query=query))
+
+    def register_live_kind(self, kind: str) -> None:
+        _require_plugin_kind(kind, self.info.id)
+        if kind in self.live_kinds:
+            raise PluginLoadError(f"重复 live kind {kind}", plugin_id=self.info.id)
+        self.live_kinds.append(kind)
+
+    def is_enabled(self) -> bool:
+        return plugin_is_enabled(self.info.id)
+
+    def host(self, runtime: RuntimeSettings) -> PluginHost:
+        """按本次 runtime 组装 SDK。不要把返回值存到 Context 上。"""
+        from meridian.plugins.sdk import PluginHost
+
+        return PluginHost(self.info.id, runtime)
+
+
+_ENABLED_OVERRIDE: dict[str, bool] = {}
+_ENABLED_CACHE: dict[str, bool] = {}
+_SETTING_NAME_RE = PLUGIN_ID_RE
+_RESERVED_ADMIN_KEYS = frozenset({"enabled"})
+
+
+def _validate_plugin_setting_key(key: str, *, reserved_enabled: bool) -> None:
+    if _SETTING_NAME_RE.fullmatch(key) is None:
+        raise PluginLoadError(f"插件设置键 {key!r} 必须匹配 ^[a-z][a-z0-9_]*$（单节，不含点）")
+    if reserved_enabled and key in _RESERVED_ADMIN_KEYS:
+        raise PluginLoadError("enabled 是宿主字段，插件不要登记同名管理侧设置")
+
+
+def _require_plugin_kind(kind: str, plugin_id: str) -> None:
+    if is_plugin_kind_for(kind, plugin_id):
+        return
+    prefix = plugin_kind_prefix(plugin_id)
+    raise PluginLoadError(
+        f"插件 kind {kind!r} 必须匹配 {prefix}<name>（name 为 ^[a-z][a-z0-9_]*$）",
+        plugin_id=plugin_id,
+    )
+
+
+def plugin_is_enabled(plugin_id: str) -> bool:
+    """启用旗标：测试覆盖优先，否则读 hydrate/写入后的缓存，默认 True。"""
+    if plugin_id in _ENABLED_OVERRIDE:
+        return _ENABLED_OVERRIDE[plugin_id]
+    return _ENABLED_CACHE.get(plugin_id, True)
+
+
+def remember_plugin_enabled(plugin_id: str, enabled: bool) -> None:
+    _ENABLED_CACHE[plugin_id] = enabled
+
+
+def clear_plugin_enabled_cache() -> None:
+    _ENABLED_CACHE.clear()
+
+
+def set_plugin_enabled_override(plugin_id: str, enabled: bool) -> None:
+    _ENABLED_OVERRIDE[plugin_id] = enabled
+
+
+def clear_plugin_enabled_overrides() -> None:
+    _ENABLED_OVERRIDE.clear()
+
+
+@dataclass
+class LoadedPlugin:
+    info: PluginInfo
+    context: PluginContext
+    module: Any
+
+
+@dataclass
+class PluginRegistry:
+    plugins: dict[str, LoadedPlugin] = field(default_factory=dict)
+
+    def add(self, loaded: LoadedPlugin) -> None:
+        plugin_id = loaded.info.id
+        if plugin_id in self.plugins:
+            from meridian.plugins.errors import PluginLoadError
+
+            raise PluginLoadError(f"重复插件 id {plugin_id}", plugin_id=plugin_id)
+        self.plugins[plugin_id] = loaded
+
+    def get(self, plugin_id: str) -> LoadedPlugin | None:
+        return self.plugins.get(plugin_id)
+
+    def ids(self) -> list[str]:
+        return sorted(self.plugins)
