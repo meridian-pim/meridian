@@ -1,4 +1,6 @@
-import type { SearchHitOut } from '@/api/search'
+import type { RouteLocationRaw } from 'vue-router'
+
+import type { PluginSearchHitOut, SearchHitOut } from '@/api/search'
 import { calendarQuery, parseCalendarDate, parseCalendarEventId } from '@/components/calendar/date'
 import { eventDayKey, formatYmdInZone, todayInZone } from '@/lib/datetime'
 
@@ -34,4 +36,11 @@ export function hitTo(hit: SearchHitOut, timeZone = 'UTC'): SearchHitLocation {
     return { name: 'app-calendar', query: { view: 'day', id: String(eventId) } }
   }
   return { name: 'app-calendar', query: { view: 'day' } }
+}
+
+/** 插件命中：只接受单斜杠站内路径；``//`` 是协议相对 URL，不能当 RouterLink。 */
+export function pluginHitTo(hit: PluginSearchHitOut): RouteLocationRaw {
+  const href = hit.href?.trim()
+  if (href && href.startsWith('/') && !href.startsWith('//')) return href
+  return { name: 'app-plugin-settings-detail', params: { id: hit.plugin_id } }
 }

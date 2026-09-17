@@ -38,6 +38,9 @@
 `*_hour` / `*_minute` 与间隔任务的 `*_interval_seconds`；`*_enabled` /
 `*_max_attempts` 与 worker 旋钮都是 `none`。
 
+插件键**不**进本注册表，因此也不占用两段形状：管理侧仍写 `app_settings`，
+存储键是三节 `plugin.<id>.<name>`；用户侧走 `user_plugin_settings`。见第 8 节。
+
 大小写不敏感；查找时会 lower-case，并把 `-` 换成 `_`。
 
 ## 3. 何时生效
@@ -189,6 +192,8 @@ argon2id 参数、sync-token 前缀。改这些等于改协议行为，不是产
 `DATABASE_URL`、`APP_SECRET`、`AUTO_MIGRATE`、`RESTART_STRATEGY`
 （`exit` | `touch` | `disabled`，默认 `exit`）。
 
+可选 `MERIDIAN_PLUGINS_DIR`：第三方插件目录（Tier 0 / bootstrap env），只扫下一层子目录；改插件代码后必须重启。见第 8 节与 [ADR 0013](adr/0013-plugin-runtime.md)。
+
 可选 `DEV_WATERMARK`（默认 `false`）：开了以后 `/version` 带 `dev_watermark`
 以及 Python / 主机名，Web UI 所有页面右下角显示开发水印。生产不要开。
 
@@ -205,3 +210,17 @@ MCP 鉴权走 `mcp_tokens` 表与 `meridian mcp-token`，不再使用环境变�
 
 备份脚本的 `BACKUP_DIR` / `BACKUP_KEEP_DAYS` 只属于 `scripts/backup.sh`，
 不是应用 `Settings`，也不进注册表。
+
+## 8. 插件设置（不进主注册表）
+
+第 5 节 76 项表是一等 `REGISTRY` / `RuntimeSettings`。插件描述符只挂在
+`PluginContext` 上，**不要** `register()` 进主注册表，也**不要**算进 76。
+
+| 通道 | 存哪 | 键 | 谁改 |
+|---|---|---|---|
+| 管理侧 | 已有 `app_settings` 表 | `plugin.<id>.<name>`（宿主另有 `plugin.<id>.enabled`） | `/admin/plugins` |
+| 用户侧 | `user_plugin_settings`（`user_id` + `plugin_id` + `key`） | 单节 `name`，匹配 `^[a-z][a-z0-9_]*$` | `/app/settings/plugins` |
+
+`enabled` 是宿主字段，插件不要登记同名管理侧键。配置值热重载；换插件**代码**必须重启（`MERIDIAN_PLUGINS_DIR` 与一等 `src/meridian/plugins/<id>/` 都一样）。
+
+内置 example：管理侧 `verbose`（bool）+ `label`（str），用户侧 `show_badge`（bool）。见 [ADR 0013](adr/0013-plugin-runtime.md)。

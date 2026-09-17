@@ -169,6 +169,11 @@ cleanup purge 在删掉过期审计行之后写一条 `AuditLog`（`action=jobs.
 
 `jobs.<name>_enabled=false` 时 cron / interval tick **不入队**；已在队列里的项不受影响。
 
+插件任务名是 `plugin.<id>.<job>`（内置示例 `plugin.example.tick`），登记进同一个
+`JOBS` 与同一条 PostgreSQL 队列，不另起 broker。`GET /api/v1/admin/jobs` 能列到。
+插件禁用则 `job_enabled` 为假、`next_run_at` 为 `None`，下一拍不入队。示例默认
+`default_cron=None`（只可手动入队）。见 [ADR 0013](adr/0013-plugin-runtime.md)。
+
 手动跑单个外部源：`meridian jobs run external_sync --payload '{"source_id": 1}'`，
 或 `POST /api/v1/external-sources/{id}/sync`。凭证轮换：`meridian external rekey --old-secret`。
 

@@ -85,6 +85,13 @@ class JobRegistry:
             raise JobRegistryError(f"{descriptor.name} 的 default_interval_seconds 必须 ≥ 1")
         self._descriptors[descriptor.name] = descriptor
 
+    def discard(self, name: str) -> None:
+        """去掉一条描述符。插件热重载测试用；一等任务不要调用。"""
+        self._descriptors.pop(name, None)
+
+    def names(self) -> tuple[str, ...]:
+        return tuple(self._descriptors)
+
     def get(self, name: str) -> JobDescriptor:
         descriptor = self._descriptors.get(name)
         if descriptor is None:

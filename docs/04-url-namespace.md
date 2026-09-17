@@ -176,6 +176,13 @@ URL 布局必须在 Phase 0 一次定好。DAV 客户端会把发现到的 URL �
 /api/v1/admin/dav-requests      GET                 Debug，``dav.debug_log`` 关闭时 403
 /api/v1/admin/dav-clients       GET                 按 UA 聚合的请求量 / 最后访问 / Client Profile
 /api/v1/admin/rate-limit-locks  GET                 本进程当前锁定的 identity
+
+/api/v1/admin/plugins           GET                 已加载插件（含禁用）
+/api/v1/admin/plugins/{id}      PATCH               启用 / 禁用
+/api/v1/admin/plugins/{id}/settings GET PATCH       管理侧设置（app_settings，键 plugin.<id>.<name>）
+/api/v1/plugins                 GET                 当前用户可见且有用户侧设置的已启用插件
+/api/v1/plugins/{id}/settings   GET PATCH           用户侧设置（user_plugin_settings）
+/api/v1/plugins/example/status  GET                 内置 example：id / version / enabled；禁用则 404
 ```
 
 约定：
@@ -228,6 +235,8 @@ REST 任务路由。
 /app/search               全局搜索结果
 /app/trash                回收站
 /app/settings
+/app/settings/plugins
+/app/settings/plugins/{id}
 
 /admin/                   系统状态
 /admin/users
@@ -235,6 +244,8 @@ REST 任务路由。
 /admin/external-sync
 /admin/history
 /admin/jobs
+/admin/plugins
+/admin/plugins/{id}
 /admin/debug
 
 /widget/                  响应式今日看板（时钟 / 下一项 / 日程 / 待办 / 重要日期）

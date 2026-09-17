@@ -8,6 +8,7 @@ export default {
     externalSync: '外部同步',
     history: '全局历史',
     jobs: '后台任务',
+    plugins: '插件',
     debug: 'DAV 调试',
   },
   shell: {
@@ -419,5 +420,21 @@ export default {
     responseBody: '响应体',
     bodyTruncated: '正文已被截断（超过 64 KiB），下面不是完整文档。',
     bodyEmpty: '（空）',
+  },
+  plugins: {
+    title: '插件',
+    empty: '还没有发现任何插件。内置插件和插件目录加载后会出现在这里。',
+    version: '版本 {version}',
+    origin: {
+      inTree: '内置',
+      dir: '插件目录',
+    },
+    enabled: '启用',
+    userSettings: '用户设置',
+    noSettings: '这个插件没有管理侧选项。代码更新后需要重启进程才会加载。',
+    notFound: '找不到这个插件。',
+    backToList: '返回插件列表',
+    enabledToast: '插件已启用',
+    disabledToast: '插件已停用',
   },
 }

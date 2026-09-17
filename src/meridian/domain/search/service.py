@@ -19,6 +19,7 @@ from meridian.domain.search.schemas import (
     KIND_EVENT,
     KIND_TASK,
     KIND_TIME_RECORD,
+    PluginSearchHit,
     SearchHit,
     SearchQuery,
     SearchResult,
@@ -53,8 +54,12 @@ class SearchService:
         source: str | None,
         limit: int,
         cursor: dict[str, object] | None,
+        plugin_kinds: frozenset[str] | None = None,
     ) -> SearchQuery:
         """归一化搜索参数。无副作用。"""
+        from meridian.plugins.search import enabled_search_kinds
+
+        allowed = plugin_kinds if plugin_kinds is not None else enabled_search_kinds()
         return build_search_query(
             user_id=user_id,
             query=query,
@@ -75,6 +80,7 @@ class SearchService:
             cursor=cursor,
             now=self._clock.now(),
             phone_suffix_digits=self._runtime.contacts.phone_suffix_digits,
+            plugin_kinds=allowed,
         )
 
     async def search(
@@ -128,7 +134,11 @@ class SearchService:
         next_cursor = None
         if len(hits) > params.limit and page:
             next_cursor = cursor_payload(page[-1])
-        return _group_hits(page, next_cursor)
+        from meridian.plugins.search import run_plugin_search
+
+        # 插件命中不分页；只在首页附带，避免前端拼页时重复。
+        plugin_hits = await run_plugin_search(session, params) if cursor is None else []
+        return _group_hits(page, next_cursor, plugin_hits)
 
     async def explain(
         self,
@@ -187,7 +197,11 @@ class SearchService:
         return await self._repo.explain(session, stmt)
 
 
-def _group_hits(hits: list[SearchHit], next_cursor: dict[str, object] | None) -> SearchResult:
+def _group_hits(
+    hits: list[SearchHit],
+    next_cursor: dict[str, object] | None,
+    plugin_hits: list[PluginSearchHit] | None = None,
+) -> SearchResult:
     events = [hit for hit in hits if hit.kind == KIND_EVENT]
     tasks = [hit for hit in hits if hit.kind == KIND_TASK]
     contacts = [hit for hit in hits if hit.kind == KIND_CONTACT]
@@ -199,4 +213,5 @@ def _group_hits(hits: list[SearchHit], next_cursor: dict[str, object] | None) ->
         time_records=time_records,
         next_cursor=next_cursor,
         items=hits,
+        plugin_hits=list(plugin_hits or ()),
     )

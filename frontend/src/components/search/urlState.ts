@@ -4,12 +4,17 @@ import { dayBoundsIso } from '@/lib/datetime'
 
 export const SEARCH_KINDS: readonly SearchKind[] = ['event', 'task', 'contact', 'time_record']
 
+/** `plugin_<id>_<name>`，与后端 PLUGIN_ID_RE 一致。 */
+const PLUGIN_KIND = /^plugin_[a-z][a-z0-9_]*_[a-z][a-z0-9_]*$/
+
+export type SearchUrlKind = SearchKind | (string & {})
+
 export type SearchStatus = '' | 'todo' | 'done'
 export type SearchPriorityOp = 'eq' | 'gt' | 'lt' | 'range'
 
 export interface SearchUrlState {
   q: string
-  kinds: SearchKind[]
+  kinds: SearchUrlKind[]
   tags: string[]
   after: string
   before: string
@@ -116,14 +121,22 @@ function parsePriority(raw: string | null): Pick<
   return empty
 }
 
-export function isSearchKind(value: string): value is SearchKind {
-  return value === 'event' || value === 'task' || value === 'contact' || value === 'time_record'
+export function isFirstPartySearchKind(value: string): value is SearchKind {
+  return (SEARCH_KINDS as readonly string[]).includes(value)
+}
+
+export function isPluginSearchKind(value: string): boolean {
+  return PLUGIN_KIND.test(value)
+}
+
+export function isSearchKind(value: string): value is SearchUrlKind {
+  return isFirstPartySearchKind(value) || isPluginSearchKind(value)
 }
 
 export function parseSearchQuery(query: Record<string, unknown>): SearchUrlState {
   const kinds = allQueryValues(query.kind).filter(isSearchKind)
-  const uniqueKinds: SearchKind[] = []
-  const seen = new Set<SearchKind>()
+  const uniqueKinds: SearchUrlKind[] = []
+  const seen = new Set<string>()
   for (const kind of kinds) {
     if (seen.has(kind)) continue
     seen.add(kind)
@@ -164,7 +177,7 @@ export function searchRangeIso(
 export function serializeSearchQuery(state: SearchUrlState): Record<string, string | string[]> {
   const query: Record<string, string | string[]> = {}
   if (state.q) query.q = state.q
-  if (state.kinds.length > 0 && state.kinds.length < SEARCH_KINDS.length) {
+  if (shouldSerializeKinds(state.kinds)) {
     query.kind = [...state.kinds]
   }
   if (state.tags.length > 0) query.tag = [...state.tags]
@@ -177,4 +190,10 @@ export function serializeSearchQuery(state: SearchUrlState): Record<string, stri
     query.priority = `${state.priorityOp}:${state.priorityBand}`
   }
   return query
+}
+
+function shouldSerializeKinds(kinds: readonly string[]): boolean {
+  if (kinds.length === 0) return false
+  if (kinds.some(isPluginSearchKind)) return true
+  return kinds.length < SEARCH_KINDS.length
 }

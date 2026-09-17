@@ -30,6 +30,9 @@ def build_mcp_server() -> MCPServer[Any]:
         middleware=[McpProtocolMiddleware()],
     )
     register_all(server)
+    from meridian.plugins.mount import register_plugin_mcp_tools
+
+    register_plugin_mcp_tools(server)
     return server
 
 

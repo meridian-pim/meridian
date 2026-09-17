@@ -58,6 +58,18 @@ export const appRoutes: RouteRecordRaw = {
       meta: { titleKey: 'app.nav.settings' },
     },
     {
+      path: 'settings/plugins',
+      name: 'app-plugin-settings',
+      component: () => import('@/views/app/PluginsView.vue'),
+      meta: { titleKey: 'app.settings.plugins.title' },
+    },
+    {
+      path: 'settings/plugins/:id',
+      name: 'app-plugin-settings-detail',
+      component: () => import('@/views/app/PluginSettingsView.vue'),
+      meta: { titleKey: 'app.settings.plugins.title' },
+    },
+    {
       path: 'tags',
       name: 'app-tags',
       component: () => import('@/views/app/TagsView.vue'),

@@ -115,7 +115,7 @@ def test_cursor_roundtrip_and_reject() -> None:
     )
     payload = cursor_payload(hit)
     parsed = parse_search_cursor(payload)
-    assert parsed == (1.25, 9)
+    assert parsed == (1.25, 9, "event")
     assert parse_search_cursor(None) is None
     with pytest.raises(InvalidPayloadError, match="cursor"):
         parse_search_cursor({"score": "x", "resource_id": 1})

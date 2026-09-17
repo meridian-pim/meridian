@@ -118,7 +118,7 @@ src/meridian/
 │   ├── deps.py                FastAPI 依赖（当前用户、session、service 工厂）
 │   └── v1/                    setup / auth / calendars / events / tasks / contacts / tags /
 │                              search / highlights / widget / history / external_sources /
-│                              import_export / admin
+│                              import_export / plugins / admin_plugins / admin
 │
 ├── mcp/
 │   ├── server.py              MCPServer + Streamable HTTP，挂到 /mcp
@@ -153,6 +153,14 @@ src/meridian/
 │   ├── restart.py             RESTART_STRATEGY：SIGTERM / touch / disabled
 │   ├── settings.py            jobs.* / scheduler.* 描述符
 │   └── tasks/                 cleanup、occurrence_window、highlights、restart、reindex、external_sync
+│
+├── plugins/
+│   ├── loader.py              一等目录 + MERIDIAN_PLUGINS_DIR；id = 子目录名
+│   ├── context.py             PluginContext 只收集登记，不挂 FastAPI / MCP
+│   ├── mount.py               把 jobs / REST / MCP 接到宿主
+│   ├── search.py              search / live kind
+│   ├── sdk.py                 宿主 SDK（内置 example 不调用）
+│   └── example/               内置 kitchen-sink（id=`example`）
 │
 └── web/
     ├── static.py              Vue 构建产物挂载与 SPA fallback

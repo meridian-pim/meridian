@@ -41,13 +41,14 @@ def test_expected_app_tables_include_core() -> None:
     assert "users" in names
     assert "app_settings" in names
     assert "widget_tokens" in names
+    assert "user_plugin_settings" in names
     assert ALEMBIC_TABLE not in names
 
 
-def test_alembic_head_is_0020() -> None:
+def test_alembic_head_is_0023() -> None:
     from meridian.db.bootstrap import alembic_head
 
-    assert alembic_head() == "0020"
+    assert alembic_head() == "0023"
 
 
 def test_format_bootstrap_config_error_missing_fields(monkeypatch: pytest.MonkeyPatch) -> None:

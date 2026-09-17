@@ -8,6 +8,7 @@ export default {
     externalSync: 'External sync',
     history: 'History',
     jobs: 'Jobs',
+    plugins: 'Plugins',
     debug: 'DAV debug',
   },
   shell: {
@@ -190,18 +191,22 @@ export default {
     userAgent: 'Last User-Agent',
     revoked: 'Revoked',
     displayId: 'Short id',
-    displayIdHint: 'Disambiguates identical labels. It is not a password prefix; DAV passwords are opaque.',
+    displayIdHint:
+      'Disambiguates identical labels. It is not a password prefix; DAV passwords are opaque.',
     tokenPrefix: 'Token prefix',
     tokenPrefixHint: 'The real public prefix, so you can match a token you hold (`mrd_<id>_…`).',
-    widgetTokenPrefixHint: 'The real public prefix, so you can match a token you hold (`wdg_<id>_…`).',
+    widgetTokenPrefixHint:
+      'The real public prefix, so you can match a token you hold (`wdg_<id>_…`).',
     copyBoardUrl: 'Copy board URL',
     boardUrlCopied: 'Board URL copied',
     revokeDavTitle: 'Revoke the DAV app password for {label}?',
-    revokeDavBody: 'That client will lose DAV access immediately. This cannot be undone; issue a new password.',
+    revokeDavBody:
+      'That client will lose DAV access immediately. This cannot be undone; issue a new password.',
     revokeMcpTitle: 'Revoke the MCP token for {label}?',
     revokeMcpBody: 'Clients holding this token will fail immediately. This cannot be undone.',
     revokeWidgetTitle: 'Revoke the board token for {label}?',
-    revokeWidgetBody: 'Boards embedded with this token will stop loading immediately. This cannot be undone.',
+    revokeWidgetBody:
+      'Boards embedded with this token will stop loading immediately. This cannot be undone.',
     revokedToast: 'Revoked',
     issued: 'Issued',
     labelRequired: 'Label is required',
@@ -252,7 +257,8 @@ export default {
     job: 'Job',
     state: 'State',
     reindexTitle: 'Enqueue a full reindex?',
-    reindexBody: 'Enqueues system.reindex with checkpointing. Do not run it inline on this request.',
+    reindexBody:
+      'Enqueues system.reindex with checkpointing. Do not run it inline on this request.',
     reindexOneTitle: 'Reindex collection “{name}”?',
     reindexOneBody: 'Enqueues system.reindex for this collection only.',
   },
@@ -360,7 +366,8 @@ export default {
     client: 'Client',
     collection: 'Collection',
     restoreTitle: 'Restore “{title}” to version {version}?',
-    restoreBody: 'Rewrites the resource from that version and appends a new history row. You can roll back again.',
+    restoreBody:
+      'Rewrites the resource from that version and appends a new history row. You can roll back again.',
     restored: 'Restored',
     all: 'All',
     deleted: 'Deletions',
@@ -393,8 +400,7 @@ export default {
     rateLimited: 'Auth rate limits',
     authHistory: 'Sign-in and rate-limit history',
     locksTitle: 'Current rate-limit locks',
-    locksHint:
-      'This lock list is in-process memory. With multiple workers it is incomplete.',
+    locksHint: 'This lock list is in-process memory. With multiple workers it is incomplete.',
     locksEmpty: 'This process has no locked identities',
     identity: 'identity',
     lockedUntil: 'Locked until',
@@ -409,7 +415,8 @@ export default {
     enabledBanner:
       'Debug logging is on and captures full calendar and contact content. Use it only while diagnosing issues.',
     logTitle: 'Request log',
-    empty: 'No DAV requests have been recorded yet. PROPFIND / REPORT from clients will show up here.',
+    empty:
+      'No DAV requests have been recorded yet. PROPFIND / REPORT from clients will show up here.',
     method: 'Method',
     path: 'Path',
     depth: 'Depth',
@@ -425,5 +432,23 @@ export default {
     responseBody: 'Response body',
     bodyTruncated: 'This body was truncated (over 64 KiB); the text below is incomplete.',
     bodyEmpty: '(empty)',
+  },
+  plugins: {
+    title: 'Plugins',
+    empty:
+      'No plugins discovered yet. In-tree plugins and the plugins directory show up here after they load.',
+    version: 'version {version}',
+    origin: {
+      inTree: 'Built-in',
+      dir: 'Plugins directory',
+    },
+    enabled: 'Enabled',
+    userSettings: 'User settings',
+    noSettings:
+      'This plugin has no admin options. Updating plugin code still requires a process restart.',
+    notFound: 'This plugin was not found.',
+    backToList: 'Back to plugins',
+    enabledToast: 'Plugin enabled',
+    disabledToast: 'Plugin disabled',
   },
 }

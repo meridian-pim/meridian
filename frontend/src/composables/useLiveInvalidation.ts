@@ -12,6 +12,18 @@ const KEYS: Record<string, readonly (readonly unknown[])[]> = {
   tags: [queryKeys.tags.all],
 }
 
+const PLUGIN_KEYS: readonly (readonly unknown[])[] = [
+  queryKeys.plugins.all,
+  queryKeys.admin.plugins.all,
+]
+
+export function queryKeysForLiveKind(kind: string): readonly (readonly unknown[])[] {
+  const mapped = KEYS[kind]
+  if (mapped) return mapped
+  if (kind.startsWith('plugin_')) return PLUGIN_KEYS
+  return []
+}
+
 export function useLiveInvalidation(): void {
   const queryClient = useQueryClient()
   const dirty = new Set<string>()
@@ -19,7 +31,7 @@ export function useLiveInvalidation(): void {
 
   function flush(): void {
     for (const kind of dirty) {
-      for (const key of KEYS[kind] ?? []) {
+      for (const key of queryKeysForLiveKind(kind)) {
         void queryClient.invalidateQueries({ queryKey: key })
       }
     }

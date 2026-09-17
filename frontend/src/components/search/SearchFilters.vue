@@ -6,11 +6,13 @@ import { ChevronDown } from '@lucide/vue'
 
 import { fetchTags } from '@/api/tags'
 import { queryKeys } from '@/api/queryKeys'
-import type { SearchKind } from '@/api/search'
 import {
   SEARCH_KINDS,
+  isFirstPartySearchKind,
+  isPluginSearchKind,
   type SearchPriorityOp,
   type SearchStatus,
+  type SearchUrlKind,
 } from '@/components/search/urlState'
 import { PRIORITY_BANDS, type PriorityBand } from '@/components/tasks/priority'
 import { Button } from '@/components/ui/button'
@@ -31,7 +33,14 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 
-const kinds = defineModel<SearchKind[]>('kinds', { default: () => [] })
+const props = withDefaults(
+  defineProps<{
+    pluginKinds?: readonly string[]
+  }>(),
+  { pluginKinds: () => [] },
+)
+
+const kinds = defineModel<SearchUrlKind[]>('kinds', { default: () => [] })
 const tags = defineModel<string[]>('tags', { default: () => [] })
 const after = defineModel<string>('after', { default: '' })
 const before = defineModel<string>('before', { default: '' })
@@ -66,17 +75,33 @@ const visibleTags = computed(() => {
   ]
 })
 
-function isKindOn(kind: SearchKind): boolean {
+const catalog = computed(() => {
+  const extra: string[] = []
+  const seen = new Set<string>(SEARCH_KINDS)
+  for (const kind of props.pluginKinds) {
+    if (!isPluginSearchKind(kind) || seen.has(kind)) continue
+    seen.add(kind)
+    extra.push(kind)
+  }
+  return [...SEARCH_KINDS, ...extra]
+})
+
+function isKindOn(kind: string): boolean {
   return kinds.value.length === 0 || kinds.value.includes(kind)
 }
 
-function toggleKind(kind: SearchKind): void {
+function toggleKind(kind: string): void {
   const current = kinds.value
   if (current.length === 1 && current[0] === kind) {
     kinds.value = []
     return
   }
-  kinds.value = SEARCH_KINDS.filter((item) => item === kind)
+  kinds.value = catalog.value.filter((item) => item === kind)
+}
+
+function kindLabel(kind: string): string {
+  if (isFirstPartySearchKind(kind)) return t(`app.search.kind.${kind}`)
+  return t('app.search.pluginKind', { kind })
 }
 
 function toggleTag(name: string, checked: boolean): void {
@@ -132,7 +157,7 @@ const PRIORITY_OPS: { value: SearchPriorityOp; key: string }[] = [
   <div class="flex min-w-0 flex-wrap items-center gap-2">
     <div class="flex items-center gap-1" role="group" :aria-label="t('app.search.kindFilter')">
       <Button
-        v-for="kind in SEARCH_KINDS"
+        v-for="kind in catalog"
         :key="kind"
         type="button"
         size="sm"
@@ -140,7 +165,7 @@ const PRIORITY_OPS: { value: SearchPriorityOp; key: string }[] = [
         :aria-pressed="isKindOn(kind)"
         @click="toggleKind(kind)"
       >
-        {{ t(`app.search.kind.${kind}`) }}
+        {{ kindLabel(kind) }}
       </Button>
     </div>
     <DropdownMenu v-model:open="tagsOpen">

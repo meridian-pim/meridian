@@ -28,6 +28,10 @@ def register_handler(name: str, handler: Handler) -> None:
     _HANDLERS[name] = handler
 
 
+def discard_handler(name: str) -> None:
+    _HANDLERS.pop(name, None)
+
+
 def get_handler(name: str) -> Handler:
     handler = _HANDLERS.get(name)
     if handler is None:

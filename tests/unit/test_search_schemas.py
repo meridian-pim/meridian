@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from meridian.api.schemas.misc import SearchHitOut
+from meridian.api.schemas.misc import PluginSearchHitOut, SearchHitOut, SearchOut
 
 pytestmark = pytest.mark.unit
 
@@ -41,3 +41,39 @@ def test_search_hit_empty_extra_stays_empty_object() -> None:
     ).model_dump(mode="json")
     assert dumped["extra"] == {}
     assert dumped["uid"] is None
+
+
+def test_search_out_keeps_first_party_and_adds_plugin_hits() -> None:
+    dumped = SearchOut.model_validate(
+        {
+            "events": [],
+            "tasks": [],
+            "contacts": [],
+            "time_records": [],
+            "items": [],
+            "plugin_hits": [
+                {
+                    "plugin_id": "probe",
+                    "kind": "plugin_probe_ping",
+                    "id": "hit-1",
+                    "title": "Ping",
+                }
+            ],
+            "next_cursor": None,
+        }
+    ).model_dump(mode="json")
+    assert dumped["events"] == []
+    assert dumped["time_records"] == []
+    assert dumped["plugin_hits"] == [
+        {
+            "plugin_id": "probe",
+            "kind": "plugin_probe_ping",
+            "id": "hit-1",
+            "title": "Ping",
+            "href": None,
+            "snippet": None,
+            "score": 0.0,
+        }
+    ]
+    hit = PluginSearchHitOut.model_validate(dumped["plugin_hits"][0])
+    assert hit.plugin_id == "probe"

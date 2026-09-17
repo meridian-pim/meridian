@@ -124,6 +124,7 @@ def tag_count_summary(row: Any) -> dict[str, Any]:
 
 
 def search_result_body(result: Any, tzid: str) -> dict[str, Any]:
+    # MCP 本轮仍只返回一等 events/tasks/contacts；不加 plugin_hits，也不补 time_records。
     return {
         "events": [search_hit_summary(hit, tzid) for hit in result.events],
         "tasks": [search_hit_summary(hit, tzid) for hit in result.tasks],

@@ -233,7 +233,11 @@ def _record_audit(
 class AppSettingsService:
     async def _load_stored(self, session: AsyncSession) -> dict[str, object]:
         rows = list(await session.scalars(select(AppSetting)))
-        return {row.key: row.value for row in rows}
+        return {
+            row.key: row.value
+            for row in rows
+            if not str(row.key).startswith("plugin.")
+        }
 
     async def get_snapshot(self, session: AsyncSession) -> RuntimeSettings:
         """命中缓存（generation 一致且 monotonic 年龄 < TTL）则返回；

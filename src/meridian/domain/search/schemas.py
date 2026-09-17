@@ -14,7 +14,9 @@ KIND_EVENT = "event"
 KIND_TASK = "task"
 KIND_CONTACT = "contact"
 KIND_TIME_RECORD = "time_record"
-SEARCH_KINDS = frozenset({KIND_EVENT, KIND_TASK, KIND_CONTACT, KIND_TIME_RECORD})
+SEARCH_KIND_ORDER: tuple[str, ...] = (KIND_EVENT, KIND_TASK, KIND_CONTACT, KIND_TIME_RECORD)
+# 一等 kinds 封闭。插件 kind 走 ``plugin_kinds`` 旁路，不要写进本集合。
+SEARCH_KINDS = frozenset(SEARCH_KIND_ORDER)
 
 # score = w_fts * ts_rank(search_vector, query)
 #       + w_trgm * greatest(trgm_similarity, 0)
@@ -51,6 +53,19 @@ class SearchHit:
 
 
 @dataclass(frozen=True, slots=True)
+class PluginSearchHit:
+    """插件搜索命中。与一等 SearchHit 分开，不进 ranking / items。"""
+
+    plugin_id: str
+    kind: str
+    id: str
+    title: str
+    href: str | None = None
+    snippet: str | None = None
+    score: float = 0.0
+
+
+@dataclass(frozen=True, slots=True)
 class SearchResult:
     events: list[SearchHit]
     tasks: list[SearchHit]
@@ -58,6 +73,7 @@ class SearchResult:
     time_records: list[SearchHit]
     next_cursor: dict[str, object] | None
     items: list[SearchHit] = field(default_factory=list)
+    plugin_hits: list[PluginSearchHit] = field(default_factory=list)
 
     def by_kind(self) -> dict[str, list[SearchHit]]:
         return {
@@ -91,6 +107,7 @@ class SearchQuery:
     cursor_kind: str | None
     now: datetime
     phone_suffix: str | None
+    plugin_kinds: frozenset[str] = field(default_factory=frozenset)
 
     @property
     def has_time_range(self) -> bool:
@@ -107,12 +124,26 @@ def like_contains(value: str) -> str:
 
 
 def resolve_kinds(kinds: set[str] | None) -> frozenset[str]:
+    """只认一等四类。空或省略 = 全部一等。插件 kind 用 ``partition_search_kinds``。"""
     if kinds is None or len(kinds) == 0:
         return SEARCH_KINDS
     unknown = kinds - SEARCH_KINDS
     if unknown:
         raise InvalidPayloadError("非法 kinds", kinds=sorted(unknown))
     return frozenset(kinds)
+
+
+def partition_search_kinds(
+    kinds: set[str] | None,
+    plugin_kinds: frozenset[str],
+) -> tuple[frozenset[str], frozenset[str]]:
+    """拆成一等 kinds 与已登记的插件 kinds。省略/空表示两边都搜。"""
+    if kinds is None or len(kinds) == 0:
+        return SEARCH_KINDS, plugin_kinds
+    unknown = kinds - SEARCH_KINDS - plugin_kinds
+    if unknown:
+        raise InvalidPayloadError("非法 kinds", kinds=sorted(unknown))
+    return frozenset(kinds & SEARCH_KINDS), frozenset(kinds & plugin_kinds)
 
 
 def parse_search_cursor(cursor: dict[str, object] | None) -> tuple[float, int, str | None] | None:
@@ -191,6 +222,7 @@ def build_search_query(
     cursor: dict[str, object] | None,
     now: datetime,
     phone_suffix_digits: int,
+    plugin_kinds: frozenset[str] | None = None,
 ) -> SearchQuery:
     if limit < 1:
         raise InvalidPayloadError("limit 必须为正整数", limit=limit)
@@ -208,10 +240,13 @@ def build_search_query(
     status_value = status.strip() if status is not None else None
     if status_value == "":
         status_value = None
+    first_party, requested_plugin = partition_search_kinds(
+        kinds, plugin_kinds if plugin_kinds is not None else frozenset()
+    )
     return SearchQuery(
         user_id=user_id,
         query=text,
-        kinds=resolve_kinds(kinds),
+        kinds=first_party,
         start=start_at,
         end=end_at,
         calendars=tuple(calendars) if calendars is not None else None,
@@ -230,4 +265,5 @@ def build_search_query(
         cursor_kind=None if parsed_cursor is None else parsed_cursor[2],
         now=now,
         phone_suffix=phone_suffix_from_query(text, suffix_digits=phone_suffix_digits),
+        plugin_kinds=requested_plugin,
     )

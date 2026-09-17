@@ -23,7 +23,10 @@ from meridian.core.logging import get_logger
 from meridian.db.session import session_scope
 from meridian.db.types import JobTrigger
 from meridian.domain.app_settings.runtime import RuntimeSettings
+from meridian.domain.jobs.schedule import cron_hour_minute
 from meridian.jobs.lock import job_lock
+from meridian.plugins.context import plugin_is_enabled
+from meridian.plugins.names import plugin_id_from_job_name
 
 log = get_logger(__name__)
 
@@ -116,8 +119,13 @@ def _flat_job_name(name: str) -> str:
     return name.replace(".", "_")
 
 
-def _cron_hour_minute(runtime: RuntimeSettings, name: str) -> tuple[int, int]:
-    flat = _flat_job_name(name)
+def _cron_hour_minute(runtime: RuntimeSettings, descriptor: JobDescriptor) -> tuple[int, int]:
+    plugin_id = plugin_id_from_job_name(descriptor.name)
+    if plugin_id is not None:
+        if not descriptor.default_cron:
+            raise TypeError(f"{descriptor.name} 没有 default_cron")
+        return cron_hour_minute(descriptor.default_cron)
+    flat = _flat_job_name(descriptor.name)
     hour = getattr(runtime.jobs, f"{flat}_hour")
     minute = getattr(runtime.jobs, f"{flat}_minute")
     if not isinstance(hour, int) or isinstance(hour, bool):
@@ -128,6 +136,12 @@ def _cron_hour_minute(runtime: RuntimeSettings, name: str) -> tuple[int, int]:
 
 
 def _interval_seconds(runtime: RuntimeSettings, descriptor: JobDescriptor) -> int:
+    plugin_id = plugin_id_from_job_name(descriptor.name)
+    if plugin_id is not None:
+        seconds = descriptor.default_interval_seconds
+        if seconds is None:
+            raise TypeError(f"{descriptor.name} 没有 default_interval_seconds")
+        return seconds
     flat = _flat_job_name(descriptor.name)
     raw = getattr(runtime.jobs, f"{flat}_interval_seconds", None)
     if isinstance(raw, int) and not isinstance(raw, bool):
@@ -150,7 +164,7 @@ def create_scheduler(
     snapshot = runtime or RuntimeSettings.defaults()
     scheduler = AsyncIOScheduler(timezone=ZoneInfo(snapshot.scheduler.tzid))
     for descriptor in JOBS.scheduled():
-        hour, minute = _cron_hour_minute(snapshot, descriptor.name)
+        hour, minute = _cron_hour_minute(snapshot, descriptor)
         scheduler.add_job(
             _make_tick(session_factory, descriptor),
             "cron",
@@ -231,7 +245,7 @@ def reschedule_from_runtime(runtime: RuntimeSettings) -> None:
         if inner.get_job(job_id) is None:
             log.warning("meridian.jobs.scheduler.job_missing", job=job_id)
             continue
-        hour, minute = _cron_hour_minute(runtime, descriptor.name)
+        hour, minute = _cron_hour_minute(runtime, descriptor)
         inner.reschedule_job(
             job_id,
             trigger=CronTrigger(
@@ -269,9 +283,14 @@ def _make_tick(
                 from meridian.domain.jobs.service import JobService
 
                 runtime = await AppSettingsService().get_snapshot(session)
-                enabled = getattr(runtime.jobs, f"{flat}_enabled", True)
-                if not enabled:
-                    return
+                plugin_id = plugin_id_from_job_name(name)
+                if plugin_id is not None:
+                    if not plugin_is_enabled(plugin_id):
+                        return
+                else:
+                    enabled = getattr(runtime.jobs, f"{flat}_enabled", True)
+                    if not enabled:
+                        return
                 key = descriptor.concurrency_key or name
                 async with job_lock(session, key) as acquired:
                     if not acquired:

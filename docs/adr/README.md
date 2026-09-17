@@ -43,3 +43,4 @@
 | [0010](0010-frontend-component-library.md) | Web UI 采用现成组件库，不自己攒一套 | 已采纳 |
 | [0011](0011-widget-dashboard-and-url-token.md) | Widget 做成 Glance 风格信息看板，并用 URL 长效 token 鉴权 | 已采纳 |
 | [0012](0012-sidecar-webui-domains.md) | sidecar 领域承载 WebUI 专属功能 | 已采纳 |
+| [0013](0013-plugin-runtime.md) | 插件运行时：启动加载、重启换代码、设置分两套入口 | 已采纳 |

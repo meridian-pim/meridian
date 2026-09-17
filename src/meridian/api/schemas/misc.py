@@ -160,15 +160,35 @@ class SearchHitOut(BaseModel):
     extra: SearchHitExtraOut = Field(default_factory=SearchHitExtraOut)
 
 
+class PluginSearchHitOut(BaseModel):
+    """插件搜索命中。与一等 events/tasks/contacts/time_records 分开。"""
+
+    plugin_id: str
+    kind: str
+    id: str
+    title: str
+    href: str | None = None
+    snippet: str | None = None
+    score: float = 0.0
+
+
 class SearchOut(BaseModel):
-    """跨类型搜索结果：按 kind 分组，并带扁平 items 与游标。"""
+    """跨类型搜索结果：按 kind 分组，并带扁平 items、插件命中与游标。"""
 
     events: list[SearchHitOut]
     tasks: list[SearchHitOut]
     contacts: list[SearchHitOut]
     time_records: list[SearchHitOut]
     items: list[SearchHitOut]
+    plugin_hits: list[PluginSearchHitOut] = Field(default_factory=list)
     next_cursor: str | None = None
+
+
+class SearchKindsOut(BaseModel):
+    """服务端宣告的可搜 kinds：一等四类 + 已启用插件 kind。"""
+
+    kinds: list[str]
+    plugin_kinds: list[str]
 
 
 class HighlightOccurrenceOut(BaseModel):

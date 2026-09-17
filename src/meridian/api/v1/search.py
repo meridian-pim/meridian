@@ -9,11 +9,12 @@ from fastapi import APIRouter, Query, Request
 
 from meridian.api.deps import ApiSession, ApiUser
 from meridian.api.pagination import clamp_limit, decode_cursor, encode_cursor
-from meridian.api.schemas.misc import SearchHitOut, SearchOut
+from meridian.api.schemas.misc import PluginSearchHitOut, SearchHitOut, SearchKindsOut, SearchOut
 from meridian.domain.app_settings.runtime import RuntimeSettings
-from meridian.domain.search.schemas import SearchHit
+from meridian.domain.search.schemas import SEARCH_KIND_ORDER, PluginSearchHit, SearchHit
 from meridian.domain.search.service import SearchService
 from meridian.domain.search.syntax import parse_search_syntax
+from meridian.plugins.search import enabled_search_kinds
 
 router = APIRouter(tags=["search"])
 
@@ -35,10 +36,29 @@ def _hit_out(hit: SearchHit) -> SearchHitOut:
     )
 
 
+def _plugin_hit_out(hit: PluginSearchHit) -> PluginSearchHitOut:
+    return PluginSearchHitOut(
+        plugin_id=hit.plugin_id,
+        kind=hit.kind,
+        id=hit.id,
+        title=hit.title,
+        href=hit.href,
+        snippet=hit.snippet,
+        score=hit.score,
+    )
+
+
 def _date_bound(value: date | None, tzid: str) -> datetime | None:
     if value is None:
         return None
     return datetime.combine(value, time.min, tzinfo=ZoneInfo(tzid))
+
+
+@router.get("/search/kinds", summary="可搜 kinds", response_model=SearchKindsOut)
+async def search_kinds(user: ApiUser) -> SearchKindsOut:
+    del user
+    plugin = sorted(enabled_search_kinds())
+    return SearchKindsOut(kinds=[*SEARCH_KIND_ORDER, *plugin], plugin_kinds=plugin)
 
 
 @router.get("/search", summary="跨类型搜索", response_model=SearchOut)
@@ -99,5 +119,6 @@ async def search(
         contacts=[_hit_out(hit) for hit in result.contacts],
         time_records=[_hit_out(hit) for hit in result.time_records],
         items=[_hit_out(hit) for hit in result.items],
+        plugin_hits=[_plugin_hit_out(hit) for hit in result.plugin_hits],
         next_cursor=next_cursor,
     )
