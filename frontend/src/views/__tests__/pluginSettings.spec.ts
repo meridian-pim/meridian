@@ -1,0 +1,253 @@
+import { flushPromises, mount } from '@vue/test-utils'
+import { VueQueryPlugin } from '@tanstack/vue-query'
+import { createPinia, setActivePinia } from 'pinia'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { createMemoryHistory, createRouter } from 'vue-router'
+
+import {
+  fetchAdminPluginSettings,
+  fetchAdminPlugins,
+  fetchPlugins,
+  patchAdminPluginEnabled,
+  patchAdminPluginSettings,
+  type PluginSettingOut,
+  type PluginSummaryOut,
+} from '@/api/plugins'
+import { visiblePluginSettings } from '@/components/plugins/pluginSettings'
+import { Switch } from '@/components/ui/switch'
+import { createQueryClient } from '@/lib/query'
+import { adminRoutes } from '@/router/admin.routes'
+import { appRoutes } from '@/router/app.routes'
+import PluginSettingsView from '@/views/admin/PluginSettingsView.vue'
+import PluginsView from '@/views/admin/PluginsView.vue'
+import SettingsView from '@/views/app/SettingsView.vue'
+import AppPluginsView from '@/views/app/PluginsView.vue'
+
+vi.mock('@/api/plugins', () => ({
+  fetchAdminPlugins: vi.fn(),
+  patchAdminPluginEnabled: vi.fn(),
+  fetchAdminPluginSettings: vi.fn(),
+  patchAdminPluginSettings: vi.fn(),
+  fetchPlugins: vi.fn(),
+  fetchPluginSettings: vi.fn(),
+  patchPluginSettings: vi.fn(),
+}))
+
+vi.mock('@/composables/useConfirm', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/composables/useConfirm')>()
+  return { ...actual, confirm: vi.fn().mockResolvedValue(true) }
+})
+
+const { toastError, toastSuccess } = vi.hoisted(() => ({
+  toastError: vi.fn(),
+  toastSuccess: vi.fn(),
+}))
+
+vi.mock('@/composables/useToast', () => ({
+  useToast: () => ({
+    success: toastSuccess,
+    error: toastError,
+    warning: vi.fn(),
+    info: vi.fn(),
+    conflict: vi.fn(),
+    undo: vi.fn(),
+  }),
+  showNetworkErrorToast: vi.fn(),
+}))
+
+const fetchAdminPluginsMock = vi.mocked(fetchAdminPlugins)
+const patchAdminPluginEnabledMock = vi.mocked(patchAdminPluginEnabled)
+const fetchAdminPluginSettingsMock = vi.mocked(fetchAdminPluginSettings)
+const patchAdminPluginSettingsMock = vi.mocked(patchAdminPluginSettings)
+const fetchPluginsMock = vi.mocked(fetchPlugins)
+
+function summary(over: Partial<PluginSummaryOut> = {}): PluginSummaryOut {
+  return {
+    id: 'demo',
+    name: 'Demo Plugin',
+    version: '1.0.0',
+    origin: 'in-tree',
+    enabled: true,
+    has_user_settings: true,
+    has_admin_settings: true,
+    ...over,
+  }
+}
+
+function setting(over: Partial<PluginSettingOut> = {}): PluginSettingOut {
+  return {
+    key: 'api_token',
+    value: 'old-token',
+    default: '',
+    type: 'str',
+    allowed_values: null,
+    minimum: null,
+    maximum: null,
+    description: 'token',
+    notes: '',
+    overridden: true,
+    secret: false,
+    ...over,
+  }
+}
+
+describe('visiblePluginSettings', () => {
+  it('管理侧表单去掉宿主 enabled 键', () => {
+    const items = [setting({ key: 'enabled', type: 'bool', value: true }), setting()]
+    expect(visiblePluginSettings(items, 'admin').map((item) => item.key)).toEqual(['api_token'])
+    expect(visiblePluginSettings(items, 'user').map((item) => item.key)).toEqual([
+      'enabled',
+      'api_token',
+    ])
+  })
+})
+
+describe('admin plugin settings', { timeout: 15_000 }, () => {
+  beforeEach(() => {
+    fetchAdminPluginsMock.mockReset()
+    patchAdminPluginEnabledMock.mockReset()
+    fetchAdminPluginSettingsMock.mockReset()
+    patchAdminPluginSettingsMock.mockReset()
+    toastSuccess.mockReset()
+    toastError.mockReset()
+  })
+
+  it('列表空态', async () => {
+    fetchAdminPluginsMock.mockResolvedValue({ items: [] })
+    setActivePinia(createPinia())
+    const router = createRouter({ history: createMemoryHistory(), routes: [adminRoutes] })
+    await router.push({ name: 'admin-plugins' })
+    await router.isReady()
+    const wrapper = mount(PluginsView, {
+      global: {
+        plugins: [createPinia(), router, [VueQueryPlugin, { queryClient: createQueryClient() }]],
+      },
+    })
+    await vi.waitFor(() => {
+      expect(wrapper.text()).toContain('还没有发现任何插件')
+    })
+    wrapper.unmount()
+  })
+
+  it('启用开关走 PATCH /admin/plugins/{id}', async () => {
+    const plugin = summary({ enabled: true })
+    fetchAdminPluginsMock.mockResolvedValue({ items: [plugin] })
+    patchAdminPluginEnabledMock.mockResolvedValue({ ...plugin, enabled: false })
+    setActivePinia(createPinia())
+    const router = createRouter({ history: createMemoryHistory(), routes: [adminRoutes] })
+    await router.push({ name: 'admin-plugins' })
+    await router.isReady()
+    const wrapper = mount(PluginsView, {
+      global: {
+        plugins: [createPinia(), router, [VueQueryPlugin, { queryClient: createQueryClient() }]],
+      },
+    })
+    await vi.waitFor(() => {
+      expect(wrapper.text()).toContain('Demo Plugin')
+    })
+    await wrapper
+      .get('[data-testid="plugin-enabled-demo"]')
+      .getComponent(Switch)
+      .vm.$emit('update:modelValue', false)
+    await flushPromises()
+    expect(patchAdminPluginEnabledMock).toHaveBeenCalledWith('demo', { enabled: false })
+    wrapper.unmount()
+  })
+
+  it('保存一项设置，不弹出立即应用，且不把 enabled 当成描述符行', async () => {
+    const plugin = summary()
+    fetchAdminPluginsMock.mockResolvedValue({ items: [plugin] })
+    fetchAdminPluginSettingsMock.mockResolvedValue({
+      items: [setting({ key: 'enabled', type: 'bool', value: true, default: true }), setting()],
+    })
+    patchAdminPluginSettingsMock.mockResolvedValue({ items: [setting({ value: 'old-token' })] })
+    setActivePinia(createPinia())
+    const router = createRouter({ history: createMemoryHistory(), routes: [adminRoutes] })
+    await router.push({ name: 'admin-plugin-settings', params: { id: 'demo' } })
+    await router.isReady()
+    const wrapper = mount(PluginSettingsView, {
+      global: {
+        plugins: [createPinia(), router, [VueQueryPlugin, { queryClient: createQueryClient() }]],
+      },
+    })
+    await vi.waitFor(() => {
+      expect(wrapper.text()).toContain('api_token')
+    })
+    expect(wrapper.findAll('code').map((node) => node.text())).toEqual(['api_token'])
+    const save = wrapper.findAll('button').find((btn) => btn.text() === '保存')
+    expect(save).toBeTruthy()
+    await save!.trigger('click')
+    await flushPromises()
+    expect(patchAdminPluginSettingsMock).toHaveBeenCalledWith('demo', {
+      items: [{ key: 'api_token', value: 'old-token', unset: false }],
+    })
+    expect(wrapper.text()).not.toContain('立即应用')
+    wrapper.unmount()
+  })
+})
+
+describe('user plugin settings entry', { timeout: 15_000 }, () => {
+  beforeEach(() => {
+    fetchPluginsMock.mockReset()
+  })
+
+  async function mountSettings(items: PluginSummaryOut[]) {
+    fetchPluginsMock.mockResolvedValue({ items })
+    const pinia = createPinia()
+    setActivePinia(pinia)
+    const router = createRouter({ history: createMemoryHistory(), routes: [appRoutes] })
+    await router.push({ name: 'app-settings' })
+    await router.isReady()
+    const wrapper = mount(SettingsView, {
+      global: {
+        plugins: [pinia, router, [VueQueryPlugin, { queryClient: createQueryClient() }]],
+        stubs: { TimezonePicker: true },
+      },
+    })
+    await flushPromises()
+    return wrapper
+  }
+
+  async function mountUserList(items: PluginSummaryOut[]) {
+    fetchPluginsMock.mockResolvedValue({ items })
+    const pinia = createPinia()
+    setActivePinia(pinia)
+    const router = createRouter({ history: createMemoryHistory(), routes: [appRoutes] })
+    await router.push({ name: 'app-plugin-settings' })
+    await router.isReady()
+    const wrapper = mount(AppPluginsView, {
+      global: {
+        plugins: [pinia, router, [VueQueryPlugin, { queryClient: createQueryClient() }]],
+      },
+    })
+    await flushPromises()
+    return wrapper
+  }
+
+  it('禁用插件从用户入口和列表消失', async () => {
+    const plugin = summary({ id: 'kitchen', name: 'Kitchen Sink' })
+    const settings = await mountSettings([plugin])
+    await vi.waitFor(() => {
+      expect(settings.text()).toContain('Kitchen Sink')
+    })
+    settings.unmount()
+
+    const list = await mountUserList([plugin])
+    await vi.waitFor(() => {
+      expect(list.text()).toContain('Kitchen Sink')
+    })
+    list.unmount()
+
+    const settingsEmpty = await mountSettings([])
+    expect(settingsEmpty.text()).not.toContain('Kitchen Sink')
+    expect(settingsEmpty.text()).toContain('打开插件设置')
+    settingsEmpty.unmount()
+
+    const listEmpty = await mountUserList([])
+    await vi.waitFor(() => {
+      expect(listEmpty.text()).toContain('没有可配置的插件')
+    })
+    expect(listEmpty.text()).not.toContain('Kitchen Sink')
+    listEmpty.unmount()
+  })
+})

@@ -162,11 +162,13 @@ const enUS: typeof zhCN = {
         contact: 'Contact',
         time_record: 'Time record',
       },
+      pluginKind: '{kind}',
       group: {
         events: 'Events',
         tasks: 'Tasks',
         contacts: 'Contacts',
         timeRecords: 'Time records',
+        plugins: 'Plugins',
       },
     },
     trash: {
@@ -264,6 +266,21 @@ const enUS: typeof zhCN = {
       changePassword: 'Change password',
       passwordChanged:
         'Password changed. Sessions on other devices are now invalid; this device stays signed in.',
+      plugins: {
+        title: 'Plugins',
+        hint: 'Only enabled plugins that expose user options. Admin options live in the admin area.',
+        manage: 'Open plugin settings',
+        empty: 'No plugins to configure. Disabled or unloaded plugins do not appear here.',
+        emptyAction: 'Back to settings',
+        backToSettings: 'Back to settings',
+        backToList: 'Back to plugins',
+        notFound: 'This plugin was not found, or it is disabled.',
+        noSettings: 'This plugin has no user-facing options.',
+        saved: 'Saved {key}',
+        restored: 'Restored {key} to default',
+        restoreTitle: 'Restore {key} to default?',
+        restoreBody: 'Removes your override so the plugin descriptor default is used again.',
+      },
     },
     tags: {
       title: 'Tags',

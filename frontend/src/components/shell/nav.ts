@@ -6,6 +6,7 @@ import {
   CalendarRange,
   History,
   ListTodo,
+  Puzzle,
   Search,
   Server,
   Settings,
@@ -48,6 +49,7 @@ export const ADMIN_PRIMARY_NAV: ShellNavItem[] = [
   { name: 'admin-external-sync', titleKey: 'admin.nav.externalSync', icon: Workflow },
   { name: 'admin-history', titleKey: 'admin.nav.history', icon: History },
   { name: 'admin-jobs', titleKey: 'admin.nav.jobs', icon: Server },
+  { name: 'admin-plugins', titleKey: 'admin.nav.plugins', icon: Puzzle },
 ]
 
 export const ADMIN_DEBUG_NAV: ShellNavItem = {

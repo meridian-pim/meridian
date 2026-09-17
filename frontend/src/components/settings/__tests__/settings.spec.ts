@@ -1,4 +1,5 @@
 import { flushPromises, mount } from '@vue/test-utils'
+import { VueQueryPlugin } from '@tanstack/vue-query'
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createMemoryHistory, createRouter } from 'vue-router'
@@ -8,12 +9,17 @@ import { changeMyPassword, updateMe } from '@/api/me'
 import SettingsPasswordForm from '@/components/settings/SettingsPasswordForm.vue'
 import SettingsProfileForm from '@/components/settings/SettingsProfileForm.vue'
 import { weekPreviewOrder } from '@/components/settings/weekStart'
+import { createQueryClient } from '@/lib/query'
 import { useAuthStore } from '@/stores/auth'
 import SettingsView from '@/views/app/SettingsView.vue'
 
 vi.mock('@/api/me', () => ({
   updateMe: vi.fn(),
   changeMyPassword: vi.fn(),
+}))
+
+vi.mock('@/api/plugins', () => ({
+  fetchPlugins: vi.fn().mockResolvedValue({ items: [] }),
 }))
 
 const toastConflict = vi.hoisted(() => vi.fn())
@@ -136,12 +142,25 @@ describe('settings profile chrome', () => {
         { path: '/app/settings', name: 'app-settings', component: SettingsView },
         { path: '/app/tags', name: 'app-tags', component: { template: '<div />' } },
         { path: '/app/calendars', name: 'app-calendars', component: { template: '<div />' } },
+        {
+          path: '/app/settings/plugins',
+          name: 'app-plugin-settings',
+          component: { template: '<div />' },
+        },
+        {
+          path: '/app/settings/plugins/:id',
+          name: 'app-plugin-settings-detail',
+          component: { template: '<div />' },
+        },
       ],
     })
     await router.push({ name: 'app-settings' })
     await router.isReady()
     const wrapper = mount(SettingsView, {
-      global: { plugins: [pinia, router], stubs: { TimezonePicker: true } },
+      global: {
+        plugins: [pinia, router, [VueQueryPlugin, { queryClient: createQueryClient() }]],
+        stubs: { TimezonePicker: true },
+      },
     })
     expect(wrapper.text()).toContain('登录名不可改')
     expect(wrapper.text()).toContain('立即生效')
