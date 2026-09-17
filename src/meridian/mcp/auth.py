@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import ipaddress
 import json
+from collections.abc import Sequence
 from typing import Any, cast
 
 from mcp.server.context import CallNext, HandlerResult, ServerRequestContext
@@ -49,6 +50,18 @@ WRITE_TOOLS: frozenset[str] = frozenset(
         "contact_restore",
     }
 )
+_PLUGIN_WRITE_TOOLS: frozenset[str] = frozenset()
+
+
+def set_plugin_write_tools(names: Sequence[str]) -> None:
+    """装配插件 MCP 时刷新。默认把插件工具当写操作，除非登记 ``write=False``。"""
+    global _PLUGIN_WRITE_TOOLS
+    _PLUGIN_WRITE_TOOLS = frozenset(names)
+
+
+def is_write_tool(name: str) -> bool:
+    return name in WRITE_TOOLS or name in _PLUGIN_WRITE_TOOLS
+
 
 _JSON_404: dict[str, object] = {"detail": "Not Found"}
 _mcp_limiter: AuthRateLimiter | None = None
@@ -322,7 +335,7 @@ class McpProtocolMiddleware:
             raw_name = params.get("name")
             tool_name = raw_name if isinstance(raw_name, str) else None
         try:
-            if tool_name is not None and tool_name in WRITE_TOOLS and not runtime.mcp.write_enabled:
+            if tool_name is not None and is_write_tool(tool_name) and not runtime.mcp.write_enabled:
                 await _audit_standalone(
                     principal,
                     action=f"mcp.{tool_name}",

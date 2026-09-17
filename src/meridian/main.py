@@ -111,11 +111,33 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
     bind_session_factory(app.state.session_factory)
     configure_logging(log_level=runtime.logging.level, log_format=runtime.logging.format)
+    from meridian.plugins.errors import PluginLoadError
+    from meridian.plugins.loader import get_loaded_plugins, load_plugins
+    from meridian.plugins.mount import apply_plugin_jobs, apply_plugin_search_live
+
+    if getattr(app.state, "plugins", None) is None:
+        try:
+            app.state.plugins = load_plugins(extra_dir=settings.meridian_plugins_dir)
+        except PluginLoadError as exc:
+            log.error("meridian.startup.plugins_failed", error=str(exc), plugin_id=exc.plugin_id)
+            raise SystemExit(str(exc)) from exc
+        apply_plugin_jobs()
+        apply_plugin_search_live()
+    else:
+        app.state.plugins = get_loaded_plugins()
+    try:
+        from meridian.domain.plugin_settings.service import PluginSettingsService
+
+        async with session_scope(app.state.session_factory) as session:
+            await PluginSettingsService().hydrate_enabled(session)
+    except Exception as exc:
+        log.warning("meridian.startup.plugin_enabled_hydrate_failed", error=str(exc))
     log.info(
         "meridian.startup",
         version=__version__,
         scheduler_enabled=settings.scheduler_enabled,
         mcp_enabled=effective_mcp_enabled(runtime),
+        plugins=app.state.plugins.ids(),
     )
     bind_scheduler_deps(settings, app.state.session_factory)
     app.state.scheduler = None
@@ -182,6 +204,22 @@ def create_app(settings: Settings | None = None, *, dist_dir: Path | None = None
     from meridian.api.v1 import api_v1_router
 
     app.include_router(api_v1_router)
+    from meridian.plugins.errors import PluginLoadError
+    from meridian.plugins.loader import load_plugins
+    from meridian.plugins.mount import (
+        apply_plugin_jobs,
+        apply_plugin_search_live,
+        mount_plugin_http,
+    )
+
+    try:
+        app.state.plugins = load_plugins(extra_dir=settings.meridian_plugins_dir)
+    except PluginLoadError as exc:
+        log.error("meridian.startup.plugins_failed", error=str(exc), plugin_id=exc.plugin_id)
+        raise SystemExit(str(exc)) from exc
+    apply_plugin_jobs()
+    apply_plugin_search_live()
+    mount_plugin_http(app)
     from meridian.mcp.server import mount_mcp
 
     mount_mcp(app)
@@ -420,6 +458,8 @@ def _register_system_routes(app: FastAPI, settings: Settings) -> None:
                 content={"status": "unready", "database": "error"},
             )
         snapshot = await load_live_snapshot(getattr(app.state, "session_factory", None))
+        from meridian.plugins.loader import get_loaded_plugins
+
         return JSONResponse(
             status_code=200,
             content={
@@ -428,6 +468,7 @@ def _register_system_routes(app: FastAPI, settings: Settings) -> None:
                 "base_url": join_public_url(snapshot.server.base_url),
                 "pending_restart": pending_restart_keys(snapshot),
                 "restart_strategy": settings.restart_strategy,
+                "plugins": get_loaded_plugins().ids(),
             },
         )
 
