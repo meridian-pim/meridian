@@ -2,8 +2,8 @@
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 
-import type { SearchHitOut, SearchKind } from '@/api/search'
-import { hitTo } from '@/components/search/hitTo'
+import type { PluginSearchHitOut, SearchHitOut, SearchKind } from '@/api/search'
+import { hitTo, pluginHitTo } from '@/components/search/hitTo'
 import { Badge } from '@/components/ui/badge'
 import { useAuthStore } from '@/stores/auth'
 
@@ -13,9 +13,11 @@ const props = withDefaults(
     tasks: SearchHitOut[]
     contacts: SearchHitOut[]
     timeRecords?: SearchHitOut[]
+    pluginHits?: PluginSearchHitOut[]
   }>(),
   {
     timeRecords: () => [],
+    pluginHits: () => [],
   },
 )
 
@@ -35,6 +37,11 @@ const groups = computed(() => {
 function titleOf(hit: SearchHitOut): string {
   const summary = hit.summary?.trim()
   return summary && summary.length > 0 ? summary : t('app.search.untitled')
+}
+
+function pluginTitleOf(hit: PluginSearchHitOut): string {
+  const title = hit.title?.trim()
+  return title && title.length > 0 ? title : t('app.search.untitled')
 }
 
 function whenOf(hit: SearchHitOut): string {
@@ -76,6 +83,26 @@ const groupTitleKey: Record<SearchKind, string> = {
             </span>
             <span v-if="whenOf(hit)" class="text-content-muted shrink-0 text-xs tabular-nums">
               {{ whenOf(hit) }}
+            </span>
+          </RouterLink>
+        </li>
+      </ul>
+    </section>
+    <section v-if="pluginHits.length > 0" class="border-border-subtle border-b last:border-b-0">
+      <h2 class="text-content bg-surface-sunken px-4 py-2 text-xs font-medium">
+        {{ t('app.search.group.plugins') }}
+      </h2>
+      <ul>
+        <li v-for="hit in pluginHits" :key="`${hit.plugin_id}:${hit.kind}:${hit.id}`">
+          <RouterLink
+            :to="pluginHitTo(hit)"
+            :data-kind="hit.kind"
+            class="hover:bg-surface-sunken flex h-10 items-center gap-3 px-4"
+          >
+            <Badge variant="outline">{{ t('app.search.pluginKind', { kind: hit.kind }) }}</Badge>
+            <span class="text-content min-w-0 flex-1 truncate text-sm">{{ pluginTitleOf(hit) }}</span>
+            <span v-if="hit.snippet" class="text-content-muted hidden max-w-64 truncate text-xs md:block">
+              {{ hit.snippet }}
             </span>
           </RouterLink>
         </li>

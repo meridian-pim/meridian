@@ -4,10 +4,10 @@ import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createMemoryHistory, createRouter } from 'vue-router'
 
-import { fetchSearch } from '@/api/search'
+import { fetchSearch, fetchSearchKinds } from '@/api/search'
 import type { SearchHitOut } from '@/api/search'
 import { fetchTags } from '@/api/tags'
-import { hitTo } from '@/components/search/hitTo'
+import { hitTo, pluginHitTo } from '@/components/search/hitTo'
 import {
   parseSearchQuery,
   priorityBandToMinMax,
@@ -21,7 +21,7 @@ import { appRoutes } from '@/router/app.routes'
 
 vi.mock('@/api/search', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/api/search')>()
-  return { ...actual, fetchSearch: vi.fn() }
+  return { ...actual, fetchSearch: vi.fn(), fetchSearchKinds: vi.fn() }
 })
 
 vi.mock('@/api/tags', () => ({
@@ -29,6 +29,7 @@ vi.mock('@/api/tags', () => ({
 }))
 
 const fetchSearchMock = vi.mocked(fetchSearch)
+const fetchSearchKindsMock = vi.mocked(fetchSearchKinds)
 const fetchTagsMock = vi.mocked(fetchTags)
 
 type SearchMountQuery =
@@ -69,6 +70,11 @@ const idleEmptyText = '输入关键词搜索事件、待办、联系人和工时
 describe('SearchView no-results', () => {
   beforeEach(() => {
     resetHotkeysForTests()
+    fetchSearchKindsMock.mockReset()
+    fetchSearchKindsMock.mockResolvedValue({
+      kinds: ['event', 'task', 'contact', 'time_record'],
+      plugin_kinds: [],
+    })
     fetchSearchMock.mockReset()
     fetchTagsMock.mockReset()
     fetchTagsMock.mockResolvedValue({ items: [], next_cursor: null })
@@ -97,6 +103,11 @@ describe('SearchView no-results', () => {
 describe('SearchView kinds-only and idle', () => {
   beforeEach(() => {
     resetHotkeysForTests()
+    fetchSearchKindsMock.mockReset()
+    fetchSearchKindsMock.mockResolvedValue({
+      kinds: ['event', 'task', 'contact', 'time_record'],
+      plugin_kinds: [],
+    })
     fetchSearchMock.mockReset()
     fetchTagsMock.mockReset()
     fetchTagsMock.mockResolvedValue({ items: [], next_cursor: null })
@@ -185,6 +196,11 @@ describe('SearchView query transitions', () => {
 
   beforeEach(() => {
     resetHotkeysForTests()
+    fetchSearchKindsMock.mockReset()
+    fetchSearchKindsMock.mockResolvedValue({
+      kinds: ['event', 'task', 'contact', 'time_record'],
+      plugin_kinds: [],
+    })
     fetchSearchMock.mockReset()
     fetchTagsMock.mockReset()
     fetchTagsMock.mockResolvedValue({ items: [], next_cursor: null })
@@ -305,6 +321,46 @@ describe('hitTo', () => {
   })
 })
 
+describe('pluginHitTo', () => {
+  it('uses an in-app href when present', () => {
+    expect(
+      pluginHitTo({
+        plugin_id: 'example',
+        kind: 'plugin_example_ping',
+        id: 'ping',
+        title: 'Example ping',
+        href: '/app/settings/plugins/example',
+        score: 1,
+      }),
+    ).toBe('/app/settings/plugins/example')
+  })
+
+  it('falls back to the plugin user settings page', () => {
+    expect(
+      pluginHitTo({
+        plugin_id: 'example',
+        kind: 'plugin_example_ping',
+        id: 'ping',
+        title: 'Example ping',
+        score: 1,
+      }),
+    ).toEqual({ name: 'app-plugin-settings-detail', params: { id: 'example' } })
+  })
+
+  it('rejects protocol-relative hrefs', () => {
+    expect(
+      pluginHitTo({
+        plugin_id: 'example',
+        kind: 'plugin_example_ping',
+        id: 'ping',
+        title: 'Example ping',
+        href: '//evil.example/phish',
+        score: 1,
+      }),
+    ).toEqual({ name: 'app-plugin-settings-detail', params: { id: 'example' } })
+  })
+})
+
 describe('search urlState extra filters', () => {
   it('parses and serializes after/before/status/priority', () => {
     const parsed = parseSearchQuery({
@@ -361,6 +417,11 @@ describe('search urlState extra filters', () => {
 describe('SearchView date-only criteria', () => {
   beforeEach(() => {
     resetHotkeysForTests()
+    fetchSearchKindsMock.mockReset()
+    fetchSearchKindsMock.mockResolvedValue({
+      kinds: ['event', 'task', 'contact', 'time_record'],
+      plugin_kinds: [],
+    })
     fetchSearchMock.mockReset()
     fetchTagsMock.mockReset()
     fetchTagsMock.mockResolvedValue({ items: [], next_cursor: null })

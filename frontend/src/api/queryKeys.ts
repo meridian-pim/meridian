@@ -48,6 +48,7 @@ export const queryKeys = {
   },
   search: {
     all: ['search'] as const,
+    kinds: ['search', 'kinds'] as const,
     query: (params: {
       q: string
       kinds?: readonly string[]
@@ -64,6 +65,10 @@ export const queryKeys = {
   },
   tags: {
     all: ['tags'] as const,
+  },
+  plugins: {
+    all: ['plugins'] as const,
+    settings: (id: string) => ['plugins', id, 'settings'] as const,
   },
   widget: {
     all: ['widget'] as const,
@@ -127,6 +132,10 @@ export const queryKeys = {
       all: ['admin', 'resources'] as const,
       /** 只放 id。原文绝不能进 key。 */
       detail: (id: number) => ['admin', 'resources', id] as const,
+    },
+    plugins: {
+      all: ['admin', 'plugins'] as const,
+      settings: (id: string) => ['admin', 'plugins', id, 'settings'] as const,
     },
     syncRuns: {
       all: ['admin', 'sync-runs'] as const,

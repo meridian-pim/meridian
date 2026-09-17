@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
-import { useInfiniteQuery } from '@tanstack/vue-query'
+import { useInfiniteQuery, useQuery } from '@tanstack/vue-query'
 import { useDebounceFn } from '@vueuse/core'
 import { Search } from '@lucide/vue'
 import { useI18n } from 'vue-i18n'
@@ -8,7 +8,7 @@ import { useRoute, useRouter } from 'vue-router'
 
 import { isApiError } from '@/api/client'
 import { queryKeys } from '@/api/queryKeys'
-import { fetchSearch, type SearchHitOut, type SearchOut } from '@/api/search'
+import { fetchSearch, fetchSearchKinds, type SearchHitOut, type SearchOut } from '@/api/search'
 import EmptyState from '@/components/common/EmptyState.vue'
 import ErrorState from '@/components/common/ErrorState.vue'
 import ListSkeleton from '@/components/common/ListSkeleton.vue'
@@ -16,6 +16,7 @@ import RefreshingFrame from '@/components/common/RefreshingFrame.vue'
 import SearchFilters from '@/components/search/SearchFilters.vue'
 import SearchResults from '@/components/search/SearchResults.vue'
 import {
+  isFirstPartySearchKind,
   parseSearchQuery,
   priorityBandToMinMax,
   searchRangeIso,
@@ -39,6 +40,12 @@ const timeZone = computed(() => auth.user?.default_tzid ?? 'UTC')
 
 const urlState = computed(() => parseSearchQuery(route.query))
 const draft = ref(urlState.value.q)
+
+const kindsQuery = useQuery({
+  queryKey: queryKeys.search.kinds,
+  queryFn: ({ signal }) => fetchSearchKinds(signal),
+})
+const pluginKinds = computed(() => kindsQuery.data.value?.plugin_kinds ?? [])
 
 watch(
   () => urlState.value.q,
@@ -138,18 +145,24 @@ const events = computed(() => mergeHits((page) => page.events))
 const tasks = computed(() => mergeHits((page) => page.tasks))
 const contacts = computed(() => mergeHits((page) => page.contacts))
 const timeRecords = computed(() => mergeHits((page) => page.time_records ?? []))
+const pluginHits = computed(() =>
+  (searchQuery.data.value?.pages ?? []).flatMap((page) => page.plugin_hits ?? []),
+)
 const hasHits = computed(
   () =>
     events.value.length +
-    tasks.value.length +
-    contacts.value.length +
-    timeRecords.value.length >
+      tasks.value.length +
+      contacts.value.length +
+      timeRecords.value.length +
+      pluginHits.value.length >
     0,
 )
 const searchDescription = computed(() => {
   if (urlState.value.q) return urlState.value.q
   if (urlState.value.tags.length > 0) return urlState.value.tags.map((tag) => `#${tag}`).join(' ')
-  return urlState.value.kinds.map((kind) => t(`app.search.kind.${kind}`)).join(' ')
+  return urlState.value.kinds
+    .map((kind) => (isFirstPartySearchKind(kind) ? t(`app.search.kind.${kind}`) : kind))
+    .join(' ')
 })
 
 const errorMessage = computed(() => {
@@ -159,7 +172,12 @@ const errorMessage = computed(() => {
 })
 
 const hitCount = computed(
-  () => events.value.length + tasks.value.length + contacts.value.length + timeRecords.value.length,
+  () =>
+    events.value.length +
+    tasks.value.length +
+    contacts.value.length +
+    timeRecords.value.length +
+    pluginHits.value.length,
 )
 const skeletonRows = ref(8)
 watch(hitCount, (count) => {
@@ -220,6 +238,7 @@ onMounted(() => {
       />
       <SearchFilters
         :kinds="urlState.kinds"
+        :plugin-kinds="pluginKinds"
         :tags="urlState.tags"
         :after="urlState.after"
         :before="urlState.before"
@@ -268,6 +287,7 @@ onMounted(() => {
             :tasks="tasks"
             :contacts="contacts"
             :time-records="timeRecords"
+            :plugin-hits="pluginHits"
           />
           <div v-if="hasMore" class="flex justify-center py-4">
             <Button

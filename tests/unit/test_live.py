@@ -19,6 +19,8 @@ async def test_publish_delivers_kinds_to_subscriber() -> None:
         publish(7, ("events", "tasks"))
         assert await queue.get() == ("events", "tasks")
         assert other.empty()
+        publish(7, ("plugin_example_ping",))
+        assert await queue.get() == ("plugin_example_ping",)
     finally:
         unsubscribe(7, queue)
         unsubscribe(8, other)

@@ -4,9 +4,10 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Sequence
-from typing import Literal
 
-Kind = Literal["events", "tasks", "contacts", "collections", "time", "tags"]
+# 一等：events / tasks / contacts / collections / time / tags。
+# 插件：plugin_<id>_...。publish 与 SSE 都按字符串下发，不要丢插件 kind。
+type Kind = str
 
 # ponytail: in-process hub, cross-process bus if multi-worker
 _subscribers: dict[int, set[asyncio.Queue[tuple[Kind, ...]]]] = {}

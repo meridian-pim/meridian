@@ -22,17 +22,17 @@ function pressedFlags(wrapper: ReturnType<typeof mount>): boolean[] {
   return kindButtons(wrapper).map((button) => button.attributes('aria-pressed') === 'true')
 }
 
-async function mountFilters(initial: SearchKind[] = []) {
-  const kinds = ref<SearchKind[]>([...initial])
+async function mountFilters(initial: string[] = [], pluginKinds: string[] = []) {
+  const kinds = ref<string[]>([...initial])
   const queryClient = createQueryClient()
   queryClient.setDefaultOptions({ queries: { retry: false } })
   const wrapper = mount(
     {
       components: { SearchFilters },
       setup() {
-        return { kinds }
+        return { kinds, pluginKinds }
       },
-      template: '<SearchFilters v-model:kinds="kinds" />',
+      template: '<SearchFilters v-model:kinds="kinds" :plugin-kinds="pluginKinds" />',
     },
     {
       global: {
@@ -146,6 +146,15 @@ describe('SearchFilters kind chips', () => {
     await chip(wrapper, '联系人').trigger('click')
     expect(kinds.value).toEqual(['contact'])
     expect(pressedFlags(wrapper)).toEqual([false, false, true, false])
+    wrapper.unmount()
+  })
+
+  it('服务端宣告的插件 kind 会出现芯片', async () => {
+    const { wrapper, kinds } = await mountFilters([], ['plugin_probe_ping'])
+    expect(kindButtons(wrapper)).toHaveLength(5)
+    await chip(wrapper, 'plugin_probe_ping').trigger('click')
+    expect(kinds.value).toEqual(['plugin_probe_ping'])
+    expect(pressedFlags(wrapper)).toEqual([false, false, false, false, true])
     wrapper.unmount()
   })
 })

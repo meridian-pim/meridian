@@ -151,13 +151,28 @@ def test_history_and_misc_openapi_use_named_components() -> None:
 
     search_ref = _schema_ref(spec, "/api/v1/search", "get")
     assert search_ref == "SearchOut"
-    hit_ref = _properties(_resolve(spec, search_ref))["items"]["items"]["$ref"].rsplit("/", 1)[-1]
+    search_out = _properties(_resolve(spec, search_ref))
+    assert set(search_out) >= {
+        "events",
+        "tasks",
+        "contacts",
+        "time_records",
+        "items",
+        "plugin_hits",
+        "next_cursor",
+    }
+    hit_ref = search_out["items"]["items"]["$ref"].rsplit("/", 1)[-1]
     hit = _properties(_resolve(spec, hit_ref))
-    assert _enum(spec, hit["kind"]) == ["event", "task", "contact"]
+    assert _enum(spec, hit["kind"]) == ["event", "task", "contact", "time_record"]
     extra_ref = hit["extra"]["$ref"].rsplit("/", 1)[-1]
     extra = _properties(_resolve(spec, extra_ref))
     assert set(extra) >= {"status", "priority", "source_type"}
     assert _enum(spec, extra["source_type"]) == ["local", "external", "generated"]
+    plugin_hit_ref = search_out["plugin_hits"]["items"]["$ref"].rsplit("/", 1)[-1]
+    assert plugin_hit_ref == "PluginSearchHitOut"
+    plugin_hit = _properties(_resolve(spec, plugin_hit_ref))
+    assert set(plugin_hit) >= {"plugin_id", "kind", "id", "title"}
+    assert _schema_ref(spec, "/api/v1/search/kinds", "get") == "SearchKindsOut"
 
     highlights_ref = _schema_ref(spec, "/api/v1/highlights", "get")
     highlights_page = _resolve(spec, highlights_ref)
