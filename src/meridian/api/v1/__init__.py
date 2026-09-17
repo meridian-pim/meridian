@@ -7,6 +7,7 @@ from fastapi import APIRouter
 from meridian.api.schemas import COMMON_ERROR_RESPONSES
 from meridian.api.v1.addressbooks import router as addressbooks_router
 from meridian.api.v1.admin import router as admin_router
+from meridian.api.v1.admin_plugins import router as admin_plugins_router
 from meridian.api.v1.auth import router as auth_router
 from meridian.api.v1.calendars import router as calendars_router
 from meridian.api.v1.contacts import router as contacts_router
@@ -16,6 +17,7 @@ from meridian.api.v1.highlights import router as highlights_router
 from meridian.api.v1.history import router as history_router
 from meridian.api.v1.imex import router as imex_router
 from meridian.api.v1.live import router as live_router
+from meridian.api.v1.plugins import router as plugins_router
 from meridian.api.v1.search import router as search_router
 from meridian.api.v1.setup import router as setup_router
 from meridian.api.v1.tags import router as tags_router
@@ -45,6 +47,8 @@ _routers = (
     trash_router,
     widget_router,
     external_sources_router,
+    plugins_router,
+    admin_plugins_router,
     admin_router,
 )
 for _router in _routers:

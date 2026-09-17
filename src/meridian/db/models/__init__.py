@@ -23,6 +23,7 @@ from meridian.db.models.tag import ResourceTag, Tag
 from meridian.db.models.task_sort_preset import TaskSortPreset
 from meridian.db.models.time_record import TimeRecord
 from meridian.db.models.user import DavCredential, User
+from meridian.db.models.user_plugin_setting import UserPluginSetting
 from meridian.db.models.version import ResourceVersion
 from meridian.db.models.widget_token import WidgetToken
 
@@ -55,5 +56,6 @@ __all__ = [
     "TaskSortPreset",
     "TimeRecord",
     "User",
+    "UserPluginSetting",
     "WidgetToken",
 ]

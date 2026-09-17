@@ -37,6 +37,7 @@ TIER1_KEYS: frozenset[str] = frozenset(
         "log_level",
         "log_format",
         "db_preflight",
+        "meridian_plugins_dir",
     }
 )
 
@@ -197,6 +198,11 @@ def _coerce_value(descriptor: SettingDescriptor, raw: object) -> SettingValue:
     if descriptor.validator is not None:
         descriptor.validator(coerced)
     return coerced
+
+
+def coerce_descriptor(descriptor: SettingDescriptor, raw: object) -> SettingValue:
+    """不经过主 ``REGISTRY`` 校验一条描述符（插件设置通道用）。"""
+    return _coerce_value(descriptor, raw)
 
 
 @dataclass(frozen=True, slots=True)

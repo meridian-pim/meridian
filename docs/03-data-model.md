@@ -38,6 +38,7 @@
 
 ┌─ 运行时配置 ──────────────────────────────────────────────────────┐
 │  app_settings         被显式改过的产品旋钮；未出现的键用描述符默认值 │
+│  user_plugin_settings 插件用户侧配置（user_id + plugin_id + key）   │
 └──────────────────────────────────────────────────────────────────┘
 
 ┌─ 后台任务 ────────────────────────────────────────────────────────┐
@@ -586,6 +587,23 @@ CREATE TABLE app_settings (
 ```
 
 升级新增配置项不需要数据迁移：描述符带默认值，库里没有该行就用默认。
+
+插件管理侧覆盖也写在 `app_settings`，键为三节 `plugin.<id>.<name>`（含宿主
+`plugin.<id>.enabled`），不进主配置注册表。用户侧走独立表：
+
+```sql
+CREATE TABLE user_plugin_settings (
+    id          BIGSERIAL PRIMARY KEY,
+    user_id     BIGINT      NOT NULL REFERENCES users(id),
+    plugin_id   TEXT        NOT NULL,
+    key         TEXT        NOT NULL,
+    value       JSONB       NOT NULL,
+    updated_at  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    UNIQUE (user_id, plugin_id, key)
+);
+```
+
+见 [ADR 0013](adr/0013-plugin-runtime.md)。不要把这些键混进 System 注册表页。
 
 ## 12. 后台任务
 
