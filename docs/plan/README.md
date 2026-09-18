@@ -17,6 +17,7 @@
 进行中的功能批次（与上表阶段计划分开）：
 
 - [插件支持](plugin-support/)（GitLab #17）
+- [只读日历覆盖层](readonly-calendar-overlay/)（GitLab #22）
 
 | 阶段 | 文档 |
 |---|---|

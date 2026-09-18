@@ -1316,24 +1316,20 @@ PROPFIND / calendar-query
 
 ## 5. 外部资源修改
 
-外部同步资源在：
+外部同步与 generated 集合的 **原文** 在 Web UI / CalDAV / MCP / REST 中仍只读，
+不向远端反向写入（见 [ADR 0014](adr/0014-readonly-calendar-overlay.md)）。
 
-- Web UI
-- CalDAV
-- MCP
-- REST
+用户要改显示或临时隐藏，走 **覆盖层**（sidecar）：增、藏、改仍绑原 UID；原文更新后，
+覆盖层改过的字段继续生效。CalDAV / MCP 令牌可配「显示覆盖前原文」（默认否 = 覆盖后）。
+REST 会话始终覆盖后，且始终能改覆盖层。
 
-均默认为只读。
-
-如需修改，可提供：
+彻底拆开仍用：
 
 ```text
 复制到我的日历
 ```
 
-功能。
-
-复制后生成新的本地 UID，与远程资源彻底分离。
+复制后生成新的本地 UID，与远程资源彻底分离。覆盖层与复制是两条路，不要互相冒充。
 
 ---
 
@@ -1377,7 +1373,23 @@ event_update
 event_delete
 event_restore
 event_history
+overlay_status
+overlay_search_original
+overlay_upsert
+overlay_clear
 ```
+
+`overlay_*` 仅覆盖后视图的 MCP 令牌、且 `mcp.overlay_tools_enabled` 时出现在 `tools/list`；
+未列出时直接 `tools/call` 走未知工具错误，不 404 整个 `/mcp`。
+主工具按令牌 `show_original` 合成：覆盖后令牌议程已叠 sidecar，原文令牌看到 raw，
+且原文令牌不能改覆盖层。`overlay_upsert` / `overlay_clear` 是写工具，受 `mcp.write_enabled` 约束。
+
+- `overlay_status`：某 UID / 集合上的覆盖层 kind / scope / patch / rev
+- `overlay_search_original`：与 `event_search` 同一窗口，但不叠覆盖层
+- `overlay_upsert`：`patch` / `hide` / `add`；可选 `client_token` 幂等（scope=工具名）
+- `overlay_clear`：清除该 UID 覆盖层；可选 `client_token`
+
+不新开 `/mcp` 路径，不改一等 26 个工具名。
 
 ---
 
@@ -2358,7 +2370,7 @@ Compat DAV
 - 可以配置一个外部 CalDAV
 - 自动定时增量同步
 - Web UI 可以叠加显示
-- 外部事件保持只读
+- 外部 / generated 事件原文保持只读；覆盖层可增藏改，不写回 `raw_data`
 
 ### Web UI
 

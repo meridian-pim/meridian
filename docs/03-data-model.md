@@ -2,7 +2,7 @@
 
 ## 1. 总览
 
-数据库分为七组表，职责严格分离：
+数据库分为八组表，职责严格分离：
 
 ```text
 ┌─ 身份 ───────────────────────────────────────────────────────────┐
@@ -44,6 +44,10 @@
 ┌─ 后台任务 ────────────────────────────────────────────────────────┐
 │  job_queue            待执行 / 在飞 / 终态队列项                    │
 │  job_runs             每次领取的运行历史（心跳、进度、断点）         │
+└──────────────────────────────────────────────────────────────────┘
+
+┌─ 只读日历覆盖层（sidecar，不可从 raw_data 重建） ────────────────────┐
+│  calendar_overlays    对只读日历的增 / 字段补丁 / 隐藏               │
 └──────────────────────────────────────────────────────────────────┘
 ```
 
@@ -91,12 +95,16 @@ CREATE TABLE dav_credentials (
     user_id         BIGINT      NOT NULL REFERENCES users(id),
     label           TEXT        NOT NULL,          -- "iPhone" / "KOrganizer"
     password_hash   TEXT        NOT NULL,
+    show_original   BOOLEAN     NOT NULL DEFAULT FALSE,  -- true=DAV 原文；false=覆盖后
     last_used_at    TIMESTAMPTZ,
     last_user_agent TEXT,
     created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     revoked_at      TIMESTAMPTZ
 );
 ```
+
+MCP 令牌表同样有 `show_original`（默认 false）。列在签发/PATCH 时改，不要做成全局
+`app_settings`。见 [ADR 0014](adr/0014-readonly-calendar-overlay.md)。
 
 ## 3. 权威数据
 
@@ -140,8 +148,9 @@ CREATE UNIQUE INDEX uq_dav_collections_slug
 `slug` 与 `name` 分开：客户端把 collection URL 当作稳定标识，用户改显示名不能让 URL 变化，
 否则所有客户端会把整个日历当作删除后重建。
 
-`source_type != 'local'` 即只读，这是**唯一**的只读判定依据，不再另设 `is_readonly` 列，
-避免两个字段不一致。
+`source_type != 'local'` 即 **原文** 只读，这是**唯一**的只读判定依据，不再另设 `is_readonly` 列，
+避免两个字段不一致。覆盖层（`calendar_overlays`）允许用户改显示，但不改变 `source_type`、
+也不写该集合的 `raw_data`。
 
 ### dav_resources
 
@@ -674,6 +683,17 @@ CREATE INDEX ix_job_runs_running ON job_runs (status) WHERE status = 'running';
 
 `job_runs.status = skipped`：执行期 `concurrency_key` 未抢到 advisory lock，
 不消耗 `attempts`，队列项回 `pending`。
+
+## 12a. 只读日历覆盖层
+
+sidecar，**不能**从 `raw_data` 重建，也不进 `resource_versions` / 原集合 `sync_seq`。
+见 [ADR 0014](adr/0014-readonly-calendar-overlay.md)。表形状由实现批次钉死，意图如下：
+
+- 键：`user_id` + `collection_id` + `uid` + 重复窗口（`recurrence_id` 和/或 `this_and_future` 起点）。
+- `resource_id` 可空缓存；generated 硬删后靠 UID 重绑。
+- `kind`：`add` | `patch` | `hide`。`patch` 只存改过的字段；原文更新后这些字段仍赢。
+- `add` 自有 UID，挂在原只读 `collection_id`，不插入 `dav_resources`。
+- 覆盖层变更用自己的代数 / `updated_at` 参与合成 ETag，不推高原集合 `sync_seq`。
 
 ## 13. 需要的 PostgreSQL 扩展
 

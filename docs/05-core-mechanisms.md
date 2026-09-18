@@ -58,6 +58,16 @@ iPad 读到 v1  →  Web UI 改成 v2  →  iPad 用 v1 覆盖  →  v2 丢失
 这条很重要：客户端重传（尤其 Apple 在网络抖动后会重传）不应该导致所有其它客户端
 被迫重新同步整个集合。
 
+### 覆盖层视图的 ETag
+
+只读集合的 **原文** ETag 仍按上一节从 `raw_data` 计算。
+
+**覆盖后视图**（REST 会话、默认 DAV/MCP 令牌）的 ETag 必须随 sidecar 覆盖层变化，
+例如组合原文 etag 与该 UID 的 overlay 代数。`If-Match` 对覆盖层写入匹配合成 ETag。
+覆盖层写入 **不得** 改变原文 `dav_resources.etag`，也不得推高原集合 `sync_seq`。
+原文视图凭据仍只用 `sync_seq`；覆盖后视图的 sync-token 另编码 overlay 代数。
+见 [ADR 0014](adr/0014-readonly-calendar-overlay.md)。
+
 ## 2. sync-token 与增量同步
 
 ### token 格式
@@ -178,6 +188,10 @@ getctag = str(collection.sync_seq)
 
 客户端"只改这一次"的操作，表现为在同一个 `.ics` 里新增一个带 `RECURRENCE-ID`
 的 override 组件后整体 `PUT`。服务器只要不拆分资源，这件事就自然正确。
+
+只读日历上的「只改这一次 / 此次及以后 / 全部」走 sidecar 覆盖层，**禁止**往原文
+`raw_data` 写 `RECURRENCE-ID` / `EXDATE`，也禁止拆只读 UID。ICS 例外与覆盖层窗口
+是两套东西，apply 时叠在展开结果上。见 [ADR 0014](adr/0014-readonly-calendar-overlay.md)。
 
 ### 展开窗口
 

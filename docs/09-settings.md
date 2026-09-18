@@ -93,7 +93,7 @@ uv run meridian config unset KEY [--apply]
 
 布尔接受 `true`/`false`、`1`/`0`、`yes`/`no`、`on`/`off`（大小写不敏感）。
 
-## 5. 注册表（76 项）
+## 5. 注册表（77 项）
 
 「说明」来自描述符 `description`；「改了会怎样」来自 `notes`，并补上生效方式。
 范围约束写在说明里，供 Phase 9 做输入校验。
@@ -109,6 +109,7 @@ uv run meridian config unset KEY [--apply]
 | `auth.rate_limit_per_minute` | int | `600` | reset_rate_limiter | false | 否 | 每个会话每分钟请求上限（1–100000） | 同上 |
 | `auth.session_max_age` | int | `2592000` | none | false | 是 | 会话最长有效秒数（60–31536000） | 新签发的会话用新寿命；已签发的仍按其原过期时间失效 |
 | `mcp.write_enabled` | bool | `true` | none | false | 是 | 是否允许 MCP 工具写入 | 下一请求即开关。总开关是 `mcp.enabled` |
+| `mcp.overlay_tools_enabled` | bool | `true` | none | false | 是 | 是否对覆盖后 MCP 令牌暴露 `overlay_*` 工具 | 下一请求即开关。关则 `tools/list` 不含这些工具。写入仍受 `mcp.write_enabled` 约束 |
 | `users.default_tzid` | str | `UTC` | none | false | 是 | 新建用户的默认 IANA 时区 | 只是**新建用户**的缺省值；当前使用者自己的时区仍读 `users.default_tzid` 列 |
 | `occurrence.past_window_days` | int | `365` | reindex_occurrences | false | 否 | 展开过去多少天的 occurrence（0–36500） | 下一拍读到新窗口。已有资源的投影要 `--apply` 才立刻重建，否则等每日 occurrence 窗口任务 |
 | `occurrence.future_window_days` | int | `730` | reindex_occurrences | false | 否 | 展开未来多少天的 occurrence（1–36500） | 同上 |
@@ -213,8 +214,8 @@ MCP 鉴权走 `mcp_tokens` 表与 `meridian mcp-token`，不再使用环境变�
 
 ## 8. 插件设置（不进主注册表）
 
-第 5 节 76 项表是一等 `REGISTRY` / `RuntimeSettings`。插件描述符只挂在
-`PluginContext` 上，**不要** `register()` 进主注册表，也**不要**算进 76。
+第 5 节 77 项表是一等 `REGISTRY` / `RuntimeSettings`。插件描述符只挂在
+`PluginContext` 上，**不要** `register()` 进主注册表，也**不要**算进 77。
 
 | 通道 | 存哪 | 键 | 谁改 |
 |---|---|---|---|

@@ -118,15 +118,18 @@ REST 调用、Hermes 的 MCP 工具，还是外部日历同步任务 —— 都�
 
 - 历史版本与同步日志**不可能**遗漏，因为它们和数据写入在同一事务里；
 - 幂等：客户端重传同一份内容不会污染历史，也不会推高 sync-token 造成全体客户端重新同步；
-- 任何新入口只要调用 `ResourceService`，就自动获得 ETag、历史、软删除、同步日志、投影五项能力。
+- 任何新入口只要调用 `ResourceService`，就自动获得 ETag、历史、软删除、同步日志、投影五项能力；
+- 只读日历覆盖层 **不** 走 `ResourceService.put`，见 [ADR 0014](adr/0014-readonly-calendar-overlay.md)。
 
 ### 读路径
 
 读路径可以直接查投影表以获得性能，但有一条硬约束：
 
-> **返回给 DAV 客户端的字节，必须来自 `dav_resources.raw_data`，绝不允许由投影表反向拼装。**
+> **原文视图返回给 DAV 客户端的字节，必须来自 `dav_resources.raw_data`，绝不允许由投影表反向拼装。**
+> **覆盖后视图**（DAV 凭据 `show_original=false`）返回 `raw_data` + sidecar 覆盖层的合成 ICS，
+> 合成结果不得写回存储。见 [ADR 0014](adr/0014-readonly-calendar-overlay.md)。
 
-投影表只服务于 Web UI、REST、MCP 和搜索。
+投影表只服务于 Web UI、REST、MCP 和搜索。覆盖层是另一张 sidecar 表，不进投影、不能靠 `reindex` 重建。
 
 ## 3. 三个数据来源
 
@@ -138,8 +141,10 @@ REST 调用、Hermes 的 MCP 工具，还是外部日历同步任务 —— 都�
 | `external` | 外部 CalDAV 单向镜像 | 仅同步任务 | `External - School` |
 | `generated` | 系统按规则派生 | 仅派生任务 | `Highlights` |
 
-`external` 与 `generated` 的 collection 在 CalDAV、REST、MCP、Web UI 中一律只读；
-用户想改就用"复制到我的日历"，复制后生成新的本地 UID，与来源彻底解耦。
+`external` 与 `generated` 的 collection **原文** 在 CalDAV、REST、MCP、Web UI 中一律只读
+（`ResourceService` 用户通道仍 `assert_writable`）。用户改显示走 sidecar 覆盖层
+（[ADR 0014](adr/0014-readonly-calendar-overlay.md)），不写 `raw_data`、不推高原集合 `sync_seq`。
+「复制到我的日历」仍可用：复制后生成新的本地 UID，与来源彻底解耦。
 
 ## 4. Full DAV 与 Compat DAV
 

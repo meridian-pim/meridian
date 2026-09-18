@@ -127,9 +127,15 @@ URL 布局必须在 Phase 0 一次定好。DAV 客户端会把发现到的 URL �
 /api/v1/events/{id}             GET PATCH DELETE
 /api/v1/events/{id}/occurrences GET
 /api/v1/events/{id}/copy        POST    ?to={calendar_id}  复制到本地日历（新 UID）
+/api/v1/events/{id}/overlay/clear POST  清除该资源上的覆盖层（含取消隐藏）
 /api/v1/tasks                   GET POST
 /api/v1/tasks/{id}              GET PATCH DELETE
 /api/v1/tasks/{id}/complete     POST
+/api/v1/tasks/{id}/overlay/clear POST  清除该资源上的覆盖层（含取消隐藏）
+
+只读集合（`source_type != local`）上的 `POST/PATCH/DELETE /events`、`PATCH /tasks`、
+`POST /tasks/{id}/complete` 写 sidecar 覆盖层，不改 `raw_data`。列表/详情默认已叠覆盖层。
+管理端资源 GET 仍返回原文。见 [ADR 0014](adr/0014-readonly-calendar-overlay.md)。
 
 /api/v1/addressbooks            GET POST
 /api/v1/contacts                GET POST
@@ -211,6 +217,9 @@ REST 任务路由。
 
 - 单一端点，鉴权用 `Authorization: Bearer <token>`，token 来自
   `mcp_tokens` 表（`meridian mcp-token issue`，见 [ADR 0008](adr/0008-mcp-token-auth.md)）。
+  令牌列 `show_original` 默认 false：主工具返回覆盖后视图。
+- 额外 `overlay_*` 工具（原文结果 / 覆盖状态 / 改覆盖层）仅覆盖后令牌、且
+  `mcp.overlay_tools_enabled` 时出现。不新开 `/mcp` 路径。
 - 注册表 `mcp.enabled=false` 时该路由仍挂载，守卫返回与未注册一致的 404，
   不是 403。这样 `mcp.enabled` 可以热重载。
 - 不允许公网匿名访问；建议只绑内网或经反向代理加 IP 白名单。

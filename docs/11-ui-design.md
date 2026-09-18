@@ -95,8 +95,10 @@ Reka UI 没有对应原语、`@vueuse/core` 没有对应 composable。三者都�
 - UI 编辑不了的字段（复杂 VALARM、未知 `X-*`、Apple 专有属性）
   **必须可见且只读**，不能隐藏，更不能在保存时抹掉；
 - 后端拒绝的破坏性写入，UI 要把拒绝理由如实显示，不要吞掉；
-- 只读集合（`source_type` 为 `external` / `generated`）在 UI 上从视觉到交互
-  全部禁用编辑入口，不靠"点了以后报错"来兜底。
+- 只读集合（`source_type` 为 `external` / `generated`）原文不可经写入管线改
+  `raw_data`。UI 上斜纹 + 锁表示「源只读」；编辑 / 删除 / 完成 / 拖时间走覆盖层
+  （[ADR 0014](adr/0014-readonly-calendar-overlay.md)），不要靠点了以后 403 来兜底，
+  也不要把集合伪装成 local。
 
 ---
 
@@ -588,11 +590,12 @@ FullCalendar v7 的调色板 CSS 默认用 `[data-color-scheme=dark]` 切暗色�
 `source_type` 为 `external` 或 `generated`（Highlights）时：
 
 - 事件条左色条改成 **2px 斜纹**（`repeating-linear-gradient`），
-  用集合颜色与 `--color-readonly` 交替；
+  用集合颜色与 `--color-readonly` 交替；源只读身份始终可见；
 - 悬停时标题右侧出现 `size-3` 锁图标；
-- `startEditable: false` / `durationEditable: false`；`cursor-default`；
-- 点击仍打开 Popover 预览，但预览里没有"编辑"，只有"在原日历查看"和
-  "复制到我的日历"；
+- 有覆盖层的事件另加覆盖标记（class / 角标），不要拆掉斜纹；
+- 覆盖层隐藏的事件 **浅色仍显示**，不用 `STATUS:CANCELLED` 删除线冒充；
+- 编辑 / 删除 / 完成 / 拖时间写入覆盖层（可 `startEditable`）；保存走 overlay API；
+- 预览保留「复制到我的日历」（新 UID、切断联系）和「清除覆盖」；
 - 侧栏该日历名字后跟一个锁图标。
 
 ### 9.6 网格
@@ -1192,7 +1195,7 @@ UI 要**明确提示这份文档不完整**，不能默默显示半截。DAV 的
 - ✗ 给 portal 出去的 Select / Popover / Dropdown 盖 `z-dropdown`（见 4.5）
 - ✗ `Checkbox` / `Switch` 上写 `:checked` / `@update:checked`（见 12.5）
 - ✗ 用 `wrapper.vm.$emit('update:xxx')` 代替真实点击来测受控组件（见 12.6）
-- ✗ 只读集合上出现编辑入口
+- ✗ 只读集合上出现改 `raw_data` 的编辑入口（覆盖层编辑除外）
 - ✗ 保存时丢弃 UI 不认识的字段
 - ✗ 悬停才出现的**唯一**操作入口
 - ✗ 自研组件放进 `components/ui/`
