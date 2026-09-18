@@ -6,13 +6,20 @@ from types import SimpleNamespace
 
 import pytest
 
-from meridian.core.errors import PreconditionFailedError, ReadOnlyCollectionError
+from meridian.core.errors import (
+    ConflictError,
+    InvalidPayloadError,
+    NotFoundError,
+    PreconditionFailedError,
+    ReadOnlyCollectionError,
+)
 from meridian.db.types import ActorType, ChangeSource, SourceType
 from meridian.domain.app_settings.runtime import RuntimeSettings
 from meridian.domain.resources.schemas import WriteMeta
 from meridian.domain.resources.service import (
     ResourceService,
     _check_match,
+    _check_put_preconditions,
     _CollectionSnap,
     queue_live_notify,
 )
@@ -78,3 +85,60 @@ def test_check_match_and_readonly_collection(runtime_settings: RuntimeSettings) 
         user_id=1,
         component_type="UNKNOWN",
     )
+
+
+async def test_get_missing_and_deleted(runtime_settings: RuntimeSettings) -> None:
+    service = ResourceService(runtime_settings)
+
+    class MissingRepo:
+        async def get(self, session: object, resource_id: int) -> None:
+            return None
+
+    service._repo = MissingRepo()  # type: ignore[assignment]
+    with pytest.raises(NotFoundError):
+        await service.get(SimpleNamespace(), 1)
+    with pytest.raises(NotFoundError):
+        await service.get_owned(SimpleNamespace(), 1, 1)
+
+    class DeletedRepo:
+        async def get(self, session: object, resource_id: int) -> object:
+            return SimpleNamespace(deleted_at=object(), collection_id=9)
+
+    service._repo = DeletedRepo()  # type: ignore[assignment]
+    with pytest.raises(NotFoundError):
+        await service.get(SimpleNamespace(), 1, include_deleted=False)
+    with pytest.raises(NotFoundError):
+        await service.get_owned(SimpleNamespace(), 1, 1, include_deleted=False)
+
+
+async def test_get_owned_by_uid_empty_and_conflict(runtime_settings: RuntimeSettings) -> None:
+    service = ResourceService(runtime_settings)
+
+    class EmptyRepo:
+        async def get_live_by_uid_for_user(self, *args: object, **kwargs: object) -> list[object]:
+            return []
+
+    service._repo = EmptyRepo()  # type: ignore[assignment]
+    with pytest.raises(NotFoundError):
+        await service.get_owned_by_uid(SimpleNamespace(), 1, "uid")
+
+    class TwinRepo:
+        async def get_live_by_uid_for_user(self, *args: object, **kwargs: object) -> list[object]:
+            return [SimpleNamespace(id=1), SimpleNamespace(id=2)]
+
+    service._repo = TwinRepo()  # type: ignore[assignment]
+    with pytest.raises(ConflictError):
+        await service.get_owned_by_uid(SimpleNamespace(), 1, "uid")
+
+
+async def test_put_rejects_href_and_preconditions(runtime_settings: RuntimeSettings) -> None:
+    service = ResourceService(runtime_settings)
+    with pytest.raises(InvalidPayloadError, match="href"):
+        await service.put(SimpleNamespace(), collection_id=1, href="a/b", raw_data=b"x")
+    with pytest.raises(PreconditionFailedError):
+        _check_put_preconditions(live=True, current_etag="a", if_match=None, if_none_match="*")
+    with pytest.raises(PreconditionFailedError):
+        _check_put_preconditions(live=False, current_etag=None, if_match="a", if_none_match=None)
+    with pytest.raises(PreconditionFailedError):
+        _check_put_preconditions(live=True, current_etag="a", if_match="b", if_none_match=None)
+    _check_put_preconditions(live=True, current_etag="a", if_match="*", if_none_match=None)
