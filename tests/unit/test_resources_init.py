@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 from types import SimpleNamespace
+from typing import cast
 
 import pytest
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from meridian.core.errors import (
     ConflictError,
@@ -25,6 +27,10 @@ from meridian.domain.resources.service import (
 )
 
 pytestmark = pytest.mark.unit
+
+
+def _session() -> AsyncSession:
+    return cast(AsyncSession, SimpleNamespace())
 
 
 def test_resource_service_lazy_export() -> None:
@@ -96,9 +102,9 @@ async def test_get_missing_and_deleted(runtime_settings: RuntimeSettings) -> Non
 
     service._repo = MissingRepo()  # type: ignore[assignment]
     with pytest.raises(NotFoundError):
-        await service.get(SimpleNamespace(), 1)
+        await service.get(_session(), 1)
     with pytest.raises(NotFoundError):
-        await service.get_owned(SimpleNamespace(), 1, 1)
+        await service.get_owned(_session(), 1, 1)
 
     class DeletedRepo:
         async def get(self, session: object, resource_id: int) -> object:
@@ -106,9 +112,9 @@ async def test_get_missing_and_deleted(runtime_settings: RuntimeSettings) -> Non
 
     service._repo = DeletedRepo()  # type: ignore[assignment]
     with pytest.raises(NotFoundError):
-        await service.get(SimpleNamespace(), 1, include_deleted=False)
+        await service.get(_session(), 1, include_deleted=False)
     with pytest.raises(NotFoundError):
-        await service.get_owned(SimpleNamespace(), 1, 1, include_deleted=False)
+        await service.get_owned(_session(), 1, 1, include_deleted=False)
 
 
 async def test_get_owned_by_uid_empty_and_conflict(runtime_settings: RuntimeSettings) -> None:
@@ -120,7 +126,7 @@ async def test_get_owned_by_uid_empty_and_conflict(runtime_settings: RuntimeSett
 
     service._repo = EmptyRepo()  # type: ignore[assignment]
     with pytest.raises(NotFoundError):
-        await service.get_owned_by_uid(SimpleNamespace(), 1, "uid")
+        await service.get_owned_by_uid(_session(), 1, "uid")
 
     class TwinRepo:
         async def get_live_by_uid_for_user(self, *args: object, **kwargs: object) -> list[object]:
@@ -128,13 +134,13 @@ async def test_get_owned_by_uid_empty_and_conflict(runtime_settings: RuntimeSett
 
     service._repo = TwinRepo()  # type: ignore[assignment]
     with pytest.raises(ConflictError):
-        await service.get_owned_by_uid(SimpleNamespace(), 1, "uid")
+        await service.get_owned_by_uid(_session(), 1, "uid")
 
 
 async def test_put_rejects_href_and_preconditions(runtime_settings: RuntimeSettings) -> None:
     service = ResourceService(runtime_settings)
     with pytest.raises(InvalidPayloadError, match="href"):
-        await service.put(SimpleNamespace(), collection_id=1, href="a/b", raw_data=b"x")
+        await service.put(_session(), collection_id=1, href="a/b", raw_data=b"x")
     with pytest.raises(PreconditionFailedError):
         _check_put_preconditions(live=True, current_etag="a", if_match=None, if_none_match="*")
     with pytest.raises(PreconditionFailedError):
