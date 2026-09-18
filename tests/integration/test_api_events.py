@@ -8,12 +8,13 @@ from urllib.parse import quote
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from meridian.core.config import Settings
 from meridian.core.ids import new_href
 from meridian.db.models.collection import DavCollection
 from meridian.db.models.external import ExternalSource
+from meridian.db.models.resource import DavResource
 from meridian.db.session import create_engine, create_session_factory, session_scope
 from meridian.db.types import ActorType, ChangeSource, CollectionType, GeneratedKind, SourceType
 from meridian.domain.app_settings.runtime import RuntimeSettings
@@ -212,9 +213,7 @@ def test_copy_event_to_another_calendar(
     assert copied_detail.json()["collection_id"] == dest_id
 
 
-def test_copy_event_to_same_calendar(
-    api_client: TestClient, api_account: tuple[str, str]
-) -> None:
+def test_copy_event_to_same_calendar(api_client: TestClient, api_account: tuple[str, str]) -> None:
     headers = login(api_client, api_account)
     calendar_id = _calendar_id(api_client)
     created = api_client.post(
@@ -652,3 +651,208 @@ def test_list_overlays_generated_and_external(
     assert tasks.status_code == 200, tasks.text
     task = next(item for item in tasks.json()["items"] if item["summary"] == "Overlay homework")
     assert task["collection_id"] == ext_id
+
+
+def _seed_external_event(integration_settings: Settings, user_id: int) -> tuple[int, int, int]:
+    runtime = RuntimeSettings.defaults()
+
+    async def _seed() -> tuple[int, int, int]:
+        engine = create_engine(integration_settings)
+        factory = create_session_factory(engine)
+        try:
+            async with session_scope(factory) as session:
+                ext = await CollectionService().create_with_slug(
+                    session,
+                    user_id=user_id,
+                    collection_type=CollectionType.CALENDAR,
+                    slug=f"ext-ov-{new_href().split('.')[0]}",
+                    name="School overlay",
+                    supported_components=["VEVENT", "VTODO"],
+                    source_type=SourceType.EXTERNAL,
+                    runtime=runtime,
+                )
+                source = ExternalSource(
+                    user_id=user_id,
+                    name="school-overlay",
+                    kind="caldav",
+                    base_url="https://cal.example.test/overlay/",
+                )
+                session.add(source)
+                await session.flush()
+                resources = ResourceService(runtime)
+                event = await resources.put(
+                    session,
+                    collection_id=ext.id,
+                    href=new_href(),
+                    raw_data=_EXT_EVENT,
+                    external_source_id=source.id,
+                    external_href="/remote/school-overlay.ics",
+                    meta=WriteMeta(
+                        actor_type=ActorType.EXTERNAL,
+                        actor_id=source.id,
+                        source=ChangeSource.SYNC,
+                    ),
+                )
+                todo = await resources.put(
+                    session,
+                    collection_id=ext.id,
+                    href=new_href(),
+                    raw_data=_EXT_TODO,
+                    external_source_id=source.id,
+                    external_href="/remote/homework-overlay.ics",
+                    meta=WriteMeta(
+                        actor_type=ActorType.EXTERNAL,
+                        actor_id=source.id,
+                        source=ChangeSource.SYNC,
+                    ),
+                )
+                return ext.id, event.resource_id, todo.resource_id
+        finally:
+            await engine.dispose()
+
+    return asyncio.run(_seed())
+
+
+async def _live_resource_count(settings: Settings, collection_id: int) -> int:
+    engine = create_engine(settings)
+    factory = create_session_factory(engine)
+    try:
+        async with session_scope(factory) as session:
+            value = await session.scalar(
+                select(func.count())
+                .select_from(DavResource)
+                .where(
+                    DavResource.collection_id == collection_id,
+                    DavResource.deleted_at.is_(None),
+                )
+            )
+            return int(value or 0)
+    finally:
+        await engine.dispose()
+
+
+async def _resource_etag_raw(settings: Settings, resource_id: int) -> tuple[str, str]:
+    engine = create_engine(settings)
+    factory = create_session_factory(engine)
+    try:
+        async with session_scope(factory) as session:
+            row = await session.get(DavResource, resource_id)
+            assert row is not None
+            return str(row.etag), str(row.raw_data)
+    finally:
+        await engine.dispose()
+
+
+def test_readonly_patch_keeps_raw_and_marks_overlay(
+    api_client: TestClient,
+    api_account: tuple[str, str],
+    integration_settings: Settings,
+) -> None:
+    headers = login(api_client, api_account)
+    user_id = int(api_client.get("/api/v1/auth/me").json()["user"]["id"])
+    ext_id, event_id, _todo_id = _seed_external_event(integration_settings, user_id)
+    original_etag, original_raw = asyncio.run(_resource_etag_raw(integration_settings, event_id))
+
+    before = api_client.get(f"/api/v1/events/{event_id}")
+    assert before.status_code == 200, before.text
+    assert before.json()["summary"] == "Overlay school"
+    assert before.json()["raw_data"] == original_raw
+
+    patched = api_client.patch(
+        f"/api/v1/events/{event_id}",
+        json={"summary": "Patched school"},
+        headers=headers,
+    )
+    assert patched.status_code == 200, patched.text
+
+    after = api_client.get(f"/api/v1/events/{event_id}")
+    assert after.status_code == 200, after.text
+    body = after.json()
+    assert body["summary"] == "Patched school"
+    assert body["raw_data"] == original_raw
+    stored_etag, stored_raw = asyncio.run(_resource_etag_raw(integration_settings, event_id))
+    assert stored_etag == original_etag
+    assert stored_raw == original_raw
+
+    listed = api_client.get("/api/v1/events", params={**_WINDOW, "calendars": ext_id})
+    assert listed.status_code == 200, listed.text
+    match = next(item for item in listed.json()["items"] if item["id"] == event_id)
+    assert match["overlay"] == "patch"
+    assert match["overlay_hidden"] is False
+    assert match["summary"] == "Patched school"
+    assert match["etag"] != original_etag
+
+    cleared = api_client.post(f"/api/v1/events/{event_id}/overlay/clear", json={}, headers=headers)
+    assert cleared.status_code == 204, cleared.text
+    restored = api_client.get(f"/api/v1/events/{event_id}").json()
+    assert restored["summary"] == "Overlay school"
+    assert restored["raw_data"] == original_raw
+
+
+def test_readonly_delete_hides_in_list(
+    api_client: TestClient,
+    api_account: tuple[str, str],
+    integration_settings: Settings,
+) -> None:
+    headers = login(api_client, api_account)
+    user_id = int(api_client.get("/api/v1/auth/me").json()["user"]["id"])
+    ext_id, event_id, _todo_id = _seed_external_event(integration_settings, user_id)
+    original_raw = api_client.get(f"/api/v1/events/{event_id}").json()["raw_data"]
+
+    deleted = api_client.delete(f"/api/v1/events/{event_id}", headers=headers)
+    assert deleted.status_code == 200, deleted.text
+
+    listed = api_client.get("/api/v1/events", params={**_WINDOW, "calendars": ext_id})
+    assert listed.status_code == 200, listed.text
+    match = next(item for item in listed.json()["items"] if item["id"] == event_id)
+    assert match["overlay"] == "hide"
+    assert match["overlay_hidden"] is True
+    detail = api_client.get(f"/api/v1/events/{event_id}").json()
+    assert detail["raw_data"] == original_raw
+
+
+def test_readonly_overlay_add_appears_without_dav_row(
+    api_client: TestClient,
+    api_account: tuple[str, str],
+    integration_settings: Settings,
+) -> None:
+    headers = login(api_client, api_account)
+    user_id = int(api_client.get("/api/v1/auth/me").json()["user"]["id"])
+    ext_id, _event_id, _todo_id = _seed_external_event(integration_settings, user_id)
+    before_count = asyncio.run(_live_resource_count(integration_settings, ext_id))
+
+    created = api_client.post(
+        "/api/v1/events",
+        json={
+            "calendar_id": ext_id,
+            "summary": "Overlay extra class",
+            "dtstart": "2026-09-07T11:00:00+08:00",
+            "dtend": "2026-09-07T12:00:00+08:00",
+            "time_type": "zoned",
+            "tzid": "Asia/Shanghai",
+        },
+        headers=headers,
+    )
+    assert created.status_code == 201, created.text
+    body = created.json()
+    assert isinstance(body["id"], str)
+    assert str(body["id"]).startswith("uid:")
+    assert body["collection_id"] == ext_id
+    after_count = asyncio.run(_live_resource_count(integration_settings, ext_id))
+    assert after_count == before_count
+
+    listed = api_client.get("/api/v1/events", params={**_WINDOW, "calendars": ext_id})
+    assert listed.status_code == 200, listed.text
+    match = next(item for item in listed.json()["items"] if item["id"] == body["id"])
+    assert match["overlay"] == "add"
+    assert match["collection_id"] == ext_id
+    assert match["summary"] == "Overlay extra class"
+
+    cleared = api_client.post(
+        f"/api/v1/events/{quote(str(body['id']), safe='')}/overlay/clear",
+        json={},
+        headers=headers,
+    )
+    assert cleared.status_code == 204, cleared.text
+    after_clear = api_client.get("/api/v1/events", params={**_WINDOW, "calendars": ext_id})
+    assert all(item["id"] != body["id"] for item in after_clear.json()["items"])

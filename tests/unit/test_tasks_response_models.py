@@ -140,6 +140,8 @@ def test_tasks_openapi_uses_named_occurrence_schema() -> None:
     assert "null" in _schema_types(task_occ["properties"]["instance_end"])
     assert "null" not in _schema_types(event_occ["properties"]["instance_start"])
     assert "null" not in _schema_types(event_occ["properties"]["instance_end"])
+    clear = spec["paths"]["/api/v1/tasks/{resource_id}/overlay/clear"]["post"]
+    assert "204" in clear["responses"]
 
 
 def _schema_types(schema: dict[str, object]) -> set[str]:

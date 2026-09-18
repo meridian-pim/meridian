@@ -1,7 +1,8 @@
 """VTODO 结构化写入。
 
 事务边界：调用方持有 session。写方法只 flush，不 commit。
-副作用经 ResourceService.put / delete：dav_resources、投影、历史与 collection_changes。
+副作用经 ResourceService.put / delete（本地可写）或 OverlayService（只读集合 sidecar）。
+不写只读集合的 raw_data，不进 resource_versions，不推高 sync_seq。
 """
 
 from __future__ import annotations
@@ -15,11 +16,24 @@ from meridian.core.errors import InvalidPayloadError
 from meridian.core.ids import new_rest_href, new_uid
 from meridian.db.models.collection import DavCollection
 from meridian.db.models.resource import DavResource
-from meridian.db.types import ComponentType
+from meridian.db.types import ComponentType, SourceType
 from meridian.domain.app_settings.runtime import RuntimeSettings
 from meridian.domain.collections.service import CollectionService
 from meridian.domain.events.service import user_tzid
-from meridian.domain.events.write import _validate_scope, writable_calendar
+from meridian.domain.events.write import (
+    _validate_scope,
+    assert_overlay_allowed,
+    assert_overlay_if_match,
+    overlay_put_result,
+    overlay_result_for_target,
+    owned_calendar,
+    range_start_from_recurrence_id,
+    writable_calendar,
+)
+from meridian.domain.overlay.apply import view_etag
+from meridian.domain.overlay.patch import partial_to_overlay_patch, task_fields_to_overlay_patch
+from meridian.domain.overlay.resolve import CalendarTarget, resolve_calendar_target
+from meridian.domain.overlay.service import OverlayService
 from meridian.domain.resources.schemas import PutResult, WriteMeta
 from meridian.domain.resources.service import ResourceService
 from meridian.domain.tasks.schemas import (
@@ -46,6 +60,7 @@ class TaskWriteService:
         self._clock = clock or get_clock()
         self._collections = CollectionService()
         self._resources = ResourceService(runtime, clock)
+        self._overlay = OverlayService()
 
     async def create(
         self,
@@ -58,39 +73,66 @@ class TaskWriteService:
         """从结构化字段创建 VTODO。
 
         事务边界：调用方持有 session；只 flush，不 commit。
-        副作用：ResourceService.put（投影、历史、sync_seq）。
+        副作用：本地 ResourceService.put；只读 OverlayService.add。
         """
-        collection = await writable_calendar(
+        collection = await owned_calendar(
             self._collections, session, user_id, collection_id, ComponentType.VTODO
         )
-        uid = new_uid()
-        href = new_rest_href()
-        raw = from_task_fields(fields, uid=uid, dtstamp=self._clock.now())
-        return await self._resources.put(
+        if collection.source_type == SourceType.LOCAL:
+            self._collections.assert_writable(collection)
+            uid = new_uid()
+            href = new_rest_href()
+            raw = from_task_fields(fields, uid=uid, dtstamp=self._clock.now())
+            return await self._resources.put(
+                session,
+                collection_id=collection.id,
+                href=href,
+                raw_data=raw,
+                meta=meta,
+            )
+        assert_overlay_allowed(self._collections, collection, meta)
+        row = await self._overlay.add(
             session,
+            user_id,
             collection_id=collection.id,
-            href=href,
-            raw_data=raw,
-            meta=meta,
+            patch=task_fields_to_overlay_patch(fields),
+            component_type=ComponentType.VTODO,
+        )
+        return overlay_put_result(
+            uid=row.uid,
+            overlay_rev=row.overlay_rev,
+            component_type=ComponentType.VTODO,
+            created=True,
         )
 
     async def update(
         self,
         session: AsyncSession,
         user_id: int,
-        resource_id: int,
+        resource_id: int | str,
         fields: PartialTaskFields,
         meta: WriteMeta,
         scope: RecurrenceScope = "all",
         recurrence_id: str | None = None,
     ) -> PutResult | SplitResult:
-        """PATCH 已有 VTODO；scope=this_and_future 时拆成两条资源。
+        """PATCH 已有 VTODO；scope=this_and_future 时本地拆成两条资源，只读走覆盖窗口。
 
         事务边界：调用方持有 session；只 flush，不 commit。
-        副作用：一次或两次 ResourceService.put。
+        副作用：本地一次或两次 ResourceService.put；只读 OverlayService.upsert_patch。
         """
-        resource, collection, tzid = await self._owned_task(session, user_id, resource_id)
+        target = await self._target(session, user_id, resource_id)
         _validate_scope(scope, recurrence_id)
+        if not target.is_local:
+            assert_overlay_allowed(self._collections, target.collection, meta)
+            return await self._overlay_update(
+                session, user_id, target, fields, meta, scope, recurrence_id
+            )
+        if target.resource is None:
+            raise InvalidPayloadError("不是 VTODO", resource_id=resource_id)
+        resource = target.resource
+        collection = target.collection
+        self._collections.assert_writable(collection)
+        tzid = await user_tzid(session, user_id, self._runtime.users.default_tzid)
         now = self._clock.now()
         raw = resource.raw_data
         if scope == "all":
@@ -123,7 +165,7 @@ class TaskWriteService:
         self,
         session: AsyncSession,
         user_id: int,
-        resource_id: int,
+        resource_id: int | str,
         meta: WriteMeta,
         scope: RecurrenceScope = "all",
         recurrence_id: str | None = None,
@@ -131,10 +173,20 @@ class TaskWriteService:
         """删除整条待办，或按范围排除 / 截断重复实例。
 
         事务边界：调用方持有 session；只 flush，不 commit。
-        副作用：ResourceService.delete 或 put。
+        副作用：本地 ResourceService.delete 或 put；只读原文 OverlayService.hide；
+        overlay-add 没有原文，DELETE 与 CalDAV 一样走 OverlayService.clear。
         """
-        resource, collection, tzid = await self._owned_task(session, user_id, resource_id)
+        target = await self._target(session, user_id, resource_id)
         _validate_scope(scope, recurrence_id)
+        if not target.is_local:
+            assert_overlay_allowed(self._collections, target.collection, meta)
+            return await self._overlay_delete(session, user_id, target, meta, scope, recurrence_id)
+        if target.resource is None:
+            raise InvalidPayloadError("不是 VTODO", resource_id=resource_id)
+        resource = target.resource
+        collection = target.collection
+        self._collections.assert_writable(collection)
+        tzid = await user_tzid(session, user_id, self._runtime.users.default_tzid)
         if scope == "all":
             return await self._resources.delete(session, resource_id=resource.id, meta=meta)
         if recurrence_id is None:
@@ -159,7 +211,7 @@ class TaskWriteService:
         self,
         session: AsyncSession,
         user_id: int,
-        resource_id: int,
+        resource_id: int | str,
         meta: WriteMeta,
         scope: RecurrenceScope = "all",
         recurrence_id: str | None = None,
@@ -188,7 +240,7 @@ class TaskWriteService:
         self,
         session: AsyncSession,
         user_id: int,
-        resource_id: int,
+        resource_id: int | str,
         dest_collection_id: int,
         meta: WriteMeta,
     ) -> PutResult:
@@ -197,15 +249,40 @@ class TaskWriteService:
         事务边界：调用方持有 session；只 flush，不 commit。
         副作用：ResourceService.move。
         """
-        await self._owned_task(session, user_id, resource_id)
+        target = await self._target(session, user_id, resource_id)
+        if not target.is_local or target.resource is None:
+            raise InvalidPayloadError("只读日历上的待办不能移动，请复制到本地日历")
         dest = await writable_calendar(
             self._collections, session, user_id, dest_collection_id, ComponentType.VTODO
         )
         return await self._resources.move(
             session,
-            resource_id=resource_id,
+            resource_id=target.resource.id,
             dest_collection_id=dest.id,
             meta=meta,
+        )
+
+    async def clear_overlay(
+        self,
+        session: AsyncSession,
+        user_id: int,
+        resource_id: int | str,
+        meta: WriteMeta,
+    ) -> None:
+        """清除该 UID 上的覆盖层（含取消隐藏与 overlay-add）。"""
+        target = await self._target(session, user_id, resource_id)
+        assert_overlay_allowed(self._collections, target.collection, meta)
+        original = None if target.resource is None else target.resource.etag
+        rev = await self._overlay.max_rev_for_uid(
+            session, user_id, target.collection_id, target.uid
+        )
+        assert_overlay_if_match(view_etag(original, rev), meta.if_match)
+        await self._overlay.clear(
+            session,
+            user_id,
+            collection_id=target.collection_id,
+            uid=target.uid,
+            component_type=ComponentType.VTODO,
         )
 
     async def _put_existing(
@@ -224,14 +301,104 @@ class TaskWriteService:
             meta=meta,
         )
 
-    async def _owned_task(
-        self, session: AsyncSession, user_id: int, resource_id: int
-    ) -> tuple[DavResource, DavCollection, str]:
-        resource = await self._resources.get_owned(session, user_id, resource_id)
-        collection = await writable_calendar(
-            self._collections, session, user_id, resource.collection_id, ComponentType.VTODO
+    async def _target(
+        self, session: AsyncSession, user_id: int, resource_ref: int | str
+    ) -> CalendarTarget:
+        return await resolve_calendar_target(
+            session,
+            user_id,
+            resource_ref,
+            ComponentType.VTODO,
+            resources=self._resources,
+            collections=self._collections,
+            overlay=self._overlay,
         )
-        if resource.component_type != ComponentType.VTODO:
-            raise InvalidPayloadError("不是 VTODO", resource_id=resource_id)
-        tzid = await user_tzid(session, user_id, self._runtime.users.default_tzid)
-        return resource, collection, tzid
+
+    async def _overlay_update(
+        self,
+        session: AsyncSession,
+        user_id: int,
+        target: CalendarTarget,
+        fields: PartialTaskFields,
+        meta: WriteMeta,
+        scope: RecurrenceScope,
+        recurrence_id: str | None,
+    ) -> PutResult:
+        patch = partial_to_overlay_patch(fields)
+        original = None if target.resource is None else target.resource.etag
+        rev = await self._overlay.max_rev_for_uid(
+            session, user_id, target.collection_id, target.uid
+        )
+        assert_overlay_if_match(view_etag(original, rev), meta.if_match)
+        range_start = (
+            range_start_from_recurrence_id(recurrence_id) if scope == "this_and_future" else None
+        )
+        row = await self._overlay.upsert_patch(
+            session,
+            user_id,
+            collection_id=target.collection_id,
+            uid=target.uid,
+            patch=patch,
+            scope=scope,
+            recurrence_id=recurrence_id if scope == "this" else None,
+            range_start=range_start,
+            resource_id=None if target.resource is None else target.resource.id,
+            component_type=ComponentType.VTODO,
+        )
+        return overlay_result_for_target(target, row.overlay_rev)
+
+    async def _overlay_delete(
+        self,
+        session: AsyncSession,
+        user_id: int,
+        target: CalendarTarget,
+        meta: WriteMeta,
+        scope: RecurrenceScope,
+        recurrence_id: str | None,
+    ) -> PutResult:
+        """overlay-add 没有远端原文可藏，DELETE 清掉 sidecar；原文只读待办才 hide。"""
+        if target.is_overlay_add:
+            original = None if target.resource is None else target.resource.etag
+            rev = await self._overlay.max_rev_for_uid(
+                session, user_id, target.collection_id, target.uid
+            )
+            assert_overlay_if_match(view_etag(original, rev), meta.if_match)
+            await self._overlay.clear(
+                session,
+                user_id,
+                collection_id=target.collection_id,
+                uid=target.uid,
+                component_type=ComponentType.VTODO,
+            )
+            return overlay_result_for_target(target, 0)
+        return await self._overlay_hide(session, user_id, target, meta, scope, recurrence_id)
+
+    async def _overlay_hide(
+        self,
+        session: AsyncSession,
+        user_id: int,
+        target: CalendarTarget,
+        meta: WriteMeta,
+        scope: RecurrenceScope,
+        recurrence_id: str | None,
+    ) -> PutResult:
+        original = None if target.resource is None else target.resource.etag
+        rev = await self._overlay.max_rev_for_uid(
+            session, user_id, target.collection_id, target.uid
+        )
+        assert_overlay_if_match(view_etag(original, rev), meta.if_match)
+        range_start = (
+            range_start_from_recurrence_id(recurrence_id) if scope == "this_and_future" else None
+        )
+        row = await self._overlay.hide(
+            session,
+            user_id,
+            collection_id=target.collection_id,
+            uid=target.uid,
+            scope=scope,
+            recurrence_id=recurrence_id if scope == "this" else None,
+            range_start=range_start,
+            resource_id=None if target.resource is None else target.resource.id,
+            component_type=ComponentType.VTODO,
+        )
+        return overlay_result_for_target(target, row.overlay_rev)

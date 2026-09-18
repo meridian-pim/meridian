@@ -164,6 +164,7 @@ def test_history_and_misc_openapi_use_named_components() -> None:
     hit_ref = search_out["items"]["items"]["$ref"].rsplit("/", 1)[-1]
     hit = _properties(_resolve(spec, hit_ref))
     assert _enum(spec, hit["kind"]) == ["event", "task", "contact", "time_record"]
+    assert set(hit) >= {"overlay", "overlay_hidden", "id"}
     extra_ref = hit["extra"]["$ref"].rsplit("/", 1)[-1]
     extra = _properties(_resolve(spec, extra_ref))
     assert set(extra) >= {"status", "priority", "source_type"}

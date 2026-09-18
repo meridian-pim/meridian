@@ -7,8 +7,8 @@ from typing import Any
 
 from fastapi import APIRouter, Query, Request, Response
 
-from meridian.api.deps import ApiSession, ApiUser, rest_write_meta
-from meridian.api.schemas.common import PageOut, ResourceWriteOut
+from meridian.api.deps import ApiSession, ApiUser, resource_service, rest_write_meta
+from meridian.api.schemas.common import OverlayClearIn, PageOut, ResourceWriteOut
 from meridian.api.schemas.events import CalendarWriteOut
 from meridian.api.schemas.tasks import (
     PriorityBandIn,
@@ -23,6 +23,7 @@ from meridian.api.v1._serializers import (
     list_occurrence_page,
     optional_json_object,
     parse_optional_temporal,
+    parsed_overlay_add_body,
     parsed_resource_body,
     partial_from_dump,
     put_result_body,
@@ -32,11 +33,11 @@ from meridian.api.v1._serializers import (
     scope_from,
     write_result_body,
 )
-from meridian.api.v1.typed_resources import load_typed_resource
 from meridian.core.clock import get_clock
 from meridian.core.errors import InvalidPayloadError
 from meridian.domain.app_settings.runtime import RuntimeSettings
 from meridian.domain.events.service import EventService
+from meridian.domain.overlay.resolve import resolve_calendar_target
 from meridian.domain.tasks.schemas import TaskFields
 from meridian.domain.tasks.service import TaskService
 from meridian.domain.tasks.write import TaskWriteService
@@ -60,12 +61,17 @@ def keep_today_occurrence(
     today_end: datetime,
 ) -> bool:
     """今日视图：未完成逾期、与今日重叠、未完成无日期；已取消一律丢弃。"""
-    status = ("" if packed is None else str(packed.get("status") or "")).upper()
+    overlay_status = getattr(row, "status", None)
+    if overlay_status is not None:
+        status = str(overlay_status or "").upper()
+    else:
+        status = ("" if packed is None else str(packed.get("status") or "")).upper()
     if status == "CANCELLED":
         return False
-    completed = status == "COMPLETED" or (
-        packed is not None and packed.get("percent_complete") == 100
-    )
+    overlay_pct = getattr(row, "percent_complete", None)
+    packed_pct = None if packed is None else packed.get("percent_complete")
+    percent = overlay_pct if overlay_pct is not None else packed_pct
+    completed = status == "COMPLETED" or percent == 100
     start = row.instance_start
     end = row.instance_end
     if start is None and end is None:
@@ -175,6 +181,7 @@ async def list_tasks(
         window_end,
         default_tzid=user.default_tzid,
         include_undated=view in _UNDATED_VIEWS,
+        user_id=user.id,
     )
     status_filter = status if status is not None else view_status
     return await list_occurrence_page(
@@ -248,8 +255,16 @@ async def get_task(
     session: ApiSession,
     user: ApiUser,
 ) -> TaskOut:
-    resource = await load_typed_resource(session, request, user, "task", resource_id)
-    body = await parsed_resource_body(session, resource, user)
+    target = await resolve_calendar_target(
+        session,
+        user.id,
+        resource_id,
+        "VTODO",
+        resources=resource_service(request),
+    )
+    if target.resource is None:
+        return await parsed_overlay_add_body(session, target, user)
+    body = await parsed_resource_body(session, target.resource, user)
     if isinstance(body, TaskOut):
         return body
     raise InvalidPayloadError("不是 VTODO", resource_id=resource_id)
@@ -263,35 +278,41 @@ async def patch_task(
     session: ApiSession,
     user: ApiUser,
 ) -> CalendarWriteOut:
-    resource = await load_typed_resource(session, request, user, "task", resource_id)
+    target = await resolve_calendar_target(
+        session,
+        user.id,
+        resource_id,
+        "VTODO",
+        resources=resource_service(request),
+    )
     data = body.model_dump(exclude_unset=True)
     dest_id = extract_patch_calendar_id(data, scope=body.scope)
     runtime: RuntimeSettings = request.state.runtime
     writer = TaskWriteService(runtime)
-    moving = dest_id is not None and dest_id != resource.collection_id
+    moving = dest_id is not None and dest_id != target.collection_id
     result = None
     if data or not moving:
         result = await writer.update(
             session,
             user.id,
-            resource.id,
+            resource_id,
             partial_from_dump(data),
             rest_write_meta(request, user),
             scope=body.scope,
             recurrence_id=body.recurrence_id,
         )
-    if dest_id is not None and dest_id != resource.collection_id:
+    if dest_id is not None and dest_id != target.collection_id:
         result = await writer.move(
             session,
             user.id,
-            resource.id,
+            resource_id,
             dest_id,
             rest_write_meta(request, user),
         )
         return write_result_body(result, dest_id)
     if result is None:
         raise InvalidPayloadError("没有可更新的字段")
-    return write_result_body(result, resource.collection_id)
+    return write_result_body(result, target.collection_id)
 
 
 @router.delete(
@@ -308,19 +329,25 @@ async def delete_task(
     scope: str | None = Query(default=None),
     recurrence_id: str | None = Query(default=None),
 ) -> ResourceWriteOut | Response:
-    resource = await load_typed_resource(session, request, user, "task", resource_id)
+    target = await resolve_calendar_target(
+        session,
+        user.id,
+        resource_id,
+        "VTODO",
+        resources=resource_service(request),
+    )
     extra = await optional_json_object(request)
     edit_scope, rid = scope_from(scope, recurrence_id, extra)
     runtime: RuntimeSettings = request.state.runtime
     result = await TaskWriteService(runtime).delete(
         session,
         user.id,
-        resource.id,
+        resource_id,
         rest_write_meta(request, user),
         scope=edit_scope,
         recurrence_id=rid,
     )
-    return delete_write_response(result, resource.collection_id)
+    return delete_write_response(result, target.collection_id)
 
 
 @router.post(
@@ -336,16 +363,45 @@ async def complete_task(
     scope: str | None = Query(default=None),
     recurrence_id: str | None = Query(default=None),
 ) -> CalendarWriteOut:
-    resource = await load_typed_resource(session, request, user, "task", resource_id)
+    target = await resolve_calendar_target(
+        session,
+        user.id,
+        resource_id,
+        "VTODO",
+        resources=resource_service(request),
+    )
     extra = await optional_json_object(request)
     edit_scope, rid = scope_from(scope, recurrence_id, extra)
     runtime: RuntimeSettings = request.state.runtime
     result = await TaskWriteService(runtime).complete(
         session,
         user.id,
-        resource.id,
+        resource_id,
         rest_write_meta(request, user),
         scope=edit_scope,
         recurrence_id=rid,
     )
-    return write_result_body(result, resource.collection_id)
+    return write_result_body(result, target.collection_id)
+
+
+@router.post(
+    "/{resource_id}/overlay/clear",
+    summary="清除该 UID 上的覆盖层（含取消隐藏与 overlay-add）",
+    status_code=204,
+)
+async def clear_task_overlay(
+    resource_id: str,
+    request: Request,
+    session: ApiSession,
+    user: ApiUser,
+    body: OverlayClearIn | None = None,
+) -> Response:
+    del body
+    runtime: RuntimeSettings = request.state.runtime
+    await TaskWriteService(runtime).clear_overlay(
+        session,
+        user.id,
+        resource_id,
+        rest_write_meta(request, user),
+    )
+    return Response(status_code=204)

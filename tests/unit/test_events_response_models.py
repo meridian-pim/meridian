@@ -104,6 +104,8 @@ def test_event_occurrence_out_roundtrip_json() -> None:
     assert dumped["time_type"] == "zoned"
     assert dumped["has_alarms"] is True
     assert dumped["due"] is None
+    assert dumped["overlay"] == "none"
+    assert dumped["overlay_hidden"] is False
     assert list(dumped) == [
         "id",
         "uid",
@@ -126,6 +128,8 @@ def test_event_occurrence_out_roundtrip_json() -> None:
         "percent_complete",
         "collection_name",
         "collection_color",
+        "overlay",
+        "overlay_hidden",
     ]
 
 
@@ -198,3 +202,68 @@ def test_events_openapi_uses_named_occurrence_schema() -> None:
     page = schemas[page_ref]
     items = page["properties"]["items"]
     assert items["items"] == {"$ref": "#/components/schemas/EventOccurrenceOut"}
+    occ_id = occ["properties"]["id"]
+    assert "overlay" in occ["properties"]
+    assert occ["properties"]["overlay"]["default"] == "none"
+    assert "overlay_hidden" in occ["properties"]
+    write_id = schemas["ResourceWriteOut"]["properties"]["id"]
+    assert "anyOf" in occ_id or occ_id.get("type") in {None, "integer", "string"}
+    assert "anyOf" in write_id or write_id.get("type") in {None, "integer", "string"}
+    clear = spec["paths"]["/api/v1/events/{resource_id}/overlay/clear"]["post"]
+    assert "204" in clear["responses"]
+    assert clear["responses"]["204"]["description"]
+
+
+def test_put_result_body_overlay_add_uses_uid_string() -> None:
+    body = put_result_body(
+        PutResult(
+            resource_id=0,
+            href="uid:added-1",
+            etag='"view"',
+            sync_seq=None,
+            created=True,
+            idempotent=False,
+            uid="added-1",
+            component_type="VEVENT",
+        ),
+        9,
+    )
+    assert body.model_dump() == {
+        "id": "uid:added-1",
+        "href": "uid:added-1",
+        "etag": '"view"',
+        "uid": "added-1",
+        "collection_id": 9,
+    }
+
+
+def test_event_occurrence_accepts_uid_string_id() -> None:
+    item = EventOccurrenceOut.model_validate(
+        {
+            "id": "uid:added-1",
+            "uid": "added-1",
+            "collection_id": 2,
+            "recurrence_id": None,
+            "instance_start": "2026-09-07T01:00:00+00:00",
+            "instance_end": "2026-09-07T02:00:00+00:00",
+            "summary": "Added",
+            "status": None,
+            "tags": [],
+            "etag": '"v"',
+            "location": None,
+            "time_type": "zoned",
+            "is_all_day": False,
+            "tzid": "Asia/Shanghai",
+            "is_recurring": False,
+            "has_alarms": False,
+            "due": None,
+            "priority": None,
+            "percent_complete": None,
+            "collection_name": "School",
+            "collection_color": None,
+            "overlay": "add",
+            "overlay_hidden": False,
+        }
+    )
+    assert item.id == "uid:added-1"
+    assert item.overlay == "add"

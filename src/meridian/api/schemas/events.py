@@ -70,7 +70,7 @@ class EventPatchIn(BaseModel):
 class EventOccurrenceOut(BaseModel):
     """窗口内展开后的事件实例（列表项）。"""
 
-    id: int
+    id: int | str
     uid: str | None
     collection_id: int
     recurrence_id: str | None
@@ -91,12 +91,14 @@ class EventOccurrenceOut(BaseModel):
     percent_complete: int | None
     collection_name: str | None
     collection_color: str | None
+    overlay: Literal["none", "patch", "hide", "add"] = "none"
+    overlay_hidden: bool = False
 
 
 class EventOut(BaseModel):
     """事件主组件详情。"""
 
-    id: int
+    id: int | str
     href: str
     etag: str
     uid: str

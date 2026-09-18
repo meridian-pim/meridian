@@ -150,7 +150,7 @@ class SearchHitOut(BaseModel):
     """跨类型搜索的一条命中。"""
 
     kind: ResourceKind
-    id: int
+    id: int | str
     collection_id: int
     uid: str | None = None
     summary: str | None = None
@@ -158,6 +158,8 @@ class SearchHitOut(BaseModel):
     score: float
     instance_start: str | None = None
     extra: SearchHitExtraOut = Field(default_factory=SearchHitExtraOut)
+    overlay: Literal["none", "patch", "hide", "add"] = "none"
+    overlay_hidden: bool = False
 
 
 class PluginSearchHitOut(BaseModel):

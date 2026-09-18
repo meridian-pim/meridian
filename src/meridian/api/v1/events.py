@@ -6,8 +6,8 @@ from datetime import datetime
 
 from fastapi import APIRouter, Query, Request, Response
 
-from meridian.api.deps import ApiSession, ApiUser, rest_write_meta
-from meridian.api.schemas.common import PageOut, ResourceWriteOut
+from meridian.api.deps import ApiSession, ApiUser, resource_service, rest_write_meta
+from meridian.api.schemas.common import OverlayClearIn, PageOut, ResourceWriteOut
 from meridian.api.schemas.events import (
     CalendarWriteOut,
     EventCreateIn,
@@ -22,6 +22,7 @@ from meridian.api.v1._serializers import (
     optional_json_object,
     parse_json_temporal,
     parse_optional_temporal,
+    parsed_overlay_add_body,
     parsed_resource_body,
     partial_from_dump,
     put_result_body,
@@ -36,6 +37,7 @@ from meridian.domain.app_settings.runtime import RuntimeSettings
 from meridian.domain.events.schemas import EventFields
 from meridian.domain.events.service import EventService
 from meridian.domain.events.write import EventWriteService
+from meridian.domain.overlay.resolve import resolve_calendar_target
 
 router = APIRouter(prefix="/events", tags=["events"])
 
@@ -65,8 +67,9 @@ async def list_events(
     if not collection_ids:
         return PageOut[EventOccurrenceOut](items=[], next_cursor=None)
     runtime: RuntimeSettings = request.state.runtime
-    occurrences = await EventService(runtime).list_occurrences(
+    occurrences = await EventService(runtime).list_occurrence_views(
         session,
+        user.id,
         collection_ids,
         start_at,
         end_at,
@@ -137,17 +140,24 @@ async def list_event_occurrences(
     cursor: str | None = Query(default=None),
 ) -> PageOut[EventOccurrenceOut]:
     start_at, end_at = require_window(start, end)
-    resource = await load_typed_resource(session, request, user, "event", resource_id)
-    runtime: RuntimeSettings = request.state.runtime
-    occurrences = await EventService(runtime).list_occurrences(
+    target = await resolve_calendar_target(
         session,
-        [resource.collection_id],
+        user.id,
+        resource_id,
+        "VEVENT",
+        resources=resource_service(request),
+    )
+    runtime: RuntimeSettings = request.state.runtime
+    occurrences = await EventService(runtime).list_occurrence_views(
+        session,
+        user.id,
+        [target.collection_id],
         start_at,
         end_at,
         component_type="VEVENT",
         default_tzid=user.default_tzid,
     )
-    mine = [row for row in occurrences if int(row.resource_id) == int(resource.id)]
+    mine = [row for row in occurrences if row.uid == target.uid]
     return await list_occurrence_page(
         session,
         user,
@@ -170,8 +180,16 @@ async def get_event(
     session: ApiSession,
     user: ApiUser,
 ) -> EventOut:
-    resource = await load_typed_resource(session, request, user, "event", resource_id)
-    body = await parsed_resource_body(session, resource, user)
+    target = await resolve_calendar_target(
+        session,
+        user.id,
+        resource_id,
+        "VEVENT",
+        resources=resource_service(request),
+    )
+    if target.resource is None:
+        return await parsed_overlay_add_body(session, target, user)
+    body = await parsed_resource_body(session, target.resource, user)
     if isinstance(body, EventOut):
         return body
     raise InvalidPayloadError("不是 VEVENT", resource_id=resource_id)
@@ -185,35 +203,41 @@ async def patch_event(
     session: ApiSession,
     user: ApiUser,
 ) -> CalendarWriteOut:
-    resource = await load_typed_resource(session, request, user, "event", resource_id)
+    target = await resolve_calendar_target(
+        session,
+        user.id,
+        resource_id,
+        "VEVENT",
+        resources=resource_service(request),
+    )
     data = body.model_dump(exclude_unset=True)
     dest_id = extract_patch_calendar_id(data, scope=body.scope)
     runtime: RuntimeSettings = request.state.runtime
     writer = EventWriteService(runtime)
-    moving = dest_id is not None and dest_id != resource.collection_id
+    moving = dest_id is not None and dest_id != target.collection_id
     result = None
     if data or not moving:
         result = await writer.update(
             session,
             user.id,
-            resource.id,
+            resource_id,
             partial_from_dump(data),
             rest_write_meta(request, user),
             scope=body.scope,
             recurrence_id=body.recurrence_id,
         )
-    if dest_id is not None and dest_id != resource.collection_id:
+    if dest_id is not None and dest_id != target.collection_id:
         result = await writer.move(
             session,
             user.id,
-            resource.id,
+            resource_id,
             dest_id,
             rest_write_meta(request, user),
         )
         return write_result_body(result, dest_id)
     if result is None:
         raise InvalidPayloadError("没有可更新的字段")
-    return write_result_body(result, resource.collection_id)
+    return write_result_body(result, target.collection_id)
 
 
 @router.delete(
@@ -230,19 +254,25 @@ async def delete_event(
     scope: str | None = Query(default=None),
     recurrence_id: str | None = Query(default=None),
 ) -> ResourceWriteOut | Response:
-    resource = await load_typed_resource(session, request, user, "event", resource_id)
+    target = await resolve_calendar_target(
+        session,
+        user.id,
+        resource_id,
+        "VEVENT",
+        resources=resource_service(request),
+    )
     extra = await optional_json_object(request)
     edit_scope, rid = scope_from(scope, recurrence_id, extra)
     runtime: RuntimeSettings = request.state.runtime
     result = await EventWriteService(runtime).delete(
         session,
         user.id,
-        resource.id,
+        resource_id,
         rest_write_meta(request, user),
         scope=edit_scope,
         recurrence_id=rid,
     )
-    return delete_write_response(result, resource.collection_id)
+    return delete_write_response(result, target.collection_id)
 
 
 @router.post(
@@ -268,3 +298,26 @@ async def copy_event(
         rest_write_meta(request, user),
     )
     return put_result_body(result, to)
+
+
+@router.post(
+    "/{resource_id}/overlay/clear",
+    summary="清除该 UID 上的覆盖层（含取消隐藏与 overlay-add）",
+    status_code=204,
+)
+async def clear_event_overlay(
+    resource_id: str,
+    request: Request,
+    session: ApiSession,
+    user: ApiUser,
+    body: OverlayClearIn | None = None,
+) -> Response:
+    del body
+    runtime: RuntimeSettings = request.state.runtime
+    await EventWriteService(runtime).clear_overlay(
+        session,
+        user.id,
+        resource_id,
+        rest_write_meta(request, user),
+    )
+    return Response(status_code=204)

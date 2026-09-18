@@ -12,6 +12,9 @@ from meridian.db.models.calendar_index import CalendarIndex, CalendarOccurrence
 from meridian.db.models.resource import DavResource
 from meridian.db.models.user import User
 from meridian.domain.app_settings.runtime import RuntimeSettings
+from meridian.domain.overlay.apply import view_etag
+from meridian.domain.overlay.schemas import OverlayOccurrenceIn, OverlayOccurrenceOut
+from meridian.domain.overlay.service import OverlayService
 from meridian.formats.ical.parse import ParsedCalendarObject, parse
 from meridian.formats.ical.recurrence import expand, recurrence_until
 
@@ -197,6 +200,144 @@ class EventService:
                 )
         results.sort(key=lambda row: row.instance_start)
         return results
+
+    async def list_occurrence_views(
+        self,
+        session: AsyncSession,
+        user_id: int,
+        collection_ids: list[int],
+        start: datetime,
+        end: datetime,
+        *,
+        component_type: str | None = None,
+        default_tzid: str,
+        include_cancelled: bool = False,
+        apply_overlay: bool = True,
+    ) -> list[OverlayOccurrenceOut]:
+        """列出窗口内实例并叠覆盖层。``list_occurrences`` 仍返回原文投影行。"""
+        rows = await self.list_occurrences(
+            session,
+            collection_ids,
+            start,
+            end,
+            component_type=component_type,
+            default_tzid=default_tzid,
+            include_cancelled=include_cancelled,
+        )
+        inputs = await self._overlay_inputs(session, rows)
+        if apply_overlay:
+            out = await OverlayService().apply_occurrences(
+                session,
+                user_id,
+                inputs,
+                start=start,
+                end=end,
+                collection_ids=collection_ids,
+            )
+        else:
+            out = [_wrap_overlay_none(item) for item in inputs]
+        if component_type:
+            out = [item for item in out if item.component_type == component_type]
+        return out
+
+    async def _overlay_inputs(
+        self, session: AsyncSession, rows: list[CalendarOccurrence]
+    ) -> list[OverlayOccurrenceIn]:
+        ids = list(dict.fromkeys(int(row.resource_id) for row in rows))
+        packed = await _load_overlay_projections(session, ids)
+        out: list[OverlayOccurrenceIn] = []
+        for row in rows:
+            meta = packed.get(int(row.resource_id))
+            if meta is None:
+                continue
+            out.append(
+                OverlayOccurrenceIn(
+                    collection_id=int(row.collection_id),
+                    uid=meta["uid"],
+                    resource_id=int(row.resource_id),
+                    recurrence_id=row.recurrence_id,
+                    instance_start=row.instance_start,
+                    instance_end=row.instance_end,
+                    summary=meta["summary"],
+                    description=meta["description"],
+                    location=meta["location"],
+                    status=meta["status"],
+                    percent_complete=meta["percent_complete"],
+                    priority=meta["priority"],
+                    due_utc=meta["due_utc"],
+                    etag=meta["etag"],
+                    component_type=meta["component_type"],
+                )
+            )
+        return out
+
+
+async def _load_overlay_projections(
+    session: AsyncSession, resource_ids: list[int]
+) -> dict[int, dict[str, object]]:
+    if not resource_ids:
+        return {}
+    stmt = (
+        select(
+            CalendarIndex.resource_id,
+            CalendarIndex.summary,
+            CalendarIndex.description,
+            CalendarIndex.location,
+            CalendarIndex.status,
+            CalendarIndex.due_utc,
+            CalendarIndex.priority,
+            CalendarIndex.percent_complete,
+            CalendarIndex.component_type,
+            DavResource.uid,
+            DavResource.etag,
+        )
+        .select_from(CalendarIndex)
+        .join(DavResource, DavResource.id == CalendarIndex.resource_id)
+        .where(
+            CalendarIndex.resource_id.in_(resource_ids),
+            DavResource.deleted_at.is_(None),
+        )
+    )
+    packed: dict[int, dict[str, object]] = {}
+    for row in (await session.execute(stmt)).all():
+        uid = row.uid or ""
+        packed[int(row.resource_id)] = {
+            "uid": uid,
+            "etag": row.etag,
+            "summary": row.summary,
+            "description": row.description,
+            "location": row.location,
+            "status": row.status,
+            "due_utc": row.due_utc,
+            "priority": row.priority,
+            "percent_complete": row.percent_complete,
+            "component_type": row.component_type,
+        }
+    return packed
+
+
+def _wrap_overlay_none(item: OverlayOccurrenceIn) -> OverlayOccurrenceOut:
+    return OverlayOccurrenceOut(
+        collection_id=item.collection_id,
+        uid=item.uid,
+        resource_id=item.resource_id,
+        recurrence_id=item.recurrence_id,
+        instance_start=item.instance_start,
+        instance_end=item.instance_end,
+        summary=item.summary,
+        description=item.description,
+        location=item.location,
+        status=item.status,
+        percent_complete=item.percent_complete,
+        priority=item.priority,
+        due_utc=item.due_utc,
+        etag=item.etag,
+        component_type=item.component_type,
+        overlay="none",
+        overlay_rev=0,
+        view_etag=view_etag(item.etag, 0),
+        patch={},
+    )
 
 
 async def user_tzid(session: AsyncSession, user_id: int, fallback: str) -> str:

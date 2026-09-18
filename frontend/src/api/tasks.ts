@@ -14,6 +14,7 @@ export type ResourceAckOut = components['schemas']['ResourceAckOut']
 export type AlarmComplexity = components['schemas']['AlarmComplexityOut']
 export type TaskListPage = components['schemas']['PageOut_TaskOccurrenceOut_']
 export type TaskListQuery = NonNullable<operations['list_tasks_api_v1_tasks_get']['parameters']['query']>
+export type OverlayClearIn = components['schemas']['OverlayClearIn']
 
 export function isRecurrenceSplit(body: CalendarWriteOut): body is RecurrenceSplitOut {
   return (
@@ -76,4 +77,11 @@ export function completeTask(
 
 export function restoreTaskFromTrash(id: string | number): Promise<ResourceAckOut> {
   return api.post<ResourceAckOut>(`/trash/task/${id}/restore`)
+}
+
+export function clearTaskOverlay(
+  id: string | number,
+  body?: OverlayClearIn | null,
+): Promise<void> {
+  return api.post<void>(`/tasks/${id}/overlay/clear`, body ?? null)
 }

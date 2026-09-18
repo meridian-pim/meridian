@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import date, datetime
 from typing import Any, Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 
 _ERROR_SCHEMA = {
     "type": "object",
@@ -105,8 +105,14 @@ type TimeTypeIn = Literal["date", "floating", "zoned", "utc"]
 
 
 class ResourceWriteOut(BaseModel):
-    id: int
+    id: int | str
     href: str
     etag: str
     uid: str | None = None
     collection_id: int
+
+
+class OverlayClearIn(BaseModel):
+    """清除覆盖层。空对象；禁止未知字段。"""
+
+    model_config = ConfigDict(extra="forbid")

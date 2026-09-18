@@ -63,7 +63,7 @@ class TaskOccurrenceOut(EventOccurrenceOut):
 class TaskOut(BaseModel):
     """待办主组件详情。"""
 
-    id: int
+    id: int | str
     href: str
     etag: str
     uid: str

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from datetime import date, datetime, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -9,7 +10,9 @@ from zoneinfo import ZoneInfo
 import pytest
 from fastapi.testclient import TestClient
 
+from meridian.core.config import Settings
 from tests.integration.conftest import login
+from tests.integration.test_api_events import _WINDOW, _resource_etag_raw, _seed_external_event
 
 pytestmark = pytest.mark.integration
 
@@ -612,3 +615,39 @@ def test_list_tasks_all_default_window_includes_far_future(
     listed = api_client.get("/api/v1/tasks", params={"view": "all"})
     assert listed.status_code == 200, listed.text
     assert far_id in _ids(listed.json())
+
+
+def test_readonly_complete_writes_sidecar_only(
+    api_client: TestClient,
+    api_account: tuple[str, str],
+    integration_settings: Settings,
+) -> None:
+    headers = login(api_client, api_account)
+    user_id = int(api_client.get("/api/v1/auth/me").json()["user"]["id"])
+    _ext_id, _event_id, todo_id = _seed_external_event(integration_settings, user_id)
+    _etag, original_raw = asyncio.run(_resource_etag_raw(integration_settings, todo_id))
+    assert "STATUS:COMPLETED" not in original_raw
+
+    done = api_client.post(f"/api/v1/tasks/{todo_id}/complete", headers=headers)
+    assert done.status_code == 200, done.text
+
+    detail = api_client.get(f"/api/v1/tasks/{todo_id}")
+    assert detail.status_code == 200, detail.text
+    parsed = detail.json()
+    assert parsed["status"] == "COMPLETED"
+    assert parsed["percent_complete"] == 100
+    assert "STATUS:COMPLETED" not in parsed["raw_data"]
+    assert parsed["raw_data"] == original_raw
+    stored_etag, stored_raw = asyncio.run(_resource_etag_raw(integration_settings, todo_id))
+    assert stored_raw == original_raw
+    assert "STATUS:COMPLETED" not in stored_raw
+    assert stored_etag == _etag
+
+    listed = api_client.get(
+        "/api/v1/tasks",
+        params={"view": "all", "start": _WINDOW["start"], "end": _WINDOW["end"]},
+    )
+    assert listed.status_code == 200, listed.text
+    match = next(item for item in listed.json()["items"] if item["id"] == todo_id)
+    assert match["overlay"] == "patch"
+    assert match["status"] == "COMPLETED"

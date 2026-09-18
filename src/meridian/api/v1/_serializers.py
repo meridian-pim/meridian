@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import copy
 import json
 from collections.abc import Callable
 from datetime import UTC, date, datetime
@@ -22,18 +23,25 @@ from meridian.api.schemas.events import (
     RecurrenceSplitOut,
 )
 from meridian.api.schemas.tasks import PriorityBandIn, TaskOut
+from meridian.core.clock import get_clock
 from meridian.core.errors import InvalidPayloadError, NotFoundError
 from meridian.db.models.calendar_index import CalendarIndex
 from meridian.db.models.collection import DavCollection
 from meridian.db.models.resource import DavResource
 from meridian.domain.collections.service import CollectionService
 from meridian.domain.events.schemas import RecurrenceScope, SplitResult
+from meridian.domain.overlay.apply import view_etag
+from meridian.domain.overlay.patch import event_fields_from_patch, task_fields_from_patch
+from meridian.domain.overlay.resolve import CalendarTarget
+from meridian.domain.overlay.service import OverlayService
 from meridian.domain.resources.schemas import PutResult
 from meridian.domain.tags.schemas import normalize_tag_name
 from meridian.domain.tags.service import TagService
 from meridian.formats.ical.alarms import classify_alarms
-from meridian.formats.ical.from_fields import PartialFields
+from meridian.formats.ical.from_fields import PartialFields, from_event_fields, from_task_fields
 from meridian.formats.ical.parse import parse as parse_ical
+from meridian.formats.ical.serialize import serialize
+from meridian.formats.ical.structure import CalComponent
 
 PATCH_KEYS = (
     "summary",
@@ -184,8 +192,11 @@ def partial_from_dump(data: dict[str, Any]) -> PartialFields:
 
 
 def put_result_body(result: PutResult, collection_id: int) -> ResourceWriteOut:
+    ident: int | str = result.resource_id
+    if result.resource_id == 0 and result.uid:
+        ident = f"uid:{result.uid}"
     return ResourceWriteOut(
-        id=result.resource_id,
+        id=ident,
         href=result.href,
         etag=result.etag,
         uid=result.uid,
@@ -244,17 +255,128 @@ async def parsed_resource_body(
     session: Any,
     resource: Any,
     user: Any,
+    *,
+    apply_overlay: bool = True,
 ) -> EventOut | TaskOut:
     parsed = await asyncio.to_thread(parse_ical, resource.raw_data, default_tzid=user.default_tzid)
+    original_raw = resource.raw_data
+    original_etag = resource.etag
+    overlay_rev = 0
+    if apply_overlay:
+        overlay = OverlayService()
+        uid = resource.uid or parsed.uid
+        applied = await overlay.apply_component(
+            session,
+            user.id,
+            resource.collection_id,
+            uid,
+            parsed.master,
+            recurrence_id=None,
+            instance_start=None,
+        )
+        overlay_rev = await overlay.max_rev_for_uid(session, user.id, resource.collection_id, uid)
+        if applied is not parsed.master:
+            tree = copy.deepcopy(parsed.tree)
+            _replace_master(tree, applied)
+            parsed = await asyncio.to_thread(
+                parse_ical, serialize(tree), default_tzid=user.default_tzid
+            )
     tags = await TagService().list_for_resource(session, resource.id)
+    payload = _parsed_to_payload(
+        parsed,
+        public_id=resource.id,
+        href=resource.href,
+        etag=view_etag(original_etag, overlay_rev),
+        uid=resource.uid or parsed.uid,
+        collection_id=resource.collection_id,
+        tags=[tag.name for tag in tags],
+        raw_data=original_raw,
+    )
+    if parsed.component_type == "VTODO":
+        return TaskOut.model_validate(payload)
+    return EventOut.model_validate(payload)
+
+
+async def parsed_overlay_add_body(
+    session: Any,
+    target: CalendarTarget,
+    user: Any,
+) -> EventOut | TaskOut:
+    overlay = OverlayService()
+    add = await overlay.get_add_for_user_uid(
+        session, user.id, target.uid, component_type=target.component_type
+    )
+    if add is None:
+        raise NotFoundError("资源不存在", uid=target.uid)
+    rows = await overlay.list_for_uid(session, user.id, target.collection_id, target.uid)
+    overlay_rev = max((row.overlay_rev for row in rows), default=add.overlay_rev)
+    now = get_clock().now()
+    if target.component_type == "VTODO":
+        raw = from_task_fields(task_fields_from_patch(add.patch), uid=target.uid, dtstamp=now)
+    else:
+        raw = from_event_fields(event_fields_from_patch(add.patch), uid=target.uid, dtstamp=now)
+    parsed = await asyncio.to_thread(parse_ical, raw, default_tzid=user.default_tzid)
+    applied = await overlay.apply_component(
+        session,
+        user.id,
+        target.collection_id,
+        target.uid,
+        parsed.master,
+        recurrence_id=None,
+        instance_start=None,
+    )
+    if applied is not parsed.master:
+        tree = copy.deepcopy(parsed.tree)
+        _replace_master(tree, applied)
+        parsed = await asyncio.to_thread(
+            parse_ical, serialize(tree), default_tzid=user.default_tzid
+        )
+    raw_text = raw.decode() if isinstance(raw, (bytes, bytearray)) else str(raw)
+    href = f"uid:{target.uid}"
+    payload = _parsed_to_payload(
+        parsed,
+        public_id=href,
+        href=href,
+        etag=view_etag(None, overlay_rev),
+        uid=target.uid,
+        collection_id=target.collection_id,
+        tags=[],
+        raw_data=raw_text,
+    )
+    if parsed.component_type == "VTODO":
+        return TaskOut.model_validate(payload)
+    return EventOut.model_validate(payload)
+
+
+def _replace_master(tree: CalComponent, master: CalComponent) -> None:
+    for index, child in enumerate(tree.components):
+        if child.name == master.name and child.get("RECURRENCE-ID") is None:
+            tree.components[index] = master
+            return
+    tree.components.append(master)
+
+
+def _parsed_to_payload(
+    parsed: Any,
+    *,
+    public_id: int | str,
+    href: str,
+    etag: str,
+    uid: str,
+    collection_id: int,
+    tags: list[str],
+    raw_data: str,
+) -> dict[str, Any]:
+    if isinstance(raw_data, (bytes, bytearray)):
+        raw_data = raw_data.decode()
     start = parsed.span.start
     alarm = classify_alarms(parsed.master)
     payload: dict[str, Any] = {
-        "id": resource.id,
-        "href": resource.href,
-        "etag": resource.etag,
-        "uid": resource.uid or parsed.uid,
-        "collection_id": resource.collection_id,
+        "id": public_id,
+        "href": href,
+        "etag": etag,
+        "uid": uid,
+        "collection_id": collection_id,
         "summary": parsed.summary,
         "description": parsed.description,
         "location": parsed.location,
@@ -266,12 +388,12 @@ async def parsed_resource_body(
         "tzid": start.tzid,
         "dtstart": None if parsed.undated else _format_point(start),
         "dtend": None if parsed.undated else _format_point(parsed.span.end),
-        "tags": [tag.name for tag in tags],
+        "tags": tags,
         "is_recurring": parsed.is_recurring,
         "undated": parsed.undated,
         "reminder_minutes": alarm.reminder_minutes,
         "alarm_complexity": alarm.complexity,
-        "raw_data": resource.raw_data,
+        "raw_data": raw_data,
     }
     if parsed.component_type == "VTODO":
         payload["component_type"] = "VTODO"
@@ -281,10 +403,10 @@ async def parsed_resource_body(
             parsed.completed_utc.isoformat() if parsed.completed_utc is not None else None
         )
         payload["priority"] = parsed.priority
-        return TaskOut.model_validate(payload)
+        return payload
     payload["component_type"] = "VEVENT"
     payload["priority"] = parsed.priority
-    return EventOut.model_validate(payload)
+    return payload
 
 
 async def resolve_calendar_ids(
@@ -319,38 +441,64 @@ _UNDATED_SORT_INSTANT = datetime.min.replace(tzinfo=UTC)
 type OccKey = tuple[bool, datetime, int, str]
 
 
+def _row_resource_id(row: Any) -> int | None:
+    rid = getattr(row, "resource_id", None)
+    if rid is None:
+        return None
+    return int(rid)
+
+
+def _is_overlay_view(row: Any) -> bool:
+    return hasattr(row, "overlay")
+
+
 def _occ_key(row: Any) -> OccKey:
     start = row.instance_start
+    rid = _row_resource_id(row)
+    rid_int = 0 if rid is None else rid
     if start is None:
-        return (True, _UNDATED_SORT_INSTANT, int(row.resource_id), "")
-    return (False, start, int(row.resource_id), row.recurrence_id or "")
+        extra = f"uid:{getattr(row, 'uid', '')}" if rid is None else ""
+        return (True, _UNDATED_SORT_INSTANT, rid_int, extra)
+    extra = row.recurrence_id or ""
+    if rid is None:
+        extra = f"uid:{getattr(row, 'uid', '')}:{extra}"
+    return (False, start, rid_int, extra)
 
 
 def _occ_cursor_mark(decoded: dict[str, Any]) -> OccKey:
-    """旧游标是 ``{t,r,i}``；无日期段是 ``{u:true,r}``。"""
+    """旧游标是 ``{t,r,i}``；无日期段是 ``{u:true,r}``；overlay-add 带 ``uid``。"""
     try:
+        uid = decoded.get("uid")
         if decoded.get("u"):
-            return (True, _UNDATED_SORT_INSTANT, int(decoded["r"]), "")
+            extra = f"uid:{uid}" if uid else ""
+            return (True, _UNDATED_SORT_INSTANT, int(decoded["r"]), extra)
+        rec = str(decoded.get("i") or "")
+        extra = f"uid:{uid}:{rec}" if uid else rec
         return (
             False,
             datetime.fromisoformat(str(decoded["t"])),
             int(decoded["r"]),
-            str(decoded.get("i") or ""),
+            extra,
         )
     except (KeyError, TypeError, ValueError) as exc:
         raise InvalidPayloadError("非法 cursor") from exc
 
 
 def _encode_occ_cursor(row: Any) -> str:
+    rid = _row_resource_id(row)
     if row.instance_start is None:
-        return encode_cursor({"u": True, "r": row.resource_id})
-    return encode_cursor(
-        {
-            "t": row.instance_start.isoformat(),
-            "r": row.resource_id,
-            "i": row.recurrence_id or "",
-        }
-    )
+        payload: dict[str, Any] = {"u": True, "r": rid if rid is not None else 0}
+        if rid is None:
+            payload["uid"] = getattr(row, "uid", "")
+        return encode_cursor(payload)
+    payload = {
+        "t": row.instance_start.isoformat(),
+        "r": rid if rid is not None else 0,
+        "i": row.recurrence_id or "",
+    }
+    if rid is None:
+        payload["uid"] = getattr(row, "uid", "")
+    return encode_cursor(payload)
 
 
 def priority_band(value: int | None) -> PriorityBandIn:
@@ -448,6 +596,32 @@ async def load_generated_kinds(
     return {int(row.id): row.generated_kind for row in (await session.execute(stmt)).all()}
 
 
+async def _load_collection_labels(
+    session: AsyncSession, collection_ids: list[int], user_id: int
+) -> dict[int, dict[str, Any]]:
+    if not collection_ids:
+        return {}
+    stmt = select(DavCollection.id, DavCollection.name, DavCollection.color).where(
+        DavCollection.id.in_(collection_ids),
+        DavCollection.user_id == user_id,
+        DavCollection.deleted_at.is_(None),
+    )
+    return {
+        int(row.id): {"name": row.name, "color": row.color}
+        for row in (await session.execute(stmt)).all()
+    }
+
+
+def _view_text(row: Any, packed: dict[str, Any] | None, name: str) -> str | None:
+    if _is_overlay_view(row):
+        value = getattr(row, name, None)
+        return value if isinstance(value, str) else None
+    if packed is None:
+        return None
+    value = packed.get(name)
+    return value if isinstance(value, str) else None
+
+
 async def list_occurrence_page[T: EventOccurrenceOut](
     session: Any,
     user: Any,
@@ -468,16 +642,21 @@ async def list_occurrence_page[T: EventOccurrenceOut](
     any_set = _norm_tag_set(tags_any)
     all_set = _norm_tag_set(tags_all)
     not_set = _norm_tag_set(tags_not)
-    unique_ids = list(dict.fromkeys(int(row.resource_id) for row in occurrences))
+    unique_ids = list(
+        dict.fromkeys(rid for row in occurrences if (rid := _row_resource_id(row)) is not None)
+    )
     tag_map = await TagService().list_for_resources(session, unique_ids)
     if any_set or all_set or not_set:
-        allowed: set[int] = set()
-        for resource_id in unique_ids:
-            names = {tag.name for tag in tag_map.get(resource_id, [])}
+        kept: list[Any] = []
+        for row in occurrences:
+            rid = _row_resource_id(row)
+            names = {tag.name for tag in tag_map.get(rid, [])} if rid is not None else set()
             if _matches_tags(names, tags_any=any_set, tags_all=all_set, tags_not=not_set):
-                allowed.add(resource_id)
-        occurrences = [row for row in occurrences if int(row.resource_id) in allowed]
-        unique_ids = [resource_id for resource_id in unique_ids if resource_id in allowed]
+                kept.append(row)
+        occurrences = kept
+        unique_ids = list(
+            dict.fromkeys(rid for row in occurrences if (rid := _row_resource_id(row)) is not None)
+        )
 
     projected = await _load_occurrence_projections(session, unique_ids, int(user.id))
 
@@ -487,14 +666,19 @@ async def list_occurrence_page[T: EventOccurrenceOut](
     bands = frozenset(priority) if priority else frozenset()
     filtered: list[Any] = []
     for row in occurrences:
-        packed = projected.get(int(row.resource_id))
-        current_status = "" if packed is None else (packed["status"] or "")
+        rid = _row_resource_id(row)
+        packed = None if rid is None else projected.get(rid)
+        if _is_overlay_view(row):
+            current_status = row.status or ""
+            raw_priority = row.priority
+        else:
+            current_status = "" if packed is None else (packed["status"] or "")
+            raw_priority = None if packed is None else packed["priority"]
         if status_key and current_status.casefold() != status_key:
             continue
         if excluded and current_status.casefold() in excluded:
             continue
         if bands:
-            raw_priority = None if packed is None else packed["priority"]
             band_value = None if raw_priority is None else int(raw_priority)
             if priority_band(band_value) not in bands:
                 continue
@@ -502,9 +686,9 @@ async def list_occurrence_page[T: EventOccurrenceOut](
             blob = " ".join(
                 part
                 for part in (
-                    None if packed is None else packed["summary"],
-                    None if packed is None else packed["description"],
-                    None if packed is None else packed["location"],
+                    _view_text(row, packed, "summary"),
+                    _view_text(row, packed, "description"),
+                    _view_text(row, packed, "location"),
                 )
                 if part
             ).casefold()
@@ -526,41 +710,111 @@ async def list_occurrence_page[T: EventOccurrenceOut](
     if len(extra) > cap:
         page = extra[:cap]
         next_cursor = _encode_occ_cursor(page[-1])
+    add_collection_ids = list(
+        dict.fromkeys(int(row.collection_id) for row in page if _row_resource_id(row) is None)
+    )
+    collection_labels = await _load_collection_labels(session, add_collection_ids, int(user.id))
     items: list[T] = []
     for row in page:
-        packed = projected.get(int(row.resource_id))
-        undated = row.instance_start is None
         items.append(
             item_model.model_validate(
-                {
-                    "id": row.resource_id,
-                    "uid": None if packed is None else packed["uid"],
-                    "collection_id": row.collection_id,
-                    "recurrence_id": row.recurrence_id,
-                    "instance_start": None if undated else row.instance_start.isoformat(),
-                    "instance_end": None if undated else row.instance_end.isoformat(),
-                    "summary": None if packed is None else packed["summary"],
-                    "status": None if packed is None else packed["status"],
-                    "tags": [tag.name for tag in tag_map.get(int(row.resource_id), [])],
-                    "etag": None if packed is None else packed["etag"],
-                    "location": None if packed is None else packed["location"],
-                    "time_type": _optional_time_type(
-                        None if packed is None else packed["time_type"]
-                    ),
-                    "is_all_day": False if packed is None else packed["is_all_day"],
-                    "tzid": None if packed is None else packed["tzid"],
-                    "is_recurring": False if packed is None else packed["is_recurring"],
-                    "has_alarms": False if packed is None else packed["has_alarms"],
-                    "due": None if packed is None else _format_due(packed["due"]),
-                    "priority": None if packed is None else packed["priority"],
-                    "percent_complete": None if packed is None else packed["percent_complete"],
-                    "collection_name": None if packed is None else packed["collection_name"],
-                    "collection_color": None if packed is None else packed["collection_color"],
-                    "undated": undated,
-                }
+                _occurrence_item_dict(row, projected, tag_map, collection_labels)
             )
         )
     return PageOut[T](items=items, next_cursor=next_cursor)
+
+
+def _occurrence_item_dict(
+    row: Any,
+    projected: dict[int, dict[str, Any]],
+    tag_map: dict[int, Any],
+    collection_labels: dict[int, dict[str, Any]],
+) -> dict[str, Any]:
+    rid = _row_resource_id(row)
+    packed = None if rid is None else projected.get(rid)
+    undated = row.instance_start is None
+    overlay = getattr(row, "overlay", "none")
+    overlay_hidden = bool(getattr(row, "overlay_hidden", overlay == "hide"))
+    patch = getattr(row, "patch", None) or {}
+    is_view = _is_overlay_view(row)
+    if rid is None:
+        ident: int | str = f"uid:{getattr(row, 'uid', '')}"
+        uid = getattr(row, "uid", None)
+        tags: list[str] = []
+    else:
+        ident = rid
+        uid = None if packed is None else packed["uid"]
+        tags = [tag.name for tag in tag_map.get(rid, [])]
+    if is_view:
+        summary = row.summary
+        status = row.status
+        location = row.location
+        etag = row.view_etag
+        due = _format_due(row.due_utc)
+        priority = row.priority
+        percent_complete = row.percent_complete
+        if uid is None:
+            uid = row.uid
+    else:
+        summary = None if packed is None else packed["summary"]
+        status = None if packed is None else packed["status"]
+        location = None if packed is None else packed["location"]
+        etag = None if packed is None else packed["etag"]
+        due = None if packed is None else _format_due(packed["due"])
+        priority = None if packed is None else packed["priority"]
+        percent_complete = None if packed is None else packed["percent_complete"]
+    if packed is not None:
+        time_type = _optional_time_type(packed["time_type"])
+        is_all_day = packed["is_all_day"]
+        tzid = packed["tzid"]
+        is_recurring = packed["is_recurring"]
+        has_alarms = packed["has_alarms"]
+        collection_name = packed["collection_name"]
+        collection_color = packed["collection_color"]
+    else:
+        time_type = _optional_time_type(patch.get("time_type")) if patch.get("time_type") else None
+        is_all_day = time_type == "date"
+        tzid = patch.get("tzid") if isinstance(patch.get("tzid"), str) else None
+        is_recurring = bool(patch.get("rrule"))
+        has_alarms = False
+        labels = collection_labels.get(int(row.collection_id), {})
+        collection_name = labels.get("name")
+        collection_color = labels.get("color")
+    if is_view and packed is not None:
+        if "time_type" in patch:
+            time_type = _optional_time_type(patch["time_type"])
+            if time_type == "date":
+                is_all_day = True
+        if "tzid" in patch and isinstance(patch["tzid"], str):
+            tzid = patch["tzid"]
+        if "rrule" in patch:
+            is_recurring = bool(patch["rrule"])
+    return {
+        "id": ident,
+        "uid": uid,
+        "collection_id": row.collection_id,
+        "recurrence_id": row.recurrence_id,
+        "instance_start": None if undated else row.instance_start.isoformat(),
+        "instance_end": None if undated else row.instance_end.isoformat(),
+        "summary": summary,
+        "status": status,
+        "tags": tags,
+        "etag": etag,
+        "location": location,
+        "time_type": time_type,
+        "is_all_day": bool(is_all_day),
+        "tzid": tzid,
+        "is_recurring": is_recurring,
+        "has_alarms": has_alarms,
+        "due": due,
+        "priority": priority,
+        "percent_complete": percent_complete,
+        "collection_name": collection_name,
+        "collection_color": collection_color,
+        "undated": undated,
+        "overlay": overlay,
+        "overlay_hidden": overlay_hidden,
+    }
 
 
 def delete_write_response(

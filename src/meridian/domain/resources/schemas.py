@@ -14,6 +14,7 @@ class WriteMeta:
     if_match: str | None = None
     if_none_match: str | None = None
     compat_merge: bool = False
+    overlay_writes: bool = True
 
 
 @dataclass(frozen=True)
