@@ -115,7 +115,7 @@ function isTabular(meta: unknown): boolean {
             <FlexRender :cell="cell" />
           </TableCell>
           <TableCell v-if="getRowActions" class="w-10">
-            <DropdownMenu>
+            <DropdownMenu v-if="getRowActions(row.original).length > 0">
               <DropdownMenuTrigger as-child>
                 <Button
                   variant="ghost"
