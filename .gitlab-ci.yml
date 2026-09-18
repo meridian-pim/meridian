@@ -116,12 +116,14 @@ test:
     - uv run pytest --cov --cov-report=json --cov-report=term-missing
     - uv run python scripts/check-coverage.py
     - |
-      cd frontend
-      npm ci
-      npm run typecheck
-      npm run lint
-      npm run test
-      npm run build
+      (
+        cd frontend
+        npm ci
+        npm run typecheck
+        npm run lint
+        npm run test
+        npm run build
+      )
     - make gen-types
     - git diff --exit-code -- frontend/src/api/generated/schema.d.ts
 
