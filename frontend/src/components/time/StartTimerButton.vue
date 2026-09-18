@@ -17,7 +17,7 @@ import { ensureNotificationPermission } from '@/composables/useTimeReminders'
 import { useToast } from '@/composables/useToast'
 
 const props = defineProps<{
-  resourceId: number
+  resourceId: number | string
   description?: string
 }>()
 
@@ -30,10 +30,15 @@ const runningQuery = useQuery({
   queryFn: ({ signal }) => fetchRunningTimeRecords(signal),
 })
 
+const linkedResourceId = computed(() =>
+  typeof props.resourceId === 'number' ? props.resourceId : null,
+)
+
 const linked = computed(
   () =>
-    (runningQuery.data.value ?? []).find((row) => row.linked_resource_id === props.resourceId) ??
-    null,
+    (runningQuery.data.value ?? []).find(
+      (row) => row.linked_resource_id === linkedResourceId.value,
+    ) ?? null,
 )
 
 function invalidate(): void {
@@ -45,7 +50,7 @@ const start = useMutation({
     await ensureNotificationPermission()
     return createTimeRecord({
       description: props.description ?? '',
-      linked_resource_id: props.resourceId,
+      linked_resource_id: linkedResourceId.value,
     })
   },
   onSuccess: invalidate,

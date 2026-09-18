@@ -28,7 +28,7 @@ interface Suggestion {
   label: string
   description?: string
   value: string
-  id?: number
+  id?: number | string
   collectionId?: number
   resourceKind?: 'event' | 'task' | 'contact'
   isNew?: boolean

@@ -126,7 +126,7 @@ function submit(): void {
       />
       <p v-if="!canSubmit" class="text-content-muted text-xs">{{ t('app.tasks.quickAddNeedCalendar') }}</p>
       <p v-else-if="writableCalendars.length === 1" class="text-content-muted text-xs">
-        {{ t('form.collection.label') }} · {{ writableCalendars[0].name }}
+        {{ t('form.collection.label') }} · {{ writableCalendars[0]?.name }}
       </p>
       <Select
         v-else-if="writableCalendars.length > 1"

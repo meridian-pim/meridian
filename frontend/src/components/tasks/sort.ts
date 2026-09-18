@@ -26,7 +26,7 @@ export const TASK_SORT_STORAGE_KEY = 'meridian.taskSort'
 const EMPTY: TaskSortConfig = { keys: [], presetId: null }
 
 export interface TaskSortable {
-  id: number
+  id: number | string
   summary: string | null
   priority: number | null
   instance_start: string | null
@@ -94,7 +94,12 @@ export function compareTasks(a: TaskSortable, b: TaskSortable, keys: readonly Ta
   }
   const bySummary = (a.summary ?? '').localeCompare(b.summary ?? '', 'zh')
   if (bySummary !== 0) return bySummary
-  return a.id - b.id
+  return compareIds(a.id, b.id)
+}
+
+function compareIds(a: number | string, b: number | string): number {
+  if (typeof a === 'number' && typeof b === 'number') return a - b
+  return String(a).localeCompare(String(b))
 }
 
 export function sortTaskItems<T extends TaskSortable>(items: readonly T[], keys: readonly TaskSortKey[]): T[] {

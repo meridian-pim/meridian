@@ -161,6 +161,8 @@ describe('time change undo helpers', () => {
       percent_complete: null,
       collection_name: 'Work',
       collection_color: null,
+      overlay: 'none',
+      overlay_hidden: false,
     } satisfies EventOccurrenceOut
     expect(timeFieldsFromOccurrence(occ, undefined, 'Asia/Shanghai')).toMatchObject({
       dtstart: '2026-08-21T01:00:00.000Z',

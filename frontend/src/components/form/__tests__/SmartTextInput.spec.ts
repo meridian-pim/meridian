@@ -91,6 +91,7 @@ describe('SmartTextInput', () => {
       events: [],
       tasks: [],
       contacts: [],
+      time_records: [],
       items: [],
       next_cursor: null,
     })
@@ -175,6 +176,7 @@ describe('SmartTextInput', () => {
       events: [],
       tasks: [],
       contacts: [],
+      time_records: [],
       items: [searchHit({ kind: 'event', id: 42, collection_id: 7, summary: 'Standup' })],
       next_cursor: null,
     })
@@ -195,6 +197,7 @@ describe('SmartTextInput', () => {
       events: [],
       tasks: [],
       contacts: [],
+      time_records: [],
       items: [searchHit({ kind: 'event', id: 42, collection_id: 7, summary: 'Standup' })],
       next_cursor: null,
     })

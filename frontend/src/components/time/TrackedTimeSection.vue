@@ -11,7 +11,7 @@ import { recordDurationMs } from '@/lib/timeDuration'
 import { cn } from '@/lib/utils'
 
 const props = defineProps<{
-  resourceId: number
+  resourceId: number | string
   plannedMs?: number | null
 }>()
 
@@ -19,10 +19,15 @@ const { t } = useI18n()
 const { format } = useTimeDuration()
 const now = useNow({ interval: 1000 })
 
+const linkedResourceId = computed(() =>
+  typeof props.resourceId === 'number' ? props.resourceId : undefined,
+)
+
 const recordsQuery = useQuery({
-  queryKey: computed(() => queryKeys.time.list({ linked_resource_id: props.resourceId })),
+  queryKey: computed(() => queryKeys.time.list({ linked_resource_id: linkedResourceId.value })),
   queryFn: ({ signal }) =>
-    fetchTimeRecords({ linked_resource_id: props.resourceId }, signal),
+    fetchTimeRecords({ linked_resource_id: linkedResourceId.value }, signal),
+  enabled: computed(() => linkedResourceId.value != null),
   placeholderData: keepPreviousData,
 })
 

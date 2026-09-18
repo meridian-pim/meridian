@@ -82,6 +82,7 @@ describe('SearchView no-results', () => {
       events: [],
       tasks: [],
       contacts: [],
+      time_records: [],
       items: [],
       next_cursor: null,
     })
@@ -115,6 +116,7 @@ describe('SearchView kinds-only and idle', () => {
       events: [],
       tasks: [],
       contacts: [],
+      time_records: [],
       items: [],
       next_cursor: null,
     })
@@ -431,6 +433,7 @@ describe('SearchView date-only criteria', () => {
       events: [],
       tasks: [],
       contacts: [],
+      time_records: [],
       items: [],
       next_cursor: null,
     })

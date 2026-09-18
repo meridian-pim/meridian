@@ -356,7 +356,7 @@ async function openCreate(): Promise<void> {
   createOpen.value = true
 }
 
-function onCreated(payload: { id: number; due: string | null }): void {
+function onCreated(payload: { id: number | string; due: string | null }): void {
   createOpen.value = false
   const current = urlState.value.view
   const next = viewForCreatedTask(current, payload.due, new Date())

@@ -45,6 +45,7 @@ export interface CalendarQuery {
   view: CalendarViewName
   date: string
   id?: string
+  [key: string]: string | undefined
 }
 
 /** 非法 id 返回 null，不抛。与 `parseCalendarDate` 同一策略。 */
@@ -76,7 +77,7 @@ export function parseCalendarQuery(
 export function calendarQuery(
   view: CalendarViewName,
   date: string,
-  eventId: number | null = null,
+  eventId: number | string | null = null,
 ): CalendarQuery {
   if (eventId == null) return { view, date }
   return { view, date, id: String(eventId) }

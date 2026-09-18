@@ -4,7 +4,7 @@ import type { Page } from '@/api/client'
 import type { RecurrenceScope, TaskOccurrenceOut } from '@/api/tasks'
 
 export interface CompleteVariables {
-  id: number
+  id: number | string
   recurrenceId: string | null
   completed: boolean
   scope: RecurrenceScope

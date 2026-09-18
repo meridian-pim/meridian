@@ -147,8 +147,8 @@ function formatTime(iso: string | null): string {
 function parsedHeadline(row: HistoryVersionDetail | null): string | null {
   const parsed = row?.parsed
   if (!parsed) return null
-  if ('summary' in parsed) return parsed.summary ?? null
-  if ('fn' in parsed) return parsed.fn ?? null
+  if ('summary' in parsed && typeof parsed.summary === 'string') return parsed.summary
+  if ('fn' in parsed && typeof parsed.fn === 'string') return parsed.fn
   return null
 }
 

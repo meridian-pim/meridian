@@ -10,7 +10,7 @@ export interface TaskUrlState {
   tags: string[]
   priorities: PriorityBand[]
   overdue: boolean
-  taskId: number | null
+  taskId: number | string | null
   recurrenceId: string | null
   focusQuickAdd: boolean
 }
@@ -33,6 +33,11 @@ function parsePositiveInt(raw: string): number | null {
   const n = Number(raw)
   if (!Number.isInteger(n) || n <= 0) return null
   return n
+}
+
+function parseTaskId(raw: string | null): number | string | null {
+  if (raw == null || raw === '') return null
+  return parsePositiveInt(raw) ?? raw
 }
 
 function uniqueSortedInts(values: string[]): number[] {
@@ -77,7 +82,7 @@ export function parseTaskSearch(query: Record<string, unknown>): TaskUrlState {
     tags: uniqueSortedTags(allQueryValues(query.tag)),
     priorities: uniqueSortedPriorities(allQueryValues(query.priority)),
     overdue: overdueRaw === '1' || overdueRaw === 'true',
-    taskId: parsePositiveInt(firstQueryValue(query.id) ?? '') ?? null,
+    taskId: parseTaskId(firstQueryValue(query.id)),
     recurrenceId: firstQueryValue(query.rid) || null,
     focusQuickAdd: newRaw === '1',
   }

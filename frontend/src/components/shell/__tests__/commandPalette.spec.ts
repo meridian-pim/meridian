@@ -76,6 +76,7 @@ describe('CommandPalette search', () => {
       events: [],
       tasks: [],
       contacts: [],
+      time_records: [],
       items: [],
       next_cursor: null,
     })
@@ -124,6 +125,7 @@ describe('CommandPalette search', () => {
       events: [searchHit({ kind: 'event', id: 42, instance_start: '2026-08-19T09:00:00+00:00' })],
       tasks: [searchHit({ kind: 'task', id: 9, summary: 'Write notes' })],
       contacts: [searchHit({ kind: 'contact', id: 3, summary: 'Ada' })],
+      time_records: [],
       items: [],
       next_cursor: null,
     })

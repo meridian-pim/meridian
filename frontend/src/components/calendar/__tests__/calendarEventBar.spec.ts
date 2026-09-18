@@ -72,7 +72,7 @@ function arg(over: {
         status: over.status ?? 'CONFIRMED',
       },
     },
-  } as EventDisplayInfo
+  } as unknown as EventDisplayInfo
 }
 
 function mountBar(over?: Parameters<typeof arg>[0]) {

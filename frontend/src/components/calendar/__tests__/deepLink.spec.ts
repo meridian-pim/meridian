@@ -28,6 +28,8 @@ function occ(overrides: Partial<EventOccurrenceOut> = {}): EventOccurrenceOut {
     percent_complete: null,
     collection_name: 'Work',
     collection_color: null,
+    overlay: 'none',
+    overlay_hidden: false,
     ...overrides,
   }
 }

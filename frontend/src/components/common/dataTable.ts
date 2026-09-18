@@ -15,7 +15,7 @@ export interface DataTableRowAction {
   disabled?: boolean
 }
 
-declare module '@tanstack/table-core' {
+declare module '@tanstack/vue-table' {
   interface ColumnMeta<TFeatures, TData, TValue> {
     tabular?: boolean
   }

@@ -208,7 +208,11 @@ async function savePreset(): Promise<void> {
   const name = presetName.value.trim()
   if (!name) return
   try {
-    const created = await createTaskSortPreset({ name, keys: sortKeys.value })
+    const created = await createTaskSortPreset({
+      name,
+      keys: sortKeys.value,
+      is_default: false,
+    })
     presetName.value = ''
     await queryClient.invalidateQueries({ queryKey: queryKeys.taskSortPresets.all })
     emit('selectPreset', { keys: asKeys(created.keys), presetId: created.id })

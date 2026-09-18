@@ -141,7 +141,10 @@ function sortItems(items: TaskOccurrenceOut[]): TaskOccurrenceOut[] {
 }
 
 function isPastDue(
-  item: Pick<TaskOccurrenceOut, 'due' | 'instance_start' | 'is_all_day' | 'undated'>,
+  item: Pick<
+    TaskOccurrenceOut,
+    'due' | 'instance_start' | 'is_all_day' | 'undated' | 'recurrence_id'
+  >,
   today: string,
 ): boolean {
   const due = occurrenceDueKey(item)

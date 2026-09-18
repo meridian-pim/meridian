@@ -42,7 +42,7 @@ const open = defineModel<boolean>('open', { default: false })
 
 const props = withDefaults(
   defineProps<{
-    taskId: number | null
+    taskId: number | string | null
     occurrence: TaskOccurrenceOut | null
     writable: boolean
     split: boolean
@@ -54,7 +54,7 @@ const props = withDefaults(
 
 const emit = defineEmits<{
   close: []
-  created: [payload: { id: number; due: string | null }]
+  created: [payload: { id: number | string; due: string | null }]
   filterTag: [tag: string]
   toggleComplete: [item: TaskOccurrenceOut, completed: boolean]
 }>()
@@ -84,7 +84,7 @@ const isCreate = computed(() => open.value && props.taskId == null)
 
 const taskQuery = useQuery({
   queryKey: computed(() => queryKeys.tasks.detail(props.taskId ?? 0)),
-  queryFn: ({ signal }) => fetchTask(props.taskId as number, signal),
+  queryFn: ({ signal }) => fetchTask(props.taskId ?? 0, signal),
   enabled,
 })
 

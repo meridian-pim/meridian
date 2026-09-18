@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest'
 
 import type { ContactOut } from '@/api/contacts'
 import ContactExtraFields from '@/components/contacts/ContactExtraFields.vue'
-import MultiValueField from '@/components/contacts/MultiValueField.vue'
+import MultiValueField, { type MultiValueItem } from '@/components/contacts/MultiValueField.vue'
 import OtherInfoSection from '@/components/contacts/OtherInfoSection.vue'
 import {
   customFieldsPatch,
@@ -199,10 +199,7 @@ describe('MultiValueField', () => {
     const stars = wrapper.findAll('button').filter((btn) => btn.attributes('aria-label') === '常用')
     expect(stars).toHaveLength(2)
     await stars[0]!.trigger('click')
-    const preferred = wrapper.emitted('update:modelValue')?.at(-1)?.[0] as Array<{
-      id: string
-      preferred?: boolean
-    }>
+    const preferred = wrapper.emitted('update:modelValue')?.at(-1)?.[0] as MultiValueItem[]
     expect(preferred[0]?.preferred).toBe(true)
     expect(preferred[1]?.preferred).toBe(false)
 

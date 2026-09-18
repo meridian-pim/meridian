@@ -124,10 +124,10 @@ export function timeFieldsFromOccurrence(
 
 export function undoTargetFromWrite(
   write: CalendarWriteOut,
-  occId: number,
+  occId: number | string,
   scope: RecurrenceScope,
   recurrenceId: string | null,
-): { id: number; etag: string; scope: RecurrenceScope; recurrenceId: string | null } {
+): { id: number | string; etag: string; scope: RecurrenceScope; recurrenceId: string | null } {
   if (isRecurrenceSplit(write)) {
     return { id: write.created.id, etag: write.created.etag, scope: 'all', recurrenceId: null }
   }

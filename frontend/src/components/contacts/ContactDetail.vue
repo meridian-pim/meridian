@@ -96,10 +96,12 @@ function matchHighlightId(
   const pool =
     calendarId != null ? occurrences.filter((occ) => occ.collection_id === calendarId) : occurrences
   if (item.kind === 'birthday' || item.kind === 'anniversary') {
-    return pool.find((occ) => occ.uid === `${item.kind}-${uid}-${year}`)?.id ?? null
+    const found = pool.find((occ) => occ.uid === `${item.kind}-${uid}-${year}`)?.id
+    return typeof found === 'number' ? found : null
   }
   const matches = pool.filter((occ) => occ.uid?.startsWith(`customdate-${uid}`))
-  return matches.length === 1 ? (matches[0]?.id ?? null) : null
+  const found = matches.length === 1 ? matches[0]?.id : undefined
+  return typeof found === 'number' ? found : null
 }
 
 async function openInCalendar(item: ContactDateIn): Promise<void> {
