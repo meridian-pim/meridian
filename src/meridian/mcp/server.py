@@ -25,7 +25,8 @@ def build_mcp_server() -> MCPServer[Any]:
         instructions=(
             "Meridian 个人日历 / 待办 / 联系人。时间请用 ISO 8601 或 today / tomorrow / "
             "this week / next N days。写操作可带 client_token 以保证幂等。"
-            "只读集合（external / generated）不能写入，请改用 writable 日历。"
+            "覆盖后令牌（默认）的主查询已叠覆盖层，可用写工具经覆盖层改只读日历；"
+            "原文令牌看到 raw 数据，只读集合不能写入。"
         ),
         middleware=[McpProtocolMiddleware()],
     )

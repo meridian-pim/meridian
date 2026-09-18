@@ -28,7 +28,7 @@ from meridian.mcp.context import (
     reset_request_context,
     set_request_context,
 )
-from meridian.mcp.errors import WRITE_DISABLED_MESSAGE, tool_error_result
+from meridian.mcp.errors import WRITE_DISABLED_MESSAGE, tool_error_result, unknown_tool_result
 from meridian.mcp.settings import effective_mcp_enabled
 
 log = get_logger("meridian.mcp.auth")
@@ -48,6 +48,16 @@ WRITE_TOOLS: frozenset[str] = frozenset(
         "contact_update",
         "contact_delete",
         "contact_restore",
+        "overlay_upsert",
+        "overlay_clear",
+    }
+)
+OVERLAY_TOOLS: frozenset[str] = frozenset(
+    {
+        "overlay_status",
+        "overlay_search_original",
+        "overlay_upsert",
+        "overlay_clear",
     }
 )
 _PLUGIN_WRITE_TOOLS: frozenset[str] = frozenset()
@@ -61,6 +71,29 @@ def set_plugin_write_tools(names: Sequence[str]) -> None:
 
 def is_write_tool(name: str) -> bool:
     return name in WRITE_TOOLS or name in _PLUGIN_WRITE_TOOLS
+
+
+def overlay_tools_exposed(principal: McpPrincipal, runtime: Any) -> bool:
+    return (not principal.show_original) and bool(runtime.mcp.overlay_tools_enabled)
+
+
+def filter_hidden_overlay_tools(result: HandlerResult) -> HandlerResult:
+    """从 ``tools/list`` 结果里拿掉 overlay_*。"""
+    tools_attr = getattr(result, "tools", None)
+    copier = getattr(result, "model_copy", None)
+    if tools_attr is not None and callable(copier) and not isinstance(result, dict):
+        kept = [tool for tool in tools_attr if getattr(tool, "name", None) not in OVERLAY_TOOLS]
+        return copier(update={"tools": kept})
+    if isinstance(result, dict):
+        tools = result.get("tools")
+        if isinstance(tools, list):
+            kept_list: list[Any] = []
+            for tool in tools:
+                name = tool.get("name") if isinstance(tool, dict) else getattr(tool, "name", None)
+                if name not in OVERLAY_TOOLS:
+                    kept_list.append(tool)
+            return {**result, "tools": kept_list}
+    return result
 
 
 _JSON_404: dict[str, object] = {"detail": "Not Found"}
@@ -327,6 +360,7 @@ class McpProtocolMiddleware:
             label=verified.label,
             client_ip=_as_inet(ip),
             user_agent=user_agent,
+            show_original=verified.show_original,
         )
         tokens = set_request_context(principal, runtime)
         tool_name = None
@@ -335,6 +369,18 @@ class McpProtocolMiddleware:
             raw_name = params.get("name")
             tool_name = raw_name if isinstance(raw_name, str) else None
         try:
+            if (
+                tool_name is not None
+                and tool_name in OVERLAY_TOOLS
+                and not overlay_tools_exposed(principal, runtime)
+            ):
+                await _audit_standalone(
+                    principal,
+                    action=f"mcp.{tool_name}",
+                    ok=False,
+                    detail={"reason": "unknown_tool"},
+                )
+                return unknown_tool_result(tool_name)
             if tool_name is not None and is_write_tool(tool_name) and not runtime.mcp.write_enabled:
                 await _audit_standalone(
                     principal,
@@ -353,6 +399,8 @@ class McpProtocolMiddleware:
                     detail={"error": str(exc)[:500]},
                 )
                 raise
+            if ctx.method == "tools/list" and not overlay_tools_exposed(principal, runtime):
+                result = filter_hidden_overlay_tools(result)
             await _audit_standalone(
                 principal,
                 action=f"mcp.{tool_name or ctx.method}",

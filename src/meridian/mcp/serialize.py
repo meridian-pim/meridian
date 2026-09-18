@@ -3,15 +3,25 @@
 from __future__ import annotations
 
 import asyncio
+import copy
 from datetime import date, datetime
+from types import SimpleNamespace
 from typing import Any
 from zoneinfo import ZoneInfo
 
-from meridian.core.errors import InvalidPayloadError
+from meridian.core.clock import get_clock
+from meridian.core.errors import InvalidPayloadError, NotFoundError
 from meridian.domain.events.schemas import RecurrenceScope
+from meridian.domain.overlay.apply import view_etag
+from meridian.domain.overlay.patch import event_fields_from_patch, task_fields_from_patch
+from meridian.domain.overlay.service import OverlayService
 from meridian.domain.resources.schemas import PutResult
+from meridian.domain.search.schemas import search_hit_public_id
 from meridian.domain.tags.service import TagService
+from meridian.formats.ical.from_fields import from_event_fields, from_task_fields
 from meridian.formats.ical.parse import parse as parse_ical
+from meridian.formats.ical.serialize import serialize
+from meridian.formats.ical.structure import CalComponent
 from meridian.formats.vcard.parse import parse as parse_vcard
 
 _SCOPES: frozenset[str] = frozenset({"this", "this_and_future", "all"})
@@ -54,7 +64,12 @@ def format_temporal(value: date | datetime | None, tzid: str) -> dict[str, str] 
     return format_date(value)
 
 
-def calendar_summary(row: Any) -> dict[str, Any]:
+def calendar_writable(row: Any, *, overlay_view: bool) -> bool:
+    """覆盖后令牌对只读日历也可经 sidecar 写入；原文令牌仍看 ``is_writable``。"""
+    return bool(getattr(row, "is_writable", False)) or overlay_view
+
+
+def calendar_summary(row: Any, *, overlay_view: bool = False) -> dict[str, Any]:
     return {
         "id": row.id,
         "slug": row.slug,
@@ -62,14 +77,17 @@ def calendar_summary(row: Any) -> dict[str, Any]:
         "description": row.description,
         "color": row.color,
         "source_type": row.source_type,
-        "writable": row.is_writable,
+        "writable": calendar_writable(row, overlay_view=overlay_view),
         "supported_components": list(row.supported_components),
     }
 
 
 def put_result_summary(result: PutResult, collection_id: int) -> dict[str, Any]:
+    ident: int | str = result.resource_id
+    if int(result.resource_id) <= 0 and result.href:
+        ident = result.href
     return {
-        "id": result.resource_id,
+        "id": ident,
         "href": result.href,
         "etag": result.etag,
         "uid": result.uid,
@@ -79,7 +97,7 @@ def put_result_summary(result: PutResult, collection_id: int) -> dict[str, Any]:
 
 
 def write_result_body(
-    result: Any, collection_id: int, *, resource_id: int | None = None
+    result: Any, collection_id: int, *, resource_id: int | str | None = None
 ) -> dict[str, Any]:
     """``PutResult`` / 拆分结果 / 软删。
 
@@ -101,14 +119,49 @@ def write_result_body(
     return put_result_summary(result, collection_id)
 
 
-def occurrence_summary(row: Any, tzid: str, *, tags: list[str] | None = None) -> dict[str, Any]:
-    return {
-        "id": row.resource_id,
+def occurrence_summary(
+    row: Any, tzid: str, *, tags: list[str] | None = None, include_overlay: bool = False
+) -> dict[str, Any]:
+    rid = getattr(row, "resource_id", None)
+    ident: int | str = f"uid:{getattr(row, 'uid', '')}" if rid is None else rid
+    etag = None
+    if include_overlay:
+        etag = getattr(row, "view_etag", None)
+    if etag is None:
+        etag = getattr(row, "etag", None)
+    body: dict[str, Any] = {
+        "id": ident,
         "collection_id": row.collection_id,
         "recurrence_id": row.recurrence_id,
-        "instance_start": format_datetime(row.instance_start, tzid),
-        "instance_end": format_datetime(row.instance_end, tzid),
+        "instance_start": format_datetime(row.instance_start, tzid)
+        if getattr(row, "instance_start", None) is not None
+        else None,
+        "instance_end": format_datetime(row.instance_end, tzid)
+        if getattr(row, "instance_end", None) is not None
+        else None,
         "tags": list(tags or []),
+    }
+    if include_overlay:
+        overlay = getattr(row, "overlay", "none")
+        body["overlay"] = overlay
+        body["overlay_hidden"] = bool(getattr(row, "overlay_hidden", overlay == "hide"))
+    if etag is not None:
+        body["etag"] = etag
+    return body
+
+
+def overlay_row_summary(row: Any, tzid: str = "UTC") -> dict[str, Any]:
+    range_start = getattr(row, "range_start", None)
+    return {
+        "kind": str(row.kind),
+        "scope": str(row.scope),
+        "patch": dict(row.patch or {}),
+        "overlay_rev": row.overlay_rev,
+        "recurrence_id": row.recurrence_id,
+        "range_start": format_datetime(range_start, tzid) if range_start is not None else None,
+        "uid": row.uid,
+        "collection_id": row.collection_id,
+        "resource_id": row.resource_id,
     }
 
 
@@ -136,13 +189,15 @@ def search_result_body(result: Any, tzid: str) -> dict[str, Any]:
 def search_hit_summary(hit: Any, tzid: str) -> dict[str, Any]:
     body: dict[str, Any] = {
         "kind": hit.kind,
-        "id": hit.resource_id,
+        "id": search_hit_public_id(hit),
         "collection_id": hit.collection_id,
         "uid": hit.uid,
         "summary": hit.summary,
         "snippet": hit.snippet,
         "score": hit.score,
         "instance_start": format_temporal(hit.instance_start, tzid),
+        "overlay": getattr(hit, "overlay", "none"),
+        "overlay_hidden": bool(getattr(hit, "overlay_hidden", False)),
     }
     extra = dict(hit.extra or {})
     for key in ("status", "priority", "source_type"):
@@ -183,14 +238,39 @@ async def event_or_task_body(
     tzid: str,
     *,
     detail: bool,
+    apply_overlay: bool = False,
+    user_id: int | None = None,
 ) -> dict[str, Any]:
     parsed = await asyncio.to_thread(parse_ical, resource.raw_data, default_tzid=tzid)
-    tags = await TagService().list_for_resource(session, resource.id)
+    overlay_rev = 0
+    original_etag = getattr(resource, "etag", None)
+    if apply_overlay and user_id is not None:
+        overlay = OverlayService()
+        uid = resource.uid or parsed.uid
+        applied = await overlay.apply_component(
+            session,
+            user_id,
+            resource.collection_id,
+            uid,
+            parsed.master,
+            recurrence_id=None,
+            instance_start=None,
+        )
+        overlay_rev = await overlay.max_rev_for_uid(session, user_id, resource.collection_id, uid)
+        if applied is not parsed.master:
+            tree = copy.deepcopy(parsed.tree)
+            _replace_master(tree, applied)
+            parsed = await asyncio.to_thread(parse_ical, serialize(tree), default_tzid=tzid)
+    resource_id = getattr(resource, "id", None)
+    tags: list[Any] = []
+    if isinstance(resource_id, int):
+        tags = await TagService().list_for_resource(session, resource_id)
     start = parsed.span.start
+    etag = view_etag(original_etag, overlay_rev) if apply_overlay else original_etag
     body: dict[str, Any] = {
         "id": resource.id,
         "href": resource.href,
-        "etag": resource.etag,
+        "etag": etag,
         "uid": resource.uid or parsed.uid,
         "collection_id": resource.collection_id,
         "component_type": parsed.component_type,
@@ -221,6 +301,47 @@ async def event_or_task_body(
                 else None
             )
     return body
+
+
+async def overlay_add_body(
+    session: Any,
+    target: Any,
+    tzid: str,
+    *,
+    detail: bool,
+    user_id: int,
+) -> dict[str, Any]:
+    overlay = OverlayService()
+    add = await overlay.get_add_for_user_uid(
+        session, user_id, target.uid, component_type=target.component_type
+    )
+    if add is None:
+        raise NotFoundError("资源不存在", uid=target.uid)
+    now = get_clock().now()
+    if target.component_type == "VTODO":
+        raw = from_task_fields(task_fields_from_patch(add.patch), uid=target.uid, dtstamp=now)
+    else:
+        raw = from_event_fields(event_fields_from_patch(add.patch), uid=target.uid, dtstamp=now)
+    href = f"uid:{target.uid}"
+    resource = SimpleNamespace(
+        id=href,
+        href=href,
+        etag=None,
+        uid=target.uid,
+        collection_id=target.collection_id,
+        raw_data=raw.decode() if isinstance(raw, (bytes, bytearray)) else raw,
+    )
+    return await event_or_task_body(
+        session, resource, tzid, detail=detail, apply_overlay=True, user_id=user_id
+    )
+
+
+def _replace_master(tree: CalComponent, master: CalComponent) -> None:
+    for index, child in enumerate(tree.components):
+        if child.name == master.name and child.get("RECURRENCE-ID") is None:
+            tree.components[index] = master
+            return
+    tree.components.append(master)
 
 
 async def contact_body(

@@ -53,9 +53,8 @@ def _read_only_calendar(client: TestClient, token: str) -> dict[str, Any]:
     for row in calendars:
         if not isinstance(row, dict):
             continue
-        writable = row.get("writable")
         source = row.get("source_type")
-        if writable is False or source in {"external", "generated"}:
+        if source in {"external", "generated"}:
             return row
     msg = f"no read-only calendar in {calendars}"
     raise AssertionError(msg)
@@ -175,7 +174,7 @@ def test_event_create_client_token_does_not_duplicate(
 
 def test_event_create_on_read_only_calendar(api_client: TestClient, mcp_token: str) -> None:
     calendar = _read_only_calendar(api_client, mcp_token)
-    text = _tool_error_text(
+    created = _ok(
         api_client,
         mcp_token,
         "event_create",
@@ -183,10 +182,9 @@ def test_event_create_on_read_only_calendar(api_client: TestClient, mcp_token: s
         dtstart=_DTSTART,
         calendar_id=int(calendar["id"]),
     )
-    assert "read_only_collection" in text
-    lowered = text.casefold()
-    assert "writable" in lowered
-    assert "local" in lowered
+    ident = str(created.get("id") or created.get("href") or "")
+    assert created.get("created") is True
+    assert ident.startswith("uid:") or created.get("uid")
 
 
 def test_event_recurring_scope_this_future_and_all(api_client: TestClient, mcp_token: str) -> None:

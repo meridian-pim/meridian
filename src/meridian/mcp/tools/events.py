@@ -21,9 +21,11 @@ from meridian.domain.tags.service import TagService
 from meridian.domain.trash.service import TrashService
 from meridian.formats.ical.from_fields import PartialFields
 from meridian.mcp.context import (
+    apply_overlay_view,
     create_with_client_token,
     current_principal,
     current_runtime,
+    load_calendar_target,
     load_owned_resource,
     mcp_session,
     mcp_write_meta,
@@ -35,6 +37,7 @@ from meridian.mcp.serialize import (
     event_or_task_body,
     history_summary,
     occurrence_summary,
+    overlay_add_body,
     search_hit_summary,
     write_result_body,
 )
@@ -118,23 +121,37 @@ async def _resolve_calendar_ids(
     return [int(row.id) for row in selected if _VEVENT in row.supported_components]
 
 
-async def _resolve_create_calendar(session: Any, user_id: int, calendar_id: int | None) -> int:
+async def _resolve_create_calendar(
+    session: Any, user_id: int, calendar_id: int | None, *, overlay_view: bool
+) -> Any:
     rows = await CollectionService().list_calendars(session, user_id)
     if calendar_id is None:
-        for row in rows:
-            if row.is_writable and _VEVENT in row.supported_components:
-                return int(row.id)
+        vevent_rows = [row for row in rows if _VEVENT in row.supported_components]
+        for row in vevent_rows:
+            if row.is_writable:
+                return row
+        if overlay_view:
+            for row in vevent_rows:
+                return row
         raise InvalidPayloadError(
             "没有可写的 VEVENT 日历。请用 calendar_list 查看 writable=true "
-            "且 supported_components 含 VEVENT 的日历（通常 source_type=local）"
+            "且 supported_components 含 VEVENT 的日历（覆盖后令牌含只读日历，原文令牌通常 "
+            "source_type=local）"
         )
     for row in rows:
         if int(row.id) != int(calendar_id):
             continue
         if _VEVENT not in row.supported_components:
             raise InvalidPayloadError("该日历不支持 VEVENT", calendar_id=calendar_id)
-        return int(row.id)
+        return row
     raise NotFoundError("日历不存在", calendar_id=calendar_id)
+
+
+def _resource_id(row: Any) -> int | None:
+    rid = getattr(row, "resource_id", None)
+    if rid is None:
+        return None
+    return int(rid)
 
 
 async def _occurrence_items(
@@ -145,18 +162,132 @@ async def _occurrence_items(
     tags_any: list[str] | None,
     tags_all: list[str] | None,
     limit: int,
+    include_overlay: bool,
 ) -> list[dict[str, Any]]:
-    unique_ids = list(dict.fromkeys(int(row.resource_id) for row in rows))
+    unique_ids = list(dict.fromkeys(rid for row in rows if (rid := _resource_id(row)) is not None))
     tag_map = await TagService().list_for_resources(session, unique_ids)
     items: list[dict[str, Any]] = []
     for row in rows:
-        names = [tag.name for tag in tag_map.get(int(row.resource_id), [])]
+        rid = _resource_id(row)
+        names = [tag.name for tag in tag_map.get(rid, [])] if rid is not None else []
         if not _matches_tag_filters(set(names), tags_any=tags_any, tags_all=tags_all):
             continue
-        items.append(occurrence_summary(row, tzid, tags=names))
+        items.append(occurrence_summary(row, tzid, tags=names, include_overlay=include_overlay))
         if len(items) >= limit:
             break
     return items
+
+
+async def event_search_payload(
+    *,
+    query: str | None,
+    start: str | None,
+    end: str | None,
+    calendars: list[int] | None,
+    tags_any: list[str] | None,
+    tags_all: list[str] | None,
+    status: str | None,
+    source: str | None,
+    limit: int | None,
+    apply_overlay: bool,
+    include_overlay: bool,
+) -> dict[str, Any]:
+    principal = current_principal()
+    runtime = current_runtime()
+    async with mcp_session() as session:
+        cap = clamp_limit(limit, runtime)
+        source_value = _normalize_source(source)
+        start_at, end_at = parse_optional_range(
+            start, end, principal.tzid, week_start=principal.week_start
+        )
+        calendar_ids = await _resolve_calendar_ids(
+            session, principal.user_id, calendars, source=source_value
+        )
+        if _is_blank(query):
+            if start_at is None and end_at is None:
+                start_at, end_at = parse_time_range(
+                    "today", principal.tzid, week_start=principal.week_start
+                )
+            window_start, window_end = _require_window(
+                start_at, end_at, start, principal.tzid, principal.week_start
+            )
+            if not calendar_ids:
+                return {"items": []}
+            rows = await EventService(runtime).list_occurrence_views(
+                session,
+                principal.user_id,
+                calendar_ids,
+                window_start,
+                window_end,
+                component_type=_VEVENT,
+                default_tzid=principal.tzid,
+                apply_overlay=apply_overlay,
+            )
+            items = await _occurrence_items(
+                session,
+                rows,
+                principal.tzid,
+                tags_any=tags_any,
+                tags_all=tags_all,
+                limit=cap,
+                include_overlay=include_overlay,
+            )
+            return {"items": items}
+        if source_value is not None and not calendar_ids:
+            return {"items": []}
+        result = await SearchService(runtime).search(
+            session,
+            principal.user_id,
+            query=query,
+            kinds={"event"},
+            start=start_at,
+            end=end_at,
+            calendars=(calendar_ids if calendars is not None or source_value is not None else None),
+            addressbooks=None,
+            tags_any=tags_any,
+            tags_all=tags_all,
+            tags_not=None,
+            status=status,
+            priority=None,
+            source=source_value,
+            limit=cap,
+            cursor=None,
+            apply_overlay=apply_overlay,
+        )
+        return {"items": [search_hit_summary(hit, principal.tzid) for hit in result.events]}
+
+
+async def _event_detail_body(session: Any, id: str | int, *, detail: bool) -> dict[str, Any]:
+    principal = current_principal()
+    overlay = apply_overlay_view()
+    if overlay:
+        target = await load_calendar_target(session, "event", id)
+        if target.resource is None:
+            return await overlay_add_body(
+                session, target, principal.tzid, detail=detail, user_id=principal.user_id
+            )
+        resource = target.resource
+    else:
+        resource = await load_owned_resource(session, "event", id)
+    return await event_or_task_body(
+        session,
+        resource,
+        principal.tzid,
+        detail=detail,
+        apply_overlay=overlay,
+        user_id=principal.user_id,
+    )
+
+
+async def _event_write_ref(session: Any, id: str) -> tuple[int | str, int, int | str]:
+    """返回 (write_ref, collection_id, public_id)。"""
+    if apply_overlay_view():
+        target = await load_calendar_target(session, "event", id)
+        public = target.public_id
+        write_ref: int | str = public if target.resource is None else target.resource.id
+        return write_ref, target.collection_id, public
+    resource = await load_owned_resource(session, "event", id)
+    return resource.id, resource.collection_id, resource.id
 
 
 def _event_fields(
@@ -236,7 +367,7 @@ def _event_patch(
     return PartialFields(**kwargs)
 
 
-def _write_body(result: Any, collection_id: int, *, resource_id: int) -> dict[str, Any]:
+def _write_body(result: Any, collection_id: int, *, resource_id: int | str) -> dict[str, Any]:
     return write_result_body(result, collection_id, resource_id=resource_id)
 
 
@@ -266,6 +397,7 @@ def register(server: MCPServer[Any]) -> None:
             "status：事件状态（如 CONFIRMED），仅关键词搜索时生效。"
             "source：日历来源 local / external / generated。"
             "limit：返回条数；未传用默认值，超过上限会被钳制，小于 1 会报错。"
+            "覆盖后令牌返回已叠覆盖层的实例（含 overlay 标记）；原文令牌看到 raw。"
         ),
     )
     async def event_search(
@@ -279,68 +411,21 @@ def register(server: MCPServer[Any]) -> None:
         source: str | None = None,
         limit: int | None = None,
     ) -> dict[str, Any]:
-        principal = current_principal()
-        runtime = current_runtime()
+        overlay = apply_overlay_view()
         try:
-            async with mcp_session() as session:
-                cap = clamp_limit(limit, runtime)
-                source_value = _normalize_source(source)
-                start_at, end_at = parse_optional_range(
-                    start, end, principal.tzid, week_start=principal.week_start
-                )
-                calendar_ids = await _resolve_calendar_ids(
-                    session, principal.user_id, calendars, source=source_value
-                )
-                if _is_blank(query):
-                    if start_at is None and end_at is None:
-                        start_at, end_at = parse_time_range(
-                            "today", principal.tzid, week_start=principal.week_start
-                        )
-                    window_start, window_end = _require_window(
-                        start_at, end_at, start, principal.tzid, principal.week_start
-                    )
-                    if not calendar_ids:
-                        return {"items": []}
-                    rows = await EventService(runtime).list_occurrences(
-                        session,
-                        calendar_ids,
-                        window_start,
-                        window_end,
-                        component_type=_VEVENT,
-                        default_tzid=principal.tzid,
-                    )
-                    items = await _occurrence_items(
-                        session,
-                        rows,
-                        principal.tzid,
-                        tags_any=tags_any,
-                        tags_all=tags_all,
-                        limit=cap,
-                    )
-                    return {"items": items}
-                if source_value is not None and not calendar_ids:
-                    return {"items": []}
-                result = await SearchService(runtime).search(
-                    session,
-                    principal.user_id,
-                    query=query,
-                    kinds={"event"},
-                    start=start_at,
-                    end=end_at,
-                    calendars=(
-                        calendar_ids if calendars is not None or source_value is not None else None
-                    ),
-                    addressbooks=None,
-                    tags_any=tags_any,
-                    tags_all=tags_all,
-                    tags_not=None,
-                    status=status,
-                    priority=None,
-                    source=source_value,
-                    limit=cap,
-                    cursor=None,
-                )
-                return {"items": [search_hit_summary(hit, principal.tzid) for hit in result.events]}
+            return await event_search_payload(
+                query=query,
+                start=start,
+                end=end,
+                calendars=calendars,
+                tags_any=tags_any,
+                tags_all=tags_all,
+                status=status,
+                source=source,
+                limit=limit,
+                apply_overlay=overlay,
+                include_overlay=overlay,
+            )
         except Exception as exc:
             wrap_domain(exc)
 
@@ -352,14 +437,13 @@ def register(server: MCPServer[Any]) -> None:
             "默认只返回摘要（标题、时间、状态、标签、是否重复）；"
             "detail=true 才返回 description / location / classification / categories / rrule。"
             "不含 raw_ical。已删除的事件请改用 event_history 或 event_restore。"
+            "覆盖后令牌详情已叠覆盖层；原文令牌返回 raw。"
         ),
     )
     async def event_get(id: str, detail: bool = False) -> dict[str, Any]:
-        principal = current_principal()
         try:
             async with mcp_session() as session:
-                resource = await load_owned_resource(session, "event", id)
-                return await event_or_task_body(session, resource, principal.tzid, detail=detail)
+                return await _event_detail_body(session, id, detail=detail)
         except Exception as exc:
             wrap_domain(exc)
 
@@ -371,8 +455,7 @@ def register(server: MCPServer[Any]) -> None:
             "也接受 today / tomorrow / this week / next N days。"
             "dtend 可选，格式同 dtstart。"
             "calendar_id 不传则写入第一个可写且支持 VEVENT 的日历；"
-            "指定只读日历（external / generated）会失败，请改用 calendar_list 里 "
-            "writable=true 且 source_type=local 的日历。"
+            "覆盖后令牌可以把只读日历当覆盖层新增目标；原文令牌指定只读日历会失败。"
             "tzid 默认用户时区。time_type 不传则按 dtstart 推断："
             "纯日期为 date，带时区为 zoned。"
             "description / location / status / classification / rrule / categories 可选。"
@@ -401,9 +484,10 @@ def register(server: MCPServer[Any]) -> None:
         runtime = current_runtime()
         try:
             async with mcp_session() as session:
-                target_calendar = await _resolve_create_calendar(
-                    session, principal.user_id, calendar_id
+                target = await _resolve_create_calendar(
+                    session, principal.user_id, calendar_id, overlay_view=apply_overlay_view()
                 )
+                target_calendar = int(target.id)
                 fields = _event_fields(
                     summary=summary,
                     dtstart=dtstart,
@@ -433,12 +517,16 @@ def register(server: MCPServer[Any]) -> None:
                     scope="event_create",
                     client_token=client_token,
                     factory=_create,
+                    bind_resource=bool(target.is_writable),
                 )
+                if isinstance(result, PutResult) and int(result.resource_id) <= 0:
+                    body = write_result_body(result, target_calendar)
+                    body["replayed"] = replayed
+                    return body
                 resource_id = result if isinstance(result, int) else result.resource_id
-                resource = await load_owned_resource(session, "event", resource_id)
-                body = await event_or_task_body(session, resource, principal.tzid, detail=detail)
+                body = await _event_detail_body(session, resource_id, detail=detail)
                 if not isinstance(result, int):
-                    body = {**write_result_body(result, resource.collection_id), **body}
+                    body = {**write_result_body(result, target_calendar), **body}
                 body["replayed"] = replayed
                 return body
         except Exception as exc:
@@ -457,7 +545,7 @@ def register(server: MCPServer[Any]) -> None:
             "（来自 event_search 返回的实例）。"
             "if_match：可选 ETag，用于并发保护，不匹配会失败。"
             "detail=true 时附加更新后的事件字段。"
-            "写入只读日历会失败，请改用 writable=true 的本地日历。"
+            "覆盖后令牌写入只读日历会走覆盖层；原文令牌写入只读日历会失败。"
         ),
     )
     async def event_update(
@@ -482,7 +570,7 @@ def register(server: MCPServer[Any]) -> None:
         runtime = current_runtime()
         try:
             async with mcp_session() as session:
-                resource = await load_owned_resource(session, "event", id)
+                write_ref, collection_id, public_id = await _event_write_ref(session, id)
                 fields = _event_patch(
                     tzid_context=principal.tzid,
                     summary=summary,
@@ -500,19 +588,16 @@ def register(server: MCPServer[Any]) -> None:
                 result = await EventWriteService(runtime).update(
                     session,
                     principal.user_id,
-                    resource.id,
+                    write_ref,
                     fields,
                     mcp_write_meta(if_match=if_match or None),
                     scope=as_recurrence_scope(scope),
                     recurrence_id=recurrence_id,
                 )
-                body = _write_body(result, resource.collection_id, resource_id=resource.id)
+                body = _write_body(result, collection_id, resource_id=public_id)
                 if not detail:
                     return body
-                updated = await load_owned_resource(session, "event", resource.id)
-                body["event"] = await event_or_task_body(
-                    session, updated, principal.tzid, detail=True
-                )
+                body["event"] = await _event_detail_body(session, public_id, detail=True)
                 return body
         except Exception as exc:
             wrap_domain(exc)
@@ -525,7 +610,7 @@ def register(server: MCPServer[Any]) -> None:
             "this_and_future 截断从此实例起的重复。"
             "this / this_and_future 必须提供 recurrence_id（来自 event_search）。"
             "if_match：可选 ETag。"
-            "只读日历上的删除会失败。"
+            "覆盖后令牌在只读日历上删除会隐藏（覆盖层）；原文令牌会失败。"
             "整条删除后可用 event_restore 从回收站恢复。"
         ),
     )
@@ -539,16 +624,16 @@ def register(server: MCPServer[Any]) -> None:
         runtime = current_runtime()
         try:
             async with mcp_session() as session:
-                resource = await load_owned_resource(session, "event", id)
+                write_ref, collection_id, public_id = await _event_write_ref(session, id)
                 result = await EventWriteService(runtime).delete(
                     session,
                     principal.user_id,
-                    resource.id,
+                    write_ref,
                     mcp_write_meta(if_match=if_match or None),
                     scope=as_recurrence_scope(scope),
                     recurrence_id=recurrence_id,
                 )
-                return _write_body(result, resource.collection_id, resource_id=resource.id)
+                return _write_body(result, collection_id, resource_id=public_id)
         except Exception as exc:
             wrap_domain(exc)
 
@@ -559,7 +644,7 @@ def register(server: MCPServer[Any]) -> None:
             "不传 version_no：从回收站恢复（该事件必须已在回收站）。"
             "传 version_no：回滚到该历史版本，可对未删除事件使用。"
             "先用 event_history 查看 version_no。"
-            "只读日历上的恢复会失败。"
+            "只读日历上的恢复仍会失败（覆盖层请用 overlay_clear 取消隐藏）。"
         ),
     )
     async def event_restore(id: str, version_no: int | None = None) -> dict[str, Any]:

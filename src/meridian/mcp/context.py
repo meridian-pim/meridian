@@ -17,6 +17,7 @@ from meridian.core.errors import NotFoundError
 from meridian.domain.app_settings.runtime import RuntimeSettings
 from meridian.domain.app_settings.service import load_live_snapshot
 from meridian.domain.idempotency.service import IdempotencyService
+from meridian.domain.overlay.resolve import CalendarTarget, resolve_calendar_target
 from meridian.domain.resources.schemas import PutResult, WriteMeta
 from meridian.domain.resources.service import ResourceService, run_after_commit_hooks
 
@@ -42,6 +43,7 @@ class McpPrincipal:
     label: str
     client_ip: str | None
     user_agent: str | None
+    show_original: bool
 
 
 _principal: ContextVar[McpPrincipal | None] = ContextVar("mcp_principal", default=None)
@@ -108,6 +110,11 @@ async def mcp_session() -> AsyncIterator[Any]:
         await run_after_commit_hooks(session)
 
 
+def apply_overlay_view() -> bool:
+    """覆盖后令牌叠 sidecar；原文令牌主工具不叠。"""
+    return not current_principal().show_original
+
+
 def mcp_write_meta(*, if_match: str | None = None) -> WriteMeta:
     principal = current_principal()
     client_info = principal.user_agent or principal.label
@@ -117,6 +124,7 @@ def mcp_write_meta(*, if_match: str | None = None) -> WriteMeta:
         source="mcp",
         client_info=client_info[:512] if client_info else None,
         if_match=if_match,
+        overlay_writes=not principal.show_original,
     )
 
 
@@ -151,19 +159,36 @@ async def load_owned_resource(
     return resource
 
 
+async def load_calendar_target(session: Any, kind: str, ref: str | int) -> CalendarTarget:
+    """覆盖后视图：已有资源或 overlay-add。原文视图请用 ``load_owned_resource``。"""
+    expected = _KIND_TO_COMPONENT.get(kind)
+    if expected is None:
+        raise NotFoundError("资源不存在", type=kind)
+    principal = current_principal()
+    return await resolve_calendar_target(
+        session,
+        principal.user_id,
+        ref,
+        expected,
+        resources=ResourceService(current_runtime()),
+    )
+
+
 async def create_with_client_token(
     session: Any,
     *,
     scope: str,
     client_token: str | None,
     factory: Callable[[], Awaitable[PutResult]],
+    bind_resource: bool = True,
 ) -> tuple[PutResult | int, bool]:
     """可选 ``client_token`` 的创建。
 
     返回 ``(PutResult | 已有 resource_id, replayed)``。replayed=True 时第一项是 int。
     失败时随调用方 session 回滚，认领行一并撤销。
+    ``bind_resource=False`` 用于 overlay-add（没有 ``dav_resources`` 行可绑）。
     """
-    if client_token is None or client_token == "":
+    if client_token is None or client_token == "" or not bind_resource:
         result = await factory()
         return result, False
     principal = current_principal()

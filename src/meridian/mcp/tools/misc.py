@@ -12,7 +12,7 @@ from meridian.domain.collections.service import CollectionService
 from meridian.domain.events.service import EventService
 from meridian.domain.search.service import SearchService
 from meridian.domain.tags.service import TagService
-from meridian.mcp.context import current_principal, current_runtime, mcp_session
+from meridian.mcp.context import apply_overlay_view, current_principal, current_runtime, mcp_session
 from meridian.mcp.errors import wrap_domain
 from meridian.mcp.limits import clamp_limit
 from meridian.mcp.serialize import occurrence_summary, search_result_body, tag_count_summary
@@ -70,24 +70,29 @@ def register(server: MCPServer[Any]) -> None:
                     "calendar",
                     runtime.collections.default_highlights_slug,
                 )
-                occurrences = await EventService(runtime).list_occurrences(
+                overlay = apply_overlay_view()
+                occurrences = await EventService(runtime).list_occurrence_views(
                     session,
+                    principal.user_id,
                     [collection.id],
                     window_start,
                     window_end,
                     component_type="VEVENT",
                     default_tzid=principal.tzid,
+                    apply_overlay=overlay,
                 )
                 sliced = occurrences[:cap]
-                tag_map = await TagService().list_for_resources(
-                    session, [row.resource_id for row in sliced]
-                )
+                tag_ids = [
+                    int(row.resource_id) for row in sliced if getattr(row, "resource_id", None)
+                ]
+                tag_map = await TagService().list_for_resources(session, tag_ids)
                 return {
                     "items": [
                         occurrence_summary(
                             row,
                             principal.tzid,
-                            tags=[tag.name for tag in tag_map.get(row.resource_id, [])],
+                            tags=_highlight_tags(row, tag_map),
+                            include_overlay=overlay,
                         )
                         for row in sliced
                     ]
@@ -143,6 +148,7 @@ def register(server: MCPServer[Any]) -> None:
                     source=source,
                     limit=clamp_limit(limit, runtime),
                     cursor=None,
+                    apply_overlay=apply_overlay_view(),
                 )
                 return search_result_body(result, principal.tzid)
         except Exception as exc:
@@ -163,3 +169,10 @@ def register(server: MCPServer[Any]) -> None:
                 return {"tags": [tag_count_summary(row) for row in rows]}
         except Exception as exc:
             wrap_domain(exc)
+
+
+def _highlight_tags(row: Any, tag_map: dict[int, Any]) -> list[str]:
+    rid = getattr(row, "resource_id", None)
+    if rid is None:
+        return []
+    return [tag.name for tag in tag_map.get(int(rid), [])]

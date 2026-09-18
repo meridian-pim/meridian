@@ -24,9 +24,11 @@ from meridian.domain.tasks.write import TaskWriteService
 from meridian.domain.trash.service import TrashService
 from meridian.formats.ical.parse import parse as parse_ical
 from meridian.mcp.context import (
+    apply_overlay_view,
     create_with_client_token,
     current_principal,
     current_runtime,
+    load_calendar_target,
     load_owned_resource,
     mcp_session,
     mcp_write_meta,
@@ -38,6 +40,7 @@ from meridian.mcp.serialize import (
     event_or_task_body,
     history_summary,
     occurrence_summary,
+    overlay_add_body,
     search_hit_summary,
     write_result_body,
 )
@@ -65,6 +68,7 @@ def register(server: MCPServer[Any]) -> None:
             "calendars 为日历数字 id；省略则查所有支持 VTODO 的日历。"
             "tags_any 任一命中、tags_all 必须都有。status 按 iCalendar STATUS 过滤。"
             "limit 未传用默认条数，超过上限会钳制。返回 {items: [...]} 摘要，不含 raw。"
+            "覆盖后令牌叠覆盖层；原文令牌看到 raw。"
         ),
     )
     async def todo_search(
@@ -112,12 +116,15 @@ def register(server: MCPServer[Any]) -> None:
                 )
                 if not collection_ids:
                     return {"items": []}
+                overlay = apply_overlay_view()
                 occurrences = await TaskService(EventService(runtime)).list_occurrences(
                     session,
                     collection_ids,
                     window_start,
                     window_end,
                     default_tzid=principal.tzid,
+                    user_id=principal.user_id,
+                    apply_overlay=overlay,
                 )
                 items = await _agenda_items(
                     session,
@@ -130,6 +137,7 @@ def register(server: MCPServer[Any]) -> None:
                     needle=keyword,
                     overdue_now=get_clock().now() if overdue else None,
                     limit=cap,
+                    include_overlay=overlay,
                 )
                 return {"items": items}
         except Exception as exc:
@@ -141,14 +149,13 @@ def register(server: MCPServer[Any]) -> None:
             "按 id 读取一条待办的主组件。id 可以是数字资源 id，或 uid: 前缀的 UID。"
             "默认摘要（标题、状态、due、标签等）。detail=true 才给 description、"
             "location、分类、categories、rrule、completed。不要用本工具列很多条，请用 todo_search。"
+            "覆盖后令牌详情已叠覆盖层；原文令牌返回 raw。"
         ),
     )
     async def todo_get(id: str, detail: bool = False) -> dict[str, Any]:
-        principal = current_principal()
         try:
             async with mcp_session() as session:
-                resource = await load_owned_resource(session, "task", id)
-                return await event_or_task_body(session, resource, principal.tzid, detail=detail)
+                return await _todo_detail_body(session, id, detail=detail)
         except Exception as exc:
             wrap_domain(exc)
 
@@ -158,7 +165,7 @@ def register(server: MCPServer[Any]) -> None:
             "新建一条待办。summary 必填。due / dtstart 用 ISO 8601 或 today / tomorrow / "
             "this week / next N days；纯日期 YYYY-MM-DD 表示全天。省略 time_type 时按 due/dtstart 推断。"
             "省略 tzid 用当前用户默认时区。省略 calendar_id 时写入第一个 writable 且支持 VTODO 的日历；"
-            "只读日历会失败，请改用 calendar_list 里 writable=true 的日历。"
+            "覆盖后令牌可把只读日历当覆盖层新增目标；原文令牌指定只读日历会失败。"
             "client_token 可选：同一用户同一 token 重试返回原先那条，replayed=true，不会重复创建。"
             "categories 为标签名。detail=true 时返回详情字段。返回待办正文 + replayed。"
         ),
@@ -202,11 +209,12 @@ def register(server: MCPServer[Any]) -> None:
             )
             async with mcp_session() as session:
                 if calendar_id is None:
-                    resolved_calendar_id = await _first_writable_vtodo_id(
-                        session, principal.user_id
+                    target = await _first_writable_vtodo(
+                        session, principal.user_id, overlay_view=apply_overlay_view()
                     )
                 else:
-                    resolved_calendar_id = calendar_id
+                    target = await _require_vtodo_calendar(session, principal.user_id, calendar_id)
+                resolved_calendar_id = int(target.id)
 
                 async def _create() -> PutResult:
                     return await TaskWriteService(runtime).create(
@@ -222,10 +230,14 @@ def register(server: MCPServer[Any]) -> None:
                     scope="todo_create",
                     client_token=client_token,
                     factory=_create,
+                    bind_resource=bool(target.is_writable),
                 )
+                if isinstance(result, PutResult) and int(result.resource_id) <= 0:
+                    body = write_result_body(result, resolved_calendar_id)
+                    body["replayed"] = replayed
+                    return body
                 resource_id = result if isinstance(result, int) else result.resource_id
-                resource = await load_owned_resource(session, "task", resource_id)
-                body = await event_or_task_body(session, resource, principal.tzid, detail=detail)
+                body = await _todo_detail_body(session, resource_id, detail=detail)
                 body["replayed"] = replayed
                 return body
         except Exception as exc:
@@ -282,17 +294,17 @@ def register(server: MCPServer[Any]) -> None:
                 priority=priority,
             )
             async with mcp_session() as session:
-                resource = await load_owned_resource(session, "task", id)
+                write_ref, collection_id, public_id = await _todo_write_ref(session, id)
                 result = await TaskWriteService(runtime).update(
                     session,
                     principal.user_id,
-                    resource.id,
+                    write_ref,
                     fields,
                     mcp_write_meta(if_match=if_match),
                     scope=as_recurrence_scope(scope),
                     recurrence_id=recurrence_id,
                 )
-                return write_result_body(result, resource.collection_id, resource_id=resource.id)
+                return write_result_body(result, collection_id, resource_id=public_id)
         except Exception as exc:
             wrap_domain(exc)
 
@@ -315,16 +327,16 @@ def register(server: MCPServer[Any]) -> None:
         runtime = current_runtime()
         try:
             async with mcp_session() as session:
-                resource = await load_owned_resource(session, "task", id)
+                write_ref, collection_id, public_id = await _todo_write_ref(session, id)
                 result = await TaskWriteService(runtime).complete(
                     session,
                     principal.user_id,
-                    resource.id,
+                    write_ref,
                     mcp_write_meta(if_match=if_match),
                     scope=as_recurrence_scope(scope),
                     recurrence_id=recurrence_id,
                 )
-                return write_result_body(result, resource.collection_id, resource_id=resource.id)
+                return write_result_body(result, collection_id, resource_id=public_id)
         except Exception as exc:
             wrap_domain(exc)
 
@@ -346,16 +358,16 @@ def register(server: MCPServer[Any]) -> None:
         runtime = current_runtime()
         try:
             async with mcp_session() as session:
-                resource = await load_owned_resource(session, "task", id)
+                write_ref, collection_id, public_id = await _todo_write_ref(session, id)
                 result = await TaskWriteService(runtime).delete(
                     session,
                     principal.user_id,
-                    resource.id,
+                    write_ref,
                     mcp_write_meta(if_match=if_match),
                     scope=as_recurrence_scope(scope),
                     recurrence_id=recurrence_id,
                 )
-                return write_result_body(result, resource.collection_id, resource_id=resource.id)
+                return write_result_body(result, collection_id, resource_id=public_id)
         except Exception as exc:
             wrap_domain(exc)
 
@@ -424,6 +436,45 @@ def _blank_to_none(value: str | None) -> str | None:
     return stripped or None
 
 
+def _todo_resource_id(row: Any) -> int | None:
+    rid = getattr(row, "resource_id", None)
+    if rid is None:
+        return None
+    return int(rid)
+
+
+async def _todo_detail_body(session: Any, id: str | int, *, detail: bool) -> dict[str, Any]:
+    principal = current_principal()
+    overlay = apply_overlay_view()
+    if overlay:
+        target = await load_calendar_target(session, "task", id)
+        if target.resource is None:
+            return await overlay_add_body(
+                session, target, principal.tzid, detail=detail, user_id=principal.user_id
+            )
+        resource = target.resource
+    else:
+        resource = await load_owned_resource(session, "task", id)
+    return await event_or_task_body(
+        session,
+        resource,
+        principal.tzid,
+        detail=detail,
+        apply_overlay=overlay,
+        user_id=principal.user_id,
+    )
+
+
+async def _todo_write_ref(session: Any, id: str) -> tuple[int | str, int, int | str]:
+    if apply_overlay_view():
+        target = await load_calendar_target(session, "task", id)
+        public = target.public_id
+        write_ref: int | str = public if target.resource is None else target.resource.id
+        return write_ref, target.collection_id, public
+    resource = await load_owned_resource(session, "task", id)
+    return resource.id, resource.collection_id, resource.id
+
+
 def _normalize_view(view: str | None) -> str | None:
     token = _blank_to_none(view)
     if token is None:
@@ -478,14 +529,29 @@ async def _resolve_vtodo_calendar_ids(
     return [row.id for row in selected if _VTODO in row.supported_components]
 
 
-async def _first_writable_vtodo_id(session: Any, user_id: int) -> int:
+async def _first_writable_vtodo(session: Any, user_id: int, *, overlay_view: bool) -> Any:
     rows = await CollectionService().list_calendars(session, user_id)
-    for row in rows:
-        if row.is_writable and _VTODO in row.supported_components:
-            return int(row.id)
+    vtodo_rows = [row for row in rows if _VTODO in row.supported_components]
+    for row in vtodo_rows:
+        if row.is_writable:
+            return row
+    if overlay_view:
+        for row in vtodo_rows:
+            return row
     raise InvalidPayloadError(
         "没有可写入的待办日历。请用 calendar_list 选 writable=true 且包含 VTODO 的日历"
     )
+
+
+async def _require_vtodo_calendar(session: Any, user_id: int, calendar_id: int) -> Any:
+    rows = await CollectionService().list_calendars(session, user_id)
+    for row in rows:
+        if int(row.id) != int(calendar_id):
+            continue
+        if _VTODO not in row.supported_components:
+            raise InvalidPayloadError("该日历不支持 VTODO", calendar_id=calendar_id)
+        return row
+    raise NotFoundError("日历不存在", calendar_id=calendar_id)
 
 
 async def _keyword_search(
@@ -524,6 +590,7 @@ async def _keyword_search(
         source=None,
         limit=limit,
         cursor=None,
+        apply_overlay=apply_overlay_view(),
     )
     return {"items": [search_hit_summary(hit, tzid) for hit in result.tasks]}
 
@@ -540,11 +607,14 @@ async def _agenda_items(
     needle: str | None,
     overdue_now: datetime | None,
     limit: int,
+    include_overlay: bool,
 ) -> list[dict[str, Any]]:
     rows = occurrences
     if overdue_now is not None:
         rows = [row for row in rows if _is_overdue(row, overdue_now)]
-    unique_ids = list(dict.fromkeys(int(row.resource_id) for row in rows))
+    unique_ids = list(
+        dict.fromkeys(rid for row in rows if (rid := _todo_resource_id(row)) is not None)
+    )
     tag_map = await TagService().list_for_resources(session, unique_ids)
     any_set = _norm_tag_set(tags_any)
     all_set = _norm_tag_set(tags_all)
@@ -554,7 +624,7 @@ async def _agenda_items(
             names = {tag.name for tag in tag_map.get(resource_id, [])}
             if _matches_tags(names, tags_any=any_set, tags_all=all_set):
                 allowed.add(resource_id)
-        rows = [row for row in rows if int(row.resource_id) in allowed]
+        rows = [row for row in rows if _todo_resource_id(row) in allowed]
         unique_ids = [resource_id for resource_id in unique_ids if resource_id in allowed]
     parsed_map: dict[int, Any] = {}
     need_parse = bool(status) or bool(exclude_statuses) or bool(needle)
@@ -565,7 +635,7 @@ async def _agenda_items(
         needle_key = needle.casefold() if needle else ""
         filtered: list[Any] = []
         for row in rows:
-            parsed = parsed_map.get(int(row.resource_id))
+            parsed = parsed_map.get(_todo_resource_id(row) or -1)
             current_status = (parsed.status or "") if parsed is not None else ""
             if status_key and current_status.casefold() != status_key:
                 continue
@@ -590,7 +660,8 @@ async def _agenda_items(
         occurrence_summary(
             row,
             tzid,
-            tags=[tag.name for tag in tag_map.get(int(row.resource_id), [])],
+            tags=[tag.name for tag in tag_map.get(_todo_resource_id(row) or -1, [])],
+            include_overlay=include_overlay,
         )
         for row in page
     ]
