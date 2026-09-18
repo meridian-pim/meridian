@@ -27,6 +27,8 @@ def test_search_hit_kind_and_extra_roundtrip() -> None:
     assert dumped["snippet"] is None
     assert dumped["extra"] == {"status": "CONFIRMED", "source_type": "local"}
     assert "priority" not in dumped["extra"]
+    assert dumped["overlay"] == "none"
+    assert dumped["overlay_hidden"] is False
 
 
 def test_search_hit_empty_extra_stays_empty_object() -> None:
@@ -41,6 +43,24 @@ def test_search_hit_empty_extra_stays_empty_object() -> None:
     ).model_dump(mode="json")
     assert dumped["extra"] == {}
     assert dumped["uid"] is None
+    assert dumped["overlay"] == "none"
+
+
+def test_search_hit_overlay_add_accepts_uid_id() -> None:
+    dumped = SearchHitOut.model_validate(
+        {
+            "kind": "event",
+            "id": "uid:added-1",
+            "collection_id": 2,
+            "uid": "added-1",
+            "summary": "覆盖新增",
+            "score": 0.4,
+            "overlay": "add",
+            "overlay_hidden": False,
+        }
+    ).model_dump(mode="json")
+    assert dumped["id"] == "uid:added-1"
+    assert dumped["overlay"] == "add"
 
 
 def test_search_out_keeps_first_party_and_adds_plugin_hits() -> None:

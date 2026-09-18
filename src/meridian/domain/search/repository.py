@@ -26,12 +26,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql import ColumnElement, CompoundSelect, Select, Subquery
 
 from meridian.db.models.calendar_index import CalendarIndex, CalendarOccurrence
+from meridian.db.models.calendar_overlay import CalendarOverlay
 from meridian.db.models.collection import DavCollection
 from meridian.db.models.contact_index import ContactEmail, ContactIndex, ContactPhone
 from meridian.db.models.resource import DavResource
 from meridian.db.models.tag import ResourceTag, Tag
 from meridian.db.models.time_record import TimeRecord
-from meridian.db.types import CollectionType, ComponentType
+from meridian.db.types import CollectionType, ComponentType, OverlayKind, SourceType
 from meridian.domain.search.schemas import (
     CONTACT_RECENCY,
     KIND_CONTACT,
@@ -98,9 +99,7 @@ class SearchRepository:
                         inner.c.resource_id < params.cursor_id,
                     ),
                 )
-            stmt = stmt.where(
-                or_(inner.c.score < params.cursor_score, tiebreaker)
-            )
+            stmt = stmt.where(or_(inner.c.score < params.cursor_score, tiebreaker))
         return stmt.order_by(
             inner.c.score.desc(), inner.c.resource_id.desc(), inner.c.kind.desc()
         ).limit(params.limit + 1)
@@ -185,11 +184,14 @@ class SearchRepository:
             *_tag_clauses(CalendarIndex.resource_id, params),
         )
         if params.status is not None:
-            stmt = stmt.where(CalendarIndex.status == params.status)
+            status_match = CalendarIndex.status == params.status
+            if params.apply_overlay:
+                status_match = or_(status_match, _overlay_patch_status(params, params.status))
+            stmt = stmt.where(status_match)
         priority_clause = _priority_clause(params)
         if priority_clause is not None:
             stmt = stmt.where(priority_clause)
-        keyword = _calendar_keyword(params.query)
+        keyword = _calendar_keyword(params)
         if keyword is not None:
             stmt = stmt.where(keyword)
         if undated_only:
@@ -276,7 +278,9 @@ class SearchRepository:
                 or_(TimeRecord.ended_at.is_(None), TimeRecord.ended_at > params.start),
             )
         elif params.start is not None:
-            stmt = stmt.where(or_(TimeRecord.ended_at.is_(None), TimeRecord.ended_at > params.start))
+            stmt = stmt.where(
+                or_(TimeRecord.ended_at.is_(None), TimeRecord.ended_at > params.start)
+            )
         elif params.end is not None:
             stmt = stmt.where(TimeRecord.started_at < params.end)
         return stmt
@@ -413,12 +417,49 @@ def _tsquery(query: str) -> ColumnElement[Any]:
     return func.websearch_to_tsquery(_SIMPLE, query)
 
 
-def _calendar_keyword(query: str | None) -> ColumnElement[bool] | None:
+def _calendar_keyword(params: SearchQuery) -> ColumnElement[bool] | None:
+    query = params.query
     if query is None:
         return None
     fts = CalendarIndex.search_vector.op("@@")(_tsquery(query))
     trgm = CalendarIndex.summary.ilike(like_contains(query), escape="\\")
-    return or_(fts, trgm)
+    if not params.apply_overlay:
+        return or_(fts, trgm)
+    return or_(fts, trgm, _overlay_patch_keyword(params, query))
+
+
+def _overlay_patch_text_match(query: str) -> ColumnElement[bool]:
+    pattern = like_contains(query)
+    fields = ("summary", "description", "location", "status")
+    return or_(
+        *(CalendarOverlay.patch.op("->>")(name).ilike(pattern, escape="\\") for name in fields)
+    )
+
+
+def _overlay_patch_keyword(params: SearchQuery, query: str) -> ColumnElement[bool]:
+    return exists(
+        select(literal(1)).where(
+            CalendarOverlay.user_id == params.user_id,
+            CalendarOverlay.collection_id == CalendarIndex.collection_id,
+            CalendarOverlay.uid == DavResource.uid,
+            CalendarOverlay.kind == OverlayKind.PATCH,
+            DavCollection.source_type != SourceType.LOCAL,
+            _overlay_patch_text_match(query),
+        )
+    )
+
+
+def _overlay_patch_status(params: SearchQuery, status: str) -> ColumnElement[bool]:
+    return exists(
+        select(literal(1)).where(
+            CalendarOverlay.user_id == params.user_id,
+            CalendarOverlay.collection_id == CalendarIndex.collection_id,
+            CalendarOverlay.uid == DavResource.uid,
+            CalendarOverlay.kind == OverlayKind.PATCH,
+            DavCollection.source_type != SourceType.LOCAL,
+            CalendarOverlay.patch.op("->>")("status") == status,
+        )
+    )
 
 
 def _time_record_keyword(query: str | None) -> ColumnElement[bool] | None:

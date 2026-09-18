@@ -83,7 +83,9 @@ async def export_calendar(
     user: ApiUser,
 ) -> Response:
     runtime: RuntimeSettings = request.state.runtime
-    payload = await ImportExportService(runtime).export_calendar(session, user.id, collection_id)
+    payload = await ImportExportService(runtime).export_calendar(
+        session, user.id, collection_id, default_tzid=user.default_tzid
+    )
     return Response(
         content=payload,
         media_type="text/calendar",

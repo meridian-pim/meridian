@@ -55,6 +55,7 @@ class SearchService:
         limit: int,
         cursor: dict[str, object] | None,
         plugin_kinds: frozenset[str] | None = None,
+        apply_overlay: bool = True,
     ) -> SearchQuery:
         """归一化搜索参数。无副作用。"""
         from meridian.plugins.search import enabled_search_kinds
@@ -81,6 +82,7 @@ class SearchService:
             now=self._clock.now(),
             phone_suffix_digits=self._runtime.contacts.phone_suffix_digits,
             plugin_kinds=allowed,
+            apply_overlay=apply_overlay,
         )
 
     async def search(
@@ -104,6 +106,7 @@ class SearchService:
         source: str | None,
         limit: int,
         cursor: dict[str, object] | None,
+        apply_overlay: bool = True,
     ) -> SearchResult:
         """跨类型搜索并按 event/task/contact 分组。
 
@@ -128,8 +131,13 @@ class SearchService:
             source=source,
             limit=limit,
             cursor=cursor,
+            apply_overlay=apply_overlay,
         )
         hits = await self._repo.fetch(session, params)
+        if params.apply_overlay:
+            from meridian.domain.search.overlay import apply_overlay_to_search_hits
+
+            hits = await apply_overlay_to_search_hits(session, params, hits)
         page = hits[: params.limit]
         next_cursor = None
         if len(hits) > params.limit and page:
@@ -162,6 +170,7 @@ class SearchService:
         source: str | None,
         limit: int,
         cursor: dict[str, object] | None,
+        apply_overlay: bool = True,
     ) -> str:
         """对主查询跑 EXPLAIN。只查询，不 flush、不 commit。"""
         params = self.prepare(
@@ -182,6 +191,7 @@ class SearchService:
             source=source,
             limit=limit,
             cursor=cursor,
+            apply_overlay=apply_overlay,
         )
         if target == KIND_CONTACT:
             stmt: Select[Any] | CompoundSelect[Any] = self._repo.contact_select(params)

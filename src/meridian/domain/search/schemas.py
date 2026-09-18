@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from datetime import datetime
+from typing import Literal
 
 from meridian.core.errors import InvalidPayloadError
 from meridian.db.types import SourceType
@@ -15,6 +16,7 @@ KIND_TASK = "task"
 KIND_CONTACT = "contact"
 KIND_TIME_RECORD = "time_record"
 SEARCH_KIND_ORDER: tuple[str, ...] = (KIND_EVENT, KIND_TASK, KIND_CONTACT, KIND_TIME_RECORD)
+type SearchOverlayState = Literal["none", "patch", "hide", "add"]
 # 一等 kinds 封闭。插件 kind 走 ``plugin_kinds`` 旁路，不要写进本集合。
 SEARCH_KINDS = frozenset(SEARCH_KIND_ORDER)
 
@@ -50,6 +52,8 @@ class SearchHit:
     score: float
     instance_start: datetime | None
     extra: dict[str, object] = field(default_factory=dict)
+    overlay: SearchOverlayState = "none"
+    overlay_hidden: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -108,6 +112,7 @@ class SearchQuery:
     now: datetime
     phone_suffix: str | None
     plugin_kinds: frozenset[str] = field(default_factory=frozenset)
+    apply_overlay: bool = True
 
     @property
     def has_time_range(self) -> bool:
@@ -163,6 +168,15 @@ def parse_search_cursor(cursor: dict[str, object] | None) -> tuple[float, int, s
 
 def cursor_payload(hit: SearchHit) -> dict[str, object]:
     return {"score": hit.score, "resource_id": hit.resource_id, "kind": hit.kind}
+
+
+def search_hit_public_id(hit: SearchHit) -> int | str:
+    """overlay-add 没有 dav 行时与事件列表一样用 ``uid:``。"""
+    if hit.resource_id > 0:
+        return hit.resource_id
+    if hit.uid:
+        return f"uid:{hit.uid}"
+    return hit.resource_id
 
 
 def normalize_query_text(query: str | None) -> str | None:
@@ -223,6 +237,7 @@ def build_search_query(
     now: datetime,
     phone_suffix_digits: int,
     plugin_kinds: frozenset[str] | None = None,
+    apply_overlay: bool = True,
 ) -> SearchQuery:
     if limit < 1:
         raise InvalidPayloadError("limit 必须为正整数", limit=limit)
@@ -266,4 +281,5 @@ def build_search_query(
         now=now,
         phone_suffix=phone_suffix_from_query(text, suffix_digits=phone_suffix_digits),
         plugin_kinds=requested_plugin,
+        apply_overlay=apply_overlay,
     )

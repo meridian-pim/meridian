@@ -24,8 +24,8 @@ class WidgetTodayOut(BaseModel):
     now: str
     tzid: str
     writable: bool
-    next_event_id: int | None
-    current_event_ids: list[int]
+    next_event_id: int | str | None
+    current_event_ids: list[int | str]
     events: list[EventOccurrenceOut]
     tasks: list[TaskOccurrenceOut]
     dates: list[WidgetDateOccurrence]

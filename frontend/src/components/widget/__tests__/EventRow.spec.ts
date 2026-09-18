@@ -27,6 +27,8 @@ function event(overrides: Partial<WidgetOccurrence> = {}): WidgetOccurrence {
     percent_complete: null,
     collection_name: null,
     collection_color: null,
+    overlay: 'none',
+    overlay_hidden: false,
     ...overrides,
   }
 }

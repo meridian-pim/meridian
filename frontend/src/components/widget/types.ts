@@ -1,5 +1,9 @@
-export interface WidgetOccurrence {
-  id: number
+import type { components } from '@/api/generated/schema'
+
+type OverlayFields = Pick<components['schemas']['TaskOccurrenceOut'], 'overlay' | 'overlay_hidden'>
+
+export interface WidgetOccurrence extends OverlayFields {
+  id: number | string
   uid: string | null
   collection_id: number
   recurrence_id: string | null
@@ -24,14 +28,4 @@ export interface WidgetOccurrence {
   generated_kind?: string | null
 }
 
-export interface WidgetToday {
-  date: string
-  now: string
-  tzid: string
-  writable: boolean
-  next_event_id: number | null
-  current_event_ids: number[]
-  events: WidgetOccurrence[]
-  tasks: WidgetOccurrence[]
-  dates: WidgetOccurrence[]
-}
+export type WidgetToday = components['schemas']['WidgetTodayOut']

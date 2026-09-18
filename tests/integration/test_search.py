@@ -14,7 +14,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from meridian.core.clock import FrozenClock
 from meridian.core.ids import new_href
 from meridian.db.models.collection import DavCollection
+from meridian.db.models.external import ExternalSource
+from meridian.db.types import ActorType, ChangeSource, CollectionType, SourceType
 from meridian.domain.app_settings.runtime import RuntimeSettings
+from meridian.domain.collections.service import CollectionService
+from meridian.domain.overlay.service import OverlayService
 from meridian.domain.resources.schemas import WriteMeta
 from meridian.domain.resources.service import ResourceService
 from meridian.domain.search.schemas import SearchResult
@@ -584,3 +588,168 @@ async def test_undated_task_matches_time_range(
         tags_any=["exam"],
     )
     assert [hit.resource_id for hit in result.tasks] == [task_id]
+
+
+async def _external_event(
+    session: AsyncSession,
+    runtime: RuntimeSettings,
+    user_id: int,
+    *,
+    uid: str,
+    summary: str,
+    clock: FrozenClock,
+) -> tuple[DavCollection, int]:
+    calendar = await CollectionService().create_with_slug(
+        session,
+        user_id=user_id,
+        collection_type=CollectionType.CALENDAR,
+        slug=f"ext-{uuid.uuid4().hex[:10]}",
+        name="External overlay search",
+        supported_components=["VEVENT", "VTODO"],
+        source_type=SourceType.EXTERNAL,
+        runtime=runtime,
+    )
+    source = ExternalSource(
+        user_id=user_id,
+        name=f"school-{uuid.uuid4().hex[:8]}",
+        kind="caldav",
+        base_url="https://cal.example.test/search-overlay/",
+    )
+    session.add(source)
+    await session.flush()
+    created = await ResourceService(runtime, clock).put(
+        session,
+        collection_id=calendar.id,
+        href=new_href(),
+        raw_data=_event_ics(
+            uid,
+            summary=summary,
+            start="20260918T090000",
+            end="20260918T100000",
+        ),
+        external_source_id=source.id,
+        external_href=f"/remote/{uid}.ics",
+        meta=WriteMeta(
+            actor_type=ActorType.EXTERNAL,
+            actor_id=source.id,
+            source=ChangeSource.SYNC,
+        ),
+    )
+    return calendar, created.resource_id
+
+
+async def test_overlay_patched_title_is_searchable_old_title_is_not(
+    db_session: AsyncSession, runtime_settings: RuntimeSettings, frozen_clock: FrozenClock
+) -> None:
+    user_id, local_cal, _contacts = await _user_collections(db_session, runtime_settings)
+    await _put(
+        db_session,
+        runtime_settings,
+        local_cal.id,
+        _event_ics(
+            "local-old@meridian.test",
+            summary="原文标题",
+            start="20260918T090000",
+            end="20260918T100000",
+        ),
+        clock=frozen_clock,
+    )
+    calendar, resource_id = await _external_event(
+        db_session,
+        runtime_settings,
+        user_id,
+        uid="overlay-patch@meridian.test",
+        summary="原文标题",
+        clock=frozen_clock,
+    )
+    await OverlayService().upsert_patch(
+        db_session,
+        user_id,
+        collection_id=calendar.id,
+        uid="overlay-patch@meridian.test",
+        patch={"summary": "覆盖标题"},
+        resource_id=resource_id,
+        component_type="VEVENT",
+    )
+    service = SearchService(runtime_settings, frozen_clock)
+    patched = await _search(service, db_session, user_id, query="覆盖标题", kinds={"event"})
+    assert [hit.resource_id for hit in patched.events] == [resource_id]
+    assert patched.events[0].summary == "覆盖标题"
+    assert patched.events[0].overlay == "patch"
+    assert patched.events[0].overlay_hidden is False
+
+    stale = await _search(service, db_session, user_id, query="原文标题", kinds={"event"})
+    assert all(hit.uid != "overlay-patch@meridian.test" for hit in stale.events)
+    local_only = await _search(
+        service,
+        db_session,
+        user_id,
+        query="原文标题",
+        kinds={"event"},
+        calendars=[local_cal.id],
+    )
+    assert len(local_only.events) == 1
+    assert local_only.events[0].summary == "原文标题"
+    assert local_only.events[0].overlay == "none"
+
+
+async def test_overlay_hide_still_appears_with_marker(
+    db_session: AsyncSession, runtime_settings: RuntimeSettings, frozen_clock: FrozenClock
+) -> None:
+    user_id, _local, _contacts = await _user_collections(db_session, runtime_settings)
+    calendar, resource_id = await _external_event(
+        db_session,
+        runtime_settings,
+        user_id,
+        uid="overlay-hide@meridian.test",
+        summary="要隐藏的课",
+        clock=frozen_clock,
+    )
+    await OverlayService().hide(
+        db_session,
+        user_id,
+        collection_id=calendar.id,
+        uid="overlay-hide@meridian.test",
+        resource_id=resource_id,
+        component_type="VEVENT",
+    )
+    service = SearchService(runtime_settings, frozen_clock)
+    result = await _search(service, db_session, user_id, query="要隐藏的课", kinds={"event"})
+    assert [hit.resource_id for hit in result.events] == [resource_id]
+    assert result.events[0].overlay == "hide"
+    assert result.events[0].overlay_hidden is True
+
+
+async def test_overlay_add_is_searchable_by_summary(
+    db_session: AsyncSession, runtime_settings: RuntimeSettings, frozen_clock: FrozenClock
+) -> None:
+    user_id, _local, _contacts = await _user_collections(db_session, runtime_settings)
+    calendar, _resource_id = await _external_event(
+        db_session,
+        runtime_settings,
+        user_id,
+        uid="overlay-base@meridian.test",
+        summary="镜像事件",
+        clock=frozen_clock,
+    )
+    added = await OverlayService().add(
+        db_session,
+        user_id,
+        collection_id=calendar.id,
+        patch={
+            "summary": "覆盖新增的课",
+            "dtstart": datetime(2026, 9, 20, 10, 0, tzinfo=_TZ).isoformat(),
+            "dtend": datetime(2026, 9, 20, 11, 0, tzinfo=_TZ).isoformat(),
+        },
+        uid="overlay-add@meridian.test",
+        component_type="VEVENT",
+    )
+    service = SearchService(runtime_settings, frozen_clock)
+    result = await _search(service, db_session, user_id, query="覆盖新增的课", kinds={"event"})
+    assert len(result.events) == 1
+    hit = result.events[0]
+    assert hit.uid == added.uid
+    assert hit.summary == "覆盖新增的课"
+    assert hit.overlay == "add"
+    assert hit.overlay_hidden is False
+    assert hit.collection_id == calendar.id

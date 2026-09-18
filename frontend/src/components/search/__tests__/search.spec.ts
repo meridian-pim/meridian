@@ -166,6 +166,8 @@ function searchHit(overrides: Partial<SearchHitOut> & Pick<SearchHitOut, 'kind' 
     score: 1,
     instance_start: null,
     extra: {},
+    overlay: 'none',
+    overlay_hidden: false,
     ...overrides,
   }
 }

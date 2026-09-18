@@ -26,6 +26,8 @@ function occ(overrides: Partial<WidgetOccurrence>): WidgetOccurrence {
     percent_complete: 0,
     collection_name: null,
     collection_color: null,
+    overlay: 'none',
+    overlay_hidden: false,
     ...overrides,
   }
 }

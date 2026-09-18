@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime, timedelta
+from typing import Any
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -21,6 +22,7 @@ from meridian.domain.users.service import UserService
 from meridian.domain.widget_tokens.service import WidgetTokenService
 from tests.conftest import TEST_USER_TZID
 from tests.integration.conftest import login
+from tests.integration.test_api_events import _seed_external_event
 
 pytestmark = pytest.mark.integration
 
@@ -268,5 +270,89 @@ async def test_widget_dates_include_highlight_summary(
         )
     finally:
         await engine.dispose()
+        set_clock(previous)
+        reset_clock()
+
+
+def _assert_no_raw_data(items: list[dict[str, Any]]) -> None:
+    assert all("raw_data" not in item for item in items)
+
+
+def _assert_widget_overlay(body: dict[str, Any]) -> None:
+    _assert_no_raw_data(body["events"])
+    _assert_no_raw_data(body["tasks"])
+    added = next(item for item in body["events"] if item["overlay"] == "add")
+    assert added["summary"] == "Widget overlay extra"
+    assert added["overlay_hidden"] is False
+    patched = next(item for item in body["events"] if item["overlay"] == "patch")
+    assert patched["summary"] == "Patched school"
+    assert patched["overlay_hidden"] is False
+    hidden = next(item for item in body["tasks"] if item["overlay"] == "hide")
+    assert hidden["summary"] == "Overlay homework"
+    assert hidden["overlay_hidden"] is True
+
+
+def test_widget_today_overlays_add_and_hide_for_session_and_token(
+    api_client: TestClient,
+    api_account: tuple[str, str],
+    widget_token: str,
+    integration_settings: Settings,
+) -> None:
+    clock = FrozenClock(datetime(2026, 9, 7, 10, 45, tzinfo=ZoneInfo(TEST_USER_TZID)))
+    previous = set_clock(clock)
+    try:
+        headers = login(api_client, api_account)
+        user_id = int(api_client.get("/api/v1/auth/me").json()["user"]["id"])
+        ext_id, event_id, todo_id = _seed_external_event(integration_settings, user_id)
+
+        patched = api_client.patch(
+            f"/api/v1/events/{event_id}",
+            json={"summary": "Patched school"},
+            headers=headers,
+        )
+        assert patched.status_code == 200, patched.text
+
+        deleted = api_client.delete(f"/api/v1/tasks/{todo_id}", headers=headers)
+        assert deleted.status_code in (200, 204), deleted.text
+
+        created = api_client.post(
+            "/api/v1/events",
+            json={
+                "calendar_id": ext_id,
+                "summary": "Widget overlay extra",
+                "dtstart": "2026-09-07T11:00:00+08:00",
+                "dtend": "2026-09-07T12:00:00+08:00",
+                "time_type": "zoned",
+                "tzid": TEST_USER_TZID,
+            },
+            headers=headers,
+        )
+        assert created.status_code == 201, created.text
+        assert str(created.json()["id"]).startswith("uid:")
+
+        session_today = api_client.get("/api/v1/widget/today")
+        assert session_today.status_code == 200, session_today.text
+        session_body = session_today.json()
+        assert session_body["writable"] is True
+        _assert_widget_overlay(session_body)
+
+        api_client.cookies.clear()
+        token_today = api_client.get(
+            "/api/v1/widget/today",
+            headers={"Authorization": f"Bearer {widget_token}"},
+        )
+        assert token_today.status_code == 200, token_today.text
+        token_body = token_today.json()
+        assert token_body["writable"] is False
+        _assert_widget_overlay(token_body)
+
+        boot = api_client.post("/api/v1/widget/session", json={"token": widget_token})
+        assert boot.status_code == 204, boot.text
+        cookie_today = api_client.get("/api/v1/widget/today")
+        assert cookie_today.status_code == 200, cookie_today.text
+        cookie_body = cookie_today.json()
+        assert cookie_body["writable"] is False
+        _assert_widget_overlay(cookie_body)
+    finally:
         set_clock(previous)
         reset_clock()

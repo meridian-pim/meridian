@@ -79,11 +79,11 @@ def _parse_iso(value: str | None) -> datetime | None:
 
 def _next_and_current(
     events: list[EventOccurrenceOut], now: datetime
-) -> tuple[int | None, list[int]]:
-    next_id: int | None = None
+) -> tuple[int | str | None, list[int | str]]:
+    next_id: int | str | None = None
     next_start: datetime | None = None
-    current: list[int] = []
-    seen_current: set[int] = set()
+    current: list[int | str] = []
+    seen_current: set[int | str] = set()
     for item in events:
         if item.is_all_day:
             continue
@@ -98,6 +98,12 @@ def _next_and_current(
             current.append(item.id)
             seen_current.add(item.id)
     return next_id, current
+
+
+def _ident_sort_key(value: int | str) -> tuple[int, str]:
+    if isinstance(value, int):
+        return (0, f"{value:020d}")
+    return (1, str(value))
 
 
 def _task_marker(item: TaskOccurrenceOut) -> datetime | None:
@@ -166,7 +172,8 @@ def _select_task_rows(
         marker = _row_marker(row)
         overdue = marker is not None and marker < now
         start = row.instance_start or marker or now
-        return (not overdue, start, int(row.resource_id))
+        rid = getattr(row, "resource_id", None)
+        return (not overdue, start, 0 if rid is None else int(rid))
 
     kept.sort(key=sort_key)
     return kept[:cap]
@@ -191,11 +198,11 @@ def _widget_tasks(
         kept.sort(key=cmp_to_key(lambda a, b: compare_tasks(a, b, keys)))
     else:
 
-        def sort_key(item: TaskOccurrenceOut) -> tuple[bool, datetime, int]:
+        def sort_key(item: TaskOccurrenceOut) -> tuple[bool, datetime, tuple[int, str]]:
             marker = _task_marker(item)
             overdue = marker is not None and marker < now
             start = _parse_iso(item.instance_start) or marker or now
-            return (not overdue, start, item.id)
+            return (not overdue, start, _ident_sort_key(item.id))
 
         kept.sort(key=sort_key)
     return kept[:_WIDGET_CAP]
@@ -226,13 +233,15 @@ async def _widget_events(
         collection_ids = [item for item in collection_ids if item not in generated]
     if not collection_ids:
         return []
-    occurrences = await _event_service(request).list_occurrences(
+    occurrences = await _event_service(request).list_occurrence_views(
         session,
+        int(user.id),
         collection_ids,
         today_start,
         today_end,
         component_type="VEVENT",
         default_tzid=user.default_tzid,
+        apply_overlay=True,
     )
     page = await list_occurrence_page(
         session,
@@ -268,6 +277,8 @@ async def _list_widget_tasks(
         window_start,
         today_end,
         default_tzid=user.default_tzid,
+        user_id=int(user.id),
+        apply_overlay=True,
     )
     candidates = _select_task_rows(
         list(occurrences),

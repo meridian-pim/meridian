@@ -30,6 +30,8 @@ describe('DateRow', () => {
           percent_complete: null,
           collection_name: null,
           collection_color: null,
+          overlay: 'none',
+          overlay_hidden: false,
         } satisfies WidgetOccurrence,
         today: '2026-08-17',
         tzid: 'Asia/Shanghai',

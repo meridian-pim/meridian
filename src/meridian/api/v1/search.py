@@ -11,7 +11,12 @@ from meridian.api.deps import ApiSession, ApiUser
 from meridian.api.pagination import clamp_limit, decode_cursor, encode_cursor
 from meridian.api.schemas.misc import PluginSearchHitOut, SearchHitOut, SearchKindsOut, SearchOut
 from meridian.domain.app_settings.runtime import RuntimeSettings
-from meridian.domain.search.schemas import SEARCH_KIND_ORDER, PluginSearchHit, SearchHit
+from meridian.domain.search.schemas import (
+    SEARCH_KIND_ORDER,
+    PluginSearchHit,
+    SearchHit,
+    search_hit_public_id,
+)
 from meridian.domain.search.service import SearchService
 from meridian.domain.search.syntax import parse_search_syntax
 from meridian.plugins.search import enabled_search_kinds
@@ -24,7 +29,7 @@ def _hit_out(hit: SearchHit) -> SearchHitOut:
     return SearchHitOut.model_validate(
         {
             "kind": hit.kind,
-            "id": hit.resource_id,
+            "id": search_hit_public_id(hit),
             "collection_id": hit.collection_id,
             "uid": hit.uid,
             "summary": hit.summary,
@@ -32,6 +37,8 @@ def _hit_out(hit: SearchHit) -> SearchHitOut:
             "score": hit.score,
             "instance_start": None if instance is None else instance.isoformat(),
             "extra": dict(hit.extra),
+            "overlay": hit.overlay,
+            "overlay_hidden": hit.overlay_hidden,
         }
     )
 
