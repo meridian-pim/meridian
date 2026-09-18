@@ -40,6 +40,7 @@ class CreatedDavPassword:
     label: str
     password: str
     created_at: datetime
+    show_original: bool
 
 
 @dataclass(frozen=True, slots=True)
@@ -120,13 +121,20 @@ class UserService:
         return int(n or 0)
 
     async def create_dav_password(
-        self, session: AsyncSession, *, username: str, label: str
+        self, session: AsyncSession, *, username: str, label: str, show_original: bool = False
     ) -> CreatedDavPassword:
         user = await self.get_by_username(session, username)
-        return await self.create_dav_password_for_user(session, user_id=user.id, label=label)
+        return await self.create_dav_password_for_user(
+            session, user_id=user.id, label=label, show_original=show_original
+        )
 
     async def create_dav_password_for_user(
-        self, session: AsyncSession, *, user_id: int, label: str
+        self,
+        session: AsyncSession,
+        *,
+        user_id: int,
+        label: str,
+        show_original: bool = False,
     ) -> CreatedDavPassword:
         """签发一条 DAV 应用密码。明文只在返回值里出现一次。只 flush，不 commit。"""
         user = await self.get(session, user_id)
@@ -140,6 +148,7 @@ class UserService:
             user_id=user.id,
             label=stripped,
             password_hash=hashed,
+            show_original=show_original,
             created_at=now,
         )
         session.add(row)
@@ -150,6 +159,7 @@ class UserService:
             label=stripped,
             password=password,
             created_at=row.created_at,
+            show_original=row.show_original,
         )
 
     async def get_by_username_ci(self, session: AsyncSession, username: str) -> User:
@@ -536,6 +546,22 @@ class UserService:
         if row.revoked_at is not None:
             raise NotFoundError("DAV 应用密码不存在", credential_id=credential_id)
         row.revoked_at = get_clock().now()
+        await session.flush()
+        return row
+
+    async def update_dav_show_original(
+        self,
+        session: AsyncSession,
+        credential_id: int,
+        *,
+        show_original: bool,
+        user_id: int | None = None,
+    ) -> DavCredential:
+        """创建后改覆盖层视图开关。已吊销或不存在时抛 NotFoundError。只 flush。"""
+        row = await self.get_dav_credential(session, credential_id)
+        if row.revoked_at is not None or (user_id is not None and row.user_id != user_id):
+            raise NotFoundError("DAV 应用密码不存在", credential_id=credential_id)
+        row.show_original = show_original
         await session.flush()
         return row
 

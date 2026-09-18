@@ -24,6 +24,7 @@ from meridian.dav.auth import (
     authenticate_request,
     reset_limiter,
 )
+from meridian.dav.deps import dav_credential_id_of, dav_show_original_of
 from meridian.dav.errors import (
     WWW_AUTHENTICATE,
     RequestBodyTooLarge,
@@ -153,6 +154,22 @@ async def test_authenticate_request_basic_success(
     assert matched is not None
     assert matched[1].last_used_at is not None
     assert matched[1].last_user_agent == "TestClient"
+    assert dav_credential_id_of(request) == matched[1].id
+    assert dav_show_original_of(request) is False
+
+
+async def test_authenticate_request_binds_updated_show_original(
+    db_session: AsyncSession, runtime_settings: RuntimeSettings
+) -> None:
+    username, password = await _create_dav_user(db_session, runtime_settings)
+    users = UserService()
+    matched = await users.authenticate_dav(db_session, username=username, password=password)
+    assert matched is not None
+    await users.update_dav_show_original(db_session, matched[1].id, show_original=True)
+    request = _basic_request(username, password)
+    await authenticate_request(request, db_session, runtime_settings)
+    assert dav_credential_id_of(request) == matched[1].id
+    assert dav_show_original_of(request) is True
 
 
 async def test_authenticate_request_rejects_bad_password(

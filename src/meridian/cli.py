@@ -5,8 +5,10 @@ meridian migrate
 meridian reindex
 meridian create-user
 meridian create-dav-password
+meridian update-dav-password
 meridian mcp-token issue
 meridian mcp-token list
+meridian mcp-token set
 meridian mcp-token revoke
 meridian widget-token issue
 meridian widget-token list
@@ -93,14 +95,43 @@ def build_parser() -> argparse.ArgumentParser:
     dav_password = sub.add_parser("create-dav-password", help="为用户签发 DAV 应用密码")
     dav_password.add_argument("--username", required=True)
     dav_password.add_argument("--label", required=True, help='用途标签，如 "iPhone"')
+    dav_password.add_argument(
+        "--show-original",
+        action="store_true",
+        help="DAV 客户端显示覆盖前的只读原文（默认覆盖后）",
+    )
+
+    update_dav = sub.add_parser("update-dav-password", help="更新 DAV 应用密码的覆盖层视图")
+    update_dav.add_argument("--username", required=True)
+    update_dav.add_argument("--id", type=int, required=True, dest="credential_id", metavar="ID")
+    update_dav.add_argument(
+        "--show-original",
+        action=argparse.BooleanOptionalAction,
+        required=True,
+        help="是否显示覆盖前原文",
+    )
 
     mcp_token = sub.add_parser("mcp-token", help="签发 / 列出 / 吊销 MCP Bearer token")
     mcp_token_sub = mcp_token.add_subparsers(dest="mcp_token_command", required=True)
     mcp_issue = mcp_token_sub.add_parser("issue", help="签发 MCP token（明文只显示一次）")
     mcp_issue.add_argument("--username", required=True)
     mcp_issue.add_argument("--label", required=True, help='用途标签，如 "Hermes"')
+    mcp_issue.add_argument(
+        "--show-original",
+        action="store_true",
+        help="主工具显示覆盖前原文（默认覆盖后）",
+    )
     mcp_list = mcp_token_sub.add_parser("list", help="列出该用户的 MCP token（含已吊销）")
     mcp_list.add_argument("--username", required=True)
+    mcp_set = mcp_token_sub.add_parser("set", help="更新 MCP token 的覆盖层视图开关")
+    mcp_set.add_argument("--username", required=True)
+    mcp_set.add_argument("--id", type=int, required=True, dest="token_id", metavar="ID")
+    mcp_set.add_argument(
+        "--show-original",
+        action=argparse.BooleanOptionalAction,
+        required=True,
+        help="是否显示覆盖前原文",
+    )
     mcp_revoke = mcp_token_sub.add_parser("revoke", help="吊销指定 MCP token")
     mcp_revoke.add_argument("--username", required=True)
     mcp_revoke.add_argument("--id", type=int, required=True, dest="token_id", metavar="ID")
@@ -237,7 +268,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         )
 
     if args.command == "create-dav-password":
-        return asyncio.run(_create_dav_password(args.username, args.label))
+        return asyncio.run(_create_dav_password(args.username, args.label, args.show_original))
+
+    if args.command == "update-dav-password":
+        return asyncio.run(
+            _update_dav_password(args.username, args.credential_id, args.show_original)
+        )
 
     if args.command == "mcp-token":
         return asyncio.run(_mcp_token_dispatch(args))
@@ -518,13 +554,33 @@ async def _create_user(
     return int(await _session_run(_run))
 
 
-async def _create_dav_password(username: str, label: str) -> int:
+async def _create_dav_password(username: str, label: str, show_original: bool) -> int:
     async def _run(session: AsyncSession, settings: Settings) -> int:
         del settings
         from meridian.domain.users.service import UserService
 
-        created = await UserService().create_dav_password(session, username=username, label=label)
+        created = await UserService().create_dav_password(
+            session, username=username, label=label, show_original=show_original
+        )
         sys.stdout.write(f"DAV password for {username} ({created.label}): {created.password}\n")
+        return 0
+
+    return int(await _session_run(_run))
+
+
+async def _update_dav_password(username: str, credential_id: int, show_original: bool) -> int:
+    async def _run(session: AsyncSession, settings: Settings) -> int:
+        del settings
+        from meridian.domain.users.service import UserService
+
+        users = UserService()
+        user = await users.get_by_username(session, username)
+        await users.update_dav_show_original(
+            session, credential_id, show_original=show_original, user_id=user.id
+        )
+        sys.stdout.write(
+            f"updated id={credential_id} user={username} show_original={show_original}\n"
+        )
         return 0
 
     return int(await _session_run(_run))
@@ -536,10 +592,16 @@ async def _mcp_token_dispatch(args: argparse.Namespace) -> int:
     async def _run(session: AsyncSession, settings: Settings) -> int:
         del settings
         from meridian.domain.mcp_tokens.service import McpTokenService
+        from meridian.domain.users.service import UserService
 
         service = McpTokenService()
         if command == "issue":
-            issued = await service.issue(session, username=args.username, label=args.label)
+            issued = await service.issue(
+                session,
+                username=args.username,
+                label=args.label,
+                show_original=bool(args.show_original),
+            )
             sys.stdout.write(f"MCP token for {args.username} ({issued.label}): {issued.token}\n")
             sys.stdout.write("This token will not be shown again.\n")
             return 0
@@ -551,8 +613,22 @@ async def _mcp_token_dispatch(args: argparse.Namespace) -> int:
                     f"id={item.token_id}  label={item.label}  "
                     f"created_at={_cli_ts(item.created_at)}  "
                     f"last_used_at={_cli_ts(item.last_used_at)}  "
+                    f"show_original={item.show_original}  "
                     f"revoked={revoked}\n"
                 )
+            return 0
+        if command == "set":
+            user = await UserService().get_by_username(session, args.username)
+            await service.update_show_original(
+                session,
+                args.token_id,
+                show_original=args.show_original,
+                user_id=user.id,
+            )
+            sys.stdout.write(
+                f"updated id={args.token_id} user={args.username} "
+                f"show_original={args.show_original}\n"
+            )
             return 0
         if command == "revoke":
             await service.revoke(session, username=args.username, token_id=args.token_id)

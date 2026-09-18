@@ -11,6 +11,8 @@ import {
   fetchAdminMcpTokens,
   fetchAdminUsers,
   fetchAdminWidgetTokens,
+  patchAdminDavCredential,
+  patchAdminMcpToken,
   revokeAdminDavCredential,
   revokeAdminMcpToken,
   revokeAdminWidgetToken,
@@ -71,7 +73,7 @@ const queryClient = useQueryClient()
 const includeRevoked = ref(true)
 const issueOpen = ref(false)
 const issued = ref<IssuedSecret | null>(null)
-const form = reactive({ userId: '', label: '', allowedCidrs: '' })
+const form = reactive({ userId: '', label: '', allowedCidrs: '', showOriginal: false })
 const fieldError = reactive({ userId: '', label: '' })
 
 function listQueryKey() {
@@ -168,6 +170,18 @@ const columns = computed<DataTableColumnDef<CredentialRow>[]>(() => {
       cell: ({ row }) => (row.original as AdminDavCredentialOut).last_user_agent ?? '—',
     })
   }
+  if (props.kind !== 'widget') {
+    base.push({
+      accessorKey: 'show_original',
+      header: t('admin.credentials.showOriginal'),
+      cell: ({ row }) => {
+        const item = row.original as AdminDavCredentialOut | AdminMcpTokenOut
+        return item.show_original
+          ? t('admin.credentials.showOriginalYes')
+          : t('admin.credentials.showOriginalNo')
+      },
+    })
+  }
   base.push({
     accessorKey: 'revoked_at',
     header: t('admin.credentials.revoked'),
@@ -179,14 +193,24 @@ const columns = computed<DataTableColumnDef<CredentialRow>[]>(() => {
 
 function rowActions(row: CredentialRow): DataTableRowAction[] {
   if (row.revoked_at) return []
-  return [
-    {
-      id: 'revoke',
-      label: t('admin.action.revoke'),
-      destructive: true,
-      onSelect: () => void onRevoke(row),
-    },
-  ]
+  const actions: DataTableRowAction[] = []
+  if (props.kind !== 'widget' && 'show_original' in row) {
+    const showing = Boolean(row.show_original)
+    actions.push({
+      id: 'toggle-original',
+      label: showing
+        ? t('admin.credentials.useOverlayView')
+        : t('admin.credentials.useOriginalView'),
+      onSelect: () => void onToggleOriginal(row, !showing),
+    })
+  }
+  actions.push({
+    id: 'revoke',
+    label: t('admin.action.revoke'),
+    destructive: true,
+    onSelect: () => void onRevoke(row),
+  })
+  return actions
 }
 
 function invalidate(): void {
@@ -205,7 +229,11 @@ const issueMutation = useMutation({
     const userId = Number(form.userId)
     const label = form.label.trim()
     if (props.kind === 'dav') {
-      const created = await createAdminDavCredential({ user_id: userId, label })
+      const created = await createAdminDavCredential({
+        user_id: userId,
+        label,
+        show_original: form.showOriginal,
+      })
       issued.value = issuedSecretFromDav(created)
       withoutOneTimeSecret(created)
       return
@@ -221,7 +249,11 @@ const issueMutation = useMutation({
       withoutOneTimeSecret(created)
       return
     }
-    const created = await createAdminMcpToken({ user_id: userId, label })
+    const created = await createAdminMcpToken({
+      user_id: userId,
+      label,
+      show_original: form.showOriginal,
+    })
     issued.value = issuedSecretFromMcp(created)
     withoutOneTimeSecret(created)
   },
@@ -229,6 +261,7 @@ const issueMutation = useMutation({
     issueOpen.value = false
     form.label = ''
     form.allowedCidrs = ''
+    form.showOriginal = false
     toasts.success(t('admin.credentials.issued'))
     invalidate()
     issueMutation.reset()
@@ -237,6 +270,20 @@ const issueMutation = useMutation({
 })
 
 const issuing = computed(() => issueMutation.isPending.value)
+
+async function onToggleOriginal(row: CredentialRow, showOriginal: boolean): Promise<void> {
+  try {
+    if (props.kind === 'dav') {
+      await patchAdminDavCredential(row.id, { show_original: showOriginal })
+    } else {
+      await patchAdminMcpToken(row.id, { show_original: showOriginal })
+    }
+    toasts.success(t('admin.credentials.updated'))
+    invalidate()
+  } catch (error) {
+    toasts.error(apiErrorMessage(error, t('common.error.generic')))
+  }
+}
 
 async function onRevoke(row: CredentialRow): Promise<void> {
   const title =
@@ -363,6 +410,16 @@ function userLabel(user: AdminUserOut): string {
             />
             <p class="text-content-muted text-xs">{{ t('admin.credentials.allowedCidrsHint') }}</p>
           </div>
+          <label v-if="kind !== 'widget'" class="inline-flex items-center gap-2 text-sm">
+            <Checkbox
+              :model-value="form.showOriginal"
+              @update:model-value="form.showOriginal = $event === true"
+            />
+            {{ t('admin.credentials.showOriginal') }}
+          </label>
+          <p v-if="kind !== 'widget'" class="text-content-muted text-xs">
+            {{ t('admin.credentials.showOriginalHint') }}
+          </p>
         </div>
         <DialogFooter>
           <Button type="button" variant="outline" @click="issueOpen = false">{{ t('common.action.cancel') }}</Button>

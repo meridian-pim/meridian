@@ -75,6 +75,7 @@ def test_app_secret_must_be_strong() -> None:
 def test_mcp_follows_registry_enabled_flag() -> None:
     runtime = RuntimeSettings.defaults()
     assert runtime.mcp.enabled is True
+    assert runtime.mcp.overlay_tools_enabled is True
     assert effective_mcp_enabled(runtime) is True
     disabled = replace(runtime, mcp=replace(runtime.mcp, enabled=False))
     assert effective_mcp_enabled(disabled) is False

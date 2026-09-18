@@ -54,6 +54,8 @@ async def test_issue_then_verify(
     assert verified.token_id == issued.token_id
     assert verified.user_id == user.id
     assert verified.label == "hermes"
+    assert issued.show_original is False
+    assert verified.show_original is False
 
 
 async def test_verify_rejects_wrong_secret_truncated_and_unknown_id(
@@ -148,3 +150,20 @@ async def test_verify_inactive_user_returns_none(
     user.is_active = False
     await db_session.flush()
     assert await service.verify(db_session, issued.token) is None
+
+
+async def test_update_show_original_invalidates_verify_cache(
+    db_session: AsyncSession, runtime_settings: RuntimeSettings
+) -> None:
+    username = await _create_user(db_session, runtime_settings)
+    service = McpTokenService()
+    issued = await service.issue(db_session, username=username, label="hermes")
+    first = await service.verify(db_session, issued.token)
+    assert first is not None
+    assert first.show_original is False
+    await service.update_show_original(db_session, issued.token_id, show_original=True)
+    second = await service.verify(db_session, issued.token)
+    assert second is not None
+    assert second.show_original is True
+    listed = await service.list_for_user(db_session, username=username)
+    assert listed[0].show_original is True

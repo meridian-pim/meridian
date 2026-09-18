@@ -23,6 +23,7 @@ describe('one-time secrets', () => {
       last_used_at: null,
       last_user_agent: null,
       revoked_at: null,
+      show_original: false,
       password: 'super-secret-dav',
     }
     const issued = issuedSecretFromDav(created)
@@ -45,6 +46,7 @@ describe('one-time secrets', () => {
       created_at: '2026-08-19T00:00:00Z',
       last_used_at: null,
       revoked_at: null,
+      show_original: false,
       token: 'mrd_3_secretpart',
     }
     const issued = issuedSecretFromMcp(created)

@@ -184,7 +184,12 @@ def test_admin_credential_list_omits_secrets_in_openapi(settings: Settings) -> N
         "last_used_at",
         "last_user_agent",
         "revoked_at",
+        "show_original",
     }
+    dav_patch = spec["paths"]["/api/v1/admin/dav-credentials/{credential_id}"]["patch"]
+    assert dav_patch["responses"]["200"]["content"]["application/json"]["schema"]["$ref"].endswith(
+        "AdminDavCredentialOut"
+    )
     created_ref = spec["paths"]["/api/v1/admin/dav-credentials"]["post"]["responses"]["201"][
         "content"
     ]["application/json"]["schema"]["$ref"]
@@ -194,6 +199,11 @@ def test_admin_credential_list_omits_secrets_in_openapi(settings: Settings) -> N
     mcp = _page_item(spec, "/api/v1/admin/mcp-tokens")
     assert "token" not in mcp["properties"]
     assert "token_hash" not in mcp["properties"]
+    assert "show_original" in mcp["properties"]
+    mcp_patch = spec["paths"]["/api/v1/admin/mcp-tokens/{token_id}"]["patch"]
+    assert mcp_patch["responses"]["200"]["content"]["application/json"]["schema"]["$ref"].endswith(
+        "AdminMcpTokenOut"
+    )
     issued_ref = spec["paths"]["/api/v1/admin/mcp-tokens"]["post"]["responses"]["201"]["content"][
         "application/json"
     ]["schema"]["$ref"]

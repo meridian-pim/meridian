@@ -25,6 +25,7 @@ from meridian.api.schemas.admin import (
     AdminDavCredentialCreatedOut,
     AdminDavCredentialCreateIn,
     AdminDavCredentialOut,
+    AdminDavCredentialPatchIn,
     AdminHistoryChangeType,
     AdminHistoryEntryOut,
     AdminHistoryRestoreOut,
@@ -39,6 +40,7 @@ from meridian.api.schemas.admin import (
     AdminMcpTokenCreatedOut,
     AdminMcpTokenCreateIn,
     AdminMcpTokenOut,
+    AdminMcpTokenPatchIn,
     AdminMigrationsOut,
     AdminPasswordResetIn,
     AdminRateLimitLockOut,
@@ -657,6 +659,7 @@ def _dav_out(item: DavCredentialListItem) -> AdminDavCredentialOut:
         last_used_at=row.last_used_at,
         last_user_agent=row.last_user_agent,
         revoked_at=row.revoked_at,
+        show_original=row.show_original,
     )
 
 
@@ -675,6 +678,7 @@ def _mcp_out(row: Any, username: str) -> AdminMcpTokenOut:
         created_at=row.created_at,
         last_used_at=row.last_used_at,
         revoked_at=row.revoked_at,
+        show_original=row.show_original,
     )
 
 
@@ -1085,7 +1089,7 @@ async def admin_create_dav_credential(
 ) -> AdminDavCredentialCreatedOut:
     service = UserService()
     created = await service.create_dav_password_for_user(
-        session, user_id=body.user_id, label=body.label
+        session, user_id=body.user_id, label=body.label, show_original=body.show_original
     )
     row = await service.get_dav_credential(session, created.id)
     target = await service.get(session, created.user_id)
@@ -1128,6 +1132,35 @@ async def admin_revoke_dav_credential(
     )
     response.status_code = 204
     return response
+
+
+@router.patch(
+    "/dav-credentials/{credential_id}",
+    summary="更新 DAV 应用密码覆盖层视图",
+    response_model=AdminDavCredentialOut,
+)
+async def admin_patch_dav_credential(
+    credential_id: int,
+    body: AdminDavCredentialPatchIn,
+    request: Request,
+    session: ApiSession,
+    user: ApiAdmin,
+) -> AdminDavCredentialOut:
+    service = UserService()
+    row = await service.update_dav_show_original(
+        session, credential_id, show_original=body.show_original
+    )
+    target = await service.get(session, row.user_id)
+    await _audit_admin(
+        request,
+        session,
+        user,
+        action="dav_credentials.update",
+        target_type="dav_credential",
+        target_id=row.id,
+        detail={"show_original": body.show_original},
+    )
+    return _dav_out(DavCredentialListItem(credential=row, username=target.username))
 
 
 @router.get(
@@ -1174,7 +1207,9 @@ async def admin_create_mcp_token(
     session: ApiSession,
     user: ApiAdmin,
 ) -> AdminMcpTokenCreatedOut:
-    issued = await McpTokenService().issue_for_user(session, user_id=body.user_id, label=body.label)
+    issued = await McpTokenService().issue_for_user(
+        session, user_id=body.user_id, label=body.label, show_original=body.show_original
+    )
     target = await UserService().get(session, issued.user_id)
     await _audit_admin(
         request,
@@ -1194,6 +1229,7 @@ async def admin_create_mcp_token(
         created_at=issued.created_at,
         last_used_at=None,
         revoked_at=None,
+        show_original=issued.show_original,
         token=issued.token,
     )
 
@@ -1222,6 +1258,34 @@ async def admin_revoke_mcp_token(
     )
     response.status_code = 204
     return response
+
+
+@router.patch(
+    "/mcp-tokens/{token_id}",
+    summary="更新 MCP token 覆盖层视图",
+    response_model=AdminMcpTokenOut,
+)
+async def admin_patch_mcp_token(
+    token_id: int,
+    body: AdminMcpTokenPatchIn,
+    request: Request,
+    session: ApiSession,
+    user: ApiAdmin,
+) -> AdminMcpTokenOut:
+    row = await McpTokenService().update_show_original(
+        session, token_id, show_original=body.show_original
+    )
+    target = await UserService().get(session, row.user_id)
+    await _audit_admin(
+        request,
+        session,
+        user,
+        action="mcp_tokens.update",
+        target_type="mcp_token",
+        target_id=row.id,
+        detail={"show_original": body.show_original},
+    )
+    return _mcp_out(row, target.username)
 
 
 @router.get(

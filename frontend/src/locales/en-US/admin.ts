@@ -215,6 +215,14 @@ export default {
     allowedCidrs: 'Allowed CIDRs',
     allowedCidrsHint: 'Optional. Comma-separated IPv4/IPv6 CIDRs. Empty means any address.',
     allowedCidrsPlaceholder: '203.0.113.0/24',
+    showOriginal: 'Show pre-overlay original',
+    showOriginalHint:
+      'Off by default: the client sees the overlaid readonly calendar. On means the raw mirror only.',
+    showOriginalYes: 'Original',
+    showOriginalNo: 'Overlaid',
+    useOriginalView: 'Switch to original view',
+    useOverlayView: 'Switch to overlaid view',
+    updated: 'Updated',
   },
   secret: {
     davTitle: 'This DAV app password is shown only once',

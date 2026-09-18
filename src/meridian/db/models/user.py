@@ -68,6 +68,9 @@ class DavCredential(Base):
     )
     label: Mapped[str] = mapped_column(Text, nullable=False)
     password_hash: Mapped[str] = mapped_column(Text, nullable=False)
+    show_original: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, server_default=text("false")
+    )
     last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     last_user_agent: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(

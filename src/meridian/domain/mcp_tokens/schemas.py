@@ -22,6 +22,7 @@ class IssuedMcpToken:
     label: str
     token: str
     created_at: datetime
+    show_original: bool
 
 
 @dataclass(frozen=True)
@@ -31,6 +32,7 @@ class McpTokenInfo:
     created_at: datetime
     last_used_at: datetime | None
     revoked_at: datetime | None
+    show_original: bool
 
 
 @dataclass(frozen=True)
@@ -38,6 +40,7 @@ class VerifiedMcpToken:
     token_id: int
     user_id: int
     label: str
+    show_original: bool
 
 
 def encode_crockford(value: int) -> str:

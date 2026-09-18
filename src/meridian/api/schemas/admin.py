@@ -244,12 +244,19 @@ class AdminDavCredentialOut(BaseModel):
     last_used_at: datetime | None
     last_user_agent: str | None
     revoked_at: datetime | None
+    show_original: bool
 
 
 class AdminDavCredentialCreateIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     user_id: int
     label: str = Field(min_length=1, max_length=255)
+    show_original: bool = False
+
+
+class AdminDavCredentialPatchIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    show_original: bool
 
 
 class AdminDavCredentialCreatedOut(AdminDavCredentialOut):
@@ -271,12 +278,19 @@ class AdminMcpTokenOut(BaseModel):
     created_at: datetime
     last_used_at: datetime | None
     revoked_at: datetime | None
+    show_original: bool
 
 
 class AdminMcpTokenCreateIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     user_id: int
     label: str = Field(min_length=1, max_length=255)
+    show_original: bool = False
+
+
+class AdminMcpTokenPatchIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    show_original: bool
 
 
 class AdminMcpTokenCreatedOut(AdminMcpTokenOut):

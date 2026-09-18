@@ -36,6 +36,13 @@ DESCRIPTORS: tuple[SettingDescriptor, ...] = (
         notes="下一请求即开关。总开关是 mcp.enabled",
     ),
     SettingDescriptor(
+        key="mcp.overlay_tools_enabled",
+        type=SettingType.BOOL,
+        default=True,
+        description="是否对覆盖后 MCP 令牌暴露 overlay_* 工具",
+        notes="下一请求即开关。关则 tools/list 不含这些工具。写入仍受 mcp.write_enabled 约束",
+    ),
+    SettingDescriptor(
         key="mcp.default_limit",
         type=SettingType.INT,
         default=50,
@@ -93,6 +100,7 @@ def _validate_limits(values: Mapping[str, SettingValue]) -> None:
 class McpSettings:
     enabled: bool
     write_enabled: bool
+    overlay_tools_enabled: bool
     default_limit: int
     max_limit: int
     rate_limit_per_minute: int
@@ -104,6 +112,7 @@ class McpSettings:
         return cls(
             enabled=values.boolean("mcp.enabled"),
             write_enabled=values.boolean("mcp.write_enabled"),
+            overlay_tools_enabled=values.boolean("mcp.overlay_tools_enabled"),
             default_limit=values.integer("mcp.default_limit"),
             max_limit=values.integer("mcp.max_limit"),
             rate_limit_per_minute=values.integer("mcp.rate_limit_per_minute"),

@@ -62,6 +62,8 @@ async def authenticate_request(request: Request, session: Any, runtime: RuntimeS
     user, credential = authenticated
     limiter.record_success(key)
     await users.touch_dav_credential(session, credential, user_agent=user_agent)
+    request.state.dav_credential_id = credential.id
+    request.state.dav_show_original = bool(credential.show_original)
     return user
 
 

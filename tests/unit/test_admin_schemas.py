@@ -12,9 +12,11 @@ from meridian.api.schemas.admin import (
     AdminDavCredentialCreatedOut,
     AdminDavCredentialCreateIn,
     AdminDavCredentialOut,
+    AdminDavCredentialPatchIn,
     AdminHistoryEntryOut,
     AdminMcpTokenCreatedOut,
     AdminMcpTokenOut,
+    AdminMcpTokenPatchIn,
     AdminPasswordResetIn,
     AdminUserCreateIn,
     AdminUserOut,
@@ -76,6 +78,7 @@ def test_dav_list_item_omits_password_and_hash() -> None:
         last_used_at=None,
         last_user_agent=None,
         revoked_at=None,
+        show_original=False,
     ).model_dump()
     assert "password" not in dumped
     assert "password_hash" not in dumped
@@ -85,6 +88,14 @@ def test_dav_list_item_omits_password_and_hash() -> None:
     assert created["password"] == "once-only-secret"
     with pytest.raises(ValidationError):
         AdminDavCredentialCreateIn.model_validate({"user_id": 1, "label": "x", "extra": 1})
+    assert (
+        AdminDavCredentialCreateIn.model_validate({"user_id": 1, "label": "x"}).show_original
+        is False
+    )
+    patched = AdminDavCredentialPatchIn.model_validate({"show_original": True})
+    assert patched.show_original is True
+    with pytest.raises(ValidationError):
+        AdminDavCredentialPatchIn.model_validate({"show_original": True, "label": "x"})
 
 
 def test_mcp_list_item_omits_token_and_hash() -> None:
@@ -97,6 +108,7 @@ def test_mcp_list_item_omits_token_and_hash() -> None:
         created_at=_NOW,
         last_used_at=None,
         revoked_at=None,
+        show_original=False,
     ).model_dump()
     assert dumped["prefix"] == "mrd_1a"
     assert "token" not in dumped
@@ -105,6 +117,9 @@ def test_mcp_list_item_omits_token_and_hash() -> None:
         {**dumped, "token": "mrd_1a_secret"}
     ).model_dump()
     assert created["token"] == "mrd_1a_secret"
+    assert dumped["show_original"] is False
+    with pytest.raises(ValidationError):
+        AdminMcpTokenPatchIn.model_validate({"show_original": False, "extra": 1})
 
 
 def test_widget_list_item_omits_token_and_hash() -> None:

@@ -71,19 +71,38 @@ class McpTokenService:
         self._users = users or UserService()
         self._repo = McpTokenRepository()
 
-    async def issue(self, session: AsyncSession, *, username: str, label: str) -> IssuedMcpToken:
+    async def issue(
+        self,
+        session: AsyncSession,
+        *,
+        username: str,
+        label: str,
+        show_original: bool = False,
+    ) -> IssuedMcpToken:
         """签发一条 MCP token。明文只在返回值里出现一次。只 flush，不 commit。"""
         user = await self._users.get_by_username(session, username)
-        return await self._issue(session, user=user, label=label)
+        return await self._issue(session, user=user, label=label, show_original=show_original)
 
     async def issue_for_user(
-        self, session: AsyncSession, *, user_id: int, label: str
+        self,
+        session: AsyncSession,
+        *,
+        user_id: int,
+        label: str,
+        show_original: bool = False,
     ) -> IssuedMcpToken:
         """按 user_id 签发 MCP token。明文只在返回值里出现一次。只 flush。"""
         user = await self._users.get(session, user_id)
-        return await self._issue(session, user=user, label=label)
+        return await self._issue(session, user=user, label=label, show_original=show_original)
 
-    async def _issue(self, session: AsyncSession, *, user: User, label: str) -> IssuedMcpToken:
+    async def _issue(
+        self,
+        session: AsyncSession,
+        *,
+        user: User,
+        label: str,
+        show_original: bool = False,
+    ) -> IssuedMcpToken:
         stripped = label.strip()
         if not stripped:
             raise InvalidPayloadError("label 不能为空")
@@ -92,6 +111,7 @@ class McpTokenService:
             user_id=user.id,
             label=stripped,
             token_hash=_PLACEHOLDER_HASH,
+            show_original=show_original,
             created_at=get_clock().now(),
         )
         await self._repo.add(session, row)
@@ -103,6 +123,7 @@ class McpTokenService:
             label=stripped,
             token=format_mcp_token(row.id, secret),
             created_at=row.created_at,
+            show_original=row.show_original,
         )
 
     async def list_for_user(self, session: AsyncSession, *, username: str) -> list[McpTokenInfo]:
@@ -116,6 +137,7 @@ class McpTokenService:
                 created_at=row.created_at,
                 last_used_at=row.last_used_at,
                 revoked_at=row.revoked_at,
+                show_original=row.show_original,
             )
             for row in rows
         ]
@@ -136,6 +158,27 @@ class McpTokenService:
         if row is None or row.revoked_at is not None:
             raise NotFoundError("MCP token 不存在", token_id=token_id)
         row.revoked_at = get_clock().now()
+        await session.flush()
+        _invalidate_cache_for_token(token_id)
+        return row
+
+    async def update_show_original(
+        self,
+        session: AsyncSession,
+        token_id: int,
+        *,
+        show_original: bool,
+        user_id: int | None = None,
+    ) -> McpToken:
+        """创建后改覆盖层视图开关。已吊销或不存在时抛 NotFoundError。只 flush。"""
+        row = await self._repo.get(session, token_id)
+        if (
+            row is None
+            or row.revoked_at is not None
+            or (user_id is not None and row.user_id != user_id)
+        ):
+            raise NotFoundError("MCP token 不存在", token_id=token_id)
+        row.show_original = show_original
         await session.flush()
         _invalidate_cache_for_token(token_id)
         return row
@@ -201,7 +244,12 @@ class McpTokenService:
             return None
         if not await asyncio.to_thread(verify_password, secret, row.token_hash):
             return None
-        verified = VerifiedMcpToken(token_id=row.id, user_id=user.id, label=row.label)
+        verified = VerifiedMcpToken(
+            token_id=row.id,
+            user_id=user.id,
+            label=row.label,
+            show_original=row.show_original,
+        )
         _cache_put(token, verified)
         await self.touch(session, row.id)
         return verified

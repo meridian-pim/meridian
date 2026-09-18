@@ -21,9 +21,11 @@ export type AdminPasswordResetIn = components['schemas']['AdminPasswordResetIn']
 export type AdminDavCredentialOut = components['schemas']['AdminDavCredentialOut']
 export type AdminDavCredentialCreatedOut = components['schemas']['AdminDavCredentialCreatedOut']
 export type AdminDavCredentialCreateIn = components['schemas']['AdminDavCredentialCreateIn']
+export type AdminDavCredentialPatchIn = components['schemas']['AdminDavCredentialPatchIn']
 export type AdminMcpTokenOut = components['schemas']['AdminMcpTokenOut']
 export type AdminMcpTokenCreatedOut = components['schemas']['AdminMcpTokenCreatedOut']
 export type AdminMcpTokenCreateIn = components['schemas']['AdminMcpTokenCreateIn']
+export type AdminMcpTokenPatchIn = components['schemas']['AdminMcpTokenPatchIn']
 export type AdminWidgetTokenOut = components['schemas']['AdminWidgetTokenOut']
 export type AdminWidgetTokenCreatedOut = components['schemas']['AdminWidgetTokenCreatedOut']
 export type AdminWidgetTokenCreateIn = components['schemas']['AdminWidgetTokenCreateIn']
@@ -177,6 +179,13 @@ export function createAdminDavCredential(
   return api.post<AdminDavCredentialCreatedOut>('/admin/dav-credentials', body)
 }
 
+export function patchAdminDavCredential(
+  credentialId: number,
+  body: AdminDavCredentialPatchIn,
+): Promise<AdminDavCredentialOut> {
+  return api.patch<AdminDavCredentialOut>(`/admin/dav-credentials/${credentialId}`, body)
+}
+
 export function revokeAdminDavCredential(credentialId: number): Promise<void> {
   return api.delete<void>(`/admin/dav-credentials/${credentialId}`)
 }
@@ -192,6 +201,13 @@ export function fetchAdminMcpTokens(
 
 export function createAdminMcpToken(body: AdminMcpTokenCreateIn): Promise<AdminMcpTokenCreatedOut> {
   return api.post<AdminMcpTokenCreatedOut>('/admin/mcp-tokens', body)
+}
+
+export function patchAdminMcpToken(
+  tokenId: number,
+  body: AdminMcpTokenPatchIn,
+): Promise<AdminMcpTokenOut> {
+  return api.patch<AdminMcpTokenOut>(`/admin/mcp-tokens/${tokenId}`, body)
 }
 
 export function revokeAdminMcpToken(tokenId: number): Promise<void> {

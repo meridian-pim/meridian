@@ -302,6 +302,7 @@ def test_admin_dav_and_mcp_secrets_shown_once(
     dav_body = dav.json()
     password = dav_body["password"]
     assert password
+    assert dav_body["show_original"] is False
     assert dav_body["display_id"].startswith("dav_")
     # display_id 只是短标识，不能是明文密码的前缀，否则等于泄露密码开头。
     assert not password.startswith(dav_body["display_id"])
@@ -321,6 +322,7 @@ def test_admin_dav_and_mcp_secrets_shown_once(
     assert mcp.status_code == 201, mcp.text
     token = mcp.json()["token"]
     prefix = mcp.json()["prefix"]
+    assert mcp.json()["show_original"] is False
     assert token.startswith(prefix + "_")
     mcp_list = api_client.get("/api/v1/admin/mcp-tokens", params={"user_id": user_id})
     assert mcp_list.status_code == 200
@@ -351,6 +353,34 @@ def test_admin_dav_and_mcp_secrets_shown_once(
     dav_id = int(dav_body["id"])
     mcp_id = int(mcp.json()["id"])
     widget_id = int(widget.json()["id"])
+    dav_patch = api_client.patch(
+        f"/api/v1/admin/dav-credentials/{dav_id}",
+        json={"show_original": True},
+        headers=headers,
+    )
+    assert dav_patch.status_code == 200, dav_patch.text
+    assert dav_patch.json()["show_original"] is True
+    mcp_patch = api_client.patch(
+        f"/api/v1/admin/mcp-tokens/{mcp_id}",
+        json={"show_original": True},
+        headers=headers,
+    )
+    assert mcp_patch.status_code == 200, mcp_patch.text
+    assert mcp_patch.json()["show_original"] is True
+    original_dav = api_client.post(
+        "/api/v1/admin/dav-credentials",
+        json={"user_id": user_id, "label": "Original", "show_original": True},
+        headers=headers,
+    )
+    assert original_dav.status_code == 201, original_dav.text
+    assert original_dav.json()["show_original"] is True
+    assert (
+        api_client.delete(
+            f"/api/v1/admin/dav-credentials/{int(original_dav.json()['id'])}",
+            headers=headers,
+        ).status_code
+        == 204
+    )
     assert (
         api_client.delete(f"/api/v1/admin/dav-credentials/{dav_id}", headers=headers).status_code
         == 204

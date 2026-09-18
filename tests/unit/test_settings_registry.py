@@ -171,7 +171,7 @@ def test_tier1_keys_are_bootstrap_only() -> None:
 def test_runtime_settings_defaults_mirror_all_descriptors() -> None:
     runtime = RuntimeSettings.defaults()
     descriptors = REGISTRY.descriptors()
-    assert len(descriptors) == 76
+    assert len(descriptors) == 77
     for descriptor in descriptors:
         group, name = descriptor.key.split(".")
         actual = getattr(getattr(runtime, group), name)
