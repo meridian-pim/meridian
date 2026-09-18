@@ -18,6 +18,7 @@ from meridian.domain.app_settings.runtime import RuntimeSettings
 from meridian.domain.collections.service import CollectionService
 from meridian.domain.highlights.rules import highlight_href, highlight_uid
 from meridian.domain.highlights.service import HighlightsService
+from meridian.domain.overlay.synthesize import overlay_add_href
 from meridian.domain.resources.repository import ResourceRepository
 from meridian.domain.users.service import UserService
 
@@ -294,7 +295,7 @@ def test_propfind_highlights_collection_depth_0(
     assert tree.find(".//D:resourcetype/C:calendar", NS) is not None
 
 
-def test_put_event_forbidden(
+def test_put_event_goes_to_overlay(
     dav_client: TestClient,
     dav_account: tuple[str, str],
     dav_auth_header: dict[str, str],
@@ -306,7 +307,15 @@ def test_put_event_forbidden(
         content=_VEVENT,
         follow_redirects=False,
     )
-    assert response.status_code == 403
+    assert response.status_code in {201, 204}
+    canonical = overlay_add_href("evil@meridian.test")
+    fetched = dav_client.get(
+        f"/dav/calendars/{username}/highlights/{canonical}",
+        headers=dav_auth_header,
+        follow_redirects=False,
+    )
+    assert fetched.status_code == 200
+    assert b"SUMMARY:evil" in fetched.content
 
 
 def test_mkcalendar_reserved_highlights_slug_conflict(
@@ -324,7 +333,7 @@ def test_mkcalendar_reserved_highlights_slug_conflict(
     assert response.status_code == 405
 
 
-async def test_delete_event_forbidden(
+async def test_delete_event_hides_via_overlay(
     dav_client: TestClient,
     dav_account: tuple[str, str],
     dav_auth_header: dict[str, str],
@@ -337,7 +346,9 @@ async def test_delete_event_forbidden(
     found = dav_client.get(href, headers=dav_auth_header, follow_redirects=False)
     assert found.status_code == 200
     deleted = dav_client.delete(href, headers=dav_auth_header, follow_redirects=False)
-    assert deleted.status_code == 403
+    assert deleted.status_code == 204
+    still = dav_client.get(href, headers=dav_auth_header, follow_redirects=False)
+    assert still.status_code == 200
 
 
 def test_proppatch_calendar_color_succeeds(
@@ -372,7 +383,7 @@ def test_proppatch_displayname_forbidden(
     assert _text(_tree(found).find(".//D:displayname", NS)) == "Highlights"
 
 
-def test_privilege_set_read_and_write_properties(
+def test_privilege_set_overlay_view_includes_write_content(
     dav_client: TestClient,
     dav_account: tuple[str, str],
     dav_auth_header: dict[str, str],
@@ -385,9 +396,8 @@ def test_privilege_set_read_and_write_properties(
     assert privset is not None
     names = _privilege_names(privset)
     assert "read" in names
-    assert "write-properties" in names
-    assert "write-content" not in names
-    assert "write" not in names
+    assert "write-content" in names
+    assert "write" in names
 
 
 async def test_sync_collection_sees_hard_delete(

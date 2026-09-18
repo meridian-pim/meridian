@@ -9,13 +9,17 @@ from starlette.requests import Request
 from starlette.responses import Response
 
 from meridian.core.errors import InvalidPayloadError
-from meridian.dav.compat.profiles import match_profile
-from meridian.dav.compat.projection import project_calendar
+from meridian.dav.caldav.overlay import (
+    attach_overlay_flags,
+    dav_collection_view,
+    list_view_members,
+    project_view_text,
+)
 from meridian.dav.deps import current_runtime, dav_compat_of, dav_root_of
 from meridian.dav.errors import cannot_modify_protected_property
 from meridian.dav.methods import parse_xml_body
 from meridian.dav.paths import collection_path, resource_path
-from meridian.dav.views import collection_view, principal_view, resource_view
+from meridian.dav.views import principal_view, resource_view
 from meridian.dav.webdav.depth import parse_depth
 from meridian.dav.webdav.multistatus import HrefResponse, Propstat, multistatus_response
 from meridian.dav.webdav.props import (
@@ -37,7 +41,6 @@ from meridian.dav.webdav.xml import (
     qn_dav,
 )
 from meridian.domain.collections.service import UNSET, CollectionService
-from meridian.domain.resources.repository import ResourceRepository
 from meridian.domain.resources.schemas import WriteMeta
 
 _DAV_PROPERTYUPDATE = qn_dav("propertyupdate")
@@ -123,40 +126,45 @@ async def propfind_collection(
     runtime = await current_runtime(session)
     root = dav_root_of(request)
     href = collection_path(path_user, slug, root=root)
-    coll_view = collection_view(col, href)
-    ctx = PropContext(
-        kind=ResourceKind.COLLECTION,
-        href=href,
-        principal=principal_view(user),
-        dav_root=root,
-        collection=coll_view,
-        max_resource_size=runtime.dav.max_resource_size,
-        default_calendar_color=runtime.collections.default_calendar_color,
+    coll_view = await dav_collection_view(request, session, user, col, href)
+    ctx = attach_overlay_flags(
+        PropContext(
+            kind=ResourceKind.COLLECTION,
+            href=href,
+            principal=principal_view(user),
+            dav_root=root,
+            collection=coll_view,
+            max_resource_size=runtime.dav.max_resource_size,
+            default_calendar_color=runtime.collections.default_calendar_color,
+        ),
+        coll_view,
     )
     responses = [_eval_one(ctx, mode, names)]
     if depth == "1":
-        live = await ResourceRepository().list_live(session, col.id)
+        default_tzid = user.default_tzid or runtime.users.default_tzid
+        live = await list_view_members(request, session, user, col, default_tzid=default_tzid)
         want_data = mode == "prop" and (NS_CALDAV, "calendar-data") in names
         for res in live:
             res_href = resource_path(path_user, slug, res.href, root=root)
             calendar_data = None
-            if want_data and dav_compat_of(request) and res.raw_data is not None:
-                calendar_data = project_calendar(
-                    res.raw_data, match_profile(request.headers.get("user-agent"))
-                )
+            if want_data and res.raw_data is not None:
+                calendar_data = project_view_text(request, res.raw_data)
             responses.append(
                 _eval_one(
-                    PropContext(
-                        kind=ResourceKind.RESOURCE,
-                        href=res_href,
-                        principal=principal_view(user),
-                        dav_root=root,
-                        collection=coll_view,
-                        resource=resource_view(
-                            res, include_data=want_data, calendar_data=calendar_data
+                    attach_overlay_flags(
+                        PropContext(
+                            kind=ResourceKind.RESOURCE,
+                            href=res_href,
+                            principal=principal_view(user),
+                            dav_root=root,
+                            collection=coll_view,
+                            resource=resource_view(
+                                res, include_data=want_data, calendar_data=calendar_data
+                            ),
+                            max_resource_size=runtime.dav.max_resource_size,
+                            default_calendar_color=runtime.collections.default_calendar_color,
                         ),
-                        max_resource_size=runtime.dav.max_resource_size,
-                        default_calendar_color=runtime.collections.default_calendar_color,
+                        coll_view,
                     ),
                     mode,
                     names,

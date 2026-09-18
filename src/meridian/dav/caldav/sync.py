@@ -10,12 +10,19 @@ from starlette.requests import Request
 from starlette.responses import Response
 
 from meridian.core.errors import InvalidPayloadError, InvalidSyncTokenError
+from meridian.dav.caldav.overlay import (
+    applies_overlay_view,
+    dav_collection_view,
+    list_view_members,
+    resolve_view_resource,
+)
 from meridian.dav.caldav.report import requested_props, resource_href_response
-from meridian.dav.deps import dav_root_of
-from meridian.dav.paths import resource_path
+from meridian.dav.deps import current_runtime, dav_root_of, dav_show_original_of
+from meridian.dav.paths import collection_path, resource_path
 from meridian.dav.webdav.multistatus import HrefResponse, multistatus_response
 from meridian.dav.webdav.xml import NS_DAV, localname, namespace
 from meridian.domain.collections.service import CollectionService
+from meridian.domain.overlay.service import OverlayService
 from meridian.domain.resources.repository import ResourceRepository
 from meridian.domain.sync_journal.service import SyncChange, SyncJournalService
 
@@ -44,6 +51,19 @@ async def handle_sync_collection(
     requested, calendar_data_el = parser(root)
     journal = SyncJournalService()
     builder = href_builder or _default_href_builder(home)
+    show_original = dav_show_original_of(request)
+    overlay_rev: int | None = None
+    coll_view = None
+    default_tzid = user.default_tzid or (await current_runtime(session)).users.default_tzid
+    if applies_overlay_view(collection, show_original):
+        overlay_rev = await OverlayService().collection_rev(session, user.id, collection.id)
+        coll_view = await dav_collection_view(
+            request,
+            session,
+            user,
+            collection,
+            collection_path(path_user, slug, home=home, root=dav_root_of(request)),
+        )
     if token_text == "":
         return await _initial_sync(
             request,
@@ -59,8 +79,15 @@ async def handle_sync_collection(
             home=home,
             limit=limit,
             after_href=None,
+            overlay_rev=overlay_rev,
+            default_tzid=default_tzid,
+            coll_view=coll_view,
         )
-    after_seq, after_href = journal.decode_parts(token_text, collection)
+    after_seq, after_href, token_overlay = journal.decode_overlay_parts(token_text, collection)
+    if overlay_rev is not None:
+        effective = 0 if token_overlay is None else token_overlay
+        if effective != overlay_rev:
+            raise InvalidSyncTokenError("覆盖层已变更，需要重新同步", token=token_text)
     if after_href is not None:
         if after_seq != collection.sync_seq:
             raise InvalidSyncTokenError("初始同步分页已过期", token=token_text)
@@ -78,6 +105,9 @@ async def handle_sync_collection(
             home=home,
             limit=limit,
             after_href=after_href,
+            overlay_rev=overlay_rev,
+            default_tzid=default_tzid,
+            coll_view=coll_view,
         )
     changes = await journal.list_since(session, collection.id, after_seq)
     collapsed, last_seq, truncated = collapse_changes(changes, after_seq=after_seq, limit=limit)
@@ -93,11 +123,14 @@ async def handle_sync_collection(
         calendar_data_el,
         builder,
         home=home,
+        default_tzid=default_tzid,
+        overlay_on=overlay_rev is not None,
+        coll_view=coll_view,
     )
     token_seq = last_seq if truncated else collection.sync_seq
     return multistatus_response(
         responses,
-        sync_token=journal.encode(collection.id, token_seq),
+        sync_token=journal.encode(collection.id, token_seq, overlay_rev=overlay_rev),
         truncated=truncated,
     )
 
@@ -143,8 +176,16 @@ async def _initial_sync(
     home: str,
     limit: int | None,
     after_href: str | None,
+    overlay_rev: int | None,
+    default_tzid: str,
+    coll_view: Any | None,
 ) -> Response:
-    live = list(await ResourceRepository().list_live(session, collection.id))
+    if overlay_rev is not None:
+        live = list(
+            await list_view_members(request, session, user, collection, default_tzid=default_tzid)
+        )
+    else:
+        live = list(await ResourceRepository().list_live(session, collection.id))
     live.sort(key=lambda row: str(row.href))
     if after_href is not None:
         live = [row for row in live if str(row.href) > after_href]
@@ -160,11 +201,14 @@ async def _initial_sync(
             resource=resource,
             requested=requested,
             calendar_data_el=calendar_data_el,
+            coll_view=coll_view,
         )
         for resource in page
     ]
     cursor = str(page[-1].href) if truncated and page else None
-    token = journal.encode(collection.id, collection.sync_seq, after_href=cursor)
+    token = journal.encode(
+        collection.id, collection.sync_seq, after_href=cursor, overlay_rev=overlay_rev
+    )
     return multistatus_response(responses, sync_token=token, truncated=truncated)
 
 
@@ -181,6 +225,9 @@ async def _change_responses(
     href_builder: HrefBuilder,
     *,
     home: str,
+    default_tzid: str,
+    overlay_on: bool,
+    coll_view: Any | None,
 ) -> list[HrefResponse]:
     dav_root = dav_root_of(request)
     repo = ResourceRepository()
@@ -190,10 +237,26 @@ async def _change_responses(
         if change.change_type == "delete":
             responses.append(HrefResponse(href=href, status=404))
             continue
-        resource = await repo.get_by_href(session, collection.id, change.href)
-        if resource is None or resource.deleted_at is not None:
-            responses.append(HrefResponse(href=href, status=404))
-            continue
+        if overlay_on:
+            from meridian.core.errors import NotFoundError
+
+            try:
+                resource = await resolve_view_resource(
+                    request,
+                    session,
+                    user,
+                    collection,
+                    change.href,
+                    default_tzid=default_tzid,
+                )
+            except NotFoundError:
+                responses.append(HrefResponse(href=href, status=404))
+                continue
+        else:
+            resource = await repo.get_by_href(session, collection.id, change.href)
+            if resource is None or resource.deleted_at is not None:
+                responses.append(HrefResponse(href=href, status=404))
+                continue
         responses.append(
             href_builder(
                 request=request,
@@ -204,6 +267,7 @@ async def _change_responses(
                 resource=resource,
                 requested=requested,
                 calendar_data_el=calendar_data_el,
+                coll_view=coll_view,
             )
         )
     return responses

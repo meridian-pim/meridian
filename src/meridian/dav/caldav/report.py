@@ -9,10 +9,18 @@ from lxml import etree
 from starlette.requests import Request
 from starlette.responses import Response
 
-from meridian.core.errors import InvalidPayloadError
+from meridian.core.errors import InvalidPayloadError, NotFoundError
 from meridian.dav.caldav.calendar_data import parse_calendar_data_element, render_calendar_data
+from meridian.dav.caldav.overlay import (
+    applies_overlay_view,
+    attach_overlay_flags,
+    dav_collection_view,
+    list_view_members,
+    project_view_text,
+    resolve_view_resource,
+)
 from meridian.dav.caldav.query import find_matching_resources, parse_filter
-from meridian.dav.deps import current_runtime, dav_compat_of, dav_root_of
+from meridian.dav.deps import current_runtime, dav_root_of, dav_show_original_of
 from meridian.dav.errors import supported_report
 from meridian.dav.methods import parse_xml_body
 from meridian.dav.paths import collection_path, resource_path
@@ -28,7 +36,6 @@ from meridian.dav.webdav.xml import NS_CALDAV, NS_DAV, element, localname, names
 from meridian.domain.app_settings.runtime import RuntimeSettings
 from meridian.domain.app_settings.service import cached_snapshot
 from meridian.domain.collections.service import CollectionService
-from meridian.domain.resources.repository import ResourceRepository
 
 _DEFAULT_PROPS: tuple[tuple[str, str], ...] = (
     (NS_DAV, "getetag"),
@@ -69,12 +76,24 @@ async def handle_multiget(
 ) -> Response:
     collection = await CollectionService().get_by_slug(session, user.id, "calendar", slug)
     requested, calendar_data_el = requested_props(root)
-    repo = ResourceRepository()
+    runtime = await current_runtime(session)
+    default_tzid = user.default_tzid or runtime.users.default_tzid
+    dav_root = dav_root_of(request)
+    coll_view = await dav_collection_view(
+        request,
+        session,
+        user,
+        collection,
+        collection_path(path_user, slug, root=dav_root),
+    )
     responses: list[HrefResponse] = []
     for href_text in _href_texts(root):
         filename = filename_from_href(href_text)
-        resource = await repo.get_by_href(session, collection.id, filename)
-        if resource is None or resource.deleted_at is not None:
+        try:
+            resource = await resolve_view_resource(
+                request, session, user, collection, filename, default_tzid=default_tzid
+            )
+        except NotFoundError:
             responses.append(missing_href_response(href_text, requested))
             continue
         responses.append(
@@ -87,6 +106,7 @@ async def handle_multiget(
                 resource=resource,
                 requested=requested,
                 calendar_data_el=calendar_data_el,
+                coll_view=coll_view,
             )
         )
     return multistatus_response(responses)
@@ -100,12 +120,24 @@ async def handle_query(
     filters = parse_filter(root)
     runtime = await current_runtime(session)
     default_tzid = user.default_tzid or runtime.users.default_tzid
+    dav_root = dav_root_of(request)
+    coll_view = await dav_collection_view(
+        request,
+        session,
+        user,
+        collection,
+        collection_path(path_user, slug, root=dav_root),
+    )
+    members = await list_view_members(request, session, user, collection, default_tzid=default_tzid)
     matched = await find_matching_resources(
         session,
         collection.id,
         filters,
         runtime=runtime,
         default_tzid=default_tzid,
+        user_id=user.id,
+        apply_overlay=applies_overlay_view(collection, dav_show_original_of(request)),
+        members=members,
     )
     responses = [
         resource_href_response(
@@ -117,6 +149,7 @@ async def handle_query(
             resource=resource,
             requested=requested,
             calendar_data_el=calendar_data_el,
+            coll_view=coll_view,
         )
         for resource in matched
     ]
@@ -166,23 +199,28 @@ def resource_href_response(
     requested: list[tuple[str, str]],
     calendar_data_el: etree._Element | None,
     home: str = "calendars",
+    coll_view: Any | None = None,
 ) -> HrefResponse:
     dav_root = dav_root_of(request)
     filename = str(resource.href)
     href = resource_path(path_user, slug, filename, home=home, root=dav_root)
     want_data = _CALENDAR_DATA in requested
     runtime = _runtime_of(request)
-    ctx = PropContext(
-        kind=ResourceKind.RESOURCE,
-        href=href,
-        principal=principal_view(user),
-        dav_root=dav_root,
-        collection=collection_view(
-            collection, collection_path(path_user, slug, home=home, root=dav_root)
+    view = coll_view or collection_view(
+        collection, collection_path(path_user, slug, home=home, root=dav_root)
+    )
+    ctx = attach_overlay_flags(
+        PropContext(
+            kind=ResourceKind.RESOURCE,
+            href=href,
+            principal=principal_view(user),
+            dav_root=dav_root,
+            collection=view,
+            resource=resource_view(resource, include_data=want_data),
+            max_resource_size=runtime.dav.max_resource_size,
+            default_calendar_color=runtime.collections.default_calendar_color,
         ),
-        resource=resource_view(resource, include_data=want_data),
-        max_resource_size=runtime.dav.max_resource_size,
-        default_calendar_color=runtime.collections.default_calendar_color,
+        view,
     )
     eval_names = [item for item in requested if item != _CALENDAR_DATA]
     propstats = evaluate_props(eval_names, ctx, mode="prop")
@@ -212,29 +250,29 @@ def _calendar_data_element(
     raw = resource.raw_data
     if raw is None:
         return None
-    text = _project_raw_if_compat(request, str(raw))
     spec = parse_calendar_data_element(calendar_data_el)
-    if not spec.identity:
-        try:
+    overlay_rows = tuple(getattr(resource, "overlay_rows", ()) or ())
+    source_raw = getattr(resource, "source_raw", None)
+    collection_id = getattr(resource, "collection_id", None)
+    try:
+        if spec.identity:
+            text = str(raw)
+        else:
+            base = (
+                str(source_raw) if spec.expand is not None and source_raw is not None else str(raw)
+            )
             text = render_calendar_data(
-                text,
+                base,
                 spec,
                 default_tzid=default_tzid,
                 max_instances=runtime.occurrence.max_per_resource,
+                overlay_rows=overlay_rows or None,
+                collection_id=int(collection_id) if collection_id is not None else None,
             )
-        except InvalidPayloadError:
-            return element(NS_CALDAV, "calendar-data", text)
+    except InvalidPayloadError:
+        text = str(raw)
+    text = project_view_text(request, text)
     return element(NS_CALDAV, "calendar-data", text)
-
-
-def _project_raw_if_compat(request: Request, raw: str) -> str:
-    if not dav_compat_of(request):
-        return raw
-    from meridian.dav.compat.profiles import match_profile
-    from meridian.dav.compat.projection import project_calendar
-
-    projected = project_calendar(raw, match_profile(request.headers.get("user-agent")))
-    return projected if isinstance(projected, str) else str(projected)
 
 
 def _href_texts(root: etree._Element) -> list[str]:

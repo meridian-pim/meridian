@@ -15,7 +15,13 @@ def principal_view(user: Any) -> PrincipalView:
     )
 
 
-def collection_view(collection: Any, href: str) -> CollectionView:
+def collection_view(
+    collection: Any,
+    href: str,
+    *,
+    overlay_rev: int = 0,
+    show_original: bool = False,
+) -> CollectionView:
     return CollectionView(
         id=collection.id,
         slug=collection.slug,
@@ -29,6 +35,8 @@ def collection_view(collection: Any, href: str) -> CollectionView:
         collection_type=collection.type,
         href=href,
         calendar_timezone=collection.calendar_timezone,
+        overlay_rev=overlay_rev,
+        show_original=show_original,
     )
 
 

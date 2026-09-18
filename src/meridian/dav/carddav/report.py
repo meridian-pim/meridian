@@ -209,6 +209,7 @@ def resource_href_response(
 
 def _href_builder(**kwargs: Any) -> HrefResponse:
     data_el = kwargs.pop("calendar_data_el", None)
+    kwargs.pop("coll_view", None)
     if "address_data_el" not in kwargs or kwargs["address_data_el"] is None:
         kwargs["address_data_el"] = data_el
     return resource_href_response(**kwargs)

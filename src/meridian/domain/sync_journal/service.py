@@ -28,8 +28,17 @@ class SyncJournalService:
     def __init__(self, clock: Clock | None = None) -> None:
         self._clock = clock or get_clock()
 
-    def encode(self, collection_id: int, seq: int, *, after_href: str | None = None) -> str:
+    def encode(
+        self,
+        collection_id: int,
+        seq: int,
+        *,
+        after_href: str | None = None,
+        overlay_rev: int | None = None,
+    ) -> str:
         token = f"{TOKEN_PREFIX}/{collection_id}/{seq}"
+        if overlay_rev is not None:
+            token = f"{token}/o/{overlay_rev}"
         if after_href:
             return f"{token}/after/{after_href}"
         return token
@@ -39,11 +48,39 @@ class SyncJournalService:
         return seq
 
     def decode_parts(self, token: str, collection: DavCollection) -> tuple[int, str | None]:
+        seq, after_href, _overlay_rev = self.decode_overlay_parts(token, collection)
+        return seq, after_href
+
+    def decode_overlay_parts(
+        self, token: str, collection: DavCollection
+    ) -> tuple[int, str | None, int | None]:
+        """解析 seq、可选 after_href、可选 overlay_rev。
+
+        覆盖后 token 形如 ``{prefix}/{collection_id}/{seq}/o/{overlay_rev}``。
+        ``/o/{rev}`` 不参与 journal 回放，只用于 token 相等比较。
+        """
         prefix = f"{TOKEN_PREFIX}/{collection.id}/"
         if not token.startswith(prefix):
             raise InvalidSyncTokenError("sync-token 无效", token=token)
         rest = token.removeprefix(prefix)
-        seq_text, separator, after_href = rest.partition("/after/")
+        after_href: str | None = None
+        seq_text, separator, after_raw = rest.partition("/after/")
+        if separator:
+            if not after_raw:
+                raise InvalidSyncTokenError("sync-token 无效", token=token)
+            after_href = after_raw
+        overlay_rev: int | None = None
+        seq_part, overlay_sep, overlay_raw = seq_text.partition("/o/")
+        if overlay_sep:
+            if not overlay_raw or "/" in overlay_raw:
+                raise InvalidSyncTokenError("sync-token 无效", token=token)
+            try:
+                overlay_rev = int(overlay_raw)
+            except ValueError:
+                raise InvalidSyncTokenError("sync-token 无效", token=token) from None
+            if overlay_rev < 0:
+                raise InvalidSyncTokenError("sync-token 无效", token=token)
+            seq_text = seq_part
         try:
             seq = int(seq_text)
         except ValueError:
@@ -52,11 +89,7 @@ class SyncJournalService:
             raise InvalidSyncTokenError(
                 "sync-token 已过期", token=token, min_valid_seq=collection.min_valid_seq
             )
-        if not separator:
-            return seq, None
-        if not after_href:
-            raise InvalidSyncTokenError("sync-token 无效", token=token)
-        return seq, after_href
+        return seq, after_href, overlay_rev
 
     async def append(
         self,

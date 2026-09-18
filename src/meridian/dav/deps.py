@@ -73,6 +73,16 @@ async def current_user(
     return user
 
 
+def dav_show_original_of(request: Request) -> bool:
+    """覆盖后视图为 False（默认）。缺凭据时按覆盖后处理。"""
+    return bool(getattr(request.state, "dav_show_original", False))
+
+
+def dav_credential_id_of(request: Request) -> int | None:
+    raw = getattr(request.state, "dav_credential_id", None)
+    return int(raw) if raw is not None else None
+
+
 def assert_same_user(path_user: str, user: User) -> None:
     """Path ``{user}`` must equal the authenticated principal (case-insensitive)."""
     if path_user.lower() != str(user.username).lower():

@@ -10,10 +10,11 @@ from typing import Any
 from starlette.requests import Request
 from starlette.responses import Response
 
+from meridian.dav.caldav.overlay import dav_collection_view
 from meridian.dav.deps import current_runtime, dav_root_of
 from meridian.dav.methods import parse_xml_body
 from meridian.dav.paths import calendar_home_path, collection_path, principal_path
-from meridian.dav.views import collection_view, principal_view
+from meridian.dav.views import principal_view
 from meridian.dav.webdav.depth import parse_depth
 from meridian.dav.webdav.multistatus import HrefResponse, multistatus_response
 from meridian.dav.webdav.props import (
@@ -132,18 +133,16 @@ async def propfind_home(request: Request, session: Any, user: Any, path_user: st
         calendars = await CollectionService().list_calendars(session, user.id)
         for col in calendars:
             href = collection_path(path_user, col.slug, root=root)
-            responses.append(
-                _eval_one(
-                    _context(
-                        kind=ResourceKind.COLLECTION,
-                        href=href,
-                        principal=principal,
-                        runtime=runtime,
-                        dav_root=root,
-                        collection=collection_view(col, href),
-                    ),
-                    mode,
-                    names,
-                )
+            coll_view = await dav_collection_view(request, session, user, col, href)
+            ctx = _context(
+                kind=ResourceKind.COLLECTION,
+                href=href,
+                principal=principal,
+                runtime=runtime,
+                dav_root=root,
+                collection=coll_view,
             )
+            ctx.overlay_rev = coll_view.overlay_rev
+            ctx.show_original = coll_view.show_original
+            responses.append(_eval_one(ctx, mode, names))
     return multistatus_response(responses)

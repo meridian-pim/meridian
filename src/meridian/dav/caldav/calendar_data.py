@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
+from typing import Any
 
 from lxml import etree
 
@@ -108,6 +110,8 @@ def render_calendar_data(
     *,
     default_tzid: str,
     max_instances: int,
+    overlay_rows: Sequence[Any] | None = None,
+    collection_id: int | None = None,
 ) -> str:
     if spec.identity:
         return raw
@@ -115,6 +119,17 @@ def render_calendar_data(
     tree = parsed.tree
     if spec.expand is not None:
         tree = _expand_tree(parsed, spec.expand, default_tzid, max_instances)
+        # Overlay hide in CalDAV expand: STATUS:CANCELLED in the synthetic
+        # expanded calendar-data only. Never written to raw_data (ADR 0014).
+        if overlay_rows and collection_id is not None:
+            from meridian.domain.overlay.synthesize import apply_expand_overlay
+
+            tree = apply_expand_overlay(
+                tree,
+                list(overlay_rows),
+                collection_id=collection_id,
+                default_tzid=default_tzid,
+            )
     elif spec.limit_recurrence is not None:
         tree = _limit_recurrence_tree(parsed, spec.limit_recurrence, default_tzid)
     if spec.limit_freebusy is not None:

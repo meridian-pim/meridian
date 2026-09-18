@@ -41,7 +41,9 @@ def _principal() -> PrincipalView:
     return PrincipalView(username="loong", display_name="Loong", email="loong@example.com")
 
 
-def _collection(*, source_type: str = "local") -> CollectionView:
+def _collection(
+    *, source_type: str = "local", show_original: bool = False, overlay_rev: int = 0
+) -> CollectionView:
     return CollectionView(
         id=1,
         slug="calendar",
@@ -54,6 +56,8 @@ def _collection(*, source_type: str = "local") -> CollectionView:
         sync_seq=7,
         collection_type="calendar",
         href="/dav/calendars/loong/calendar/",
+        overlay_rev=overlay_rev,
+        show_original=show_original,
     )
 
 
@@ -69,13 +73,19 @@ def _resource() -> ResourceView:
     )
 
 
-def _collection_ctx(*, source_type: str = "local") -> PropContext:
-    collection = _collection(source_type=source_type)
+def _collection_ctx(
+    *, source_type: str = "local", show_original: bool = False, overlay_rev: int = 0
+) -> PropContext:
+    collection = _collection(
+        source_type=source_type, show_original=show_original, overlay_rev=overlay_rev
+    )
     return PropContext(
         kind=ResourceKind.COLLECTION,
         href=collection.href,
         principal=_principal(),
         collection=collection,
+        overlay_rev=overlay_rev,
+        show_original=show_original,
     )
 
 
@@ -176,17 +186,18 @@ def test_evaluate_local_collection_live_properties() -> None:
 
 
 def test_external_collection_privileges_are_read_only() -> None:
-    ctx = _collection_ctx(source_type="external")
+    ctx = _collection_ctx(source_type="external", show_original=True)
     propstats = evaluate_props([(NS_DAV, "current-user-privilege-set")], ctx)
     privset = _find(_ok_props(propstats), NS_DAV, "current-user-privilege-set")
     assert privset is not None
     names = _privilege_names(privset)
     assert "read" in names
     assert "write" not in names
+    assert "write-content" not in names
 
 
 def test_generated_collection_privileges_are_read_and_write_properties() -> None:
-    ctx = _collection_ctx(source_type="generated")
+    ctx = _collection_ctx(source_type="generated", show_original=True)
     propstats = evaluate_props([(NS_DAV, "current-user-privilege-set")], ctx)
     privset = _find(_ok_props(propstats), NS_DAV, "current-user-privilege-set")
     assert privset is not None
@@ -197,6 +208,31 @@ def test_generated_collection_privileges_are_read_and_write_properties() -> None
     assert "write-content" not in names
     assert "bind" not in names
     assert "unbind" not in names
+
+
+def test_overlay_view_readonly_calendar_advertises_write_content() -> None:
+    for source in ("external", "generated"):
+        ctx = _collection_ctx(source_type=source, show_original=False, overlay_rev=3)
+        propstats = evaluate_props(
+            [
+                (NS_DAV, "current-user-privilege-set"),
+                (NS_DAV, "sync-token"),
+                (NS_CS, "getctag"),
+            ],
+            ctx,
+        )
+        ok = _ok_props(propstats)
+        privset = _find(ok, NS_DAV, "current-user-privilege-set")
+        assert privset is not None
+        names = _privilege_names(privset)
+        assert "write-content" in names
+        assert "write" in names
+        token = _find(ok, NS_DAV, "sync-token")
+        assert token is not None
+        assert token.text == SyncJournalService().encode(1, 7, overlay_rev=3)
+        ctag = _find(ok, NS_CS, "getctag")
+        assert ctag is not None
+        assert ctag.text == "7.3"
 
 
 def test_resource_dead_properties_and_gmt_lastmodified() -> None:

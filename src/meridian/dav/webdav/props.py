@@ -77,6 +77,8 @@ class CollectionView:
     collection_type: str  # calendar | addressbook
     href: str  # e.g. /dav/calendars/loong/calendar/
     calendar_timezone: str | None = None
+    overlay_rev: int = 0
+    show_original: bool = False
 
 
 @dataclass
@@ -103,6 +105,8 @@ class PropContext:
     max_resource_size: int = 10 * 1024 * 1024  # 与 dav.max_resource_size 描述符默认值相同
     default_calendar_color: str = "#3178C6"  # 对应 collections.default_calendar_color
     extra_collections: list[CollectionView] | None = None
+    overlay_rev: int = 0
+    show_original: bool = False
 
 
 @dataclass(frozen=True)
@@ -260,12 +264,34 @@ def _allows_write(ctx: PropContext) -> bool:
     return ctx.collection is None or ctx.collection.source_type == "local"
 
 
+def _overlay_view(ctx: PropContext) -> bool:
+    """覆盖后视图凭据：只读日历对外报写，好让 Apple PUT 进 sidecar。"""
+    if ctx.show_original:
+        return False
+    coll = ctx.collection
+    if coll is None:
+        return False
+    if coll.show_original:
+        return False
+    return coll.collection_type == "calendar" and coll.source_type != "local"
+
+
 def _privilege_names(ctx: PropContext) -> tuple[str, ...]:
     if _allows_write(ctx):
+        return _FULL_PRIVILEGES
+    if _overlay_view(ctx):
         return _FULL_PRIVILEGES
     if ctx.collection is not None and ctx.collection.source_type == "generated":
         return _GENERATED_PRIVILEGES
     return _READ_PRIVILEGES
+
+
+def _overlay_token_rev(ctx: PropContext) -> int | None:
+    if not _overlay_view(ctx) or ctx.collection is None:
+        return None
+    if ctx.overlay_rev:
+        return ctx.overlay_rev
+    return ctx.collection.overlay_rev
 
 
 def _privilege_set(names: Sequence[str]) -> etree._Element:
@@ -374,7 +400,10 @@ def _get_supported_report_set(ctx: PropContext) -> etree._Element:
 def _get_sync_token(ctx: PropContext) -> etree._Element | None:
     if ctx.collection is None:
         return None
-    token = SyncJournalService().encode(ctx.collection.id, ctx.collection.sync_seq)
+    overlay_rev = _overlay_token_rev(ctx)
+    token = SyncJournalService().encode(
+        ctx.collection.id, ctx.collection.sync_seq, overlay_rev=overlay_rev
+    )
     return element(NS_DAV, "sync-token", token)
 
 
@@ -498,7 +527,12 @@ def _get_calendar_order(ctx: PropContext) -> etree._Element | None:
 def _get_getctag(ctx: PropContext) -> etree._Element | None:
     if ctx.collection is None:
         return None
-    return element(NS_CS, "getctag", str(ctx.collection.sync_seq))
+    overlay_rev = _overlay_token_rev(ctx)
+    if overlay_rev is None:
+        value = str(ctx.collection.sync_seq)
+    else:
+        value = f"{ctx.collection.sync_seq}.{overlay_rev}"
+    return element(NS_CS, "getctag", value)
 
 
 def _add(
