@@ -196,13 +196,15 @@ class SearchRepository:
             stmt = stmt.where(keyword)
         if undated_only:
             stmt = stmt.where(CalendarIndex.dtstart_utc.is_(None))
-            due_clauses: list[ColumnElement[bool]] = []
-            if params.start is not None:
-                due_clauses.append(CalendarIndex.due_utc >= params.start)
-            if params.end is not None:
-                due_clauses.append(CalendarIndex.due_utc < params.end)
-            if due_clauses:
-                stmt = stmt.where(CalendarIndex.due_utc.is_not(None), *due_clauses)
+            due_in_window: ColumnElement[bool] = CalendarIndex.due_utc.is_(None)
+            if params.start is not None or params.end is not None:
+                ranged: ColumnElement[bool] = CalendarIndex.due_utc.is_not(None)
+                if params.start is not None:
+                    ranged = and_(ranged, CalendarIndex.due_utc >= params.start)
+                if params.end is not None:
+                    ranged = and_(ranged, CalendarIndex.due_utc < params.end)
+                due_in_window = or_(CalendarIndex.due_utc.is_(None), ranged)
+            stmt = stmt.where(due_in_window)
         return stmt
 
     def _contact_select(self, params: SearchQuery) -> Select[Any]:

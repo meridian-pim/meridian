@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import asyncio
 from dataclasses import replace
 from typing import Any
 from uuid import uuid4
@@ -87,7 +86,7 @@ def _prime_mcp(**changes: Any) -> None:
     prime_snapshot_cache(replace(runtime, mcp=replace(runtime.mcp, **changes)))
 
 
-def _seed_external_event(settings: Settings, user_id: int) -> tuple[int, int, str]:
+async def _seed_external_event(settings: Settings, user_id: int) -> tuple[int, int, str]:
     runtime = RuntimeSettings.defaults()
     uid = f"overlay-mcp-{uuid4().hex}@meridian.test"
     raw = (
@@ -96,49 +95,44 @@ def _seed_external_event(settings: Settings, user_id: int) -> tuple[int, int, st
         "DTEND;VALUE=DATE:20260908\nSUMMARY:Overlay school mcp\n"
         "END:VEVENT\nEND:VCALENDAR\n"
     ).encode()
-
-    async def _seed() -> tuple[int, int]:
-        engine = create_engine(settings)
-        factory = create_session_factory(engine)
-        try:
-            async with session_scope(factory) as session:
-                ext = await CollectionService().create_with_slug(
-                    session,
-                    user_id=user_id,
-                    collection_type=CollectionType.CALENDAR,
-                    slug=f"ext-mcp-{uuid4().hex[:12]}",
-                    name="School mcp overlay",
-                    supported_components=["VEVENT", "VTODO"],
-                    source_type=SourceType.EXTERNAL,
-                    runtime=runtime,
-                )
-                source = ExternalSource(
-                    user_id=user_id,
-                    name=f"school-mcp-{uuid4().hex[:8]}",
-                    kind="caldav",
-                    base_url="https://cal.example.test/mcp-overlay/",
-                )
-                session.add(source)
-                await session.flush()
-                event = await ResourceService(runtime).put(
-                    session,
-                    collection_id=ext.id,
-                    href=new_href(),
-                    raw_data=raw,
-                    external_source_id=source.id,
-                    external_href="/remote/school-mcp.ics",
-                    meta=WriteMeta(
-                        actor_type=ActorType.EXTERNAL,
-                        actor_id=source.id,
-                        source=ChangeSource.SYNC,
-                    ),
-                )
-                return int(ext.id), int(event.resource_id)
-        finally:
-            await engine.dispose()
-
-    collection_id, resource_id = asyncio.run(_seed())
-    return collection_id, resource_id, uid
+    engine = create_engine(settings)
+    factory = create_session_factory(engine)
+    try:
+        async with session_scope(factory) as session:
+            ext = await CollectionService().create_with_slug(
+                session,
+                user_id=user_id,
+                collection_type=CollectionType.CALENDAR,
+                slug=f"ext-mcp-{uuid4().hex[:12]}",
+                name="School mcp overlay",
+                supported_components=["VEVENT", "VTODO"],
+                source_type=SourceType.EXTERNAL,
+                runtime=runtime,
+            )
+            source = ExternalSource(
+                user_id=user_id,
+                name=f"school-mcp-{uuid4().hex[:8]}",
+                kind="caldav",
+                base_url="https://cal.example.test/mcp-overlay/",
+            )
+            session.add(source)
+            await session.flush()
+            event = await ResourceService(runtime).put(
+                session,
+                collection_id=ext.id,
+                href=new_href(),
+                raw_data=raw,
+                external_source_id=source.id,
+                external_href="/remote/school-mcp.ics",
+                meta=WriteMeta(
+                    actor_type=ActorType.EXTERNAL,
+                    actor_id=source.id,
+                    source=ChangeSource.SYNC,
+                ),
+            )
+            return int(ext.id), int(event.resource_id), uid
+    finally:
+        await engine.dispose()
 
 
 async def _issue_original_token(settings: Settings, username: str) -> str:
@@ -221,7 +215,7 @@ async def test_original_search_differs_after_overlay_patch(
 ) -> None:
     login(api_client, api_account)
     user_id = int(api_client.get("/api/v1/auth/me").json()["user"]["id"])
-    _collection_id, event_id, _uid = _seed_external_event(integration_settings, user_id)
+    _collection_id, event_id, _uid = await _seed_external_event(integration_settings, user_id)
     original_token = await _issue_original_token(integration_settings, api_account[0])
 
     _ok(

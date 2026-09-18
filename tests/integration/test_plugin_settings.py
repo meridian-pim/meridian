@@ -17,7 +17,7 @@ from meridian.main import create_app
 from meridian.plugins.context import clear_plugin_enabled_cache
 from meridian.plugins.loader import reset_loaded_plugins
 from tests.conftest import TEST_USER_TZID
-from tests.integration.conftest import login
+from tests.integration.conftest import csrf_headers, login
 
 pytestmark = pytest.mark.integration
 
@@ -109,7 +109,7 @@ def test_plugin_admin_and_user_settings_roundtrip(
         patched = client.patch(
             "/api/v1/admin/plugins/probe/settings",
             json={"items": [{"key": "label", "value": "world"}]},
-            headers=admin_headers,
+            headers=csrf_headers(client),
         )
         assert patched.status_code == 200, patched.text
         label = next(row for row in patched.json()["items"] if row["key"] == "label")
@@ -124,13 +124,14 @@ def test_plugin_admin_and_user_settings_roundtrip(
         user_patch = client.patch(
             "/api/v1/plugins/probe/settings",
             json={"items": [{"key": "show_badge", "value": False}]},
-            headers=user_headers,
+            headers=csrf_headers(client),
         )
         assert user_patch.status_code == 200, user_patch.text
         badge = user_patch.json()["items"][0]
         assert badge["key"] == "show_badge"
         assert badge["value"] is False
 
+        admin_headers = login(client, admin_account)
         disabled = client.patch(
             "/api/v1/admin/plugins/probe",
             json={"enabled": False},

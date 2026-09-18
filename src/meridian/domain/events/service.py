@@ -266,7 +266,7 @@ class EventService:
                     priority=_as_int(meta["priority"]),
                     due_utc=_as_dt(meta["due_utc"]),
                     etag=_as_str(meta["etag"]),
-                    component_type=_as_str(meta["component_type"]) or "VEVENT",
+                    component_type=_component_type(meta["component_type"]),
                 )
             )
         return out
@@ -317,7 +317,13 @@ async def _load_overlay_projections(
 
 
 def _as_str(value: object) -> str | None:
-    return value if isinstance(value, str) else None
+    return str(value) if isinstance(value, str) else None
+
+
+def _component_type(value: object) -> str:
+    if value is None:
+        return "VEVENT"
+    return str(value)
 
 
 def _as_int(value: object) -> int | None:

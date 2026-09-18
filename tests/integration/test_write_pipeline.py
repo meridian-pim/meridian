@@ -11,7 +11,7 @@ import pytest
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from meridian.core.clock import get_clock
+from meridian.core.clock import FrozenClock, get_clock, set_clock
 from meridian.core.config import Settings
 from meridian.core.errors import (
     ConflictError,
@@ -421,30 +421,34 @@ async def test_contact_put_and_query(
 
 
 async def test_vtodo_via_task_service(
-    db_session: AsyncSession, runtime_settings: RuntimeSettings
+    db_session: AsyncSession, runtime_settings: RuntimeSettings, frozen_clock: FrozenClock
 ) -> None:
-    _user_id, calendar = await _user_and_calendar(db_session, runtime_settings)
-    service = ResourceService(runtime_settings)
-    created = await service.put(
-        db_session, collection_id=calendar.id, href=new_href(), raw_data=SAMPLE_VTODO
-    )
-    start = get_clock().now()
-    end = start + timedelta(days=45)
-    tasks = TaskService(service.events)
-    rows = await tasks.list_occurrences(
-        db_session, [calendar.id], start, end, default_tzid="Asia/Shanghai"
-    )
-    assert rows
-    assert all(row.resource_id == created.resource_id for row in rows)
-    events = await service.events.list_occurrences(
-        db_session,
-        [calendar.id],
-        start,
-        end,
-        component_type=ComponentType.VEVENT,
-        default_tzid="Asia/Shanghai",
-    )
-    assert all(row.resource_id != created.resource_id for row in events)
+    previous = set_clock(frozen_clock)
+    try:
+        _user_id, calendar = await _user_and_calendar(db_session, runtime_settings)
+        service = ResourceService(runtime_settings, frozen_clock)
+        created = await service.put(
+            db_session, collection_id=calendar.id, href=new_href(), raw_data=SAMPLE_VTODO
+        )
+        start = frozen_clock.now()
+        end = start + timedelta(days=45)
+        tasks = TaskService(service.events)
+        rows = await tasks.list_occurrences(
+            db_session, [calendar.id], start, end, default_tzid="Asia/Shanghai"
+        )
+        assert rows
+        assert all(row.resource_id == created.resource_id for row in rows)
+        events = await service.events.list_occurrences(
+            db_session,
+            [calendar.id],
+            start,
+            end,
+            component_type=ComponentType.VEVENT,
+            default_tzid="Asia/Shanghai",
+        )
+        assert all(row.resource_id != created.resource_id for row in events)
+    finally:
+        set_clock(previous)
 
 
 async def _projection_snapshot(session: AsyncSession, resource_id: int) -> tuple[object, ...]:
