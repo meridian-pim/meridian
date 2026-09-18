@@ -3,6 +3,7 @@
 from meridian.db.models.app_settings import AppSetting
 from meridian.db.models.audit import AuditLog
 from meridian.db.models.calendar_index import CalendarIndex, CalendarOccurrence
+from meridian.db.models.calendar_overlay import CalendarOverlay
 from meridian.db.models.collection import DavCollection
 from meridian.db.models.contact_index import (
     ContactAddress,
@@ -32,6 +33,7 @@ __all__ = [
     "AuditLog",
     "CalendarIndex",
     "CalendarOccurrence",
+    "CalendarOverlay",
     "CollectionChange",
     "ContactAddress",
     "ContactDate",

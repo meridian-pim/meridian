@@ -66,6 +66,18 @@ class GeneratedKind(StrEnum):
     CUSTOM_DATE = "custom_date"
 
 
+class OverlayKind(StrEnum):
+    ADD = "add"
+    PATCH = "patch"
+    HIDE = "hide"
+
+
+class OverlayScope(StrEnum):
+    THIS = "this"
+    THIS_AND_FUTURE = "this_and_future"
+    ALL = "all"
+
+
 class ContactDateKind(StrEnum):
     BIRTHDAY = "birthday"
     ANNIVERSARY = "anniversary"
