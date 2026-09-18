@@ -312,6 +312,20 @@ describe('task grouping / overdue', () => {
     expect(groups[1]?.items.map((row) => row.id)).toEqual([3, 4])
   })
 
+  it('非重复待办有 due 时用截止日期分组，不用起始日', () => {
+    const spanned = task({
+      id: 13,
+      due: '2026-08-21T00:00:00+00:00',
+      instance_start: '2026-08-17T00:00:00+00:00',
+      instance_end: '2026-08-18T00:00:00+00:00',
+    })
+    expect(occurrenceDueKey(spanned)).toBe('2026-08-21')
+    expect(isTaskOverdue(spanned, '2026-08-19')).toBe(false)
+    const groups = groupTasks([spanned], { view: 'all', now })
+    expect(groups[0]?.kind).toBe('dated')
+    expect(groups[0]?.dateKey).toBe('2026-08-21')
+  })
+
   it('没有 instance_start 时回退到 due', () => {
     const onlyDue = task({
       id: 12,

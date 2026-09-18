@@ -5,10 +5,10 @@ import { Bell, Lock } from '@lucide/vue'
 
 import type { TaskOccurrenceOut } from '@/api/tasks'
 import ItemContextMenu from '@/components/common/ItemContextMenu.vue'
+import FollowCursorInfo from '@/components/common/FollowCursorInfo.vue'
 import { Badge } from '@/components/ui/badge'
 import { Checkbox } from '@/components/ui/checkbox'
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
-import { isTaskCompleted, isTaskOverdue, occurrenceDueKey } from '@/components/tasks/grouping'
+import { isTaskCompleted, isTaskOverdue, occurrenceDueIso, occurrenceDueKey } from '@/components/tasks/grouping'
 import { todayKey } from '@/components/tasks/dates'
 import { priorityBand } from '@/components/tasks/priority'
 import { occurrenceRowKey } from '@/components/tasks/complete'
@@ -44,7 +44,7 @@ const completed = computed(() => isTaskCompleted(props.item))
 const overdue = computed(() => isTaskOverdue(props.item, todayKey(props.now)))
 const dueLabel = computed(() => {
   if (props.item.undated) return ''
-  const iso = props.item.instance_start ?? props.item.due
+  const iso = occurrenceDueIso(props.item)
   if (!iso) return ''
   if (!props.item.is_all_day) {
     const date = new Date(iso)
@@ -143,8 +143,7 @@ function onChecked(value: boolean | 'indeterminate'): void {
     @delete="emit('delete')"
     @history="emit('history')"
   >
-    <Tooltip :disabled="contextMenuOpen">
-      <TooltipTrigger as-child>
+    <FollowCursorInfo :disabled="contextMenuOpen">
         <div
           class="flex min-h-10 items-center gap-3 px-4 transition-opacity duration-fast"
           @contextmenu="onContextMenu"
@@ -202,19 +201,20 @@ function onChecked(value: boolean | 'indeterminate'): void {
             </span>
           </button>
         </div>
-      </TooltipTrigger>
-      <TooltipContent class="max-w-xs">
+      <template #content>
         <div class="flex flex-col gap-0.5 text-left">
-          <p class="line-clamp-2 font-medium">{{ titleText }}</p>
-          <p v-if="item.undated">{{ t('app.tasks.dueNone') }}</p>
-          <p v-else-if="dueLabel">{{ dueLabel }}</p>
-          <p v-if="item.collection_name" class="line-clamp-2">{{ item.collection_name }}</p>
-          <p v-if="tooltipTagsLine" class="line-clamp-2">{{ tooltipTagsLine }}</p>
-          <p v-if="priorityLabel">{{ priorityLabel }}</p>
-          <p v-if="statusLabel">{{ statusLabel }}</p>
+          <p class="line-clamp-2 font-semibold">{{ titleText }}</p>
+          <p v-if="item.undated">{{ t('app.tasks.form.due') }}：{{ t('app.tasks.dueNone') }}</p>
+          <p v-else-if="dueLabel">{{ t('app.tasks.form.due') }}：{{ dueLabel }}</p>
+          <p v-if="item.collection_name" class="line-clamp-2">
+            {{ t('app.tasks.filter.calendar') }}：{{ item.collection_name }}
+          </p>
+          <p v-if="tooltipTagsLine" class="line-clamp-2">{{ t('app.tasks.filter.tag') }}：{{ tooltipTagsLine }}</p>
+          <p v-if="priorityLabel">{{ t('app.tasks.form.priority') }}：{{ priorityLabel }}</p>
+          <p v-if="statusLabel">{{ t('app.calendar.editor.status') }}：{{ statusLabel }}</p>
         </div>
-      </TooltipContent>
-    </Tooltip>
+      </template>
+    </FollowCursorInfo>
   </ItemContextMenu>
   </li>
 </template>

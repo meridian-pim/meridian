@@ -4,8 +4,8 @@ import { Bell, Lock, SquareCheck, Timer } from '@lucide/vue'
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 
+import FollowCursorInfo from '@/components/common/FollowCursorInfo.vue'
 import { Badge } from '@/components/ui/badge'
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { tagBadgeStyle } from '@/lib/tags'
 
 import { formatDragEdge } from './eventTime'
@@ -90,8 +90,7 @@ function colorForTag(name: string): string | null {
 </script>
 
 <template>
-  <Tooltip :disabled="showDragTimes">
-    <TooltipTrigger as-child>
+  <FollowCursorInfo :disabled="showDragTimes">
       <div
         class="relative flex h-full min-h-0 w-full min-w-0 items-stretch overflow-hidden"
         :class="{ 'line-through': cancelled || completed }"
@@ -177,19 +176,22 @@ function colorForTag(name: string): string | null {
           </span>
         </div>
       </div>
-    </TooltipTrigger>
-    <TooltipContent class="max-w-xs">
-      <div class="flex flex-col gap-0.5 text-left">
-        <p class="line-clamp-2 font-medium">{{ titleText }}</p>
-        <p v-if="isTask">{{ t('app.calendar.task') }}</p>
-        <p v-if="isTime">{{ t('app.calendar.timeRecord') }}</p>
-        <p v-if="isTime && running">{{ t('app.time.running') }}</p>
-        <p v-if="timeLine">{{ timeLine }}</p>
-        <p v-if="location" class="line-clamp-2">{{ location }}</p>
-        <p v-if="calendarName" class="line-clamp-2">{{ calendarName }}</p>
-        <p v-if="tags.length" class="line-clamp-2">{{ tags.map((name) => `#${name}`).join(' ') }}</p>
-        <p v-if="statusLabel">{{ statusLabel }}</p>
-      </div>
-    </TooltipContent>
-  </Tooltip>
+      <template #content>
+        <div class="flex flex-col gap-0.5 text-left">
+          <p class="line-clamp-2 font-semibold">{{ titleText }}</p>
+          <p v-if="isTask">{{ t('app.calendar.task') }}</p>
+          <p v-if="isTime">{{ t('app.calendar.timeRecord') }}</p>
+          <p v-if="isTime && running">{{ t('app.time.running') }}</p>
+          <p v-if="timeLine">{{ t('app.calendar.details.time') }}：{{ timeLine }}</p>
+          <p v-if="location" class="line-clamp-2">{{ t('app.calendar.preview.location') }}：{{ location }}</p>
+          <p v-if="calendarName" class="line-clamp-2">
+            {{ t('app.calendar.preview.calendar') }}：{{ calendarName }}
+          </p>
+          <p v-if="tags.length" class="line-clamp-2">
+            {{ t('app.calendar.filter.tag') }}：{{ tags.map((name) => `#${name}`).join(' ') }}
+          </p>
+          <p v-if="statusLabel">{{ t('app.calendar.editor.status') }}：{{ statusLabel }}</p>
+        </div>
+      </template>
+    </FollowCursorInfo>
 </template>

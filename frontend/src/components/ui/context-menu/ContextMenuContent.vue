@@ -9,7 +9,10 @@ defineOptions({
   inheritAttrs: false,
 })
 
-const props = defineProps<ContextMenuContentProps & { class?: HTMLAttributes['class'] }>()
+const props = withDefaults(
+  defineProps<ContextMenuContentProps & { class?: HTMLAttributes['class'] }>(),
+  { collisionPadding: 8 },
+)
 const emits = defineEmits<ContextMenuContentEmits>()
 
 const delegatedProps = reactiveOmit(props, 'class')

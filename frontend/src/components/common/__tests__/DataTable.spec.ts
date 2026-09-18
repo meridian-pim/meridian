@@ -45,4 +45,26 @@ describe('DataTable', () => {
     await loadMore?.trigger('click')
     expect(wrapper.emitted('load-more')).toHaveLength(1)
   })
+
+  it('getRowActions 返回空则不渲染更多按钮', async () => {
+    const wrapper = mount(DataTable, {
+      props: {
+        columns,
+        data: [
+          { id: '1', name: 'alpha', at: '09:00' },
+          { id: '2', name: 'beta', at: '10:00' },
+        ],
+        emptyDescription: '空',
+        emptyActionLabel: '建',
+        getRowId: (row) => String(row.id),
+        getRowActions: (row) =>
+          row.id === '1'
+            ? [{ id: 'edit', label: '编辑', onSelect: () => undefined }]
+            : [],
+      },
+    })
+    await nextTick()
+    const menus = wrapper.findAll('button[aria-label="打开操作菜单"]')
+    expect(menus).toHaveLength(1)
+  })
 })

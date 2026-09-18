@@ -85,28 +85,30 @@ async function applyColor(item: Collection, color: string | null): Promise<void>
   <SidebarMenu>
     <SidebarMenuItem v-for="item in items" :key="item.id">
       <ContextMenu>
-        <SidebarMenuButton as-child :tooltip="item.name">
-          <ContextMenuTrigger as-child>
-            <label class="flex cursor-pointer items-center gap-2">
-              <Checkbox
-                :model-value="filter.isVisible(item.id)"
-                :aria-label="item.name"
-                @update:model-value="filter.setVisible(item.id, $event === true)"
-              />
-              <span
-                class="size-2 shrink-0 rounded-full"
-                :class="isReadonlyCollection(item) && 'readonly-stripe'"
-                :style="{ backgroundColor: colorFor(item.id, item.color) }"
-              />
-              <span class="min-w-0 flex-1 truncate">{{ item.name }}</span>
-              <Lock
-                v-if="isReadonlyCollection(item)"
-                class="text-readonly size-3 shrink-0"
-                :aria-label="t('app.contacts.readonly')"
-              />
-            </label>
-          </ContextMenuTrigger>
-        </SidebarMenuButton>
+        <ContextMenuTrigger as-child>
+          <div class="w-full">
+            <SidebarMenuButton as-child :tooltip="item.name">
+              <label class="flex cursor-pointer items-center gap-2">
+                <Checkbox
+                  :model-value="filter.isVisible(item.id)"
+                  :aria-label="item.name"
+                  @update:model-value="filter.setVisible(item.id, $event === true)"
+                />
+                <span
+                  class="size-2 shrink-0 rounded-full"
+                  :class="isReadonlyCollection(item) && 'readonly-stripe'"
+                  :style="{ backgroundColor: colorFor(item.id, item.color) }"
+                />
+                <span class="min-w-0 flex-1 truncate">{{ item.name }}</span>
+                <Lock
+                  v-if="isReadonlyCollection(item)"
+                  class="text-readonly size-3 shrink-0"
+                  :aria-label="t('app.contacts.readonly')"
+                />
+              </label>
+            </SidebarMenuButton>
+          </div>
+        </ContextMenuTrigger>
         <ContextMenuContent>
           <ContextMenuItem
             v-if="!isReadonlyCollection(item)"

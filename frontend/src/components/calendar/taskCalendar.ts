@@ -44,16 +44,22 @@ export function taskToCalendarEvent(
   if (!startRaw) return null
   const readOnly = collection ? isReadonlyCollection(collection) : true
   const allDay = taskIsAllDay(task)
+  const recurring = Boolean(task.recurrence_id)
   let start: string
   let end: string
   if (allDay) {
     start = eventDayKey(startRaw, true, timeZone)
-    const endRaw = task.instance_end
-    end = endRaw ? eventDayKey(endRaw, true, timeZone) : addDaysYmd(start, 1)
+    if (!recurring && task.due) {
+      end = addDaysYmd(eventDayKey(task.due, true, timeZone), 1)
+    } else if (task.instance_end) {
+      end = eventDayKey(task.instance_end, true, timeZone)
+    } else {
+      end = addDaysYmd(start, 1)
+    }
     if (end <= start) end = addDaysYmd(start, 1)
   } else {
     start = task.instance_start ?? startRaw
-    end = task.instance_end ?? start
+    end = recurring ? (task.instance_end ?? start) : (task.due ?? task.instance_end ?? start)
   }
   return {
     id: taskCalendarEventId(task),

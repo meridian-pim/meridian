@@ -94,11 +94,11 @@ describe('TaskRow', () => {
 
   it('悬停浮窗包含标题、到期、日历、标签、优先级和状态', async () => {
     const wrapper = mountRow(task())
-    await wrapper.get('[data-slot="tooltip-trigger"]').trigger('mouseenter')
-    await wrapper.get('[data-slot="tooltip-trigger"]').trigger('focus')
+    await wrapper.get('[data-slot="follow-cursor-info"]').trigger('mousemove')
     await flushPromises()
-    const tooltip = document.body.querySelector('[data-slot="tooltip-content"]')
+    const tooltip = document.body.querySelector('[data-slot="follow-cursor-content"]')
     expect(tooltip?.textContent).toContain('A very long overdue title that should truncate')
+    expect(tooltip?.textContent).toContain('截止日期')
     expect(tooltip?.textContent).toContain('Cal')
     expect(tooltip?.textContent).toContain('#work')
     expect(tooltip?.textContent).toContain('#home')

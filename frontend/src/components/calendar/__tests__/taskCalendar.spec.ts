@@ -106,6 +106,19 @@ describe('taskToCalendarEvent', () => {
     })
   })
 
+  it('全天非重复待办条结束落到截止日期', () => {
+    const mapped = taskToCalendarEvent(
+      task({
+        instance_start: '2026-08-17',
+        instance_end: '2026-08-18',
+        due: '2026-08-21',
+      }),
+      undefined,
+      'UTC',
+    )
+    expect(mapped).toMatchObject({ start: '2026-08-17', end: '2026-08-22', allDay: true })
+  })
+
   it('有开始–结束时刻走时段，完成态跟 100% / COMPLETED', () => {
     const timed = taskToCalendarEvent(
       task({
@@ -113,6 +126,7 @@ describe('taskToCalendarEvent', () => {
         time_type: 'zoned',
         instance_start: '2026-08-21T01:00:00.000Z',
         instance_end: '2026-08-21T02:00:00.000Z',
+        due: '2026-08-21T02:00:00.000Z',
       }),
       undefined,
       'Asia/Shanghai',
