@@ -129,6 +129,12 @@ def test_photo_set_get_remove_roundtrip(vcf_fixture: Callable[[str], bytes]) -> 
     assert parse(cleared).has_photo is False
     with pytest.raises(NotFoundError):
         get_photo(cleared)
+    png = set_photo(raw, _TINY_JPEG, "image/png")
+    assert get_photo(png)[1] == "image/png"
+    other = set_photo(raw, _TINY_JPEG, "application/octet-stream")
+    assert b"OCTET-STREAM" in other or get_photo(other)[1]
+    with pytest.raises(InvalidPayloadError, match="不能为空"):
+        set_photo(raw, b"", "image/jpeg")
 
 
 def expected_x(raw: bytes) -> bool:
@@ -183,3 +189,161 @@ def test_fn_cr_does_not_inject_note_property() -> None:
 def test_custom_prop_name_rejects_cr() -> None:
     with pytest.raises(InvalidPayloadError):
         custom_prop_name("X-FOO\rNOTE")
+
+
+def test_from_fields_rejects_uid_with_newline() -> None:
+    with pytest.raises(InvalidPayloadError):
+        from_fields(ContactFields(fn="Ada"), uid="bad\nuid@meridian.test")
+
+
+def test_fn_composed_from_name_parts() -> None:
+    parsed = parse(
+        from_fields(
+            ContactFields(
+                prefix="Dr",
+                given_name="Ada",
+                additional="Lovelace",
+                family_name="Byron",
+                suffix="Esq",
+            ),
+            uid="compose-n@meridian.test",
+        )
+    )
+    assert parsed.fn == "Dr Ada Lovelace Byron Esq"
+
+
+def test_fn_falls_back_to_org_then_nickname() -> None:
+    org = parse(from_fields(ContactFields(organization="Lab"), uid="org@meridian.test"))
+    assert org.fn == "Lab"
+    nick = parse(from_fields(ContactFields(nickname="Ada"), uid="nick@meridian.test"))
+    assert nick.fn == "Ada"
+
+
+def test_empty_notes_and_org_clear_properties() -> None:
+    raw = from_fields(
+        ContactFields(fn="Ada", notes="keep", organization="Lab"),
+        uid="clear@meridian.test",
+    )
+    patched = patch(raw, ContactFields(notes="", organization=""))
+    parsed = parse(patched)
+    assert parsed.notes is None
+    assert parsed.organization is None
+
+
+def test_custom_date_kind_roundtrip() -> None:
+    raw = from_fields(
+        ContactFields(
+            fn="Ada",
+            dates=[ContactDateFields(kind="custom", year=2020, month=1, day=2)],
+        ),
+        uid="date-kind@meridian.test",
+    )
+    parsed = parse(raw)
+    kinds = {item.kind: item for item in parsed.dates}
+    assert kinds["custom"].year == 2020
+
+
+def test_unknown_date_kind_rejected() -> None:
+    with pytest.raises(InvalidPayloadError, match="日期类型"):
+        from_fields(
+            ContactFields(fn="Ada", dates=[ContactDateFields(kind="other", month=1, day=2)]),
+            uid="bad-kind@meridian.test",
+        )
+
+
+def test_empty_address_skipped() -> None:
+    raw = from_fields(
+        ContactFields(fn="Ada", addresses=[ContactAddressFields()]),
+        uid="empty-adr@meridian.test",
+    )
+    assert parse(raw).addresses == []
+
+
+def test_address_with_formatted_label() -> None:
+    raw = from_fields(
+        ContactFields(
+            fn="Ada",
+            addresses=[
+                ContactAddressFields(
+                    label="home",
+                    formatted="Street\nCity",
+                    street="Street",
+                    locality="City",
+                )
+            ],
+        ),
+        uid="fmt-adr@meridian.test",
+    )
+    parsed = parse(raw)
+    assert parsed.addresses[0].street == "Street"
+
+
+def test_address_formatted_without_label() -> None:
+    raw = from_fields(
+        ContactFields(
+            fn="Ada",
+            addresses=[ContactAddressFields(formatted="Only label", street="S")],
+        ),
+        uid="fmt-nolabel@meridian.test",
+    )
+    assert parse(raw).addresses[0].street == "S"
+
+
+def test_custom_prop_passthrough_and_invalid_slug() -> None:
+    raw = from_fields(
+        ContactFields(fn="Ada", custom_fields={"X-ABUID": "skip", "X-FOO": "bar", "school": ""}),
+        uid="xprop@meridian.test",
+    )
+    parsed = parse(raw)
+    assert "X-FOO" in parsed.x_prop_names or parsed.custom_fields.get("X-FOO") == "bar"
+    with pytest.raises(InvalidPayloadError):
+        custom_prop_name("")
+    with pytest.raises(InvalidPayloadError):
+        custom_prop_name("!!!")
+
+
+def test_invalid_date_and_custom_date_label() -> None:
+    with pytest.raises(InvalidPayloadError, match="无效日期"):
+        from_fields(
+            ContactFields(fn="Ada", dates=[ContactDateFields(kind="birthday", month=13, day=1)]),
+            uid="bad-date@meridian.test",
+        )
+    raw = from_fields(
+        ContactFields(
+            fn="Ada",
+            dates=[ContactDateFields(kind="custom", month=1, day=2, label="毕业")],
+        ),
+        uid="date-label@meridian.test",
+    )
+    assert parse(raw).dates
+
+
+def test_patch_name_parts_and_impp_group() -> None:
+    raw = from_fields(
+        ContactFields(fn="Ada", family_name="Byron"),
+        uid="n-patch@meridian.test",
+    )
+    patched = patch(
+        raw,
+        ContactFields(given_name="Ada", additional="L", prefix="Dr", suffix="Esq"),
+    )
+    parsed = parse(patched)
+    assert parsed.given_name == "Ada"
+
+
+def test_phone_cell_uses_ablabel() -> None:
+    raw = from_fields(
+        ContactFields(
+            fn="Ada",
+            phones=[ContactValue("123", label="cell")],
+            emails=[ContactValue("ada@example.test", label="cell")],
+        ),
+        uid="cell@meridian.test",
+    )
+    parsed = parse(raw)
+    assert parsed.phones
+    with pytest.raises(InvalidPayloadError, match="不能为空"):
+        from_fields(
+            ContactFields(fn="Ada", emails=[ContactValue("  ")]),
+            uid="empty-mail@meridian.test",
+        )

@@ -470,6 +470,8 @@ def test_fold_utf8_and_str_input() -> None:
     line = "SUMMARY:" + ("测" * 40)
     folded = fold_line(line)
     assert "\r\n " in folded
+    tight = fold_line("SUMMARY:" + ("测" * 80), limit=20)
+    assert "\r\n " in tight
     empty = canonical_bytes("\n\n")
     assert empty == b""
     utc = parse(

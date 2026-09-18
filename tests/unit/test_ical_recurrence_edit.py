@@ -7,9 +7,16 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
+from meridian.core.errors import InvalidPayloadError
 from meridian.formats.ical.from_fields import EventFields, PartialFields, from_event_fields
 from meridian.formats.ical.parse import parse
-from meridian.formats.ical.recurrence_edit import delete_this, split_this_and_future, update_this
+from meridian.formats.ical.recurrence_edit import (
+    delete_this,
+    split_this_and_future,
+    truncate_this_and_future,
+    update_all,
+    update_this,
+)
 
 pytestmark = pytest.mark.unit
 
@@ -81,6 +88,151 @@ def test_this_delete_adds_exdate_matching_datetime() -> None:
     assert exdate.value == "20260824T090000"
     assert exdate.param("TZID") == "Asia/Shanghai"
     assert parsed.overrides == []
+
+
+def test_update_existing_override_and_delete_override() -> None:
+    raw = _weekly()
+    once = update_this(raw, "20260824T090000", PartialFields(summary="first"))
+    twice = update_this(once, "20260824T090000", PartialFields(summary="second"))
+    parsed = parse(twice, default_tzid="Asia/Shanghai")
+    assert len(parsed.overrides) == 1
+    assert parsed.overrides[0].text("SUMMARY") == "second"
+    deleted = delete_this(twice, "20260824T090000", default_tzid="Asia/Shanghai")
+    gone = parse(deleted, default_tzid="Asia/Shanghai")
+    assert gone.overrides == []
+    assert gone.master.get("EXDATE") is not None
+
+
+def test_delete_this_is_idempotent_exdate() -> None:
+    raw = _weekly()
+    first = delete_this(raw, "20260824T090000", default_tzid="Asia/Shanghai")
+    second = delete_this(first, "20260824T090000", default_tzid="Asia/Shanghai")
+    parsed = parse(second, default_tzid="Asia/Shanghai")
+    exdates = parsed.master.get_all("EXDATE")
+    values = [item for prop in exdates for item in prop.value.split(",") if item.strip()]
+    assert values.count("20260824T090000") == 1
+
+
+def test_update_this_removes_matching_exdate() -> None:
+    raw = _weekly()
+    excluded = delete_this(raw, "20260824T090000", default_tzid="Asia/Shanghai")
+    restored = update_this(
+        excluded, "20260824T090000", PartialFields(summary="back"), default_tzid="Asia/Shanghai"
+    )
+    parsed = parse(restored, default_tzid="Asia/Shanghai")
+    assert parsed.overrides
+    assert parsed.master.get("EXDATE") is None
+
+
+def test_truncate_this_and_future() -> None:
+    raw = _weekly()
+    updated = truncate_this_and_future(
+        raw,
+        "20260824T090000",
+        dtstamp=_DTSTAMP,
+        default_tzid="Asia/Shanghai",
+    )
+    parsed = parse(updated, default_tzid="Asia/Shanghai")
+    assert parsed.rrule is not None
+    assert "UNTIL=" in parsed.rrule
+    with pytest.raises(InvalidPayloadError, match="非重复"):
+        truncate_this_and_future(
+            from_event_fields(
+                EventFields(
+                    summary="once",
+                    dtstart=date(2026, 8, 17),
+                    time_type="date",
+                ),
+                uid="once@test",
+                dtstamp=_DTSTAMP,
+            ),
+            "20260818",
+        )
+
+
+def test_split_until_rrule_and_dtstamp() -> None:
+    raw = from_event_fields(
+        EventFields(
+            summary="Weekly",
+            dtstart=datetime(2026, 8, 17, 9, 0, tzinfo=ZoneInfo("UTC")),
+            dtend=datetime(2026, 8, 17, 10, 0, tzinfo=ZoneInfo("UTC")),
+            time_type="utc",
+            rrule="FREQ=WEEKLY;UNTIL=20261001T000000Z",
+        ),
+        uid="until@test",
+        dtstamp=_DTSTAMP,
+    )
+    split = split_this_and_future(
+        raw,
+        "20260831T090000Z",
+        PartialFields(summary="new"),
+        new_uid="until-new@test",
+        dtstamp=_DTSTAMP,
+        default_tzid="UTC",
+    )
+    old = parse(split.old_raw)
+    new = parse(split.new_raw)
+    assert "UNTIL=" in (old.rrule or "")
+    assert new.summary == "new"
+    assert new.master.get("DTSTAMP") is not None
+
+
+def test_split_last_count_drops_rrule() -> None:
+    raw = from_event_fields(
+        EventFields(
+            summary="Daily",
+            dtstart=date(2026, 8, 17),
+            time_type="date",
+            rrule="FREQ=DAILY;COUNT=2",
+        ),
+        uid="last@test",
+        dtstamp=_DTSTAMP,
+    )
+    split = split_this_and_future(
+        raw,
+        "20260818",
+        PartialFields(summary="last"),
+        new_uid="last-new@test",
+        default_tzid="UTC",
+    )
+    new = parse(split.new_raw)
+    assert new.rrule is None
+    with pytest.raises(InvalidPayloadError, match="非重复"):
+        split_this_and_future(
+            from_event_fields(
+                EventFields(summary="once", dtstart=date(2026, 8, 17), time_type="date"),
+                uid="once2@test",
+                dtstamp=_DTSTAMP,
+            ),
+            "20260818",
+            PartialFields(summary="x"),
+            new_uid="x@test",
+        )
+
+
+def test_split_moves_future_override_and_filters_exdate() -> None:
+    raw = _weekly()
+    with_override = update_this(
+        raw, "20260907T090000", PartialFields(summary="late"), default_tzid="Asia/Shanghai"
+    )
+    excluded = delete_this(with_override, "20260831T090000", default_tzid="Asia/Shanghai")
+    split = split_this_and_future(
+        excluded,
+        "20260824T090000",
+        PartialFields(summary="future"),
+        new_uid="moved@test",
+        default_tzid="Asia/Shanghai",
+    )
+    new = parse(split.new_raw, default_tzid="Asia/Shanghai")
+    assert any(child.text("SUMMARY") == "late" for child in new.overrides)
+    old = parse(split.old_raw, default_tzid="Asia/Shanghai")
+    assert old.overrides == []
+
+
+def test_update_all_patches_master() -> None:
+    raw = _weekly()
+    updated = update_all(raw, PartialFields(summary="all"))
+    assert parse(updated).summary == "all"
 
 
 def test_this_delete_allday_uses_value_date() -> None:
