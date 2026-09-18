@@ -8,11 +8,8 @@ import { contactPhotoPath } from '@/api/contacts'
 import { isReadonlyCollection, type Collection } from '@/api/collections'
 import { groupContacts, contactInitials, LETTER_INDEX } from '@/components/contacts/grouping'
 import ItemContextMenu from '@/components/common/ItemContextMenu.vue'
+import FollowCursorInfo from '@/components/common/FollowCursorInfo.vue'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
-import { Badge } from '@/components/ui/badge'
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
-import { useTagColors } from '@/composables/useTagColors'
-import { tagBadgeStyle } from '@/lib/tags'
 
 const props = defineProps<{
   items: ContactListItemOut[]
@@ -28,7 +25,6 @@ const emit = defineEmits<{
 }>()
 
 const { t } = useI18n()
-const { colorFor } = useTagColors()
 const groups = computed(() => groupContacts(props.items))
 const presentLetters = computed(() => new Set(groups.value.map((group) => group.letter)))
 const showCollection = computed(() => props.collections.length > 1)
@@ -116,8 +112,7 @@ function rowRightLabel(item: ContactListItemOut): string | null {
               @delete="emit('delete', item.id)"
               @history="emit('history', item.id)"
             >
-              <Tooltip>
-                <TooltipTrigger as-child>
+              <FollowCursorInfo>
                   <button
                     :id="`contact-row-${item.id}`"
                     type="button"
@@ -154,10 +149,9 @@ function rowRightLabel(item: ContactListItemOut): string | null {
                     </span>
                     <Lock v-if="isReadonly(item)" class="text-readonly size-3 shrink-0" />
                   </button>
-                </TooltipTrigger>
-                <TooltipContent class="max-w-xs">
+                <template #content>
                   <div class="flex flex-col gap-0.5 text-left">
-                    <p class="line-clamp-2 font-medium">
+                    <p class="line-clamp-2 font-semibold">
                       {{ displayName(item) }}<span
                         v-if="secondaryLabel(item)"
                         class="text-content-muted font-normal"
@@ -165,25 +159,20 @@ function rowRightLabel(item: ContactListItemOut): string | null {
                         ({{ secondaryLabel(item) }})</span
                       >
                     </p>
-                    <p v-if="orgJobLine(item)" class="line-clamp-2">{{ orgJobLine(item) }}</p>
-                    <p v-if="item.phone">{{ item.phone }}</p>
-                    <p v-if="item.email">{{ item.email }}</p>
-                    <p v-if="notesFirstLine(item.notes)" class="line-clamp-2">
-                      {{ notesFirstLine(item.notes) }}
+                    <p v-if="orgJobLine(item)" class="line-clamp-2">
+                      {{ t('app.contacts.organization') }}：{{ orgJobLine(item) }}
                     </p>
-                    <div v-if="item.tags?.length" class="flex flex-wrap gap-1 pt-0.5">
-                      <Badge
-                        v-for="name in item.tags"
-                        :key="name"
-                        variant="secondary"
-                        :style="tagBadgeStyle(colorFor(name))"
-                      >
-                        #{{ name }}
-                      </Badge>
-                    </div>
+                    <p v-if="item.phone">{{ t('app.contacts.phone') }}：{{ item.phone }}</p>
+                    <p v-if="item.email">{{ t('app.contacts.email') }}：{{ item.email }}</p>
+                    <p v-if="notesFirstLine(item.notes)" class="line-clamp-2">
+                      {{ t('app.contacts.notes') }}：{{ notesFirstLine(item.notes) }}
+                    </p>
+                    <p v-if="item.tags?.length" class="line-clamp-2">
+                      {{ t('app.calendar.filter.tag') }}：{{ item.tags.map((name) => `#${name}`).join(' ') }}
+                    </p>
                   </div>
-                </TooltipContent>
-              </Tooltip>
+                </template>
+              </FollowCursorInfo>
             </ItemContextMenu>
           </li>
         </ul>

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { useSlots } from 'vue'
+import { nextTick, ref, useSlots, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import {
@@ -10,7 +10,7 @@ import {
   ContextMenuTrigger,
 } from '@/components/ui/context-menu'
 
-withDefaults(
+const props = withDefaults(
   defineProps<{
     canEdit?: boolean
     canDelete?: boolean
@@ -30,6 +30,29 @@ const emit = defineEmits<{
 }>()
 const { t } = useI18n()
 const slots = useSlots()
+const menuRef = ref<HTMLElement | null>(null)
+const posX = ref(0)
+const posY = ref(0)
+
+function clampMenu(): void {
+  const el = menuRef.value
+  if (!el) return
+  const pad = 8
+  const rect = el.getBoundingClientRect()
+  posX.value = Math.min(Math.max(pad, posX.value), window.innerWidth - rect.width - pad)
+  posY.value = Math.min(Math.max(pad, posY.value), window.innerHeight - rect.height - pad)
+}
+
+watch(
+  () => [open.value, props.x, props.y] as const,
+  ([isOpen, nx, ny]) => {
+    if (!isOpen) return
+    posX.value = nx ?? 0
+    posY.value = ny ?? 0
+    void nextTick(clampMenu)
+  },
+  { immediate: true },
+)
 
 function pick(action: 'details' | 'edit' | 'delete' | 'history'): void {
   open.value = false
@@ -43,9 +66,11 @@ function pick(action: 'details' | 'edit' | 'delete' | 'history'): void {
 <template>
   <ContextMenu v-if="slots.default">
     <ContextMenuTrigger as-child>
-      <slot />
+      <div class="w-full min-w-0">
+        <slot />
+      </div>
     </ContextMenuTrigger>
-    <ContextMenuContent>
+    <ContextMenuContent :collision-padding="8">
       <ContextMenuItem @select="emit('details')">{{ t('common.action.details') }}</ContextMenuItem>
       <ContextMenuItem :disabled="!canEdit" @select="emit('edit')">
         {{ t('common.action.edit') }}
@@ -69,9 +94,10 @@ function pick(action: 'details' | 'edit' | 'delete' | 'history'): void {
       @contextmenu.prevent="open = false"
     >
       <div
+        ref="menuRef"
         class="bg-popover text-popover-foreground absolute min-w-32 rounded-md border p-1 shadow-md"
         role="menu"
-        :style="{ left: `${x}px`, top: `${y}px` }"
+        :style="{ left: `${posX}px`, top: `${posY}px` }"
         @click.stop
       >
         <button
