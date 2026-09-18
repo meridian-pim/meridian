@@ -108,7 +108,8 @@ test:
       sys.exit("postgres 未就绪")
       PY
   script:
-    - uv lock --check
+    # lock 按 PyPI 解析；UV_DEFAULT_INDEX 只给 sync/构建拉包，带上会导致 --check 要求改写 registry URL。
+    - env -u UV_DEFAULT_INDEX uv lock --check
     - uv sync --frozen --all-groups
     - uv run ruff check . && uv run ruff format --check .
     - uv run mypy
