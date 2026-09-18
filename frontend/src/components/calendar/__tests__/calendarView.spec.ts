@@ -6,8 +6,17 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createMemoryHistory, createRouter } from 'vue-router'
 
 import { fetchCalendars, type Collection } from '@/api/collections'
-import { copyEvent, fetchEventOccurrences, type EventOccurrenceOut } from '@/api/events'
+import {
+  copyEvent,
+  fetchEventOccurrences,
+  patchEvent,
+  type EventOccurrenceOut,
+} from '@/api/events'
 import { fetchTasks, type TaskOccurrenceOut } from '@/api/tasks'
+import {
+  recurrenceScopeState,
+  resolveRecurrenceScope,
+} from '@/components/calendar/recurrenceScope'
 import { resolveUnsaved, unsavedState } from '@/composables/useConfirm'
 import { createQueryClient } from '@/lib/query'
 import { appRoutes } from '@/router/app.routes'
@@ -16,8 +25,9 @@ import { useCalendarFilterStore } from '@/stores/calendarFilter'
 import { CALENDAR_TASKS_STORAGE_KEY, useUiStore } from '@/stores/ui'
 import CalendarView from '@/views/app/CalendarView.vue'
 
-const { editorDirty } = vi.hoisted(() => ({
+const { editorDirty, revertMock } = vi.hoisted(() => ({
   editorDirty: { value: false },
+  revertMock: vi.fn(),
 }))
 
 vi.mock('@/api/collections', async (importOriginal) => {
@@ -27,7 +37,13 @@ vi.mock('@/api/collections', async (importOriginal) => {
 
 vi.mock('@/api/events', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/api/events')>()
-  return { ...actual, fetchEventOccurrences: vi.fn(), fetchEvent: vi.fn(), copyEvent: vi.fn() }
+  return {
+    ...actual,
+    fetchEventOccurrences: vi.fn(),
+    fetchEvent: vi.fn(),
+    copyEvent: vi.fn(),
+    patchEvent: vi.fn(),
+  }
 })
 
 vi.mock('@/api/tasks', async (importOriginal) => {
@@ -38,7 +54,11 @@ vi.mock('@/api/tasks', async (importOriginal) => {
 vi.mock('@/components/calendar/EventEditor.vue', () => ({
   default: defineComponent({
     name: 'EventEditor',
-    props: { resourceId: { type: [Number, null], default: null }, mode: { type: String, default: 'create' } },
+    props: {
+      resourceId: { type: [Number, String], default: null },
+      mode: { type: String, default: 'create' },
+      persist: { type: Function, default: undefined },
+    },
     setup(props, { emit, expose }) {
       expose({
         isDirty: () => editorDirty.value,
@@ -60,6 +80,29 @@ vi.mock('@/components/calendar/EventEditor.vue', () => ({
               { type: 'button', 'data-testid': 'editor-dismiss', onClick: () => emit('dismiss') },
               '关闭',
             ),
+            h(
+              'button',
+              {
+                type: 'button',
+                'data-testid': 'editor-save',
+                onClick: () =>
+                  void (
+                    props.persist as ((payload: unknown) => Promise<boolean>) | undefined
+                  )?.({
+                    mode: 'edit',
+                    resourceId: props.resourceId,
+                    etag: '"e1"',
+                    body: { summary: 'Patched overlay' },
+                    draft: {
+                      summary: 'Patched overlay',
+                      location: '',
+                      tags: [],
+                      status: 'CONFIRMED',
+                    },
+                  }),
+              },
+              '保存',
+            ),
           ],
         )
     },
@@ -70,6 +113,7 @@ const fetchCalendarsMock = vi.mocked(fetchCalendars)
 const fetchOccsMock = vi.mocked(fetchEventOccurrences)
 const fetchTasksMock = vi.mocked(fetchTasks)
 const copyEventMock = vi.mocked(copyEvent)
+const patchEventMock = vi.mocked(patchEvent)
 
 function calendar(over: Partial<Collection> = {}): Collection {
   return {
@@ -116,6 +160,8 @@ function occ(over: Partial<EventOccurrenceOut> = {}): EventOccurrenceOut {
     percent_complete: null,
     collection_name: 'Work',
     collection_color: null,
+    overlay: 'none',
+    overlay_hidden: false,
     ...over,
   }
 }
@@ -144,6 +190,8 @@ function taskOcc(over: Partial<TaskOccurrenceOut> = {}): TaskOccurrenceOut {
     collection_name: 'Work',
     collection_color: null,
     undated: false,
+    overlay: 'none',
+    overlay_hidden: false,
     ...over,
   }
 }
@@ -171,7 +219,7 @@ const TaskEditPanelStub = defineComponent({
 
 const CalendarEngineStub = defineComponent({
   name: 'CalendarEngine',
-  emits: ['dates-set', 'select', 'event-click'],
+  emits: ['dates-set', 'select', 'event-click', 'event-drop'],
   setup(_, { emit, expose }) {
     onMounted(() => {
       emit('dates-set', {
@@ -232,6 +280,18 @@ const CalendarEngineStub = defineComponent({
               id: 'task:7',
               el: document.createElement('div'),
               jsEvent: new MouseEvent('click'),
+            }),
+        }),
+        h('button', {
+          type: 'button',
+          'data-testid': 'stub-drop-2',
+          onClick: () =>
+            emit('event-drop', {
+              id: '2::20260821T010000Z',
+              start: '2026-08-21T03:00:00.000Z',
+              end: '2026-08-21T04:00:00.000Z',
+              allDay: false,
+              revert: revertMock,
             }),
         }),
       ])
@@ -524,6 +584,112 @@ describe('CalendarView 复制', () => {
     expect(copyEventMock).toHaveBeenCalledWith(1, 2)
     expect(filter.isVisible(2)).toBe(true)
     expect(wrapper.get('[data-testid="item-editor"]').attributes('data-resource-id')).toBe('99')
+    wrapper.unmount()
+  })
+})
+
+function externalCalendar(over: Partial<Collection> = {}): Collection {
+  return calendar({
+    id: 2,
+    slug: 'ext',
+    name: 'Ext',
+    source_type: 'external',
+    writable: false,
+    ...over,
+  })
+}
+
+describe('CalendarView 只读覆盖层', () => {
+  beforeEach(() => {
+    editorDirty.value = false
+    revertMock.mockReset()
+    localStorage.removeItem(CALENDAR_TASKS_STORAGE_KEY)
+    if (unsavedState.resolve) resolveUnsaved('cancel')
+    if (recurrenceScopeState.resolve) resolveRecurrenceScope(null)
+    fetchCalendarsMock.mockReset()
+    fetchOccsMock.mockReset()
+    fetchTasksMock.mockReset()
+    copyEventMock.mockReset()
+    patchEventMock.mockReset()
+    fetchTasksMock.mockResolvedValue({ items: [], next_cursor: null })
+    fetchCalendarsMock.mockResolvedValue({
+      items: [calendar(), externalCalendar()],
+      next_cursor: null,
+    })
+    patchEventMock.mockResolvedValue({
+      id: 2,
+      href: '/events/2',
+      etag: '"e2"',
+      uid: 'uid-2',
+      collection_id: 2,
+    })
+    copyEventMock.mockResolvedValue({
+      id: 99,
+      href: '/events/99',
+      etag: '"c99"',
+      uid: 'uid-copy',
+      collection_id: 1,
+    })
+  })
+
+  it('只读事件能保存覆盖且详情里仍有复制', async () => {
+    fetchOccsMock.mockResolvedValue([
+      occ({
+        id: 2,
+        uid: 'uid-2',
+        collection_id: 2,
+        collection_name: 'Ext',
+        overlay: 'none',
+      }),
+    ])
+
+    const wrapper = await mountView()
+    await wrapper.get('[data-testid="stub-event-2"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-testid="details-copy"]').exists()).toBe(true)
+
+    await wrapper.get('[data-testid="details-edit"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('[data-testid="item-editor"]').attributes('data-mode')).toBe('edit')
+    expect(wrapper.get('[data-testid="item-editor"]').attributes('data-resource-id')).toBe('2')
+
+    await wrapper.get('[data-testid="editor-save"]').trigger('click')
+    await flushPromises()
+    expect(patchEventMock).toHaveBeenCalledWith(2, { summary: 'Patched overlay' }, '"e1"')
+    expect(wrapper.find('[data-testid="details-copy"]').exists()).toBe(true)
+    wrapper.unmount()
+  })
+
+  it('拖重复只读事件会问范围并 PATCH overlay', async () => {
+    fetchOccsMock.mockResolvedValue([
+      occ({
+        id: 2,
+        uid: 'uid-2',
+        collection_id: 2,
+        collection_name: 'Ext',
+        is_recurring: true,
+        recurrence_id: '20260821T010000Z',
+        overlay: 'none',
+      }),
+    ])
+
+    const wrapper = await mountView()
+    await wrapper.get('[data-testid="stub-drop-2"]').trigger('click')
+    await flushPromises()
+    expect(recurrenceScopeState.open).toBe(true)
+    resolveRecurrenceScope('this')
+    await flushPromises()
+    expect(patchEventMock).toHaveBeenCalledWith(
+      2,
+      expect.objectContaining({
+        dtstart: '2026-08-21T03:00:00.000Z',
+        dtend: '2026-08-21T04:00:00.000Z',
+        scope: 'this',
+        recurrence_id: '20260821T010000Z',
+      }),
+      '"e1"',
+    )
+    expect(revertMock).not.toHaveBeenCalled()
     wrapper.unmount()
   })
 })

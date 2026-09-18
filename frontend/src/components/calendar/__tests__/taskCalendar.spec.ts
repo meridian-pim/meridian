@@ -40,6 +40,8 @@ function task(over: Partial<TaskOccurrenceOut> = {}): TaskOccurrenceOut {
     collection_name: 'Home',
     collection_color: '#336699',
     undated: false,
+    overlay: 'none',
+    overlay_hidden: false,
     ...over,
   }
 }
@@ -140,6 +142,13 @@ describe('taskToCalendarEvent', () => {
     })
     expect(taskToCalendarEvent(task({ status: 'COMPLETED' }), undefined, 'UTC')?.completed).toBe(true)
     expect(taskToCalendarEvent(task({ percent_complete: 100 }), undefined, 'UTC')?.completed).toBe(true)
+  })
+
+  it('带上 overlay / overlay_hidden', () => {
+    const patched = taskToCalendarEvent(task({ overlay: 'patch', overlay_hidden: false }), undefined, 'UTC')
+    expect(patched).toMatchObject({ overlay: 'patch', overlayHidden: false })
+    const hidden = taskToCalendarEvent(task({ overlay: 'hide', overlay_hidden: true }), undefined, 'UTC')
+    expect(hidden).toMatchObject({ overlay: 'hide', overlayHidden: true })
   })
 })
 

@@ -22,8 +22,11 @@ const props = withDefaults(
     invalid?: boolean
     describedBy?: string
     component?: string
+    /** 仅日历创建：允许选只读日历作为 overlay-add 目标。通讯录 mode=write 仍跳过只读。 */
+    allowReadonlyCalendars?: boolean
+    disabled?: boolean
   }>(),
-  { mode: 'write' },
+  { mode: 'write', allowReadonlyCalendars: false, disabled: false },
 )
 
 const { t } = useI18n()
@@ -62,9 +65,20 @@ const fieldLabel = computed(() =>
   props.kind === 'calendar' ? t('form.collection.label') : t('form.collection.addressbookLabel'),
 )
 
+const hintText = computed(() => {
+  if (props.allowReadonlyCalendars && props.kind === 'calendar') {
+    return t('app.calendar.overlayCreateHint')
+  }
+  return t('form.collection.readonlyHint')
+})
+
 function canSelect(collection: Collection): boolean {
+  if (props.disabled) return false
   if (props.mode === 'filter') return true
-  if (isReadonlyCollection(collection)) return false
+  if (isReadonlyCollection(collection)) {
+    if (props.allowReadonlyCalendars && props.kind === 'calendar') return supportsComponent(collection)
+    return false
+  }
   return supportsComponent(collection)
 }
 
@@ -84,6 +98,7 @@ function onSelect(collection: Collection): void {
           :id="triggerId"
           type="button"
           variant="outline"
+          :disabled="disabled"
           class="w-full justify-between font-normal"
           :aria-invalid="invalid ? true : undefined"
           :aria-describedby="describedBy"
@@ -129,6 +144,6 @@ function onSelect(collection: Collection): void {
         </Command>
       </PopoverContent>
     </Popover>
-    <p v-if="showReadonlyHint" class="text-content-muted text-xs">{{ t('form.collection.readonlyHint') }}</p>
+    <p v-if="showReadonlyHint" class="text-content-muted text-xs">{{ hintText }}</p>
   </div>
 </template>

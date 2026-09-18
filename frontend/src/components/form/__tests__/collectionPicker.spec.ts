@@ -54,4 +54,29 @@ describe('CollectionPicker readonly hint', () => {
     expect(wrapper.text()).toContain(hint)
     wrapper.unmount()
   })
+
+  it('allowReadonlyCalendars 用覆盖层提示，不再说不能写入', () => {
+    const wrapper = mount(CollectionPicker, {
+      props: {
+        kind: 'calendar',
+        allowReadonlyCalendars: true,
+        collections: [
+          collection(),
+          collection({
+            id: 2,
+            slug: 'ext',
+            name: 'External',
+            source_type: 'external',
+            writable: false,
+          }),
+        ],
+      },
+      global: {
+        plugins: [[VueQueryPlugin, { queryClient: createQueryClient() }]],
+      },
+    })
+    expect(wrapper.text()).toContain('选只读日历会把事件加到覆盖层')
+    expect(wrapper.text()).not.toContain(hint)
+    wrapper.unmount()
+  })
 })

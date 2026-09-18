@@ -49,8 +49,16 @@ const props = withDefaults(
     openNonce?: number
     lockTimes?: boolean
     lockedTimeLabel?: string
+    lockCalendar?: boolean
+    allowReadonlyCalendars?: boolean
   }>(),
-  { openNonce: 0, lockTimes: false, lockedTimeLabel: '' },
+  {
+    openNonce: 0,
+    lockTimes: false,
+    lockedTimeLabel: '',
+    lockCalendar: false,
+    allowReadonlyCalendars: false,
+  },
 )
 
 const emit = defineEmits<{
@@ -269,6 +277,8 @@ defineExpose({ isReminderDirty, markReminderPristine })
       kind="calendar"
       mode="write"
       :collections="collections"
+      :allow-readonly-calendars="allowReadonlyCalendars"
+      :disabled="lockCalendar"
       :invalid="Boolean(fieldErrors.calendarId)"
       :described-by="fieldErrors.calendarId ? calendarErrorId : undefined"
     />

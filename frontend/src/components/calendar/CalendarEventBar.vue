@@ -18,6 +18,12 @@ const props = defineProps<{
 
 const { t, locale } = useI18n()
 const readOnly = computed(() => props.arg.event.extendedProps.readOnly === true)
+const overlay = computed(() => {
+  const value = props.arg.event.extendedProps.overlay
+  return value === 'patch' || value === 'hide' || value === 'add' || value === 'none' ? value : 'none'
+})
+const overlayMarked = computed(() => overlay.value === 'patch' || overlay.value === 'add')
+const overlayHidden = computed(() => props.arg.event.extendedProps.overlayHidden === true)
 const isTask = computed(() => props.arg.event.extendedProps.kind === 'task')
 const isTime = computed(() => props.arg.event.extendedProps.kind === 'time')
 const running = computed(() => props.arg.event.extendedProps.running === true)
@@ -93,7 +99,11 @@ function colorForTag(name: string): string | null {
   <FollowCursorInfo :disabled="showDragTimes">
       <div
         class="relative flex h-full min-h-0 w-full min-w-0 items-stretch overflow-hidden"
-        :class="{ 'line-through': cancelled || completed }"
+        :class="{
+          'line-through': cancelled || completed,
+          'meridian-event-overlay': overlayMarked,
+          'meridian-event-overlay-hidden': overlayHidden,
+        }"
         :aria-label="emptyTitle ? titleText : undefined"
       >
         <span

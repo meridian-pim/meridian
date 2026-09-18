@@ -166,8 +166,28 @@
   opacity: 0.9;
 }
 
-.meridian-event-readonly {
+.meridian-event-readonly:not(.meridian-event-overlay):not(.meridian-event-overlay-hidden) {
   cursor: default !important;
+}
+
+.meridian-event-overlay {
+  box-shadow: inset 0 -2px 0 color-mix(in oklch, var(--color-brand) 75%, transparent) !important;
+}
+
+.meridian-event-overlay.meridian-event-selected,
+.meridian-event-overlay.meridian-event-current {
+  box-shadow:
+    inset 0 0 0 1.5px var(--color-brand),
+    inset 0 -2px 0 color-mix(in oklch, var(--color-brand) 75%, transparent) !important;
+}
+
+.meridian-event-overlay-hidden {
+  opacity: 0.32;
+}
+
+.meridian-event-overlay-hidden.meridian-event-cancelled,
+.meridian-event-overlay-hidden.meridian-event-completed {
+  opacity: 0.28;
 }
 
 .meridian-event-dragging:not(.meridian-event-mirror) {

@@ -32,6 +32,8 @@ function searchHit(
     score: 1,
     instance_start: null,
     extra: {},
+    overlay: 'none',
+    overlay_hidden: false,
     ...overrides,
   }
 }

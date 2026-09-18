@@ -9,6 +9,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { fetchCalendars, isReadonlyCollection, type Collection } from '@/api/collections'
 import { isApiError } from '@/api/client'
 import {
+  clearEventOverlay,
   copyEvent,
   createEvent,
   deleteEvent,
@@ -66,6 +67,7 @@ import {
 } from '@/components/calendar/eventPatch'
 import { formatEventWhen, isoToDateInput, snappedCreateTimes } from '@/components/calendar/eventTime'
 import {
+  canOverlayEdit,
   occurrenceEventId,
   occurrenceToCalendarEvent,
   parseOccurrenceEventId,
@@ -190,7 +192,7 @@ const editorMode = ref<'create' | 'edit'>('create')
 const editorDefaults = ref<Partial<EventEditorDraft>>({})
 const editorLockTimes = ref(false)
 const editorLockedTimeLabel = ref('')
-const editorResourceId = ref<number | null>(null)
+const editorResourceId = ref<number | string | null>(null)
 const editorRef = ref<{
   isDirty: () => boolean
   save: () => Promise<boolean>
@@ -244,6 +246,19 @@ const collectionsById = computed(() => {
 const writableCalendars = computed(() =>
   collections.value.filter((item) => !isReadonlyCollection(item)),
 )
+
+function defaultCreateCalendarId(): number | null {
+  return (
+    firstVisibleWritableCalendarId(
+      writableCalendars.value.map((item) => item.id),
+      (id) => filter.isVisible(id),
+    ) ??
+    firstVisibleWritableCalendarId(
+      collections.value.map((item) => item.id),
+      (id) => filter.isVisible(id),
+    )
+  )
+}
 
 function defaultWritableCalendarId(): number | null {
   return firstVisibleWritableCalendarId(
@@ -340,8 +355,7 @@ const timeRecords = computed(() =>
 const selectedTaskWritable = computed(() => {
   const task = selectedTask.value
   if (!task) return false
-  const collection = collectionsById.value.get(task.collection_id)
-  return collection ? !isReadonlyCollection(collection) : false
+  return canOverlayEdit(task, collectionsById.value.get(task.collection_id))
 })
 
 const activeCalendarEventId = computed((): string | null => {
@@ -623,7 +637,7 @@ useHotkeys({
 })
 
 function onSelect(rangeInfo: CalendarSelectRange): void {
-  if (writableCalendars.value.length === 0) {
+  if (collections.value.length === 0) {
     toasts.error(t('app.calendar.noWritable'))
     engineRef.value?.unselect()
     return
@@ -641,7 +655,7 @@ function onSelect(rangeInfo: CalendarSelectRange): void {
       start: times.start,
       end: times.end,
       tzid: timeZone.value,
-      calendarId: defaultWritableCalendarId(),
+      calendarId: defaultCreateCalendarId(),
     },
     true,
     formatEventWhen(
@@ -709,7 +723,7 @@ async function openTaskPanel(task: TaskOccurrenceOut): Promise<void> {
 }
 
 async function onTaskToggle(item: TaskOccurrenceOut, completed: boolean): Promise<void> {
-  if (isReadonlyCollection(collectionsById.value.get(item.collection_id) ?? ({} as Collection))) {
+  if (!canOverlayEdit(item, collectionsById.value.get(item.collection_id))) {
     return
   }
   let scope: 'this' | 'this_and_future' | 'all' = 'all'
@@ -748,6 +762,10 @@ function isOccReadonly(occ: EventOccurrenceOut | null): boolean {
   if (!occ) return true
   const collection = collectionOf(occ)
   return collection ? isReadonlyCollection(collection) : true
+}
+
+function canOccOverlayEdit(occ: EventOccurrenceOut | null): boolean {
+  return canOverlayEdit(occ, occ ? collectionOf(occ) : undefined)
 }
 
 function calendarNavLocked(): boolean {
@@ -816,7 +834,7 @@ async function openCreate(
   lockTimes = false,
   lockedLabel = '',
 ): Promise<void> {
-  if (writableCalendars.value.length === 0) {
+  if (collections.value.length === 0) {
     toasts.error(t('app.calendar.noWritable'))
     return
   }
@@ -844,13 +862,13 @@ function defaultCreateTimes(): Partial<EventEditorDraft> {
     start: times.start,
     end: times.end,
     tzid: timeZone.value,
-    calendarId: defaultWritableCalendarId(),
+    calendarId: defaultCreateCalendarId(),
   }
 }
 
 async function openEdit(): Promise<void> {
   const occ = previewOcc.value ?? detailOcc.value
-  if (!occ || isOccReadonly(occ)) return
+  if (!occ || !canOccOverlayEdit(occ)) return
   if (!(await confirmLeave())) return
   closeTaskPanel()
   editorMode.value = 'edit'
@@ -896,7 +914,8 @@ function handleConflict(draft: EventEditorDraft): void {
   })
 }
 
-async function showCreatedEvent(id: number): Promise<void> {
+async function showCreatedEvent(id: number | string): Promise<void> {
+  const urlId = typeof id === 'number' ? id : null
   try {
     const event = await fetchEvent(id)
     const occ = eventToOccurrence(event)
@@ -905,11 +924,11 @@ async function showCreatedEvent(id: number): Promise<void> {
     detailOcc.value = occ
     previewOcc.value = occ
     highlightedOccurrenceId.value = occurrenceEventId(occ)
-    pendingEventId.value = id
+    pendingEventId.value = urlId
     detailOpen.value = true
-    replaceQuery(view.value, eventDate, id)
+    replaceQuery(view.value, eventDate, urlId)
   } catch {
-    pendingEventId.value = id
+    pendingEventId.value = urlId
     detailOpen.value = true
   }
 }
@@ -1005,7 +1024,7 @@ async function applyTimeChange(change: CalendarEventChange): Promise<void> {
     return
   }
   const occ = occurrenceByEventId(change.id)
-  if (!occ || isOccReadonly(occ)) {
+  if (!occ || !canOccOverlayEdit(occ)) {
     change.revert()
     return
   }
@@ -1070,10 +1089,12 @@ async function applyTimeChange(change: CalendarEventChange): Promise<void> {
 
 async function onDelete(): Promise<void> {
   const occ = previewOcc.value ?? detailOcc.value
-  if (!occ || isOccReadonly(occ) || !occ.etag) return
+  if (!occ || !canOccOverlayEdit(occ) || !occ.etag) return
   const scopeResult = await promptRecurrenceScopeIfNeeded(occ.is_recurring)
   if (scopeResult === null) return
   const scope = scopeResult === 'not-recurring' ? 'all' : scopeResult
+  const overlayAdd = occ.overlay === 'add'
+  const overlayHide = isOccReadonly(occ) && !overlayAdd
   try {
     await deleteEvent(occ.id, occ.etag, {
       scope,
@@ -1081,7 +1102,11 @@ async function onDelete(): Promise<void> {
     })
     closeEntirePanel()
     await queryClient.invalidateQueries({ queryKey: queryKeys.events.all })
-    if (scope === 'all') {
+    if (overlayAdd) {
+      toasts.success(t('app.calendar.overlayCleared'))
+    } else if (overlayHide) {
+      toasts.success(t('app.calendar.overlayHidden'))
+    } else if (scope === 'all') {
       const id = occ.id
       toasts.undo(t('app.calendar.deleted'), {
         label: t('common.action.undo'),
@@ -1094,6 +1119,19 @@ async function onDelete(): Promise<void> {
     } else {
       toasts.success(t('app.calendar.deletedThis'))
     }
+  } catch (error) {
+    toasts.error(error instanceof Error ? error.message : t('common.error.generic'))
+  }
+}
+
+async function onClearOverlay(): Promise<void> {
+  const occ = previewOcc.value ?? detailOcc.value
+  if (!occ) return
+  try {
+    await clearEventOverlay(occ.id)
+    closeEntirePanel()
+    await queryClient.invalidateQueries({ queryKey: queryKeys.events.all })
+    toasts.success(t('app.calendar.overlayCleared'))
   } catch (error) {
     toasts.error(error instanceof Error ? error.message : t('common.error.generic'))
   }
@@ -1247,7 +1285,7 @@ const showEmpty = computed(
             :events="calendarEvents"
             :time-zone="timeZone"
             :week-start="weekStart"
-            :editable="writableCalendars.length > 0"
+            :editable="collections.length > 0"
             :selectable="true"
             :locale="fcLocale"
             @dates-set="onDatesSet"
@@ -1341,6 +1379,7 @@ const showEmpty = computed(
                 @delete="onDelete"
                 @copy="openCopy"
                 @history="openHistory"
+                @clear-overlay="onClearOverlay"
               />
             </div>
           </div>
@@ -1363,8 +1402,8 @@ const showEmpty = computed(
       v-model:open="contextOpen"
       :x="contextPos.x"
       :y="contextPos.y"
-      :can-edit="!isOccReadonly(previewOcc)"
-      :can-delete="!isOccReadonly(previewOcc)"
+      :can-edit="canOccOverlayEdit(previewOcc)"
+      :can-delete="canOccOverlayEdit(previewOcc)"
       has-history
       @details="previewOcc && openOccurrenceDetails(previewOcc)"
       @edit="openEdit"

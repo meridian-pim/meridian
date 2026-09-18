@@ -33,6 +33,8 @@ function eventOcc(over: Partial<EventOccurrenceOut> = {}): EventOccurrenceOut {
     percent_complete: null,
     collection_name: 'Work',
     collection_color: '#336699',
+    overlay: 'none',
+    overlay_hidden: false,
     ...over,
   }
 }
@@ -61,6 +63,8 @@ function taskOcc(over: Partial<TaskOccurrenceOut> = {}): TaskOccurrenceOut {
     collection_name: 'Work',
     collection_color: '#336699',
     undated: false,
+    overlay: 'none',
+    overlay_hidden: false,
     ...over,
   }
 }

@@ -149,6 +149,8 @@ function makeOccurrence(over: Partial<EventOccurrenceOut> = {}): EventOccurrence
     percent_complete: null,
     collection_name: 'Work',
     collection_color: null,
+    overlay: 'none',
+    overlay_hidden: false,
     ...over,
   }
 }

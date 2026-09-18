@@ -1,3 +1,7 @@
+import { readFileSync } from 'node:fs'
+import { dirname, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
 import { mount } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
@@ -21,6 +25,8 @@ function arg(over: {
   status?: string
   cancelled?: boolean
   completed?: boolean
+  overlay?: 'none' | 'patch' | 'hide' | 'add'
+  overlayHidden?: boolean
   kind?: 'event' | 'task'
   isDragging?: boolean
   isMirror?: boolean
@@ -52,6 +58,8 @@ function arg(over: {
       endStr: over.endStr,
       extendedProps: {
         readOnly: false,
+        overlay: over.overlay ?? 'none',
+        overlayHidden: over.overlayHidden === true,
         cancelled: over.cancelled === true,
         completed: over.completed === true,
         kind: over.kind,
@@ -174,6 +182,33 @@ describe('CalendarEventBar', () => {
     const normalContainer = normal.get('.relative.flex')
     expect(normalContainer.classes().join(' ')).not.toContain('line-through')
     normal.unmount()
+  })
+
+  it('覆盖标记与隐藏降透明度，不走取消删除线', () => {
+    const overlay = mountBar({ overlay: 'patch' })
+    expect(overlay.get('.relative.flex').classes()).toContain('meridian-event-overlay')
+    expect(overlay.get('.relative.flex').classes()).not.toContain('line-through')
+    overlay.unmount()
+
+    const hidden = mountBar({ overlay: 'hide', overlayHidden: true })
+    expect(hidden.get('.relative.flex').classes()).toContain('meridian-event-overlay-hidden')
+    expect(hidden.get('.relative.flex').classes()).not.toContain('line-through')
+    expect(hidden.get('.relative.flex').classes()).not.toContain('meridian-event-overlay')
+    hidden.unmount()
+
+    const theme = readFileSync(
+      resolve(dirname(fileURLToPath(import.meta.url)), '../../../styles/fullcalendar-theme.css'),
+      'utf8',
+    )
+    const overlayBlock = theme.match(/\.meridian-event-overlay\s*\{[^}]*\}/)?.[0] ?? ''
+    const hiddenBlock = theme.match(/\.meridian-event-overlay-hidden\s*\{[^}]*\}/)?.[0] ?? ''
+    expect(overlayBlock).not.toMatch(/opacity/)
+    expect(hiddenBlock).toMatch(/opacity:\s*0\.32/)
+
+    const cancelled = mountBar({ cancelled: true, status: 'CANCELLED' })
+    expect(cancelled.get('.relative.flex').classes()).toContain('line-through')
+    expect(cancelled.get('.relative.flex').classes()).not.toContain('meridian-event-overlay-hidden')
+    cancelled.unmount()
   })
 
   it('拖或缩放时在两端显示起止，松手后不留', () => {

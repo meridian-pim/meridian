@@ -125,8 +125,10 @@ const fcEvents = computed<EventInput[]>(() =>
     const readOnly = event.readOnly === true
     const isTask = event.kind === 'task'
     const isTime = event.kind === 'time'
-    const nonEditable = readOnly || isTask || isTime
+    const timeLocked = isTask || isTime
     const tags = event.tags ?? []
+    const overlay = event.overlay ?? 'none'
+    const overlayHidden = event.overlayHidden === true
     return {
       id: event.id,
       title: event.title,
@@ -134,12 +136,14 @@ const fcEvents = computed<EventInput[]>(() =>
       end: event.end,
       allDay: event.allDay,
       color,
-      startEditable: props.editable && !nonEditable,
-      durationEditable: props.editable && !nonEditable,
-      editable: props.editable && !nonEditable,
+      startEditable: props.editable && !timeLocked,
+      durationEditable: props.editable && !timeLocked,
+      editable: props.editable && !timeLocked,
       extendedProps: {
         readOnly,
         kind: event.kind ?? 'event',
+        overlay,
+        overlayHidden,
         cancelled: event.cancelled === true,
         completed: event.completed === true,
         running: event.running === true,
@@ -172,7 +176,7 @@ function toChange(info: EventDropInfo | EventResizeDoneInfo): CalendarEventChang
 
 function onEventDrop(info: EventDropInfo): void {
   const kind = info.event.extendedProps.kind
-  if (info.event.extendedProps.readOnly === true || kind === 'task' || kind === 'time') {
+  if (kind === 'task' || kind === 'time') {
     info.revert()
     return
   }
@@ -181,7 +185,7 @@ function onEventDrop(info: EventDropInfo): void {
 
 function onEventResize(info: EventResizeDoneInfo): void {
   const kind = info.event.extendedProps.kind
-  if (info.event.extendedProps.readOnly === true || kind === 'task' || kind === 'time') {
+  if (kind === 'task' || kind === 'time') {
     info.revert()
     return
   }
@@ -244,6 +248,9 @@ function eventClass(info: EventDisplayInfo): string {
     completed && 'meridian-event-completed',
     live && 'meridian-event-live',
     info.event.extendedProps.readOnly === true && 'meridian-event-readonly',
+    (info.event.extendedProps.overlay === 'patch' || info.event.extendedProps.overlay === 'add') &&
+      'meridian-event-overlay',
+    info.event.extendedProps.overlayHidden === true && 'meridian-event-overlay-hidden',
     info.event.extendedProps.kind === 'task' && 'meridian-event-task',
     info.event.extendedProps.kind === 'time' && 'meridian-event-time-record',
     info.event.extendedProps.highlighted === true && 'meridian-event-highlighted',

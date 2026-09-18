@@ -32,7 +32,7 @@ export type { EventEditorDraft }
 
 export interface EditorSavePayload {
   mode: 'create' | 'edit'
-  resourceId: number | null
+  resourceId: number | string | null
   etag: string | null
   body: ReturnType<typeof buildEventPatch> | EventCreateIn
   draft: EventEditorDraft
@@ -42,7 +42,7 @@ const open = defineModel<boolean>('open', { default: false })
 
 const props = defineProps<{
   mode: 'create' | 'edit'
-  resourceId: number | null
+  resourceId: number | string | null
   occurrence: EventOccurrenceOut | null
   collections: Collection[]
   timeZone: string
@@ -68,7 +68,7 @@ const fieldsRef = ref<{ isReminderDirty: () => boolean; markReminderPristine: ()
 )
 const fieldErrors = ref<Record<string, string>>({})
 const hydratedEtag = ref<string | null>(null)
-const hydratedResourceId = ref<number | null>(null)
+const hydratedResourceId = ref<number | string | null>(null)
 const remoteChangeNotifiedEtag = ref<string | null>(null)
 const fieldsOpenNonce = ref(0)
 const localBusy = ref(false)
@@ -160,13 +160,14 @@ function draftFromEvent(event: EventOut, tz: string): EventEditorDraft {
 
 function resetCreate(): void {
   const firstWritable = props.collections.find((item) => !isReadonlyCollection(item))
+  const firstAny = props.collections[0]
   applyDraft({
     summary: '',
     allDay: false,
     start: '',
     end: '',
     tzid: props.timeZone,
-    calendarId: firstWritable?.id ?? null,
+    calendarId: firstWritable?.id ?? firstAny?.id ?? null,
     rrule: null,
     reminderMinutes: null,
     location: '',
@@ -456,6 +457,8 @@ defineExpose({ isDirty, save, requestClose, reloadFromServer })
         :open-nonce="fieldsOpenNonce"
         :lock-times="lockTimes"
         :locked-time-label="lockedTimeLabel"
+        :lock-calendar="mode === 'edit'"
+        :allow-readonly-calendars="mode === 'create'"
         @restore-conflict="restoreConflictDraft"
       />
     </div>

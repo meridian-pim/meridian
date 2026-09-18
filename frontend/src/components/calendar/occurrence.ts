@@ -11,15 +11,36 @@ export function occurrenceEventId(occ: Pick<EventOccurrenceOut, 'id' | 'recurren
 }
 
 export function parseOccurrenceEventId(eventId: string): {
-  resourceId: number
+  resourceId: number | string
   recurrenceId: string | null
 } {
   const sep = eventId.indexOf(OCCURRENCE_ID_SEP)
-  if (sep === -1) return { resourceId: Number(eventId), recurrenceId: null }
+  const head = sep === -1 ? eventId : eventId.slice(0, sep)
+  const recurrenceId = sep === -1 ? null : eventId.slice(sep + OCCURRENCE_ID_SEP.length) || null
+  if (head.startsWith('uid:')) return { resourceId: head, recurrenceId }
+  const n = Number(head)
   return {
-    resourceId: Number(eventId.slice(0, sep)),
-    recurrenceId: eventId.slice(sep + OCCURRENCE_ID_SEP.length) || null,
+    resourceId: Number.isFinite(n) ? n : head,
+    recurrenceId,
   }
+}
+
+export function isOverlayAddId(id: number | string): boolean {
+  return typeof id === 'string' && id.startsWith('uid:')
+}
+
+export function isOverlayMarked(overlay: EventOccurrenceOut['overlay'] | undefined): boolean {
+  return overlay === 'patch' || overlay === 'add'
+}
+
+/** 当前用户日历列表里的 occurrence（含源只读）可走覆盖层编辑。 */
+export function canOverlayEdit(
+  occ: Pick<EventOccurrenceOut, 'id' | 'overlay'> | null,
+  collection: Collection | undefined,
+): boolean {
+  if (!occ) return false
+  if (occ.overlay === 'add' || isOverlayAddId(occ.id)) return true
+  return collection != null
 }
 
 export function isOccurrenceCompleted(
@@ -68,6 +89,8 @@ export function occurrenceToCalendarEvent(
     calendarId: String(occ.collection_id),
     calendarName: occ.collection_name ?? collection?.name ?? undefined,
     readOnly,
+    overlay: occ.overlay,
+    overlayHidden: occ.overlay_hidden === true,
     status: occ.status,
     cancelled: occ.status?.toUpperCase() === 'CANCELLED',
     completed: isOccurrenceCompleted(occ),
@@ -103,5 +126,7 @@ export function eventToOccurrence(event: EventOut): EventOccurrenceOut {
     percent_complete: null,
     collection_name: null,
     collection_color: null,
+    overlay: 'none',
+    overlay_hidden: false,
   }
 }

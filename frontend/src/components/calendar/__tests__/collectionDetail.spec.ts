@@ -70,6 +70,8 @@ function eventOcc(over: Partial<EventOccurrenceOut> = {}): EventOccurrenceOut {
     percent_complete: null,
     collection_name: 'Personal',
     collection_color: null,
+    overlay: 'none',
+    overlay_hidden: false,
     ...over,
   }
 }
@@ -98,6 +100,8 @@ function taskOcc(over: Partial<TaskOccurrenceOut> = {}): TaskOccurrenceOut {
     collection_name: 'Personal',
     collection_color: null,
     undated: false,
+    overlay: 'none',
+    overlay_hidden: false,
     ...over,
   }
 }

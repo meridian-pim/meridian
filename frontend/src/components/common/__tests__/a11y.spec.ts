@@ -52,6 +52,8 @@ function sampleTask(): TaskOccurrenceOut {
     collection_name: 'Cal',
     collection_color: null,
     undated: false,
+    overlay: 'none',
+    overlay_hidden: false,
   }
 }
 
@@ -66,7 +68,7 @@ describe('accessible names', () => {
       {
         components: { TaskRow, TooltipProvider },
         setup: () => ({ item: sampleTask() }),
-        template: '<TooltipProvider><TaskRow :item="item" :readonly="false" /></TooltipProvider>',
+        template: '<TooltipProvider><TaskRow :item="item" :source-readonly="false" :can-overlay-edit="true" /></TooltipProvider>',
       },
       { global: { plugins: [[VueQueryPlugin, { queryClient: createQueryClient() }]] } },
     )

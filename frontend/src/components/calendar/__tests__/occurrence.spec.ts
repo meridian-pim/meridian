@@ -3,10 +3,12 @@ import { describe, expect, it } from 'vitest'
 import type { EventOut } from '@/api/events'
 
 import {
+  canOverlayEdit,
   eventToOccurrence,
   isOccurrenceCompleted,
   isTimedEventLive,
   occurrenceToCalendarEvent,
+  parseOccurrenceEventId,
 } from '../occurrence'
 
 function event(over: Partial<EventOut> = {}): EventOut {
@@ -114,6 +116,39 @@ describe('occurrenceToCalendarEvent', () => {
     occ.percent_complete = 100
     expect(occurrenceToCalendarEvent(occ, undefined, 'UTC').completed).toBe(true)
     expect(isOccurrenceCompleted({ status: 'CONFIRMED', percent_complete: null })).toBe(false)
+  })
+
+  it('带上 overlay / overlay_hidden，CANCELLED 仍是 cancelled 而不是 hidden', () => {
+    const patched = eventToOccurrence(event())
+    patched.overlay = 'patch'
+    patched.overlay_hidden = false
+    const mapped = occurrenceToCalendarEvent(patched, undefined, 'UTC')
+    expect(mapped.overlay).toBe('patch')
+    expect(mapped.overlayHidden).toBe(false)
+    expect(mapped.cancelled).toBe(false)
+
+    const hidden = eventToOccurrence(event({ status: 'CONFIRMED' }))
+    hidden.overlay = 'hide'
+    hidden.overlay_hidden = true
+    const hiddenMapped = occurrenceToCalendarEvent(hidden, undefined, 'UTC')
+    expect(hiddenMapped.overlay).toBe('hide')
+    expect(hiddenMapped.overlayHidden).toBe(true)
+    expect(hiddenMapped.cancelled).toBe(false)
+
+    const cancelled = eventToOccurrence(event({ status: 'CANCELLED' }))
+    cancelled.overlay = 'none'
+    const cancelledMapped = occurrenceToCalendarEvent(cancelled, undefined, 'UTC')
+    expect(cancelledMapped.cancelled).toBe(true)
+    expect(cancelledMapped.overlayHidden).toBe(false)
+  })
+
+  it('parse overlay-add uid 与 canOverlayEdit', () => {
+    expect(parseOccurrenceEventId('uid:abc')).toEqual({ resourceId: 'uid:abc', recurrenceId: null })
+    expect(parseOccurrenceEventId('12::rid')).toEqual({ resourceId: 12, recurrenceId: 'rid' })
+    const add = eventToOccurrence(event({ id: 'uid:abc' }))
+    add.overlay = 'add'
+    expect(canOverlayEdit(add, undefined)).toBe(true)
+    expect(canOverlayEdit(eventToOccurrence(event()), undefined)).toBe(false)
   })
 })
 

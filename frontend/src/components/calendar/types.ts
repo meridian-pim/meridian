@@ -17,6 +17,9 @@ export interface CalendarEvent {
   /** 无颜色时按这个 id 从 12 色相序列取稳定色。通常是 collection_id。 */
   calendarId?: string
   readOnly?: boolean
+  /** 覆盖层状态；`none` 可省略。 */
+  overlay?: 'none' | 'patch' | 'hide' | 'add'
+  overlayHidden?: boolean
   cancelled?: boolean
   /** STATUS=COMPLETED 或待办 100%。 */
   completed?: boolean

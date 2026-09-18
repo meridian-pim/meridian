@@ -15,9 +15,17 @@ export function taskCalendarEventId(task: Pick<TaskOccurrenceOut, 'id' | 'recurr
 
 export function parseTaskCalendarEventId(
   eventId: string,
-): { resourceId: number; recurrenceId: string | null } | null {
+): { resourceId: number | string; recurrenceId: string | null } | null {
   if (!eventId.startsWith(TASK_ID_PREFIX)) return null
   const rest = eventId.slice(TASK_ID_PREFIX.length)
+  if (!rest) return null
+  if (rest.startsWith('uid:')) {
+    const recSep = rest.lastIndexOf(':')
+    if (recSep > 3) {
+      return { resourceId: rest.slice(0, recSep), recurrenceId: rest.slice(recSep + 1) || null }
+    }
+    return { resourceId: rest, recurrenceId: null }
+  }
   const sep = rest.indexOf(':')
   if (sep === -1) {
     const resourceId = Number(rest)
@@ -71,6 +79,8 @@ export function taskToCalendarEvent(
     calendarId: String(task.collection_id),
     calendarName: task.collection_name ?? collection?.name ?? undefined,
     readOnly,
+    overlay: task.overlay,
+    overlayHidden: task.overlay_hidden === true,
     status: task.status,
     cancelled: task.status?.toUpperCase() === 'CANCELLED',
     completed: isOccurrenceCompleted(task),

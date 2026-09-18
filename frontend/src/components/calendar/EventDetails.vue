@@ -18,6 +18,7 @@ import { tagBadgeStyle } from '@/lib/tags'
 import StartTimerButton from '@/components/time/StartTimerButton.vue'
 import TrackedTimeSection from '@/components/time/TrackedTimeSection.vue'
 
+import { canOverlayEdit } from './occurrence'
 import { formatEventWhen } from './eventTime'
 
 const props = defineProps<{
@@ -26,7 +27,7 @@ const props = defineProps<{
   timeZone: string
 }>()
 
-const emit = defineEmits<{ edit: []; delete: []; copy: []; history: [] }>()
+const emit = defineEmits<{ edit: []; delete: []; copy: []; history: []; 'clear-overlay': [] }>()
 const { t, locale } = useI18n()
 const { colorFor } = useTagColors()
 
@@ -36,6 +37,19 @@ const eventQuery = useQuery({
 })
 
 const readOnly = computed(() => (props.collection ? isReadonlyCollection(props.collection) : true))
+const overlayEdit = computed(() => canOverlayEdit(props.occurrence, props.collection))
+const overlayKind = computed(() => props.occurrence.overlay ?? 'none')
+const showClearOverlay = computed(
+  () => overlayKind.value !== 'none' || props.occurrence.overlay_hidden === true,
+)
+const overlayBadge = computed(() => {
+  if (props.occurrence.overlay_hidden || overlayKind.value === 'hide') {
+    return t('app.calendar.overlayBadgeHidden')
+  }
+  if (overlayKind.value === 'add') return t('app.calendar.overlayBadgeAdd')
+  if (overlayKind.value === 'patch') return t('app.calendar.overlayBadge')
+  return ''
+})
 const event = computed(() => eventQuery.data.value ?? null)
 const pending = computed(() => eventQuery.isPending.value)
 const error = computed(() => eventQuery.error.value)
@@ -92,6 +106,9 @@ function reminderLabel(): string {
         :aria-label="t('app.calendar.readonlyLock')"
       />
     </div>
+    <p v-if="overlayBadge" class="text-content-muted text-sm" data-testid="overlay-badge">
+      {{ overlayBadge }}
+    </p>
     <dl class="grid grid-cols-[auto_1fr] gap-x-3 gap-y-2 text-sm">
       <dt class="text-content-muted">{{ t('app.calendar.details.time') }}</dt>
       <dd class="text-content tabular-nums">{{ when }}</dd>
@@ -131,14 +148,23 @@ function reminderLabel(): string {
     <TrackedTimeSection :resource-id="event.id" :planned-ms="plannedMs" />
     <div class="flex flex-wrap gap-2">
       <StartTimerButton :resource-id="event.id" :description="event.summary || ''" />
-      <Button type="button" :disabled="readOnly" @click="emit('edit')">
+      <Button type="button" :disabled="!overlayEdit" @click="emit('edit')">
         {{ t('common.action.edit') }}
       </Button>
       <Button type="button" variant="ghost" @click="emit('history')">
         {{ t('common.action.history') }}
       </Button>
-      <Button type="button" variant="destructive" :disabled="readOnly" @click="emit('delete')">
+      <Button type="button" variant="destructive" :disabled="!overlayEdit" @click="emit('delete')">
         {{ t('common.action.delete') }}
+      </Button>
+      <Button
+        v-if="showClearOverlay"
+        type="button"
+        variant="outline"
+        data-testid="clear-overlay"
+        @click="emit('clear-overlay')"
+      >
+        {{ t('app.calendar.clearOverlay') }}
       </Button>
       <Button type="button" variant="outline" @click="emit('copy')">
         {{ t('app.calendar.preview.copy') }}
