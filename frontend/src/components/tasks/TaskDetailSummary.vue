@@ -7,7 +7,7 @@ import LinkedText from '@/components/common/LinkedText.vue'
 import StartTimerButton from '@/components/time/StartTimerButton.vue'
 import TrackedTimeSection from '@/components/time/TrackedTimeSection.vue'
 import { Badge } from '@/components/ui/badge'
-import { occurrenceDueKey } from '@/components/tasks/grouping'
+import { occurrenceDueIso, occurrenceDueKey } from '@/components/tasks/grouping'
 import { useTagColors } from '@/composables/useTagColors'
 import { tagBadgeStyle } from '@/lib/tags'
 import { useAuthStore } from '@/stores/auth'
@@ -35,7 +35,7 @@ const STATUS_I18N = {
 
 const dueIso = computed(() => {
   const occ = props.occurrence
-  if (occ && !occ.undated) return occ.instance_start ?? occ.due
+  if (occ && !occ.undated) return occurrenceDueIso(occ)
   return props.task.due
 })
 const dueText = computed(() => {

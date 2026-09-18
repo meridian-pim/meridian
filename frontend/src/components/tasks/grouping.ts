@@ -30,11 +30,22 @@ export const ALL_PAST_DAYS = 30
 /** 「全部」相对今天的未来窗口（天）。 */
 export const ALL_FUTURE_DAYS = 730
 
-export function occurrenceDueKey(
-  item: Pick<TaskOccurrenceOut, 'due' | 'instance_start' | 'is_all_day' | 'undated'>,
-): string | null {
+type OccurrenceDueFields = Pick<
+  TaskOccurrenceOut,
+  'due' | 'instance_start' | 'is_all_day' | 'undated' | 'recurrence_id'
+>
+
+/** 截止语义：有 due 用 due；重复实例用实例时间，不用母件 due。 */
+export function occurrenceDueIso(item: OccurrenceDueFields): string | null {
   if (item.undated) return null
-  return calendarDateKey(item.instance_start ?? item.due, item.is_all_day)
+  if (item.recurrence_id) return item.instance_start ?? item.due
+  return item.due ?? item.instance_start
+}
+
+export function occurrenceDueKey(item: OccurrenceDueFields): string | null {
+  const iso = occurrenceDueIso(item)
+  if (!iso) return null
+  return calendarDateKey(iso, item.is_all_day)
 }
 
 export function isTaskCompleted(item: Pick<TaskOccurrenceOut, 'status' | 'percent_complete'>): boolean {
@@ -44,7 +55,7 @@ export function isTaskCompleted(item: Pick<TaskOccurrenceOut, 'status' | 'percen
 export function isTaskOverdue(
   item: Pick<
     TaskOccurrenceOut,
-    'due' | 'instance_start' | 'is_all_day' | 'status' | 'percent_complete' | 'undated'
+    'due' | 'instance_start' | 'is_all_day' | 'status' | 'percent_complete' | 'undated' | 'recurrence_id'
   >,
   today: string,
 ): boolean {
