@@ -345,7 +345,7 @@ const CollectionPickerStub = defineComponent({
 })
 
 const DialogStub = defineComponent({
-  name: 'Dialog',
+  name: 'CopyDialogStub',
   props: { open: { type: Boolean, default: false } },
   setup(props, { slots }) {
     return () => (props.open ? h('div', { 'data-testid': 'copy-dialog' }, slots.default?.()) : null)
