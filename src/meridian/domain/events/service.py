@@ -237,7 +237,8 @@ class EventService:
         else:
             out = [_wrap_overlay_none(item) for item in inputs]
         if component_type:
-            out = [item for item in out if item.component_type == component_type]
+            wanted = str(component_type)
+            out = [item for item in out if str(item.component_type) == wanted]
         return out
 
     async def _overlay_inputs(

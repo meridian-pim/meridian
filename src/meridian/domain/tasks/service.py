@@ -167,9 +167,9 @@ class TaskService:
             applied = [_wrap_overlay_none(item) for item in inputs]
         out: list[OverlayOccurrenceOut | SimpleNamespace] = []
         for item in applied:
-            if item.overlay == "add":
+            if item.overlay == "add" and item.instance_start == _UNDATED_OVERLAY_START:
                 continue
-            if item.component_type != ComponentType.VTODO:
+            if str(item.component_type) != str(ComponentType.VTODO):
                 continue
             if item.instance_start == _UNDATED_OVERLAY_START:
                 out.append(_as_undated_view(item))

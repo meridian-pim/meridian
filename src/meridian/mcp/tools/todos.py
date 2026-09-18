@@ -46,9 +46,9 @@ from meridian.mcp.serialize import (
 )
 from meridian.mcp.timeparse import (
     infer_time_type,
+    midnight_on,
     parse_create_temporal,
     parse_optional_range,
-    parse_time_range,
 )
 
 _VTODO = "VTODO"
@@ -107,7 +107,11 @@ def register(server: MCPServer[Any]) -> None:
                         limit=cap,
                     )
                 window_start, window_end, overdue, exclude = _agenda_window(
-                    view_key, start_at, end_at, principal.tzid
+                    view_key,
+                    start_at,
+                    end_at,
+                    principal.tzid,
+                    past_window_days=runtime.occurrence.past_window_days,
                 )
                 collection_ids = await _resolve_vtodo_calendar_ids(
                     session,
@@ -123,9 +127,17 @@ def register(server: MCPServer[Any]) -> None:
                     window_start,
                     window_end,
                     default_tzid=principal.tzid,
+                    include_undated=view_key == "today",
                     user_id=principal.user_id,
                     apply_overlay=overlay,
                 )
+                if view_key == "today":
+                    today_start, today_end = _today_window(principal.tzid)
+                    occurrences = [
+                        row
+                        for row in occurrences
+                        if _keep_today_occurrence(row, today_start=today_start, today_end=today_end)
+                    ]
                 items = await _agenda_items(
                     session,
                     principal.tzid,
@@ -485,17 +497,50 @@ def _normalize_view(view: str | None) -> str | None:
     return key
 
 
+def _today_window(tzid: str) -> tuple[datetime, datetime]:
+    start = midnight_on(get_clock().today_in(tzid), tzid)
+    return start, start + timedelta(days=1)
+
+
+def _keep_today_occurrence(row: Any, *, today_start: datetime, today_end: datetime) -> bool:
+    status = str(getattr(row, "status", None) or "").upper()
+    if status == "CANCELLED":
+        return False
+    percent = getattr(row, "percent_complete", None)
+    completed = status == "COMPLETED" or percent == 100
+    start = getattr(row, "instance_start", None)
+    end = getattr(row, "instance_end", None)
+    if start is None and end is None:
+        return not completed
+    inst_start = start if start is not None else today_start
+    inst_end = end if end is not None else inst_start
+    if inst_start == inst_end:
+        in_today = today_start <= inst_start < today_end
+    else:
+        in_today = inst_start < today_end and inst_end > today_start
+    if in_today:
+        return True
+    marker = start if start is not None and end is not None and start == end else end or start
+    if marker is not None and marker < today_start:
+        return not completed
+    return False
+
+
 def _agenda_window(
     view_key: str | None,
     start_at: datetime | None,
     end_at: datetime | None,
     tzid: str,
+    *,
+    past_window_days: int,
 ) -> tuple[datetime, datetime, bool, frozenset[str] | None]:
     now = get_clock().now()
     overdue = False
     exclude: frozenset[str] | None = None
     if view_key == "today":
-        default_start, default_end = parse_time_range("today", tzid)
+        today_start, today_end = _today_window(tzid)
+        default_start = today_start - timedelta(days=past_window_days)
+        default_end = today_end
     elif view_key == "overdue":
         default_start, default_end = now - timedelta(days=365), now
         exclude = frozenset({"COMPLETED"})

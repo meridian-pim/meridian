@@ -7,6 +7,7 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
+from meridian.core.clock import FrozenClock, set_clock
 from tests.integration.conftest import mcp_call, mcp_structured, parse_mcp_http
 
 pytestmark = pytest.mark.integration
@@ -77,37 +78,43 @@ def test_todo_crud_complete_history_restore(api_client: TestClient, mcp_token: s
     assert alive["status"] == "COMPLETED"
 
 
-def test_todo_search_today_upcoming_overdue(api_client: TestClient, mcp_token: str) -> None:
-    today = _ok(
-        api_client,
-        mcp_token,
-        "todo_create",
-        summary="MCP today chore",
-        due="today",
-    )
-    upcoming = _ok(
-        api_client,
-        mcp_token,
-        "todo_create",
-        summary="MCP upcoming chore",
-        due=_UPCOMING_DUE,
-    )
-    overdue = _ok(
-        api_client,
-        mcp_token,
-        "todo_create",
-        summary="MCP overdue chore",
-        due=_OVERDUE_DUE,
-    )
+def test_todo_search_today_upcoming_overdue(
+    api_client: TestClient, mcp_token: str, frozen_clock: FrozenClock
+) -> None:
+    previous = set_clock(frozen_clock)
+    try:
+        today = _ok(
+            api_client,
+            mcp_token,
+            "todo_create",
+            summary="MCP today chore",
+            due="today",
+        )
+        upcoming = _ok(
+            api_client,
+            mcp_token,
+            "todo_create",
+            summary="MCP upcoming chore",
+            due=_UPCOMING_DUE,
+        )
+        overdue = _ok(
+            api_client,
+            mcp_token,
+            "todo_create",
+            summary="MCP overdue chore",
+            due=_OVERDUE_DUE,
+        )
 
-    today_view = _ok(api_client, mcp_token, "todo_search", view="Today")
-    assert _has_id(today_view, today["id"])
+        today_view = _ok(api_client, mcp_token, "todo_search", view="Today")
+        assert _has_id(today_view, today["id"])
 
-    upcoming_view = _ok(api_client, mcp_token, "todo_search", view="Upcoming")
-    assert _has_id(upcoming_view, upcoming["id"])
+        upcoming_view = _ok(api_client, mcp_token, "todo_search", view="Upcoming")
+        assert _has_id(upcoming_view, upcoming["id"])
 
-    overdue_view = _ok(api_client, mcp_token, "todo_search", view="Overdue")
-    assert _has_id(overdue_view, overdue["id"])
+        overdue_view = _ok(api_client, mcp_token, "todo_search", view="Overdue")
+        assert _has_id(overdue_view, overdue["id"])
+    finally:
+        set_clock(previous)
 
 
 def test_todo_create_client_token_does_not_duplicate(

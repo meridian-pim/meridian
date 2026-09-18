@@ -234,7 +234,7 @@ def _to_out(
 
 
 def _occurrence_from_add(row: OverlayRow) -> OverlayOccurrenceIn | None:
-    start = _as_datetime(row.patch.get("dtstart"))
+    start = _as_datetime(row.patch.get("dtstart")) or _as_datetime(row.patch.get("due"))
     if start is None:
         return None
     end = _as_datetime(row.patch.get("dtend")) or start
