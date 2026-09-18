@@ -28,6 +28,8 @@ function task(overrides: Partial<TaskOccurrenceOut> = {}): TaskOccurrenceOut {
     collection_name: 'Cal',
     collection_color: null,
     undated: false,
+    overlay: 'none',
+    overlay_hidden: false,
     ...overrides,
   }
 }

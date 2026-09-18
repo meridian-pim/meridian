@@ -94,6 +94,8 @@ function task(overrides: Partial<TaskOccurrenceOut> = {}): TaskOccurrenceOut {
     collection_name: 'Cal',
     collection_color: null,
     undated: false,
+    overlay: 'none',
+    overlay_hidden: false,
     ...overrides,
   }
 }
@@ -127,6 +129,7 @@ const listProps = {
   refreshing: false,
   errorMessage: null,
   readonlyIds: new Set<number>(),
+  collectionsById: new Map(),
   overdueFilter: false,
   hasActiveFilters: false,
   loadingMore: false,
@@ -255,6 +258,23 @@ describe('task list pagination / complete', () => {
       }),
       '"e"',
     )
+    wrapper.unmount()
+  })
+
+  it('只读集合待办勾选仍打 complete，集合保持 external', async () => {
+    fetchCalendarsMock.mockResolvedValue({
+      items: [calendar({ source_type: 'external', writable: false })],
+      next_cursor: null,
+    })
+    fetchTasksMock.mockResolvedValue({ items: [task()], next_cursor: null })
+    const { wrapper } = await mountTasksView({ view: 'today' })
+    expect(wrapper.find('[role="checkbox"]').exists()).toBe(true)
+    await wrapper.get('[data-overdue="true"] [role="checkbox"]').trigger('click')
+    await flushPromises()
+    expect(completeTaskMock).toHaveBeenCalled()
+    expect(fetchCalendarsMock.mock.results[0]?.value).toBeTruthy()
+    const calendars = await fetchCalendarsMock.mock.results[0]?.value
+    expect(calendars?.items[0]?.source_type).toBe('external')
     wrapper.unmount()
   })
 })

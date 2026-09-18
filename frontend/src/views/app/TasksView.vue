@@ -15,6 +15,7 @@ import {
   type TaskListQuery,
   type TaskOccurrenceOut,
 } from '@/api/tasks'
+import { canOverlayEdit } from '@/components/calendar/occurrence'
 import { omitNewQuery } from '@/components/shell/createNav'
 import ContentToolbar from '@/components/shell/ContentToolbar.vue'
 import RecurrenceScopeDialog from '@/components/tasks/RecurrenceScopeDialog.vue'
@@ -128,6 +129,11 @@ const calendarsQuery = useQuery({
 })
 
 const calendars = computed(() => calendarsQuery.data.value?.items ?? [])
+const collectionsById = computed(() => {
+  const map = new Map<number, Collection>()
+  for (const item of calendars.value) map.set(item.id, item)
+  return map
+})
 const readonlyIds = computed(() => {
   const ids = new Set<number>()
   for (const item of calendars.value) {
@@ -283,7 +289,7 @@ const completeMutation = useOptimisticMutation<unknown, CompleteVariables, TaskI
 })
 
 async function onToggle(item: TaskOccurrenceOut, completed: boolean): Promise<void> {
-  if (readonlyIds.value.has(item.collection_id)) return
+  if (!canOverlayEdit(item, collectionsById.value.get(item.collection_id))) return
   let scope = 'all' as CompleteVariables['scope']
   if (item.is_recurring) {
     const chosen = await askRecurrenceScope(Boolean(item.recurrence_id))
@@ -375,13 +381,12 @@ useHotkeys({
 
 const selectedWritable = computed(() => {
   const occurrence = selectedOccurrence.value
-  const id = occurrence?.collection_id
-  if (id == null) {
-    const match = items.value.find((item) => item.id === urlState.value.taskId)
-    if (!match) return true
-    return !readonlyIds.value.has(match.collection_id)
+  if (occurrence) {
+    return canOverlayEdit(occurrence, collectionsById.value.get(occurrence.collection_id))
   }
-  return !readonlyIds.value.has(id)
+  const match = items.value.find((item) => item.id === urlState.value.taskId)
+  if (!match) return true
+  return canOverlayEdit(match, collectionsById.value.get(match.collection_id))
 })
 
 const listPending = computed(() => listQuery.isPending.value)
@@ -437,6 +442,7 @@ watch(
           :refreshing="listRefreshing"
           :error-message="listError"
           :readonly-ids="readonlyIds"
+          :collections-by-id="collectionsById"
           :overdue-filter="urlState.overdue"
           :has-active-filters="hasActiveFilters"
           :has-more="listHasMore"

@@ -53,6 +53,8 @@ function sampleTask(overrides: Partial<TaskOccurrenceOut> = {}): TaskOccurrenceO
     collection_name: 'Calendar',
     collection_color: null,
     undated: false,
+    overlay: 'none',
+    overlay_hidden: false,
     ...overrides,
   }
 }
@@ -97,7 +99,7 @@ describe('optimistic task completion', () => {
       {
         components: { TaskRow, TooltipProvider },
         setup: () => ({ item }),
-        template: '<TooltipProvider><TaskRow :item="item" :readonly="false" /></TooltipProvider>',
+        template: '<TooltipProvider><TaskRow :item="item" :source-readonly="false" :can-overlay-edit="true" /></TooltipProvider>',
       },
       { global: { plugins: [[VueQueryPlugin, { queryClient }]] } },
     )
@@ -156,7 +158,7 @@ describe('optimistic task completion', () => {
               etag: '"e1"',
             })
           })
-          return () => h(TooltipProvider, () => h(TaskRow, { item: item.value, readonly: false }))
+          return () => h(TooltipProvider, () => h(TaskRow, { item: item.value, sourceReadonly: false, canOverlayEdit: true }))
         },
       }),
       {

@@ -65,6 +65,8 @@ function task(overrides: Partial<TaskOccurrenceOut> = {}): TaskOccurrenceOut {
     collection_name: 'Cal',
     collection_color: null,
     undated: false,
+    overlay: 'none',
+    overlay_hidden: false,
     ...overrides,
   }
 }
@@ -125,6 +127,7 @@ describe('task priority filter', () => {
         refreshing: false,
         errorMessage: null,
         readonlyIds: new Set<number>(),
+        collectionsById: new Map(),
         overdueFilter: false,
         hasActiveFilters: true,
         hasMore: false,
@@ -143,6 +146,7 @@ describe('task priority filter', () => {
         refreshing: false,
         errorMessage: null,
         readonlyIds: new Set<number>(),
+        collectionsById: new Map(),
         overdueFilter: false,
         hasActiveFilters: false,
         hasMore: false,

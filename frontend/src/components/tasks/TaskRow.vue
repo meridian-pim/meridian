@@ -24,7 +24,8 @@ const STATUS_I18N = {
 
 const props = defineProps<{
   item: TaskOccurrenceOut
-  readonly: boolean
+  sourceReadonly: boolean
+  canOverlayEdit: boolean
   now?: Date
   selected?: boolean
 }>()
@@ -115,7 +116,7 @@ onUnmounted(() => {
 })
 
 function onChecked(value: boolean | 'indeterminate'): void {
-  if (props.readonly) return
+  if (!props.canOverlayEdit) return
   if (value === 'indeterminate') return
   emit('toggle', value)
 }
@@ -128,15 +129,15 @@ function onChecked(value: boolean | 'indeterminate'): void {
     :data-overdue="overdue ? 'true' : 'false'"
     class="border-border-subtle border-b"
     :class="[
-      completed && 'opacity-50',
+      item.overlay_hidden ? 'opacity-30' : completed && 'opacity-50',
       selected && 'bg-surface-sunken ring-2 ring-inset ring-brand',
       overdue && !completed && 'border-l-warning bg-warning/15 border-l-2',
     ]"
     :aria-current="selected ? 'true' : undefined"
   >
   <ItemContextMenu
-    :can-edit="!readonly"
-    :can-delete="!readonly"
+    :can-edit="canOverlayEdit"
+    :can-delete="canOverlayEdit"
     has-history
     @details="emit('open')"
     @edit="emit('edit')"
@@ -150,12 +151,12 @@ function onChecked(value: boolean | 'indeterminate'): void {
         >
           <span
             class="size-2 shrink-0 rounded-full"
-            :class="readonly && 'readonly-stripe'"
+            :class="sourceReadonly && 'readonly-stripe'"
             :style="item.collection_color ? { backgroundColor: item.collection_color } : undefined"
           />
-          <Lock v-if="readonly" class="text-readonly size-4 shrink-0" />
+          <Lock v-if="sourceReadonly" class="text-readonly size-4 shrink-0" />
           <Checkbox
-            v-else
+            v-if="canOverlayEdit"
             :model-value="completed"
             :aria-label="completed ? t('app.tasks.incomplete') : t('app.tasks.complete')"
             class="duration-fast"

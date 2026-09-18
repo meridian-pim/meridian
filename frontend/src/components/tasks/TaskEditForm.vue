@@ -48,6 +48,7 @@ const props = withDefaults(
     defaultCalendarId?: number | null
     recurrenceId?: string | null
     yourChanges?: Omit<TaskPatchDraft, 'scope'> | null
+    showClearOverlay?: boolean
   }>(),
   {
     mode: 'edit',
@@ -58,6 +59,7 @@ const props = withDefaults(
     defaultCalendarId: null,
     recurrenceId: null,
     yourChanges: null,
+    showClearOverlay: false,
   },
 )
 
@@ -65,6 +67,7 @@ const emit = defineEmits<{
   save: [draft: Omit<TaskPatchDraft, 'scope'>]
   delete: []
   history: []
+  clearOverlay: []
 }>()
 
 const { t } = useI18n()
@@ -474,6 +477,7 @@ function onKeydown(event: KeyboardEvent): void {
             kind="calendar"
             mode="write"
             component="VTODO"
+            :disabled="!isCreate"
             :invalid="Boolean(calendarError)"
           />
           <p v-if="calendarError" class="text-danger text-xs" role="alert">{{ calendarError }}</p>
@@ -589,6 +593,15 @@ function onKeydown(event: KeyboardEvent): void {
         @click="emit('delete')"
       >
         {{ t('app.tasks.form.delete') }}
+      </Button>
+      <Button
+        v-if="showClearOverlay && !isCreate"
+        type="button"
+        variant="outline"
+        :disabled="submitting"
+        @click="emit('clearOverlay')"
+      >
+        {{ t('app.tasks.clearOverlay') }}
       </Button>
       <Button v-if="!isCreate" type="button" variant="ghost" @click="emit('history')">
         {{ t('app.tasks.form.history') }}

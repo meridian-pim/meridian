@@ -3,6 +3,7 @@ import { computed, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { SquareCheckBig } from '@lucide/vue'
 
+import type { Collection } from '@/api/collections'
 import type { TaskOccurrenceOut } from '@/api/tasks'
 import EmptyState from '@/components/common/EmptyState.vue'
 import ErrorState from '@/components/common/ErrorState.vue'
@@ -23,6 +24,7 @@ const props = defineProps<{
   refreshing: boolean
   errorMessage: string | null
   readonlyIds: Set<number>
+  collectionsById: Map<number, Collection>
   overdueFilter: boolean
   hasActiveFilters: boolean
   hasMore: boolean
@@ -99,6 +101,7 @@ watch(
       :key="group.id"
       :group="group"
       :readonly-ids="readonlyIds"
+      :collections-by-id="collectionsById"
       :now="now"
       :selected-key="selectedKey"
       @toggle="(item, completed) => emit('toggle', item, completed)"

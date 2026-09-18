@@ -27,6 +27,8 @@ function task(overrides: Partial<WidgetOccurrence> = {}): WidgetOccurrence {
     percent_complete: 0,
     collection_name: null,
     collection_color: null,
+    overlay: 'none',
+    overlay_hidden: false,
     ...overrides,
   }
 }
@@ -49,5 +51,20 @@ describe('TaskRow', () => {
     expect(readonly.text()).toContain('□')
     expect(readonly.text()).toContain('Backup SSD')
     readonly.unmount()
+  })
+
+  it('覆盖隐藏降透明度，不用删除线', () => {
+    const wrapper = mount(TaskRow, {
+      props: {
+        item: task({ overlay_hidden: true, overlay: 'hide' }),
+        today: '2026-08-17',
+        tzid: 'Asia/Shanghai',
+        writable: true,
+      },
+    })
+    expect(wrapper.classes().join(' ')).toContain('opacity-30')
+    expect(wrapper.html()).not.toContain('line-through')
+    expect(wrapper.find('button').exists()).toBe(true)
+    wrapper.unmount()
   })
 })

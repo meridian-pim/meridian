@@ -34,7 +34,8 @@ function onActivate(): void {
   <div
     class="flex items-start gap-2 rounded-sm px-2 py-1 text-sm leading-tight"
     :class="{
-      'opacity-50': completed,
+      'opacity-30': item.overlay_hidden,
+      'opacity-50': completed && !item.overlay_hidden,
       'text-warning': overdue && !completed,
     }"
   >

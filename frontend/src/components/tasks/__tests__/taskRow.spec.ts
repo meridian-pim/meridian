@@ -33,6 +33,8 @@ function task(overrides: Partial<TaskOccurrenceOut> = {}): TaskOccurrenceOut {
     collection_name: 'Cal',
     collection_color: null,
     undated: false,
+    overlay: 'none',
+    overlay_hidden: false,
     ...overrides,
   }
 }
@@ -55,7 +57,7 @@ function mountRow(
       setup: () => ({ item, selected: extras.selected, now }),
       template: `
         <TooltipProvider :delay-duration="0">
-          <TaskRow :item="item" :readonly="false" :now="now" :selected="selected" />
+          <TaskRow :item="item" :source-readonly="false" :can-overlay-edit="true" :now="now" :selected="selected" />
         </TooltipProvider>
       `,
     },
@@ -103,6 +105,44 @@ describe('TaskRow', () => {
     expect(tooltip?.textContent).toContain('#work')
     expect(tooltip?.textContent).toContain('#home')
     expect(tooltip?.textContent).toContain('高')
+    wrapper.unmount()
+  })
+
+  it('源只读仍显示锁和 Checkbox，勾选会 emit toggle', async () => {
+    const queryClient = createQueryClient()
+    queryClient.setQueryData(queryKeys.tags.all, { items: [], next_cursor: null })
+    const now = new Date(2026, 7, 19, 12, 0, 0)
+    const item = task()
+    const mounted = mount(
+      {
+        components: { TaskRow, TooltipProvider },
+        setup: () => ({ item, now }),
+        template: `
+          <TooltipProvider :delay-duration="0">
+            <TaskRow
+              :item="item"
+              :source-readonly="true"
+              :can-overlay-edit="true"
+              :now="now"
+            />
+          </TooltipProvider>
+        `,
+      },
+      {
+        global: { plugins: [[VueQueryPlugin, { queryClient }]], stubs: { teleport: false } },
+      },
+    )
+    expect(mounted.find('svg').exists()).toBe(true)
+    expect(mounted.find('[role="checkbox"]').exists()).toBe(true)
+    await mounted.get('[role="checkbox"]').trigger('click')
+    expect(mounted.findComponent(TaskRow).emitted('toggle')?.[0]).toEqual([true])
+    mounted.unmount()
+  })
+
+  it('覆盖隐藏行浅色，标题不加删除线', () => {
+    const wrapper = mountRow(task({ overlay_hidden: true, overlay: 'hide' }))
+    expect(wrapper.get('li').classes().join(' ')).toContain('opacity-30')
+    expect(wrapper.get('span.truncate').classes().join(' ')).not.toContain('line-through')
     wrapper.unmount()
   })
 })

@@ -12,10 +12,12 @@ import {
   deleteTask,
   restoreTaskFromTrash,
   createTask,
+  clearTaskOverlay,
   type TaskCreateIn,
   type TaskOccurrenceOut,
   type TaskOut,
 } from '@/api/tasks'
+import { canOverlayEdit } from '@/components/calendar/occurrence'
 import ErrorState from '@/components/common/ErrorState.vue'
 import ListSkeleton from '@/components/common/ListSkeleton.vue'
 import ResponsiveDetailPanel from '@/components/common/ResponsiveDetailPanel.vue'
@@ -97,8 +99,8 @@ const taskWritable = computed(() => {
   const collection = calendarsQuery.data.value?.items.find(
     (item) => item.id === current.collection_id,
   )
-  if (!collection) return props.writable
-  return !isReadonlyCollection(collection)
+  const occ = props.occurrence ?? occurrenceFromTask(current)
+  return canOverlayEdit(occ, collection)
 })
 
 const taskCollection = computed(() => {
@@ -154,6 +156,8 @@ function occurrenceFromTask(current: TaskOut): TaskOccurrenceOut {
     priority: current.priority,
     collection_name: null,
     collection_color: null,
+    overlay: props.occurrence?.overlay ?? 'none',
+    overlay_hidden: props.occurrence?.overlay_hidden === true,
   }
 }
 
@@ -273,7 +277,14 @@ const deleteMutation = useMutation({
   onSuccess: async (result) => {
     if (!result || 'cancelled' in result) return
     const id = result.id
-    if (result.scope === 'all') {
+    const overlayAdd = headerOccurrence.value?.overlay === 'add'
+    const overlayHide =
+      !overlayAdd && taskCollection.value != null && isReadonlyCollection(taskCollection.value)
+    if (overlayAdd) {
+      toasts.success(t('app.tasks.toast.overlayCleared'))
+    } else if (overlayHide) {
+      toasts.success(t('app.tasks.toast.overlayHidden'))
+    } else if (result.scope === 'all') {
       toasts.undo(t('app.tasks.toast.deleted'), {
         label: t('common.action.undo'),
         onClick: () => {
@@ -301,6 +312,30 @@ function onRestored(): void {
   void taskQuery.refetch()
 }
 
+const showClearOverlay = computed(() => {
+  const occ = headerOccurrence.value
+  if (!occ) return false
+  return occ.overlay !== 'none' || occ.overlay_hidden === true
+})
+
+const clearOverlayMutation = useMutation({
+  mutationFn: async () => {
+    if (props.taskId == null) throw new Error('missing task')
+    await clearTaskOverlay(props.taskId)
+  },
+  onSuccess: async () => {
+    toasts.success(t('app.tasks.toast.overlayCleared'))
+    await queryClient.invalidateQueries({ queryKey: queryKeys.tasks.all })
+    if (props.taskId != null) {
+      queryClient.removeQueries({ queryKey: queryKeys.tasks.detail(props.taskId) })
+    }
+    close()
+  },
+  onError: (error) => {
+    toasts.error(error instanceof ApiError ? error.message : t('common.error.generic'))
+  },
+})
+
 function onOpenChange(next: boolean): void {
   if (next) {
     open.value = true
@@ -321,7 +356,8 @@ const saving = computed(
   () =>
     saveMutation.isPending.value ||
     deleteMutation.isPending.value ||
-    createMutation.isPending.value,
+    createMutation.isPending.value ||
+    clearOverlayMutation.isPending.value,
 )
 
 async function save(): Promise<boolean> {
@@ -433,9 +469,11 @@ const createMutation = useMutation({
             :submitting="saving"
             :your-changes="yourChanges"
             :default-calendar-id="defaultCalendarId"
+            :show-clear-overlay="showClearOverlay"
             @save="onSave"
             @delete="deleteMutation.mutate"
             @history="() => void openHistory()"
+            @clear-overlay="clearOverlayMutation.mutate"
           />
           <template v-else>
             <TaskDetailSummary
@@ -458,6 +496,14 @@ const createMutation = useMutation({
                 @click="deleteMutation.mutate"
               >
                 {{ t('common.action.delete') }}
+              </Button>
+              <Button
+                v-if="showClearOverlay"
+                type="button"
+                variant="outline"
+                @click="clearOverlayMutation.mutate"
+              >
+                {{ t('app.tasks.clearOverlay') }}
               </Button>
             </div>
           </template>

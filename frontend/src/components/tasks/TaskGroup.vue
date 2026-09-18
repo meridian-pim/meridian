@@ -3,7 +3,9 @@ import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ChevronDown } from '@lucide/vue'
 
+import type { Collection } from '@/api/collections'
 import type { TaskOccurrenceOut } from '@/api/tasks'
+import { canOverlayEdit } from '@/components/calendar/occurrence'
 import {
   Collapsible,
   CollapsibleContent,
@@ -18,6 +20,7 @@ import { toIsoDate } from '@/lib/naturalDate'
 const props = defineProps<{
   group: TaskGroup
   readonlyIds: Set<number>
+  collectionsById: Map<number, Collection>
   now?: Date
   selectedKey?: string | null
 }>()
@@ -85,7 +88,8 @@ function addOneDay(now: Date): Date {
           v-for="item in group.items"
           :key="`${item.id}:${item.recurrence_id ?? ''}`"
           :item="item"
-          :readonly="readonlyIds.has(item.collection_id)"
+          :source-readonly="readonlyIds.has(item.collection_id)"
+          :can-overlay-edit="canOverlayEdit(item, collectionsById.get(item.collection_id))"
           :now="now"
           :selected="selectedKey === occurrenceRowKey(item)"
           @toggle="emit('toggle', item, $event)"
