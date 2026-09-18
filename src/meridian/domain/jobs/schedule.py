@@ -43,15 +43,15 @@ def next_run_at(descriptor: JobDescriptor, runtime: RuntimeSettings) -> datetime
     enabled = getattr(jobs, f"{flat}_enabled", None)
     if enabled is False:
         return None
-    hour = getattr(jobs, f"{flat}_hour", None)
-    minute = getattr(jobs, f"{flat}_minute", None)
+    job_hour = getattr(jobs, f"{flat}_hour", None)
+    job_minute = getattr(jobs, f"{flat}_minute", None)
     if (
-        isinstance(hour, int)
-        and not isinstance(hour, bool)
-        and isinstance(minute, int)
-        and not isinstance(minute, bool)
+        isinstance(job_hour, int)
+        and not isinstance(job_hour, bool)
+        and isinstance(job_minute, int)
+        and not isinstance(job_minute, bool)
     ):
-        return next_cron_at(hour=hour, minute=minute, tzid=runtime.scheduler.tzid)
+        return next_cron_at(hour=job_hour, minute=job_minute, tzid=runtime.scheduler.tzid)
     interval = getattr(jobs, f"{flat}_interval_seconds", None)
     if isinstance(interval, int) and not isinstance(interval, bool) and enabled is not False:
         return get_clock().now() + timedelta(seconds=interval)

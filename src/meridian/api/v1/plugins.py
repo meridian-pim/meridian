@@ -27,7 +27,7 @@ async def list_plugins(user: ApiUser) -> PluginListOut:
                 id=item.id,
                 name=item.name,
                 version=item.version,
-                origin=item.origin,  # type: ignore[arg-type]
+                origin=item.origin,
                 enabled=item.enabled,
                 has_user_settings=item.has_user_settings,
                 has_admin_settings=item.has_admin_settings,
@@ -43,9 +43,7 @@ async def list_plugin_settings(
     session: ApiSession,
     user: ApiUser,
 ) -> PluginSettingsOut:
-    entries = await PluginSettingsService().list_user(
-        session, plugin_id, user_id=user.id
-    )
+    entries = await PluginSettingsService().list_user(session, plugin_id, user_id=user.id)
     return PluginSettingsOut(items=[_setting_out(entry) for entry in entries])
 
 

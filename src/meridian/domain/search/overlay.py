@@ -152,8 +152,8 @@ def merge_search_hits_with_overlay(
 
     merged: list[SearchHit] = []
     for hit in calendar_hits:
-        key = (hit.collection_id, hit.uid) if hit.uid is not None else None
-        applied = applied_for_original.get(key) if key is not None else None
+        hit_key = (hit.collection_id, hit.uid) if hit.uid is not None else None
+        applied = applied_for_original.get(hit_key) if hit_key is not None else None
         if applied is None:
             bound = hit
             if (

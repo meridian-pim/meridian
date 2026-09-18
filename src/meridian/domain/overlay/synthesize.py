@@ -109,10 +109,10 @@ def apply_expand_overlay(
 def ics_from_add_patch(uid: str, patch: dict[str, object], *, dtstamp: datetime) -> str:
     component_type = str(patch.get("component_type") or "VEVENT")
     if component_type == "VTODO":
-        fields = task_fields_from_patch(patch)
-        return from_task_fields(fields, uid=uid, dtstamp=dtstamp).decode("utf-8")
-    fields = event_fields_from_patch(patch)
-    return from_event_fields(fields, uid=uid, dtstamp=dtstamp).decode("utf-8")
+        task_fields = task_fields_from_patch(patch)
+        return from_task_fields(task_fields, uid=uid, dtstamp=dtstamp).decode("utf-8")
+    event_fields = event_fields_from_patch(patch)
+    return from_event_fields(event_fields, uid=uid, dtstamp=dtstamp).decode("utf-8")
 
 
 def overlay_patch_from_parsed(parsed: ParsedCalendarObject) -> dict[str, object]:
@@ -196,14 +196,14 @@ def _hides_from_put(
     for override in incoming.overrides:
         if (override.text("STATUS") or "").upper() != "CANCELLED":
             continue
-        rid = override.text("RECURRENCE-ID")
-        if rid:
-            add("this", rid)
+        override_rid = override.text("RECURRENCE-ID")
+        if override_rid:
+            add("this", override_rid)
     orig_rids = {item.text("RECURRENCE-ID") for item in original.overrides}
     new_rids = {item.text("RECURRENCE-ID") for item in incoming.overrides}
-    for rid in orig_rids - new_rids:
-        if rid:
-            add("this", rid)
+    for removed_rid in orig_rids - new_rids:
+        if removed_rid:
+            add("this", removed_rid)
     return tuple(found)
 
 

@@ -3,17 +3,19 @@
 from __future__ import annotations
 
 from types import SimpleNamespace
+from typing import cast
 
 import pytest
 
 from meridian.core.errors import InvalidSyncTokenError
+from meridian.db.models.collection import DavCollection
 from meridian.domain.sync_journal.service import TOKEN_PREFIX, SyncJournalService
 
 pytestmark = pytest.mark.unit
 
 
-def _collection(*, collection_id: int = 4, min_valid_seq: int = 0) -> SimpleNamespace:
-    return SimpleNamespace(id=collection_id, min_valid_seq=min_valid_seq)
+def _collection(*, collection_id: int = 4, min_valid_seq: int = 0) -> DavCollection:
+    return cast(DavCollection, SimpleNamespace(id=collection_id, min_valid_seq=min_valid_seq))
 
 
 def test_encode_without_overlay_matches_legacy() -> None:

@@ -5,7 +5,7 @@ from __future__ import annotations
 import copy
 import hashlib
 from datetime import datetime
-from typing import Any
+from typing import Any, assert_never
 
 from meridian.db.types import OverlayKind, OverlayScope
 from meridian.domain.overlay.schemas import (
@@ -47,7 +47,7 @@ def row_matches(occurrence: OverlayOccurrenceIn, row: OverlayRow) -> bool:
         if row.range_start is None:
             return False
         return occurrence.instance_start >= row.range_start
-    return False
+    assert_never(row.scope)
 
 
 def merge_patches(rows: list[OverlayRow]) -> tuple[dict[str, object], int]:
@@ -178,7 +178,7 @@ def apply_occurrences(
         ]
         merged, patch_rev = merge_patches(patch_rows)
         applied = apply_patch_to_occurrence(added, merged) if merged else added
-        state: OverlayState = "hide" if hide_rows else "add"
+        add_state: OverlayState = "hide" if hide_rows else "add"
         max_rev = max(
             row.overlay_rev,
             patch_rev,
@@ -187,7 +187,7 @@ def apply_occurrences(
         out.append(
             _to_out(
                 applied,
-                overlay=state,
+                overlay=add_state,
                 overlay_rev=max_rev,
                 patch={**row.patch, **merged},
             )

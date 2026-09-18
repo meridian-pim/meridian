@@ -5,9 +5,11 @@ from __future__ import annotations
 import inspect
 from datetime import datetime, timedelta
 from types import SimpleNamespace
+from typing import cast
 from zoneinfo import ZoneInfo
 
 import pytest
+from fastapi import Request
 
 from meridian.api.schemas.tasks import TaskOccurrenceOut
 from meridian.api.v1 import widget as widget_mod
@@ -225,7 +227,9 @@ async def test_event_and_task_listing_share_occurrence_views(
         async def execute(self, _stmt: object) -> _EmptyResult:
             return _EmptyResult()
 
-    request = SimpleNamespace(state=SimpleNamespace(runtime=RuntimeSettings.defaults()))
+    request = cast(
+        Request, SimpleNamespace(state=SimpleNamespace(runtime=RuntimeSettings.defaults()))
+    )
     user = SimpleNamespace(id=7, default_tzid="Asia/Shanghai")
     session = _Session()
 

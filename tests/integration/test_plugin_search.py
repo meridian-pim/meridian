@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
@@ -39,7 +40,7 @@ def register(ctx: PluginContext) -> None:
 
 
 @pytest.fixture(autouse=True)
-def _reset_plugin_runtime() -> None:
+def _reset_plugin_runtime() -> Iterator[None]:
     reset_loaded_plugins()
     clear_plugin_enabled_cache()
     clear_plugin_enabled_overrides()

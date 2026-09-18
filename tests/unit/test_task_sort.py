@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
+from datetime import datetime
 from functools import cmp_to_key
-from types import SimpleNamespace
 
 import pytest
 
@@ -12,22 +13,40 @@ from meridian.domain.task_sort_presets.compare import compare_tasks
 from meridian.domain.task_sort_presets.schemas import TaskSortKey, validate_keys
 
 
-def item(**over: object) -> SimpleNamespace:
-    return SimpleNamespace(
-        id=over["id"],
-        summary=over.get("summary", "Item"),
-        priority=over.get("priority"),
-        instance_start=over.get("instance_start"),
-        instance_end=over.get("instance_end"),
-        due=over.get("due"),
+@dataclass
+class SortItem:
+    id: int
+    summary: str | None = "Item"
+    priority: int | None = None
+    instance_start: datetime | str | None = None
+    instance_end: datetime | str | None = None
+    due: datetime | str | None = None
+
+
+def item(
+    *,
+    id: int,
+    summary: str | None = "Item",
+    priority: int | None = None,
+    instance_start: datetime | str | None = None,
+    instance_end: datetime | str | None = None,
+    due: datetime | str | None = None,
+) -> SortItem:
+    return SortItem(
+        id=id,
+        summary=summary,
+        priority=priority,
+        instance_start=instance_start,
+        instance_end=instance_end,
+        due=due,
     )
 
 
-def sorted_ids(rows: list[SimpleNamespace], keys: list[TaskSortKey]) -> list[int]:
-    return [
-        row.id
-        for row in sorted(rows, key=cmp_to_key(lambda a, b: compare_tasks(a, b, keys)))
-    ]
+def sorted_ids(rows: list[SortItem], keys: list[TaskSortKey]) -> list[int]:
+    def cmp(left: SortItem, right: SortItem) -> int:
+        return compare_tasks(left, right, keys)
+
+    return [row.id for row in sorted(rows, key=cmp_to_key(cmp))]
 
 
 STACK: list[TaskSortKey] = [
@@ -117,9 +136,7 @@ def test_validate_keys_rejects_bad_payload() -> None:
             ]
         )
     with pytest.raises(InvalidPayloadError):
-        validate_keys(
-            [{"field": "priority", "dir": "asc"}, {"field": "priority", "dir": "desc"}]
-        )
+        validate_keys([{"field": "priority", "dir": "asc"}, {"field": "priority", "dir": "desc"}])
     assert validate_keys([{"field": "priority", "dir": "asc"}]) == [
         {"field": "priority", "dir": "asc"}
     ]

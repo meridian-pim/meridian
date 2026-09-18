@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+from collections.abc import Iterator
 
 import pytest
 from sqlalchemy import text
@@ -59,7 +60,7 @@ async def _drop_table(sqlalchemy_url: str, name: str) -> None:
 
 
 @pytest.fixture
-def bootstrap_db(integration_settings: Settings) -> str:
+def bootstrap_db(integration_settings: Settings) -> Iterator[str]:
     del integration_settings
     url = _bootstrap_url()
     asyncio.run(ensure_database(url))

@@ -5,6 +5,7 @@ from __future__ import annotations
 from fastapi import APIRouter
 
 from meridian.api.deps import ApiAdmin, ApiSession
+from meridian.api.schemas.admin import SettingScalar
 from meridian.api.schemas.plugins import (
     PluginEnabledPatchIn,
     PluginListOut,
@@ -13,7 +14,6 @@ from meridian.api.schemas.plugins import (
     PluginSettingsPatchIn,
     PluginSettingWriteIn,
     PluginSummaryOut,
-    SettingScalar,
 )
 from meridian.domain.plugin_settings.service import PluginSettingEntry, PluginSettingsService
 
@@ -66,7 +66,7 @@ async def admin_list_plugins(user: ApiAdmin) -> PluginListOut:
                 id=item.id,
                 name=item.name,
                 version=item.version,
-                origin=item.origin,  # type: ignore[arg-type]
+                origin=item.origin,
                 enabled=item.enabled,
                 has_user_settings=item.has_user_settings,
                 has_admin_settings=item.has_admin_settings,
@@ -99,7 +99,7 @@ async def admin_patch_plugin(
         id=match.id,
         name=match.name,
         version=match.version,
-        origin=match.origin,  # type: ignore[arg-type]
+        origin=match.origin,
         enabled=match.enabled,
         has_user_settings=match.has_user_settings,
         has_admin_settings=match.has_admin_settings,
@@ -125,9 +125,7 @@ async def admin_patch_plugin_settings(
     user: ApiAdmin,
 ) -> PluginSettingsOut:
     items = _patch_tuples(body.items)
-    entries = await PluginSettingsService().patch_admin(
-        session, plugin_id, items, actor_id=user.id
-    )
+    entries = await PluginSettingsService().patch_admin(session, plugin_id, items, actor_id=user.id)
     return PluginSettingsOut(items=[_setting_out(entry) for entry in entries])
 
 

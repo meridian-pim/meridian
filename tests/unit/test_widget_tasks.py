@@ -48,7 +48,7 @@ def _task(**over: object) -> TaskOccurrenceOut:
     return TaskOccurrenceOut.model_validate(payload)
 
 
-def _ids(items: list[TaskOccurrenceOut], keys: list[TaskSortKey] | None) -> list[int]:
+def _ids(items: list[TaskOccurrenceOut], keys: list[TaskSortKey] | None) -> list[int | str]:
     return [
         item.id
         for item in _widget_tasks(

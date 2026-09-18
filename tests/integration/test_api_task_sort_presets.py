@@ -50,9 +50,7 @@ def test_task_sort_presets_require_auth(api_client: TestClient) -> None:
     assert api_client.get("/api/v1/task-sort-presets").status_code == 401
 
 
-def test_create_list_patch_delete(
-    api_client: TestClient, api_account: tuple[str, str]
-) -> None:
+def test_create_list_patch_delete(api_client: TestClient, api_account: tuple[str, str]) -> None:
     headers = login(api_client, api_account)
     created = api_client.post(
         "/api/v1/task-sort-presets",

@@ -120,8 +120,27 @@ async def test_tag_rewrite_job_chunks_and_is_idempotent(
     chunk_sizes: list[int] = []
     original = TagService.rewrite_chunk
 
-    async def _count_chunk(self: TagService, *args: object, **kwargs: object) -> int:
-        n = await original(self, *args, **kwargs)
+    async def _count_chunk(
+        self: TagService,
+        session: AsyncSession,
+        user_id: int,
+        name: str,
+        *,
+        new_display: str | None,
+        runtime: RuntimeSettings,
+        meta: WriteMeta,
+        limit: int,
+    ) -> int:
+        n = await original(
+            self,
+            session,
+            user_id,
+            name,
+            new_display=new_display,
+            runtime=runtime,
+            meta=meta,
+            limit=limit,
+        )
         chunk_sizes.append(n)
         return n
 

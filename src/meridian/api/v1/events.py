@@ -188,8 +188,9 @@ async def get_event(
         resources=resource_service(request),
     )
     if target.resource is None:
-        return await parsed_overlay_add_body(session, target, user)
-    body = await parsed_resource_body(session, target.resource, user)
+        body = await parsed_overlay_add_body(session, target, user)
+    else:
+        body = await parsed_resource_body(session, target.resource, user)
     if isinstance(body, EventOut):
         return body
     raise InvalidPayloadError("不是 VEVENT", resource_id=resource_id)

@@ -154,4 +154,6 @@ def test_priority_min_max_passthrough() -> None:
     none = _query(priority_min=0, priority_max=0)
     assert (none.priority_min, none.priority_max) == (0, 0)
     empty = _query(priority_min=1, priority_max=0)
+    assert empty.priority_min is not None
+    assert empty.priority_max is not None
     assert empty.priority_min > empty.priority_max

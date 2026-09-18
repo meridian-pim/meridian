@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from contextvars import Token
 from dataclasses import replace
 from types import SimpleNamespace
 
@@ -50,7 +51,9 @@ def _principal(*, show_original: bool) -> McpPrincipal:
     )
 
 
-def _bind(*, show_original: bool, overlay_tools_enabled: bool = True):
+def _bind(
+    *, show_original: bool, overlay_tools_enabled: bool = True
+) -> tuple[Token[McpPrincipal | None], Token[RuntimeSettings | None]]:
     runtime = RuntimeSettings.defaults()
     runtime = replace(
         runtime, mcp=replace(runtime.mcp, overlay_tools_enabled=overlay_tools_enabled)
@@ -167,5 +170,7 @@ def test_filter_hidden_overlay_tools_from_list_dict() -> None:
 def test_unknown_tool_result_matches_sdk_text() -> None:
     payload = unknown_tool_result("overlay_status")
     assert payload.is_error is True
-    texts = [item.text for item in payload.content]
+    texts = [
+        text for item in payload.content if isinstance(text := getattr(item, "text", None), str)
+    ]
     assert texts == ["Unknown tool: overlay_status"]

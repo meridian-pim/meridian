@@ -55,7 +55,7 @@ def test_format_bootstrap_config_error_missing_fields(monkeypatch: pytest.Monkey
     monkeypatch.delenv("DATABASE_URL", raising=False)
     monkeypatch.delenv("APP_SECRET", raising=False)
     with pytest.raises(ValidationError) as caught:
-        Settings(_env_file=None)  # type: ignore[call-arg]
+        Settings(_env_file=None)
     message = format_bootstrap_config_error(caught.value)
     assert "缺少" in message
     assert ".env.example" in message

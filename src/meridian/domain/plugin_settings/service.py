@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import cast
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -20,6 +21,7 @@ from meridian.db.models.app_settings import AppSetting
 from meridian.db.models.user_plugin_setting import UserPluginSetting
 from meridian.plugins.context import LoadedPlugin, remember_plugin_enabled
 from meridian.plugins.loader import get_loaded_plugins
+from meridian.plugins.manifest import PluginOrigin
 
 ENABLED_NAME = "enabled"
 
@@ -56,7 +58,7 @@ class PluginSummary:
     id: str
     name: str
     version: str
-    origin: str
+    origin: PluginOrigin
     enabled: bool
     has_user_settings: bool
     has_admin_settings: bool
@@ -211,9 +213,7 @@ class PluginSettingsService:
                 row.updated_at = now
         return await self.list_user(session, plugin_id, user_id=user_id)
 
-    async def _load_admin_stored(
-        self, session: AsyncSession, plugin_id: str
-    ) -> dict[str, object]:
+    async def _load_admin_stored(self, session: AsyncSession, plugin_id: str) -> dict[str, object]:
         prefix = f"plugin.{plugin_id}."
         rows = list(await session.scalars(select(AppSetting)))
         stored: dict[str, object] = {}
@@ -244,12 +244,15 @@ class PluginSettingsService:
         plugin_id: str,
         key: str,
     ) -> UserPluginSetting | None:
-        return await session.scalar(
-            select(UserPluginSetting).where(
-                UserPluginSetting.user_id == user_id,
-                UserPluginSetting.plugin_id == plugin_id,
-                UserPluginSetting.key == key,
-            )
+        return cast(
+            UserPluginSetting | None,
+            await session.scalar(
+                select(UserPluginSetting).where(
+                    UserPluginSetting.user_id == user_id,
+                    UserPluginSetting.plugin_id == plugin_id,
+                    UserPluginSetting.key == key,
+                )
+            ),
         )
 
     def _entry(self, descriptor: SettingDescriptor, stored: object | None) -> PluginSettingEntry:

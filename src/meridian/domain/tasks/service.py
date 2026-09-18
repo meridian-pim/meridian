@@ -45,9 +45,7 @@ class TaskService:
         include_undated: bool = False,
         user_id: int | None = None,
         apply_overlay: bool = True,
-    ) -> (
-        list[CalendarOccurrence | UndatedOccurrence] | list[OverlayOccurrenceOut | SimpleNamespace]
-    ):
+    ) -> list[CalendarOccurrence | UndatedOccurrence | OverlayOccurrenceOut | SimpleNamespace]:
         """列出窗口内的待办实例。
 
         事务边界：调用方持有 session，只读。无日期待办没有 occurrence 行，
@@ -55,14 +53,20 @@ class TaskService:
         ``start``/``end`` 窗口约束。传入 ``user_id`` 时走覆盖后视图。
         """
         if user_id is None:
-            return await self._list_raw(
-                session,
-                collection_ids,
-                start,
-                end,
-                default_tzid=default_tzid,
-                include_undated=include_undated,
+            raw: list[
+                CalendarOccurrence | UndatedOccurrence | OverlayOccurrenceOut | SimpleNamespace
+            ] = []
+            raw.extend(
+                await self._list_raw(
+                    session,
+                    collection_ids,
+                    start,
+                    end,
+                    default_tzid=default_tzid,
+                    include_undated=include_undated,
+                )
             )
+            return raw
         dated = await self._events.list_occurrence_views(
             session,
             user_id,

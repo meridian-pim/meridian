@@ -282,6 +282,7 @@ async def parsed_resource_body(
                 parse_ical, serialize(tree), default_tzid=user.default_tzid
             )
     tags = await TagService().list_for_resource(session, resource.id)
+    original_text = original_raw if isinstance(original_raw, str) else original_raw.decode()
     payload = _parsed_to_payload(
         parsed,
         public_id=resource.id,
@@ -290,7 +291,7 @@ async def parsed_resource_body(
         uid=resource.uid or parsed.uid,
         collection_id=resource.collection_id,
         tags=[tag.name for tag in tags],
-        raw_data=original_raw,
+        raw_data=original_text,
     )
     if parsed.component_type == "VTODO":
         return TaskOut.model_validate(payload)
@@ -367,8 +368,6 @@ def _parsed_to_payload(
     tags: list[str],
     raw_data: str,
 ) -> dict[str, Any]:
-    if isinstance(raw_data, (bytes, bytearray)):
-        raw_data = raw_data.decode()
     start = parsed.span.start
     alarm = classify_alarms(parsed.master)
     payload: dict[str, Any] = {

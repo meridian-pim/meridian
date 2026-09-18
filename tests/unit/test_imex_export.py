@@ -91,8 +91,8 @@ def _bind_overlay(service: ImportExportService, rows_by_uid: dict[str, list[Over
             found.extend(row for row in rows if row.kind == OverlayKind.ADD)
         return found
 
-    overlay.list_for_uid = list_for_uid  # type: ignore[method-assign]
-    overlay.list_adds_for_collection = list_adds_for_collection  # type: ignore[method-assign]
+    overlay.list_for_uid = list_for_uid  # type: ignore[method-assign,assignment]
+    overlay.list_adds_for_collection = list_adds_for_collection  # type: ignore[method-assign,assignment]
     service._overlay = overlay
 
 
@@ -104,9 +104,11 @@ def _service(
 ) -> ImportExportService:
     service = ImportExportService(RuntimeSettings.defaults())
     collection = _collection(source_type=source_type)
-    service._collections.get_owned = AsyncMock(return_value=collection)  # type: ignore[method-assign]
+    get_owned = AsyncMock(return_value=collection)
+    put = AsyncMock(side_effect=AssertionError("export must not put"))
+    service._collections.get_owned = get_owned  # type: ignore[method-assign]
     service._repo.list_live = AsyncMock(return_value=live)  # type: ignore[method-assign]
-    service._resources.put = AsyncMock(side_effect=AssertionError("export must not put"))  # type: ignore[method-assign]
+    service._resources.put = put  # type: ignore[method-assign]
     _bind_overlay(service, rows_by_uid or {})
     return service
 
@@ -120,7 +122,9 @@ async def test_readonly_export_matches_synthesize_raw_and_leaves_raw_data() -> N
         live=[resource],
         rows_by_uid={_UID: [patch]},
     )
-    collection = service._collections.get_owned.return_value
+    owned = service._collections.get_owned
+    assert isinstance(owned, AsyncMock)
+    collection = owned.return_value
     expected, _rev = await service._overlay.synthesize_raw(
         object(),  # type: ignore[arg-type]
         1,
@@ -137,7 +141,9 @@ async def test_readonly_export_matches_synthesize_raw_and_leaves_raw_data() -> N
     assert _ORIGINAL_SUMMARY.encode() not in exported
     assert resource.raw_data == original
     assert collection.sync_seq == 11
-    service._resources.put.assert_not_called()
+    put = service._resources.put
+    assert isinstance(put, AsyncMock)
+    put.assert_not_called()
 
 
 async def test_local_export_concatenates_raw_and_ignores_overlay() -> None:

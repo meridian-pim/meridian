@@ -83,7 +83,7 @@ def filter_hidden_overlay_tools(result: HandlerResult) -> HandlerResult:
     copier = getattr(result, "model_copy", None)
     if tools_attr is not None and callable(copier) and not isinstance(result, dict):
         kept = [tool for tool in tools_attr if getattr(tool, "name", None) not in OVERLAY_TOOLS]
-        return copier(update={"tools": kept})
+        return cast(HandlerResult, copier(update={"tools": kept}))
     if isinstance(result, dict):
         tools = result.get("tools")
         if isinstance(tools, list):

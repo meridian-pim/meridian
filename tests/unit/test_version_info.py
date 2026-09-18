@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 from pathlib import Path
 from unittest.mock import patch
 
@@ -18,7 +19,7 @@ pytestmark = pytest.mark.unit
 
 
 @pytest.fixture(autouse=True)
-def _reset_version_cache() -> None:
+def _reset_version_cache() -> Iterator[None]:
     clear_version_info_cache()
     yield
     clear_version_info_cache()

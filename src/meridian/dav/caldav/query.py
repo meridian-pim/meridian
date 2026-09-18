@@ -219,7 +219,7 @@ async def find_matching_resources(
     vevent_range = _vevent_time_range(filters)
     if vevent_range is not None and types == {"VEVENT"}:
         if apply_overlay and user_id is not None:
-            occs = await EventService(runtime).list_occurrence_views(
+            view_occs = await EventService(runtime).list_occurrence_views(
                 session,
                 user_id,
                 [collection_id],
@@ -230,8 +230,8 @@ async def find_matching_resources(
                 include_cancelled=True,
                 apply_overlay=True,
             )
-            dav_ids = {int(occ.resource_id) for occ in occs if occ.resource_id}
-            add_uids = {occ.uid for occ in occs if not occ.resource_id}
+            dav_ids = {int(occ.resource_id) for occ in view_occs if occ.resource_id}
+            add_uids = {occ.uid for occ in view_occs if not occ.resource_id}
             candidates = [
                 row
                 for row in candidates
@@ -239,7 +239,7 @@ async def find_matching_resources(
                 or str(getattr(row, "uid", "") or "") in add_uids
             ]
         else:
-            occs = await EventService(runtime).list_occurrences(
+            raw_occs = await EventService(runtime).list_occurrences(
                 session,
                 [collection_id],
                 vevent_range.start or _UNBOUNDED_START,
@@ -248,7 +248,7 @@ async def find_matching_resources(
                 default_tzid=default_tzid,
                 include_cancelled=True,
             )
-            ids = {occ.resource_id for occ in occs}
+            ids = {occ.resource_id for occ in raw_occs}
             candidates = [row for row in candidates if row.id in ids]
     matched: list[Any] = []
     max_instances = runtime.occurrence.max_per_resource

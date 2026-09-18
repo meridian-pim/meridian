@@ -82,9 +82,7 @@ def register(server: MCPServer[Any]) -> None:
                     apply_overlay=overlay,
                 )
                 sliced = occurrences[:cap]
-                tag_ids = [
-                    int(row.resource_id) for row in sliced if getattr(row, "resource_id", None)
-                ]
+                tag_ids = [int(row.resource_id) for row in sliced if row.resource_id is not None]
                 tag_map = await TagService().list_for_resources(session, tag_ids)
                 return {
                     "items": [

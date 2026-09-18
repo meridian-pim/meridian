@@ -253,20 +253,20 @@ class EventService:
             out.append(
                 OverlayOccurrenceIn(
                     collection_id=int(row.collection_id),
-                    uid=meta["uid"],
+                    uid=_as_str(meta["uid"]) or "",
                     resource_id=int(row.resource_id),
                     recurrence_id=row.recurrence_id,
                     instance_start=row.instance_start,
                     instance_end=row.instance_end,
-                    summary=meta["summary"],
-                    description=meta["description"],
-                    location=meta["location"],
-                    status=meta["status"],
-                    percent_complete=meta["percent_complete"],
-                    priority=meta["priority"],
-                    due_utc=meta["due_utc"],
-                    etag=meta["etag"],
-                    component_type=meta["component_type"],
+                    summary=_as_str(meta["summary"]),
+                    description=_as_str(meta["description"]),
+                    location=_as_str(meta["location"]),
+                    status=_as_str(meta["status"]),
+                    percent_complete=_as_int(meta["percent_complete"]),
+                    priority=_as_int(meta["priority"]),
+                    due_utc=_as_dt(meta["due_utc"]),
+                    etag=_as_str(meta["etag"]),
+                    component_type=_as_str(meta["component_type"]) or "VEVENT",
                 )
             )
         return out
@@ -314,6 +314,18 @@ async def _load_overlay_projections(
             "component_type": row.component_type,
         }
     return packed
+
+
+def _as_str(value: object) -> str | None:
+    return value if isinstance(value, str) else None
+
+
+def _as_int(value: object) -> int | None:
+    return value if isinstance(value, int) and not isinstance(value, bool) else None
+
+
+def _as_dt(value: object) -> datetime | None:
+    return value if isinstance(value, datetime) else None
 
 
 def _wrap_overlay_none(item: OverlayOccurrenceIn) -> OverlayOccurrenceOut:

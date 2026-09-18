@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
+from typing import Any, cast
 
 import pytest
 from sqlalchemy.dialects import postgresql
@@ -80,7 +81,7 @@ def _hit(
     instance_start: datetime | None = _START,
     score: float = 1.2,
 ) -> SearchHit:
-    payload = {"status": "CONFIRMED", "source_type": source_type}
+    payload: dict[str, object] = {"status": "CONFIRMED", "source_type": source_type}
     if extra:
         payload.update(extra)
     hidden = overlay == "hide" if overlay_hidden is None else overlay_hidden
@@ -277,15 +278,14 @@ def test_search_hit_summary_includes_overlay_markers() -> None:
 def test_calendar_keyword_sql_includes_overlay_patch() -> None:
     params = _params(query="覆盖标题")
     stmt = SearchRepository().calendar_select(params, KIND_EVENT)
-    compiled = str(
-        stmt.compile(dialect=postgresql.dialect(), compile_kwargs={"literal_binds": True})
-    )
+    dialect = postgresql.dialect()  # type: ignore[no-untyped-call]
+    compiled = str(cast(Any, stmt).compile(dialect=dialect, compile_kwargs={"literal_binds": True}))
     assert "calendar_overlays" in compiled
     assert "覆盖标题" in compiled
     original = _params(query="覆盖标题", apply_overlay=False)
     raw = str(
-        SearchRepository()
-        .calendar_select(original, KIND_EVENT)
-        .compile(dialect=postgresql.dialect(), compile_kwargs={"literal_binds": True})
+        cast(Any, SearchRepository().calendar_select(original, KIND_EVENT)).compile(
+            dialect=dialect, compile_kwargs={"literal_binds": True}
+        )
     )
     assert "calendar_overlays" not in raw

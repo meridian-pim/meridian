@@ -56,7 +56,7 @@ class TaskSortPresetService:
         row = TaskSortPreset(
             user_id=user_id,
             name=stripped,
-            keys=list(parsed),
+            keys=[{"field": item["field"], "dir": item["dir"]} for item in parsed],
             is_default=is_default,
         )
         try:
@@ -82,7 +82,9 @@ class TaskSortPresetService:
         if name is not UNSET:
             row.name = _require_name(str(name))
         if keys is not UNSET:
-            row.keys = list(validate_keys(keys))
+            row.keys = [
+                {"field": item["field"], "dir": item["dir"]} for item in validate_keys(keys)
+            ]
         if is_default is True:
             await self._repo.clear_defaults(session, user_id)
             await session.flush()

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -48,7 +49,7 @@ def register(ctx: PluginContext) -> None:
 
 
 @pytest.fixture(autouse=True)
-def _reset() -> None:
+def _reset() -> Iterator[None]:
     reset_loaded_plugins()
     clear_plugin_enabled_overrides()
     yield

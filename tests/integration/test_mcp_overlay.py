@@ -72,7 +72,14 @@ def _tool_names(client: TestClient, token: str) -> set[str]:
     assert response.status_code == 200, response.text
     payload = parse_mcp_http(response)
     tools = payload.get("result", {}).get("tools") or []
-    return {item.get("name") for item in tools if isinstance(item, dict)}
+    names: set[str] = set()
+    for item in tools:
+        if not isinstance(item, dict):
+            continue
+        name = item.get("name")
+        if isinstance(name, str):
+            names.add(name)
+    return names
 
 
 def _prime_mcp(**changes: Any) -> None:

@@ -78,9 +78,7 @@ def test_create_list_patch_delete_and_parallel_running(
     assert missing.status_code == 404
 
 
-def test_link_survives_event_delete(
-    api_client: TestClient, api_account: tuple[str, str]
-) -> None:
+def test_link_survives_event_delete(api_client: TestClient, api_account: tuple[str, str]) -> None:
     headers = login(api_client, api_account)
     calendar_id = _calendar_id(api_client)
     event = api_client.post(
@@ -143,9 +141,7 @@ def test_ended_before_started_rejected(
     assert created.json()["error"]["code"] == "invalid_payload"
 
 
-def test_summary_groups_by_tag(
-    api_client: TestClient, api_account: tuple[str, str]
-) -> None:
+def test_summary_groups_by_tag(api_client: TestClient, api_account: tuple[str, str]) -> None:
     headers = login(api_client, api_account)
     created = api_client.post(
         "/api/v1/time-records",

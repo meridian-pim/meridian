@@ -7,29 +7,60 @@ from typing import Protocol
 
 from meridian.domain.task_sort_presets.schemas import TaskSortKey
 
+type SortScalar = datetime | str | int
+
 
 class TaskSortable(Protocol):
-    id: int
-    summary: str | None
-    priority: int | None
-    instance_start: datetime | str | None
-    instance_end: datetime | str | None
-    due: datetime | str | None
+    @property
+    def id(self) -> int | str: ...
+
+    @property
+    def summary(self) -> str | None: ...
+
+    @property
+    def priority(self) -> int | None: ...
+
+    @property
+    def instance_start(self) -> datetime | str | None: ...
+
+    @property
+    def instance_end(self) -> datetime | str | None: ...
+
+    @property
+    def due(self) -> datetime | str | None: ...
 
 
 def _empty(value: object) -> bool:
     return value is None or value == ""
 
 
-def _field_value(item: TaskSortable, field: str) -> datetime | str | int | None:
+def _field_value(item: TaskSortable, field: str) -> SortScalar | None:
     if field == "priority":
-        value = item.priority
-        return None if value is None or value == 0 else value
+        priority = item.priority
+        return None if priority is None or priority == 0 else priority
     if field == "start":
-        value = item.instance_start
-        return None if _empty(value) else value
-    value = item.instance_end if not _empty(item.instance_end) else item.due
-    return None if _empty(value) else value
+        start = item.instance_start
+        return None if _empty(start) else start
+    end = item.instance_end if not _empty(item.instance_end) else item.due
+    return None if _empty(end) else end
+
+
+def _cmp_scalars(left: SortScalar, right: SortScalar) -> int:
+    if isinstance(left, datetime) and isinstance(right, datetime):
+        return (left > right) - (left < right)
+    if isinstance(left, str) and isinstance(right, str):
+        return (left > right) - (left < right)
+    if isinstance(left, int) and isinstance(right, int):
+        return (left > right) - (left < right)
+    left_key = left.isoformat() if isinstance(left, datetime) else str(left)
+    right_key = right.isoformat() if isinstance(right, datetime) else str(right)
+    return (left_key > right_key) - (left_key < right_key)
+
+
+def _id_key(value: int | str) -> tuple[int, str]:
+    if isinstance(value, int) and not isinstance(value, bool):
+        return (0, f"{value:020d}")
+    return (1, str(value))
 
 
 def compare_tasks(left: TaskSortable, right: TaskSortable, keys: list[TaskSortKey]) -> int:
@@ -43,16 +74,16 @@ def compare_tasks(left: TaskSortable, right: TaskSortable, keys: list[TaskSortKe
             return 1
         if b is None:
             return -1
-        if a < b:
-            cmp = -1
-        elif a > b:
-            cmp = 1
-        else:
-            cmp = 0
+        cmp = _cmp_scalars(a, b)
         if cmp != 0:
             return -cmp if key["dir"] == "desc" else cmp
     sa = left.summary or ""
     sb = right.summary or ""
     if sa != sb:
         return -1 if sa < sb else 1
-    return left.id - right.id
+    ka, kb = _id_key(left.id), _id_key(right.id)
+    if ka < kb:
+        return -1
+    if ka > kb:
+        return 1
+    return 0

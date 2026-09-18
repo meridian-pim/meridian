@@ -62,7 +62,7 @@ def _requested_sections(raw: str | None) -> frozenset[str]:
         return _SECTIONS
     parts = {part.strip().casefold() for part in raw.split(",") if part.strip()}
     selected = parts & _SECTIONS
-    return selected or _SECTIONS
+    return frozenset(selected) or _SECTIONS
 
 
 def _parse_iso(value: str | None) -> datetime | None:
@@ -132,9 +132,13 @@ def _task_overlaps_today(
     return inst_start < today_end and inst_end > today_start
 
 
+def _row_dt(value: object) -> datetime | None:
+    return value if isinstance(value, datetime) else None
+
+
 def _row_marker(row: Any) -> datetime | None:
-    start = row.instance_start
-    end = row.instance_end
+    start = _row_dt(row.instance_start)
+    end = _row_dt(row.instance_end)
     if start is None and end is None:
         return None
     if start is not None and end is not None and start == end:
@@ -350,10 +354,15 @@ async def _widget_dates(
         cursor=None,
         item_model=EventOccurrenceOut,
     )
-    kinds = await load_generated_kinds(session, [item.id for item in page.items])
+    kinds = await load_generated_kinds(
+        session, [item_id for item in page.items if isinstance(item_id := item.id, int)]
+    )
     return [
         WidgetDateOccurrence.model_validate(
-            {**item.model_dump(), "generated_kind": kinds.get(item.id)}
+            {
+                **item.model_dump(),
+                "generated_kind": kinds.get(item.id) if isinstance(item.id, int) else None,
+            }
         )
         for item in page.items
     ]

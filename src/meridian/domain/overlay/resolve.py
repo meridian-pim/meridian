@@ -77,9 +77,10 @@ async def resolve_calendar_target(
     overlay = overlay or OverlayService()
     kind, value = parse_calendar_ref(resource_ref)
     if kind == "id":
-        resource = await resources.get_owned(session, user_id, int(value), include_deleted=False)
-        return await _from_resource(session, user_id, resource, component, collections)
+        owned = await resources.get_owned(session, user_id, int(value), include_deleted=False)
+        return await _from_resource(session, user_id, owned, component, collections)
     uid = str(value)
+    resource: DavResource | None
     try:
         resource = await resources.get_owned_by_uid(session, user_id, uid, include_deleted=False)
     except NotFoundError:

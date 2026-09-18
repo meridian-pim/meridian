@@ -9,6 +9,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 
 from meridian.core.errors import InvalidPayloadError, NotFoundError
 from meridian.domain.collections.service import CollectionService
+from meridian.domain.events.schemas import SplitResult
 from meridian.domain.events.write import EventWriteService, overlay_put_result
 from meridian.domain.overlay.service import OverlayService
 from meridian.domain.resources.schemas import PutResult
@@ -533,7 +534,6 @@ async def _upsert_existing(
         )
     if isinstance(updated, int):
         raise InvalidPayloadError("patch 应写覆盖层")
-    original = getattr(updated, "original", None)
-    if original is not None:
-        return original
+    if isinstance(updated, SplitResult):
+        return updated.original
     return updated

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import cast
+
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -27,7 +29,7 @@ class TaskSortPresetRepository:
             TaskSortPreset.user_id == user_id,
             TaskSortPreset.is_default.is_(True),
         )
-        return await session.scalar(stmt)
+        return cast(TaskSortPreset | None, await session.scalar(stmt))
 
     async def add(self, session: AsyncSession, row: TaskSortPreset) -> TaskSortPreset:
         session.add(row)

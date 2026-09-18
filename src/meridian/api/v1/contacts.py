@@ -27,6 +27,7 @@ from meridian.api.schemas.contacts import (
 )
 from meridian.api.v1.typed_resources import load_typed_resource
 from meridian.core.errors import InvalidPayloadError, NotFoundError
+from meridian.db.models.contact_index import ContactEmail, ContactPhone
 from meridian.domain.collections.service import CollectionService
 from meridian.domain.contacts.schemas import (
     ContactAddressFields,
@@ -38,7 +39,6 @@ from meridian.domain.contacts.service import ContactService
 from meridian.domain.contacts.write import ContactWriteService
 from meridian.domain.tags.schemas import normalize_tag_name
 from meridian.domain.tags.service import TagService
-from meridian.db.models.contact_index import ContactEmail, ContactPhone
 from meridian.formats.vcard.parse import parse as parse_vcard
 from meridian.formats.vcard.parse import unstructured_properties
 
