@@ -1,5 +1,7 @@
 # 04 · 三个详情查看渲染 Markdown
 
+状态：已完成
+
 范围：**中**（三个查看组件不重叠）。本批 3 条。
 
 主要文件：`frontend/src/components/calendar/EventDetails.vue`、`frontend/src/components/tasks/TaskDetailSummary.vue`、`frontend/src/components/contacts/ContactDetail.vue`。

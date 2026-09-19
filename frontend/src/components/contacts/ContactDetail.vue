@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, defineAsyncComponent } from 'vue'
 import { useQuery } from '@tanstack/vue-query'
 import { useI18n } from 'vue-i18n'
 import { ArrowLeft, History, Lock, Pencil, Trash2 } from '@lucide/vue'
@@ -12,6 +12,7 @@ import { queryKeys } from '@/api/queryKeys'
 import { calendarQuery } from '@/components/calendar/date'
 import OtherInfoSection from '@/components/contacts/OtherInfoSection.vue'
 import LinkedText from '@/components/common/LinkedText.vue'
+import { loadMarkdownBody } from '@/components/form/markdown'
 import {
   decodeTypeLabel,
   displayCustomFieldName,
@@ -25,6 +26,8 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { dayBoundsIso, todayInZone } from '@/lib/datetime'
 import { useAuthStore } from '@/stores/auth'
+
+const MarkdownBody = defineAsyncComponent(() => loadMarkdownBody())
 
 const props = defineProps<{
   contact: ContactOut
@@ -267,7 +270,7 @@ async function openInCalendar(item: ContactDateIn): Promise<void> {
         </template>
         <template v-if="contact.notes">
           <dt class="text-content-muted text-xs">{{ t('app.contacts.notes') }}</dt>
-          <dd><LinkedText :text="contact.notes" resource-kind="contact" multiline /></dd>
+          <dd><MarkdownBody :text="contact.notes" /></dd>
         </template>
       </dl>
 

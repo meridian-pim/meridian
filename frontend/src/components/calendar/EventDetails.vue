@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, defineAsyncComponent } from 'vue'
 import { useQuery } from '@tanstack/vue-query'
 import { Lock } from '@lucide/vue'
 import { useI18n } from 'vue-i18n'
@@ -10,6 +10,7 @@ import { queryKeys } from '@/api/queryKeys'
 import LinkedText from '@/components/common/LinkedText.vue'
 import ErrorState from '@/components/common/ErrorState.vue'
 import ListSkeleton from '@/components/common/ListSkeleton.vue'
+import { loadMarkdownBody } from '@/components/form/markdown'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { useTagColors } from '@/composables/useTagColors'
@@ -17,6 +18,8 @@ import { tagBadgeStyle } from '@/lib/tags'
 
 import StartTimerButton from '@/components/time/StartTimerButton.vue'
 import TrackedTimeSection from '@/components/time/TrackedTimeSection.vue'
+
+const MarkdownBody = defineAsyncComponent(() => loadMarkdownBody())
 
 import { canOverlayEdit } from './occurrence'
 import { formatEventWhen } from './eventTime'
@@ -143,7 +146,7 @@ function reminderLabel(): string {
       </RouterLink>
     </div>
     <div v-if="event.description" class="bg-surface-sunken text-content rounded-lg p-3 text-sm">
-      <LinkedText :text="event.description" resource-kind="event" multiline />
+      <MarkdownBody :text="event.description" />
     </div>
     <TrackedTimeSection :resource-id="event.id" :planned-ms="plannedMs" />
     <div class="flex flex-wrap gap-2">
