@@ -73,11 +73,10 @@ describe('MarkdownBody', () => {
     wrapper.unmount()
   })
 
-  it('深色时 preview 选项用 theme.current 而不是 mode', async () => {
+  it('深色时 preview 选项带 theme.current', async () => {
     document.documentElement.classList.add('dark')
     const { wrapper } = await mountBody('正文')
     const options = preview.mock.calls[0]?.[2] as { mode?: string; theme?: { current?: string } }
-    expect(options.mode).toBeUndefined()
     expect(options.theme?.current).toBe('dark')
     document.documentElement.classList.remove('dark')
     wrapper.unmount()

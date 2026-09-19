@@ -102,6 +102,8 @@ export function vditorPreviewOptions(input: {
   return {
     cdn: VDITOR_CDN,
     lang: input.lang,
+    // IPreviewOptions.mode 是 mermaid/图表配色，必填；正文颜色走 theme.current。
+    mode: input.theme,
     hljs: { enable: false },
     markdown: markdownConfig,
     speech: { enable: false },
