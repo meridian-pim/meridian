@@ -88,6 +88,9 @@ describe('accessible names', () => {
       },
       global: {
         plugins: [createPinia(), [VueQueryPlugin, { queryClient: createQueryClient() }]],
+        stubs: {
+          MarkdownEditor: { template: '<textarea />' },
+        },
       },
     })
     await nextTick()
