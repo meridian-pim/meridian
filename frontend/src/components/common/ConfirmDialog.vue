@@ -4,8 +4,6 @@ import { useI18n } from 'vue-i18n'
 
 import {
   AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
   AlertDialogContent,
   AlertDialogDescription,
   AlertDialogFooter,
@@ -13,14 +11,12 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
-import { buttonVariants } from '@/components/ui/button'
 import {
   confirmState,
   resolveConfirm,
   resolveUnsaved,
   unsavedState,
 } from '@/composables/useConfirm'
-import { cn } from '@/lib/utils'
 
 const { t } = useI18n()
 
@@ -33,13 +29,26 @@ const unsavedCancelLabel = computed(
 )
 
 function onOpenChange(open: boolean): void {
-  if (!open && confirmState.resolve) resolveConfirm(false)
-  confirmState.open = open
+  if (open) {
+    confirmState.open = true
+    return
+  }
+  confirmState.open = false
+  // AlertDialog 关层（Esc/遮罩）可能先于按钮 @click；推迟取消，让确定钮先 resolve。
+  queueMicrotask(() => {
+    if (confirmState.resolve) resolveConfirm(false)
+  })
 }
 
 function onUnsavedOpenChange(open: boolean): void {
-  if (!open && unsavedState.resolve) resolveUnsaved('cancel')
-  unsavedState.open = open
+  if (open) {
+    unsavedState.open = true
+    return
+  }
+  unsavedState.open = false
+  queueMicrotask(() => {
+    if (unsavedState.resolve) resolveUnsaved('cancel')
+  })
 }
 </script>
 
@@ -51,15 +60,22 @@ function onUnsavedOpenChange(open: boolean): void {
         <AlertDialogDescription>{{ confirmState.options.description }}</AlertDialogDescription>
       </AlertDialogHeader>
       <AlertDialogFooter class="flex-row sm:justify-end">
-        <AlertDialogCancel @click="resolveConfirm(false)">{{ cancelLabel }}</AlertDialogCancel>
-        <AlertDialogAction
-          :class="
-            cn(confirmState.options.destructive && buttonVariants({ variant: 'destructive' }))
-          "
+        <Button
+          type="button"
+          variant="outline"
+          data-testid="confirm-cancel"
+          @click="resolveConfirm(false)"
+        >
+          {{ cancelLabel }}
+        </Button>
+        <Button
+          type="button"
+          :variant="confirmState.options.destructive ? 'destructive' : 'default'"
+          data-testid="confirm-ok"
           @click="resolveConfirm(true)"
         >
           {{ confirmState.options.confirmLabel }}
-        </AlertDialogAction>
+        </Button>
       </AlertDialogFooter>
     </AlertDialogContent>
   </AlertDialog>
