@@ -14,9 +14,9 @@ describe('vditor options theme', () => {
     expect(vditorContentTheme('light')).toBe('light')
   })
 
-  it('预览把 dark/light 写进 theme.current，不写进 mode', () => {
+  it('预览把 dark/light 写进 theme.current；mode 只给图表配色', () => {
     const options = vditorPreviewOptions({ lang: 'zh_CN', theme: 'dark' })
-    expect(options.mode).toBeUndefined()
+    expect(options.mode).toBe('dark')
     expect(options.theme?.current).toBe('dark')
     expect(options.theme?.path).toBe(`${VDITOR_CDN}/dist/css/content-theme`)
   })
