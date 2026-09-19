@@ -5,7 +5,8 @@
 # 可在 GitLab CI/CD Variables 里覆盖下面 DOCKERHUB_MIRROR / GHCR_MIRROR 等。
 #
 # Runner 需要 docker executor + privileged=true（DinD）。
-# 不要把宿主机 /var/run/docker.sock 挂进 job：那等于把宿主机 Docker 交给流水线。
+# 不要把宿主机 /var/run/docker.sock 挂进 job：那等于把宿主机 Docker 交给流水线，
+# 也会让 DinD 默认的 unix socket 绑不上（device or resource busy）从而 DNS 里没有 docker。
 #
 # Runner 与 GitLab 若在同一台 NAS：/etc/hosts 里把
 # registry.example.com 指到内网或 127.0.0.1，避免解析到公网 IP 后 hairpin 失败。
@@ -135,7 +136,8 @@ build-image:
   services:
     - name: $DIND_IMAGE
       alias: docker
-      command: ["--tls=false", "--registry-mirror", "https://docker.1ms.run"]
+      # 只听 TCP，避开已挂载的 /var/run/docker.sock。
+      command: ["--tls=false", "-H", "tcp://0.0.0.0:2375", "--registry-mirror", "https://docker.1ms.run"]
   resource_group: meridian-ci
   timeout: 1h
   interruptible: true
@@ -143,6 +145,16 @@ build-image:
   variables:
     GIT_DEPTH: "0"
   before_script:
+    - |
+      i=0
+      until docker info >/dev/null 2>&1; do
+        i=$((i + 1))
+        if [ "$i" -ge 60 ]; then
+          echo "DinD 未就绪（DOCKER_HOST=${DOCKER_HOST:-}）"
+          exit 1
+        fi
+        sleep 1
+      done
     - docker info
     - docker login -u "$CI_REGISTRY_USER" -p "$CI_REGISTRY_PASSWORD" "$CI_REGISTRY"
   script:
