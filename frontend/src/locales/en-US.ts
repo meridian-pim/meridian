@@ -344,6 +344,9 @@ const enUS: typeof zhCN = {
       },
       keyboardHint: 'Enter to select · → to keep as text',
     },
+    markdown: {
+      placeholder: 'Markdown supported',
+    },
     recurrence: {
       label: 'Repeat',
       none: 'Does not repeat',

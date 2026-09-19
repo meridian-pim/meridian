@@ -1,0 +1,39 @@
+/**
+ * 把 Vditor 默认色接到 Meridian token。不引入第二套 CSS 变量体系。
+ * Vditor 自己的 index.css 由 MarkdownEditor / MarkdownBody 动态导入。
+ */
+
+.vditor {
+  --border-color: var(--color-border-subtle);
+  --second-color: var(--color-content-muted);
+  --panel-background-color: var(--color-surface);
+  --panel-shadow: var(--shadow-raised);
+  --toolbar-background-color: var(--color-surface-sunken);
+  --toolbar-icon-color: var(--color-content-muted);
+  --toolbar-icon-hover-color: var(--color-content);
+  --toolbar-height: 36px;
+  --toolbar-divider-margin-top: 8px;
+  --textarea-background-color: var(--color-surface);
+  --textarea-text-color: var(--color-content);
+  border-color: var(--color-border-subtle);
+  font-size: 0.875rem;
+}
+
+.vditor-reset {
+  color: var(--color-content);
+  font: inherit;
+}
+
+.vditor-reset a {
+  color: var(--color-brand);
+}
+
+.dark .vditor,
+.vditor--dark {
+  --border-color: var(--color-border-subtle);
+  --second-color: var(--color-content-muted);
+  --panel-background-color: var(--color-surface-raised);
+  --toolbar-background-color: var(--color-surface-sunken);
+  --textarea-background-color: var(--color-surface);
+  --textarea-text-color: var(--color-content);
+}

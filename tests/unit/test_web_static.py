@@ -21,6 +21,9 @@ def _fake_dist(tmp_path: Path) -> Path:
     assets.mkdir(parents=True)
     (dist / "index.html").write_text(_INDEX, encoding="utf-8")
     (assets / "x.js").write_text("console.log(1);\n", encoding="utf-8")
+    vditor = assets / "vditor" / "dist"
+    vditor.mkdir(parents=True)
+    (vditor / "index.css").write_text("/* vditor */\n", encoding="utf-8")
     (dist / "favicon.ico").write_bytes(b"ico")
     (dist / "app").mkdir()
     (dist / "app" / "hello.txt").write_text("real-file\n", encoding="utf-8")
@@ -71,6 +74,11 @@ def test_spa_fallback_assets_redirect_and_root_files(tmp_path: Path) -> None:
         missing_asset = client.get("/assets/missing.js")
         assert missing_asset.status_code == 404
         assert _INDEX not in missing_asset.text
+
+        vditor = client.get("/assets/vditor/dist/index.css")
+        assert vditor.status_code == 200
+        assert vditor.text == "/* vditor */\n"
+        assert vditor.headers["cache-control"] == ASSET_CACHE_CONTROL
 
         favicon = client.get("/favicon.ico")
         assert favicon.status_code == 200

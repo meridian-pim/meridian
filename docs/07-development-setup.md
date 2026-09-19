@@ -98,7 +98,7 @@ Vite 配置把以下前缀代理到后端，因此开发时前端可以直接用
 /mcp  →  localhost:8000
 ```
 
-`make build-web` 会把产物写到 `src/meridian/web/dist`。生产由 FastAPI 挂载：`/` 302 到 `/app/`，`/app` `/admin` `/widget` 做前缀 SPA fallback（`index.html` `Cache-Control: no-cache`），`/login` `/setup` `/forbidden` 是精确路径的 `index.html`，哈希资源在 `/assets` 上长期不可变缓存。开发期 `dist/` 不存在，后端跳过挂载，仍用 Vite（5173）。
+`make build-web` 会把产物写到 `src/meridian/web/dist`。生产由 FastAPI 挂载：`/` 302 到 `/app/`，`/app` `/admin` `/widget` 做前缀 SPA fallback（`index.html` `Cache-Control: no-cache`），`/login` `/setup` `/forbidden` 是精确路径的 `index.html`，哈希资源在 `/assets` 上长期不可变缓存（自托管 Vditor 在 `/assets/vditor/dist/`）。开发期 `dist/` 不存在，后端跳过挂载，仍用 Vite（5173）中间件提供同一路径。
 
 ## 5. 用真实客户端测试 DAV
 
