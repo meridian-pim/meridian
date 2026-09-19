@@ -18,6 +18,7 @@
 
 - [插件支持](plugin-support/)（GitLab #17）
 - [只读日历覆盖层](readonly-calendar-overlay/)（GitLab #22）
+- [富文本详情](rich-text-details/)（GitLab #24）
 
 | 阶段 | 文档 |
 |---|---|
