@@ -8,7 +8,6 @@ import { linkifyMentions, mentionHref } from '@/lib/markdown/mentionLinks'
 import { vditorLang, vditorPreviewOptions } from '@/lib/markdown/options'
 import { loadVditor } from '@/lib/markdown/loadVditor'
 import { scrubPreviewHtml } from '@/lib/markdown/sanitize'
-import '@/styles/vditor-theme.css'
 
 const props = defineProps<{
   text: string | null | undefined

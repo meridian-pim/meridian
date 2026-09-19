@@ -1,5 +1,7 @@
 # 02 · 深色模式富文本黑字
 
+状态：已完成
+
 范围：**中**（同一对封装：chrome 主题 vs 内容主题 + CSS 被 `index.css` 盖掉）。本批 1 条。GitLab **#29**。
 
 主要文件：`frontend/src/lib/markdown/options.ts`、`frontend/src/components/form/MarkdownEditor.vue`、`frontend/src/components/common/MarkdownBody.vue`、`frontend/src/styles/vditor-theme.css`、可选 `frontend/src/lib/markdown/loadVditor.ts`（仅当调整 CSS 引入顺序）、`MarkdownEditor.spec.ts` / `MarkdownBody.spec.ts`。

@@ -3,10 +3,9 @@ import { onMounted, onUnmounted, ref, watch } from 'vue'
 import { useMutationObserver } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
 
-import { vditorEditorOptions, vditorLang } from '@/lib/markdown/options'
+import { vditorContentTheme, vditorEditorOptions, vditorLang } from '@/lib/markdown/options'
 import { loadVditor } from '@/lib/markdown/loadVditor'
 import type { MarkdownMentionHint } from '@/lib/markdown/searchMentions'
-import '@/styles/vditor-theme.css'
 
 export type { MarkdownMentionHint }
 
@@ -32,7 +31,12 @@ useMutationObserver(
 type EditorHandle = {
   getValue: () => string
   setValue: (markdown: string, clearStack?: boolean) => void
-  setTheme: (theme: 'dark' | 'classic') => void
+  setTheme: (
+    theme: 'dark' | 'classic',
+    contentTheme?: string,
+    codeTheme?: string,
+    contentThemePath?: string,
+  ) => void
   disabled: () => void
   enable: () => void
   destroy: () => void
@@ -111,7 +115,7 @@ watch(
 )
 
 watch(isDark, (dark) => {
-  editor?.setTheme(dark ? 'dark' : 'classic')
+  editor?.setTheme(dark ? 'dark' : 'classic', vditorContentTheme(dark ? 'dark' : 'classic'))
 })
 
 onUnmounted(() => {
