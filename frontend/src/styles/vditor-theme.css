@@ -24,6 +24,10 @@
   font: inherit;
 }
 
+html .vditor-reset {
+  color: var(--color-content);
+}
+
 .vditor-reset a {
   color: var(--color-brand);
 }
@@ -36,4 +40,45 @@
   --toolbar-background-color: var(--color-surface-sunken);
   --textarea-background-color: var(--color-surface);
   --textarea-text-color: var(--color-content);
+}
+
+.dark .vditor-reset,
+.vditor--dark .vditor-reset {
+  color: var(--color-content);
+}
+
+.dark .vditor-reset a,
+.vditor--dark .vditor-reset a {
+  color: var(--color-brand);
+}
+
+.dark .vditor-reset blockquote,
+.vditor--dark .vditor-reset blockquote {
+  color: var(--color-content-muted);
+  border-left-color: var(--color-border-subtle);
+}
+
+.dark .vditor-reset kbd,
+.vditor--dark .vditor-reset kbd {
+  color: var(--color-content);
+  background-color: var(--color-surface-sunken);
+  border-color: var(--color-border-subtle);
+  box-shadow: none;
+}
+
+.dark .vditor-reset table tr,
+.vditor--dark .vditor-reset table tr {
+  background-color: var(--color-surface);
+}
+
+.dark .vditor-reset table td,
+.dark .vditor-reset table th,
+.vditor--dark .vditor-reset table td,
+.vditor--dark .vditor-reset table th {
+  border-color: var(--color-border-subtle);
+}
+
+.dark .vditor-reset table tbody tr:nth-child(2n),
+.vditor--dark .vditor-reset table tbody tr:nth-child(2n) {
+  background-color: var(--color-surface-sunken);
 }

@@ -1,5 +1,7 @@
 # 01 · 放弃更改后仍停在编辑页
 
+状态：已完成
+
 范围：**中**（共用确认框时序，不是各业务页各写一套）。本批 1 条。GitLab **#28**。
 
 主要文件：`frontend/src/components/common/ConfirmDialog.vue`、`frontend/src/composables/useConfirm.ts`、可选 `useUnsavedGuard.ts`、`frontend/src/composables/__tests__/useUnsavedGuard.spec.ts`。视情况补 `eventEditor.spec.ts` / `taskEditPanel.spec.ts` / `contactEditor.spec.ts` 的 discard 成功路径。

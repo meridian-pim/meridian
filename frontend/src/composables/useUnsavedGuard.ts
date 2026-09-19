@@ -1,4 +1,4 @@
-import { onMounted, onUnmounted } from 'vue'
+import { nextTick, onMounted, onUnmounted } from 'vue'
 import { onBeforeRouteLeave } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 
@@ -29,6 +29,7 @@ export function useUnsavedPrompt(): { confirmLeave: ConfirmLeave } {
     })
     if (choice === 'cancel') return false
     if (choice === 'save') return options.save()
+    await nextTick()
     return confirm({
       title: t('common.unsaved.discardTitle'),
       description: t('common.unsaved.discardBody'),

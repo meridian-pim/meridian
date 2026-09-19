@@ -5,14 +5,21 @@ import MarkdownEditor from '@/components/form/MarkdownEditor.vue'
 
 class MockVditor {
   static instances: MockVditor[] = []
-  options: { input?: (value: string) => void; after?: () => void }
+  options: { input?: (value: string) => void; after?: () => void; theme?: string; preview?: { theme?: { current?: string } } }
   value: string
   destroyed = false
   enabled = true
+  themeArgs: unknown[][] = []
 
   constructor(
     _el: HTMLElement,
-    options: { value?: string; input?: (value: string) => void; after?: () => void },
+    options: {
+      value?: string
+      input?: (value: string) => void
+      after?: () => void
+      theme?: string
+      preview?: { theme?: { current?: string } }
+    },
   ) {
     this.options = options
     this.value = options.value ?? ''
@@ -26,7 +33,9 @@ class MockVditor {
   setValue(markdown: string) {
     this.value = markdown
   }
-  setTheme() {}
+  setTheme(...args: unknown[]) {
+    this.themeArgs.push(args)
+  }
   disabled() {
     this.enabled = false
   }
@@ -56,5 +65,19 @@ describe('MarkdownEditor', () => {
     expect(wrapper.emitted('update:modelValue')?.at(-1)).toEqual(['**hi**'])
     wrapper.unmount()
     expect(instance?.destroyed).toBe(true)
+  })
+
+  it('html.dark 时 setTheme 带内容主题', async () => {
+    MockVditor.instances = []
+    document.documentElement.classList.add('dark')
+    const wrapper = mount(MarkdownEditor, { props: { modelValue: '' } })
+    await flushPromises()
+    const instance = MockVditor.instances[0]
+    expect(instance?.options.theme).toBe('dark')
+    expect(instance?.options.preview?.theme?.current).toBe('dark')
+    document.documentElement.classList.remove('dark')
+    await flushPromises()
+    expect(instance?.themeArgs.at(-1)?.slice(0, 2)).toEqual(['classic', 'light'])
+    wrapper.unmount()
   })
 })

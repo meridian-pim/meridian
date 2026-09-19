@@ -38,6 +38,16 @@ export function vditorLang(locale: string): keyof II18n {
   return locale.toLowerCase().startsWith('zh') ? 'zh_CN' : 'en_US'
 }
 
+export function vditorContentTheme(chrome: 'classic' | 'dark' | 'light'): 'dark' | 'light' {
+  return chrome === 'dark' ? 'dark' : 'light'
+}
+
+const CONTENT_THEME_PATH = `${VDITOR_CDN}/dist/css/content-theme`
+
+function previewTheme(current: 'dark' | 'light'): IPreviewTheme {
+  return { current, path: CONTENT_THEME_PATH }
+}
+
 export function vditorEditorOptions(input: {
   value: string
   placeholder: string
@@ -66,6 +76,7 @@ export function vditorEditorOptions(input: {
       markdown: markdownConfig,
       math: { engine: 'KaTeX', inlineDigit: false, macros: {} },
       render: { media: { enable: false } },
+      theme: previewTheme(vditorContentTheme(input.theme)),
     },
     hint: {
       emoji: {},
@@ -90,12 +101,12 @@ export function vditorPreviewOptions(input: {
 }): IPreviewOptions {
   return {
     cdn: VDITOR_CDN,
-    mode: input.theme,
     lang: input.lang,
     hljs: { enable: false },
     markdown: markdownConfig,
     speech: { enable: false },
     render: { media: { enable: false } },
     emojiPath: `${VDITOR_CDN}/dist/images/emoji`,
+    theme: previewTheme(input.theme),
   }
 }
