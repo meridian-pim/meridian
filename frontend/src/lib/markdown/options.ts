@@ -1,4 +1,4 @@
-/// <reference path="../../../node_modules/vditor/dist/types/index.d.ts" />
+import type {} from 'vditor'
 
 import { VDITOR_CDN } from '@/lib/markdown/cdn'
 

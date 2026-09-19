@@ -5,7 +5,7 @@ const UNSAFE_HREF = /^\s*(javascript|data|vbscript):/i
 export function scrubPreviewHtml(root: ParentNode): void {
   root.querySelectorAll('script,iframe,object,embed').forEach((node) => node.remove())
   root.querySelectorAll('*').forEach((el) => {
-    for (const attr of [...el.attributes]) {
+    for (const attr of Array.from(el.attributes)) {
       if (attr.name.startsWith('on')) el.removeAttribute(attr.name)
       if (attr.name === 'href' && UNSAFE_HREF.test(attr.value)) {
         el.removeAttribute('href')
