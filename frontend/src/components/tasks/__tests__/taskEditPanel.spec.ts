@@ -180,6 +180,20 @@ describe('TaskEditPanel maybeClose / 守卫', () => {
     wrapper.unmount()
   })
 
+  it('脏时选放弃：关整栏，不保存', async () => {
+    formDirty.value = true
+    const { wrapper, exposed } = mountPanel()
+    await flushPromises()
+    const pending = exposed.maybeClose()
+    await nextTick()
+    expect(unsavedState.open).toBe(true)
+    resolveUnsaved('discard')
+    await pending
+    expect(createTaskMock).not.toHaveBeenCalled()
+    expect(wrapper.emitted('update:open')).toContainEqual([false])
+    wrapper.unmount()
+  })
+
   it('脏时选保存：save 走 createTask，成功后关整栏', async () => {
     formDirty.value = true
     const { wrapper, exposed } = mountPanel()

@@ -83,53 +83,24 @@ describe('useUnsavedPrompt', () => {
     wrapper.unmount()
   })
 
-  async function clickDiscardThen(testId: 'confirm-ok' | 'confirm-cancel'): Promise<void> {
+  it('点放弃则离开，不再弹第二层确定放弃', async () => {
+    const save = vi.fn(async () => true)
+    const Host = defineComponent({
+      setup() {
+        const { confirmLeave } = useUnsavedPrompt()
+        return { confirmLeave }
+      },
+      template: '<div />',
+    })
+    const wrapper = mount(Host)
+    const dialog = await mountConfirm()
+    const pending = wrapper.vm.confirmLeave({ isDirty: () => true, save })
+    await nextTick()
     document.querySelector<HTMLButtonElement>('[data-testid="unsaved-discard"]')?.click()
     await nextTick()
-    await Promise.resolve()
-    await nextTick()
-    const button = document.querySelector<HTMLButtonElement>(`[data-testid="${testId}"]`)
-    expect(button).not.toBeNull()
-    button?.click()
-    await nextTick()
-  }
-
-  it('放弃后点取消则停在编辑', async () => {
-    const save = vi.fn(async () => true)
-    const Host = defineComponent({
-      setup() {
-        const { confirmLeave } = useUnsavedPrompt()
-        return { confirmLeave }
-      },
-      template: '<div />',
-    })
-    const wrapper = mount(Host)
-    const dialog = await mountConfirm()
-    const pending = wrapper.vm.confirmLeave({ isDirty: () => true, save })
-    await nextTick()
-    await clickDiscardThen('confirm-cancel')
-    await expect(pending).resolves.toBe(false)
-    expect(save).not.toHaveBeenCalled()
-    dialog.unmount()
-    wrapper.unmount()
-  })
-
-  it('放弃后点确定放弃则离开', async () => {
-    const save = vi.fn(async () => true)
-    const Host = defineComponent({
-      setup() {
-        const { confirmLeave } = useUnsavedPrompt()
-        return { confirmLeave }
-      },
-      template: '<div />',
-    })
-    const wrapper = mount(Host)
-    const dialog = await mountConfirm()
-    const pending = wrapper.vm.confirmLeave({ isDirty: () => true, save })
-    await nextTick()
-    await clickDiscardThen('confirm-ok')
     await expect(pending).resolves.toBe(true)
     expect(save).not.toHaveBeenCalled()
+    expect(document.querySelector('[data-testid="confirm-ok"]')).toBeNull()
     dialog.unmount()
     wrapper.unmount()
   })

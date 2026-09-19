@@ -1,8 +1,8 @@
-import { nextTick, onMounted, onUnmounted } from 'vue'
+import { onMounted, onUnmounted } from 'vue'
 import { onBeforeRouteLeave } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 
-import { confirm, confirmUnsaved } from '@/composables/useConfirm'
+import { confirmUnsaved } from '@/composables/useConfirm'
 
 export type UnsavedGuardOptions = {
   isDirty: () => boolean
@@ -29,21 +29,16 @@ export function useUnsavedPrompt(): { confirmLeave: ConfirmLeave } {
     })
     if (choice === 'cancel') return false
     if (choice === 'save') return options.save()
-    await nextTick()
-    return confirm({
-      title: t('common.unsaved.discardTitle'),
-      description: t('common.unsaved.discardBody'),
-      confirmLabel: t('common.unsaved.discardConfirm'),
-      cancelLabel: t('common.unsaved.cancel'),
-      destructive: true,
-    })
+    // 三按钮里「取消」已是安全出口。再开第二层「确定放弃」会先关第一层，
+    // Reka DismissableLayer 把第二层立刻当成取消，人永远停在编辑页。
+    return true
   }
 
   return { confirmLeave }
 }
 
 /**
- * 脏草稿离开：三按钮「保存 / 放弃 / 取消」，放弃再确认一次。
+ * 脏草稿离开：三按钮「保存 / 放弃 / 取消」。放弃直接离开（取消才是安全出口）。
  * 只读详情把 isDirty 设成 false。关标签走 beforeunload（浏览器只能问一次）。
  * 每个 /app 页只挂一份。
  */
