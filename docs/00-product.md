@@ -489,6 +489,10 @@ CATEGORIES = STUDY,AMC
 
 但 `#tag` 不作为真正协议存储格式。
 
+`#tag` 只从事件/待办的 **SUMMARY（标题）** 和联系人的 **FN（姓名）** 末尾解析。
+描述（iCalendar `DESCRIPTION`）和备注（vCard `NOTE`）里的 `#` 是 Markdown 语法，
+不抽成 `CATEGORIES`。见 [ADR 0015](adr/0015-markdown-details.md)。
+
 ## 4. `@关联项` 快捷输入
 
 Web UI 的事件、待办和联系人文本字段可通过 `@` 调用全局搜索，同时关联日程、待办或联系人。
@@ -503,6 +507,7 @@ Web UI 的事件、待办和联系人文本字段可通过 `@` 调用全局搜�
 标识格式是 `<resource_kind>.<collection_id>.<resource_id>`。名称允许重名且可以被以后修改；
 跳转与消歧只依赖括号内标识。该语法是 Web UI 增强，不增加 iCalendar/vCard 私有字段，
 因此其它 DAV 客户端仍会看到并完整保留可读纯文本。
+描述和备注在 Web 上按 Markdown 编辑/渲染时，`@` 仍按上述纯文本写入同一字段。
 
 ---
 
@@ -581,6 +586,10 @@ custom metadata
 因此：
 
 > Compat DAV 是受控的兼容投影，而不是另一份数据。
+
+Web UI 把事件/待办 `DESCRIPTION` 当作 Markdown **源码**读写（GitLab #24，
+[ADR 0015](adr/0015-markdown-details.md)）。其它 DAV 客户端看见的是源码纯文本，
+不是渲染后的 HTML。不为此增加 `X-ALT-DESC` 或字段级 content-type。
 
 ---
 
@@ -795,6 +804,9 @@ Web UI 第一阶段主要提供常见选项：
 ```
 
 其中 `*` 表示支持多个。
+
+备注在 Web UI 用可视化 Markdown 编辑器（可切纯文本源码）编辑，查看时渲染 GFM；
+存储仍是 vCard `NOTE` 文本。其它 CardDAV 客户端看见源码。见 [ADR 0015](adr/0015-markdown-details.md)。
 
 ---
 
@@ -1520,6 +1532,7 @@ Agenda
 - 重复事件
 - 提醒
 - 查看历史版本
+- 描述：可视化 Markdown 编辑（可切源码），查看渲染 GFM；存 iCalendar `DESCRIPTION`
 
 ---
 
@@ -1543,6 +1556,8 @@ Completed
 
 支持直接勾选完成。
 
+描述与日历事件相同：Web 上可视化 Markdown + 源码模式，查看渲染 GFM；存 `DESCRIPTION`。
+
 ---
 
 ## Contacts
@@ -1562,7 +1577,7 @@ Completed
 - 电话
 - 邮箱
 - 重要日期
-- 备注
+- 备注（Web 上可视化 Markdown + 源码模式，查看渲染 GFM；存 vCard `NOTE`）
 - 自定义字段
 - 历史版本
 

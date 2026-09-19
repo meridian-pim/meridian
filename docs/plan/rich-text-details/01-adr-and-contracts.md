@@ -1,5 +1,7 @@
 # 01 · ADR 与产品契约
 
+状态：已完成
+
 范围：**大**（存储、语法、编辑器、`#`/`@` 分工都写在这里，后面批次只引用）。本批 2 条。
 
 主要文件：`docs/adr/0015-markdown-details.md`、`docs/adr/README.md`、`docs/00-product.md`、`docs/05-core-mechanisms.md`、`docs/11-ui-design.md`、`docs/06-conventions.md`（仅当要补一句前端依赖闸门时）。
