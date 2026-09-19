@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, useId, watch } from 'vue'
+import { computed, defineAsyncComponent, ref, useId, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ChevronDown } from '@lucide/vue'
 
@@ -11,6 +11,7 @@ import {
   SmartTextInput,
   TagInput,
   TimezonePicker,
+  loadMarkdownEditor,
 } from '@/components/form'
 import { Button } from '@/components/ui/button'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
@@ -25,6 +26,7 @@ import {
 } from '@/components/ui/select'
 import { Switch } from '@/components/ui/switch'
 import { isPriorityBand, priorityBand, priorityToIcal } from '@/components/tasks/priority'
+import { searchMarkdownMentions } from '@/lib/markdown/searchMentions'
 import type { AlarmComplexity } from '@/lib/reminder'
 import { normalizeTagName } from '@/lib/tags'
 
@@ -37,6 +39,8 @@ import {
   timePartOfFormTime,
 } from './eventTime'
 import { eventTimePresetValueForDate, isYmdToday, type EventTimePreset } from './eventTimePresets'
+
+const MarkdownEditor = defineAsyncComponent(() => loadMarkdownEditor())
 
 const form = defineModel<EventEditorDraft>('form', { required: true })
 
@@ -375,13 +379,10 @@ defineExpose({ isReminderDirty, markReminderPristine })
         </div>
         <div class="flex flex-col gap-1">
           <Label :for="descriptionId">{{ t('app.calendar.editor.description') }}</Label>
-          <SmartTextInput
+          <MarkdownEditor
             :id="descriptionId"
             v-model="form.description"
-            multiline
-            :selected-tags="form.tags"
-            @tag="addSmartTag"
-            @remove-tag="removeSmartTag"
+            :search-mentions="searchMarkdownMentions"
           />
         </div>
         <TagInput v-model="form.tags" />

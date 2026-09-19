@@ -150,20 +150,16 @@ def prepare_contact_fields(
     *,
     existing_categories: Sequence[str] | None = None,
 ) -> ContactFields:
-    """从 FN/notes 末尾剥 #tag，合并进 CATEGORIES；不把 #tag 写回 FN。"""
+    """从 FN 末尾剥 #tag，合并进 CATEGORIES；不把 #tag 写回 FN。notes 原样保留。"""
     fn = fields.fn
-    notes = fields.notes
     hashtags: list[str] = []
     if fn is not None:
         fn, fn_tags = extract_hashtags(fn)
         hashtags.extend(fn_tags)
-    if notes is not None:
-        notes, note_tags = extract_hashtags(notes)
-        hashtags.extend(note_tags)
     explicit = fields.categories is not None or fields.tags is not None
     incoming = [*(fields.categories or []), *(fields.tags or []), *hashtags]
     if not incoming and not explicit:
-        return replace(fields, fn=fn, notes=notes)
+        return replace(fields, fn=fn)
     source = incoming if explicit else [*(existing_categories or []), *incoming]
     refs = parse_categories(source)
     categories: list[str] | None
@@ -173,7 +169,7 @@ def prepare_contact_fields(
         categories = None
     else:
         categories = [ref.display_name for ref in refs]
-    return replace(fields, fn=fn, notes=notes, categories=categories, tags=None)
+    return replace(fields, fn=fn, categories=categories, tags=None)
 
 
 def _write_meta(meta: WriteMeta | None, user_id: int) -> WriteMeta:

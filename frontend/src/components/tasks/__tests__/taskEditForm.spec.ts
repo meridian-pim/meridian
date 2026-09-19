@@ -49,6 +49,12 @@ const stubs = {
   TagInput: true,
   TimezonePicker: true,
   ReminderSelector: true,
+  MarkdownEditor: {
+    props: ['modelValue', 'placeholder', 'disabled', 'searchMentions'],
+    emits: ['update:modelValue'],
+    template:
+      '<textarea :value="modelValue" :placeholder="placeholder" :disabled="disabled" @input="$emit(\'update:modelValue\', $event.target.value)" />',
+  },
 }
 
 function mountForm(props: Record<string, unknown> = {}) {

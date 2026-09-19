@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ChevronDown } from '@lucide/vue'
 
@@ -17,6 +17,7 @@ import {
   draftHasExtraValues,
   type ContactDraft,
 } from '@/components/contacts/fields'
+import { loadMarkdownEditor } from '@/components/form'
 import CollectionPicker from '@/components/form/CollectionPicker.vue'
 import SmartTextInput from '@/components/form/SmartTextInput.vue'
 import TagInput from '@/components/form/TagInput.vue'
@@ -24,8 +25,11 @@ import { Button } from '@/components/ui/button'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { searchMarkdownMentions } from '@/lib/markdown/searchMentions'
 import { normalizeTagName } from '@/lib/tags'
 import { useUiStore } from '@/stores/ui'
+
+const MarkdownEditor = defineAsyncComponent(() => loadMarkdownEditor())
 
 const draft = defineModel<ContactDraft>({ required: true })
 
@@ -250,14 +254,11 @@ function removeSmartTag(name: string): void {
 
         <div class="flex flex-col gap-1">
           <Label>{{ t('app.contacts.notes') }}</Label>
-          <SmartTextInput
+          <MarkdownEditor
             :model-value="draft.notes"
-            multiline
-            :selected-tags="draft.tags"
             :aria-label="t('app.contacts.notes')"
+            :search-mentions="searchMarkdownMentions"
             @update:model-value="draft = { ...draft, notes: String($event) }"
-            @tag="addSmartTag"
-            @remove-tag="removeSmartTag"
           />
         </div>
 

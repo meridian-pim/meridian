@@ -61,10 +61,10 @@ def test_hashtag_stripped_from_fn_and_merged_into_categories() -> None:
     )
     parsed = parse(raw)
     assert parsed.fn == "Ada Lovelace"
-    assert parsed.notes == "Hi"
+    assert parsed.notes == "Hi #note-tag"
     assert "#" not in (parsed.fn or "")
     names = {item.casefold() for item in parsed.categories}
-    assert names == {"work", "family", "note-tag"}
+    assert names == {"work", "family"}
 
 
 def test_custom_fields_roundtrip_via_parse() -> None:
