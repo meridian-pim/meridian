@@ -4,7 +4,7 @@ import { fileURLToPath, URL } from 'node:url'
 import { defineConfig } from 'vite'
 import vueDevTools from 'vite-plugin-vue-devtools'
 
-import { vditorAssetsPlugin } from './vite-vditor-assets.ts'
+import { vditorAssetsPlugin } from './vite-vditor-assets'
 
 // 后端在开发时跑在 8000。这里代理让前端可以直接用同源路径，
 // 与生产（前端产物由后端提供）行为一致。
