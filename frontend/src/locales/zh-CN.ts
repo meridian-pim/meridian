@@ -344,6 +344,9 @@ export default {
       },
       keyboardHint: 'Enter 选择 · → 保留为正文',
     },
+    markdown: {
+      placeholder: '支持 Markdown',
+    },
     recurrence: {
       label: '重复',
       none: '不重复',

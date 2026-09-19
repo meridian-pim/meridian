@@ -5,6 +5,7 @@ export { default as CollectionPicker } from './CollectionPicker.vue'
 export { default as TimezonePicker } from './TimezonePicker.vue'
 export { default as NaturalDateInput } from './NaturalDateInput.vue'
 export { default as SmartTextInput } from './SmartTextInput.vue'
+export { loadMarkdownBody, loadMarkdownEditor } from './markdown'
 
 export type { RecurrenceFreq, RecurrenceValue, RecurrenceEnd, Weekday } from '@/lib/rrule'
 export type { AlarmComplexity } from '@/lib/reminder'

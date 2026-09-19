@@ -1,5 +1,7 @@
 # 02 · Vditor 封装
 
+状态：已完成
+
 范围：**大**（新 npm 包、静态资源、XSS、编辑/查看两个公共组件，后面三块 UI 都挂这里）。本批 2 条。
 
 主要文件：`frontend/package.json`、`frontend/package-lock.json`、`frontend/vite.config.ts`、`frontend/src/components/form/MarkdownEditor.vue`、`frontend/src/components/common/MarkdownBody.vue`、`frontend/src/styles/`（Vditor 主题接到 `.dark` token）、`docs/11-ui-design.md`（§2 已在 01 写表行，本批不要改契约句）。

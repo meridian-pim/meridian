@@ -1,5 +1,7 @@
 # 03 · 三个详情输入换上编辑器
 
+状态：已完成
+
 范围：**中**（三个表单文件不重叠，外加联系人 NOTE 停剥 `#tag`）。本批 4 条。
 
 主要文件：`frontend/src/components/calendar/EventEditorFields.vue`、`frontend/src/components/tasks/TaskEditForm.vue`、`frontend/src/components/contacts/ContactForm.vue`、`src/meridian/domain/contacts/write.py`、相关 `__tests__` 与 `docs/05` 已在 01 改过的契约。

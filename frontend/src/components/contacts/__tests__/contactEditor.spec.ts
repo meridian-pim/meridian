@@ -86,6 +86,24 @@ const PhotoStub = defineComponent({
   },
 })
 
+const MarkdownEditorStub = defineComponent({
+  name: 'MarkdownEditor',
+  props: {
+    modelValue: { type: String, default: '' },
+    searchMentions: { type: Function, default: undefined },
+  },
+  emits: ['update:modelValue'],
+  setup(props, { emit }) {
+    return () =>
+      h('textarea', {
+        value: props.modelValue,
+        'aria-label': 'notes',
+        onInput: (event: Event) =>
+          emit('update:modelValue', (event.target as HTMLTextAreaElement).value),
+      })
+  },
+})
+
 function makeContact(over: Partial<ContactOut> = {}): ContactOut {
   return {
     id: 1,
@@ -148,7 +166,7 @@ function mountEditor(
     },
     global: {
       plugins: [pinia, [VueQueryPlugin, { queryClient: createQueryClient() }]],
-      stubs: { ContactPhoto: PhotoStub },
+      stubs: { ContactPhoto: PhotoStub, MarkdownEditor: MarkdownEditorStub },
     },
   })
 }

@@ -1,11 +1,11 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, useId, watch } from 'vue'
+import { computed, defineAsyncComponent, nextTick, ref, useId, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ChevronDown } from '@lucide/vue'
 
 import type { TaskOccurrenceOut, TaskOut } from '@/api/tasks'
 import CollectionPicker from '@/components/form/CollectionPicker.vue'
-import { TimezonePicker } from '@/components/form'
+import { loadMarkdownEditor, TimezonePicker } from '@/components/form'
 import RecurrenceEditor from '@/components/form/RecurrenceEditor.vue'
 import ReminderSelector from '@/components/form/ReminderSelector.vue'
 import TagInput from '@/components/form/TagInput.vue'
@@ -34,9 +34,12 @@ import { calendarDateKey } from '@/components/tasks/dates'
 import { sameTags, type TaskPatchDraft } from '@/components/tasks/patch'
 import { priorityBand, priorityToIcal, type PriorityBand } from '@/components/tasks/priority'
 import { focusFirstInvalid } from '@/lib/focusInvalid'
+import { searchMarkdownMentions } from '@/lib/markdown/searchMentions'
 import { normalizeTagName } from '@/lib/tags'
 import { useAuthStore } from '@/stores/auth'
 import type { AcceptableValue } from 'reka-ui'
+
+const MarkdownEditor = defineAsyncComponent(() => loadMarkdownEditor())
 
 const props = withDefaults(
   defineProps<{
@@ -510,15 +513,12 @@ function onKeydown(event: KeyboardEvent): void {
           <TagInput v-model="tags" />
           <div class="flex flex-col gap-1">
             <Label for="task-notes">{{ t('app.tasks.form.description') }}</Label>
-            <SmartTextInput
+            <MarkdownEditor
               id="task-notes"
               v-model="description"
-              multiline
-              :selected-tags="tags"
               :placeholder="t('app.tasks.form.descriptionPlaceholder')"
               :disabled="!canEdit"
-              @tag="addSmartTag"
-              @remove-tag="removeSmartTag"
+              :search-mentions="searchMarkdownMentions"
             />
           </div>
           <RecurrenceEditor v-model="rrule" />

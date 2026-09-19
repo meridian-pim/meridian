@@ -24,7 +24,7 @@ URL 布局必须在 Phase 0 一次定好。DAV 客户端会把发现到的 URL �
 /app/                      → 用户 Web UI (SPA)
 /admin/                    → 管理 Web UI (SPA)
 /widget/                   → 响应式今日看板 (SPA)
-/assets/                   → Vue 构建产物静态资源
+/assets/                   → Vue 构建产物静态资源（含自托管 Vditor `dist`：`/assets/vditor/dist/`）
 ```
 
 `/.well-known/*` 用 **301** 而不是 302：部分客户端只在 301 时才更新缓存的 base URL。

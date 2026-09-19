@@ -54,6 +54,7 @@ Phase 8 只有一条判据：
 | 日期时间 | `@internationalized/date` + 原生 `Intl` | 不引 moment / dayjs |
 | i18n | `vue-i18n` | 第 13 节 |
 | 测试 | Vitest + `@vue/test-utils`；Playwright | |
+| 详情 Markdown | `vditor`（MIT） | 第 10.2a 节；必须动态导入；自托管 `dist`，禁止运行时 CDN |
 
 **新增依赖需要理由。** 加任何一个包之前先确认：shadcn-vue 没有对应组件、
 Reka UI 没有对应原语、`@vueuse/core` 没有对应 composable。三者都没有才允许加，
@@ -351,6 +352,8 @@ frontend/src/components/
 
 **第三次**出现同样的结构时才抽。前两次复制粘贴是允许的。
 例外：跨领域的表单原语（第 10 节列的那些）一开始就抽，因为它们注定被三条线共用。
+事件/待办描述与联系人备注共用 `form/MarkdownEditor.vue` 与 `common/MarkdownBody.vue`
+（[ADR 0015](adr/0015-markdown-details.md)），不要在三条线各包一次 Vditor。
 
 ### 6.4 命名
 
@@ -684,7 +687,7 @@ FullCalendar 的 `getDate()` 在翻页后返回的是**当前区间的起点**�
 
 ### 10.2a 智能文本输入
 
-事件、待办的标题与描述，以及联系人的姓名与备注，共用 `SmartTextInput`：
+事件、待办的**标题**以及联系人的**姓名**共用 `SmartTextInput`：
 
 - `#` 查询全局标签；允许选择已有标签或快速新建。`Enter` 选择后从正文移除该片段，
   写入资源独立的 `CATEGORIES` 字段；
@@ -694,14 +697,21 @@ FullCalendar 的 `getDate()` 在翻页后返回的是**当前区间的起点**�
 - `Enter` 应用当前候选；`ArrowRight` 表示用户要保留原文，关闭本次识别且不提取；
 - 下拉必须使用 `role="listbox"`、键盘选中态与 `aria-activedescendant`，并展示资源类型和稳定标识。
 
+事件、待办的**描述**以及联系人的**备注**走 `MarkdownEditor`（Vditor，默认所见即所得，
+可切源码/纯文本）与 `MarkdownBody`（查看渲染 GFM），见 [ADR 0015](adr/0015-markdown-details.md)。
+描述/备注里的 `#` 是 Markdown，**不做**标签补全。`@` 仍按上一段的纯文本格式插入原字段。
+
 日期与时间不属于智能文本语法：标题、描述、姓名和备注里的“明天”“下午三点”等内容
 始终按正文保存，不推断、不删除。事件使用明确的 `date` / `datetime-local` 选择器，并提供
 “今天 09:00 / 今天 14:00 / 明天 09:00 / 明天 14:00”等一小时常用时段；待办截止日期
 使用 `date` 选择器，并提供“今天 / 明天 / 后天 / 下周”预设和清除操作。联系人的重要日期
 继续通过独立的 `DateField` 维护。
 
-详情渲染时，已存在的 `#标签` 使用特殊样式并链接到该资源类型的标签筛选；合法的
-`@… (type.collection.id)` 链接到对应响应式详情面板。未知标签或不合法引用按普通文本显示。
+标题/姓名详情渲染时，已存在的 `#标签` 使用特殊样式并链接到该资源类型的标签筛选；
+合法的 `@… (type.collection.id)` 链接到对应响应式详情面板。未知标签或不合法引用按普通文本显示。
+
+描述/备注详情渲染时按 GFM 输出消毒后的 HTML；合法 `@` 同样链到详情面板。不要把用户
+HTML 裸插入 DOM。图片只渲染 URL，不提供上传。
 
 ### 10.3 多值字段
 

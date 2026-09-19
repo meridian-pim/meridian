@@ -8,6 +8,7 @@ import type { Collection } from '@/api/collections'
 import EventEditorFields from '@/components/calendar/EventEditorFields.vue'
 import type { EventEditorDraft } from '@/components/calendar/eventForm'
 import { Switch } from '@/components/ui/switch'
+import { searchMarkdownMentions } from '@/lib/markdown/searchMentions'
 import { createQueryClient } from '@/lib/query'
 
 function draft(over: Partial<EventEditorDraft> = {}): EventEditorDraft {
@@ -28,6 +29,24 @@ function draft(over: Partial<EventEditorDraft> = {}): EventEditorDraft {
     ...over,
   }
 }
+
+const MarkdownEditorStub = defineComponent({
+  name: 'MarkdownEditor',
+  props: {
+    modelValue: { type: String, default: '' },
+    searchMentions: { type: Function, default: undefined },
+  },
+  emits: ['update:modelValue'],
+  setup(props, { emit }) {
+    return () =>
+      h('textarea', {
+        value: props.modelValue,
+        onInput: (event: Event) => {
+          emit('update:modelValue', (event.target as HTMLTextAreaElement).value)
+        },
+      })
+  },
+})
 
 function calendar(over: Partial<Collection> = {}): Collection {
   return {
@@ -73,7 +92,7 @@ function mountFields(
     },
     global: {
       plugins: [createPinia(), [VueQueryPlugin, { queryClient: createQueryClient() }]],
-      stubs: extra.stubs,
+      stubs: { MarkdownEditor: MarkdownEditorStub, ...extra.stubs },
     },
   })
 }
@@ -218,6 +237,24 @@ describe('EventEditorFields locked times', () => {
     expect(wrapper.find('input[type="datetime-local"]').exists()).toBe(false)
     expect(wrapper.find('input[type="date"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="time-preset-morning"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+})
+
+describe('EventEditorFields description', () => {
+  it('uses the markdown editor stub for description, not a multiline SmartTextInput', async () => {
+    const form = reactive(draft({ description: 'Bring notes' }))
+    const wrapper = mountFields(form)
+    await nextTick()
+
+    const editor = wrapper.getComponent({ name: 'MarkdownEditor' })
+    expect(editor.props('modelValue')).toBe('Bring notes')
+    expect(editor.props('searchMentions')).toBe(searchMarkdownMentions)
+    expect(wrapper.get('textarea').element).toBe(editor.find('textarea').element)
+
+    await wrapper.get('textarea').setValue('**updated**')
+    await nextTick()
+    expect(form.description).toBe('**updated**')
     wrapper.unmount()
   })
 })

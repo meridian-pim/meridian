@@ -301,6 +301,8 @@ CATEGORIES = STUDY,AMC
 规则：
 
 - 只识别出现在字符串**末尾连续段**的 `#tag`，避免把正文里的 `#1 号` 误当标签。
+- 只从事件/待办 **SUMMARY** 和联系人 **FN** 抽取。联系人 **NOTE** 与事件/待办
+  **DESCRIPTION** 不剥 `#tag`（正文里的 `#` 是 Markdown，见 [ADR 0015](adr/0015-markdown-details.md)）。
 - 反向输出时**不**把标签拼回 SUMMARY。[产品定义](00-product.md)第八节第 3 小节明确否决了
   标题双向还原方案，理由是无法区分"用户删了标签"和"客户端不支持该字段"。
 

@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, defineAsyncComponent } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import type { TaskOccurrenceOut, TaskOut } from '@/api/tasks'
 import LinkedText from '@/components/common/LinkedText.vue'
+import { loadMarkdownBody } from '@/components/form/markdown'
 import StartTimerButton from '@/components/time/StartTimerButton.vue'
 import TrackedTimeSection from '@/components/time/TrackedTimeSection.vue'
 import { Badge } from '@/components/ui/badge'
@@ -11,6 +12,8 @@ import { occurrenceDueIso, occurrenceDueKey } from '@/components/tasks/grouping'
 import { useTagColors } from '@/composables/useTagColors'
 import { tagBadgeStyle } from '@/lib/tags'
 import { useAuthStore } from '@/stores/auth'
+
+const MarkdownBody = defineAsyncComponent(() => loadMarkdownBody())
 
 const props = defineProps<{
   task: TaskOut
@@ -91,9 +94,9 @@ const statusText = computed(() => {
         <Badge variant="secondary" :style="tagBadgeStyle(colorFor(tag))">#{{ tag }}</Badge>
       </button>
     </div>
-    <p v-if="task.description" class="text-content text-sm">
-      <LinkedText :text="task.description" resource-kind="task" multiline />
-    </p>
+    <div v-if="task.description" class="text-content text-sm">
+      <MarkdownBody :text="task.description" />
+    </div>
     <TrackedTimeSection :resource-id="task.id" />
     <StartTimerButton :resource-id="task.id" :description="task.summary || ''" />
   </section>
