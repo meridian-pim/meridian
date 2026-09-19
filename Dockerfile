@@ -5,6 +5,7 @@
 ARG NODE_IMAGE=node:22-bookworm-slim
 ARG PYTHON_IMAGE=python:3.13-slim
 ARG UV_IMAGE=ghcr.io/astral-sh/uv:0.12.10
+FROM ${UV_IMAGE} AS uvbin
 
 # ---------------------------------------------------------------------------
 # Stage 1 — 前端构建
@@ -39,10 +40,9 @@ RUN npx vite build --outDir dist --emptyOutDir
 # ---------------------------------------------------------------------------
 FROM ${PYTHON_IMAGE} AS deps
 
-ARG UV_IMAGE
 ARG UV_DEFAULT_INDEX=https://pypi.tuna.tsinghua.edu.cn/simple
 
-COPY --from=${UV_IMAGE} /uv /uvx /bin/
+COPY --from=uvbin /uv /uvx /bin/
 
 ENV UV_COMPILE_BYTECODE=1 \
     UV_LINK_MODE=copy \
