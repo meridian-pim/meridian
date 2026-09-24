@@ -4,8 +4,9 @@ version = "0.1.0"
 description = "Meridian — 自托管 CalDAV / CardDAV 个人信息管理服务器"
 readme = "README.md"
 requires-python = ">=3.13"
-license = { text = "MIT" }
-authors = [{ name = "Loong" }]
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "XiangLong He", email = "hello.hexianglong@gmail.com" }]
 dependencies = [
     "alembic>=1.19.1",
     "apscheduler>=3.11.3",
