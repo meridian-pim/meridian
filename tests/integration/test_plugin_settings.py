@@ -249,14 +249,14 @@ def test_user_collection_setting_ownership(
         admin_calendar = client.post(
             "/api/v1/calendars", json={"name": "admin cal"}, headers=admin_headers
         )
-        assert admin_calendar.status_code == 200, admin_calendar.text
+        assert admin_calendar.status_code == 201, admin_calendar.text
         admin_calendar_id = admin_calendar.json()["id"]
 
         user_headers = login(client, api_account)
         user_calendar = client.post(
             "/api/v1/calendars", json={"name": "user cal"}, headers=user_headers
         )
-        assert user_calendar.status_code == 200, user_calendar.text
+        assert user_calendar.status_code == 201, user_calendar.text
         user_calendar_id = user_calendar.json()["id"]
 
         settings_get = client.get("/api/v1/plugins/probe/settings", headers=user_headers)
