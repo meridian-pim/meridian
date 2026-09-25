@@ -99,6 +99,54 @@ def test_coerce_bool_and_int() -> None:
         registry.coerce("test.count", True)
 
 
+def test_coerce_collection() -> None:
+    registry = SettingsRegistry()
+    registry.register(
+        SettingDescriptor(
+            key="test.calendar",
+            type=SettingType.COLLECTION,
+            default=0,
+            description="测试日历",
+            collection_kind="calendar",
+        )
+    )
+
+    assert registry.coerce("test.calendar", 5) == 5
+    assert registry.coerce("test.calendar", "12") == 12
+    assert registry.coerce("test.calendar", 0) == 0
+    with pytest.raises(InvalidSettingError):
+        registry.coerce("test.calendar", True)
+    with pytest.raises(InvalidSettingError):
+        registry.coerce("test.calendar", "not-an-int")
+
+
+def test_register_collection_requires_kind() -> None:
+    registry = SettingsRegistry()
+    with pytest.raises(SettingsRegistryError):
+        registry.register(
+            SettingDescriptor(
+                key="test.calendar",
+                type=SettingType.COLLECTION,
+                default=0,
+                description="测试日历",
+            )
+        )
+
+
+def test_register_int_rejects_collection_kind() -> None:
+    registry = SettingsRegistry()
+    with pytest.raises(SettingsRegistryError):
+        registry.register(
+            SettingDescriptor(
+                key="test.count",
+                type=SettingType.INT,
+                default=1,
+                description="测试项",
+                collection_kind="calendar",
+            )
+        )
+
+
 def test_coerce_int_rejects_out_of_range() -> None:
     registry = SettingsRegistry()
     registry.register(_int_desc(default=5, minimum=1, maximum=10))
@@ -254,3 +302,39 @@ def test_pending_restart_keys_diff_from_boot_fingerprint() -> None:
     assert pending_restart_keys(changed) == ["db.pool_size"]
     reset_boot_restart_values()
     assert pending_restart_keys(changed) == []
+
+
+def test_secret_allowed_on_str_only() -> None:
+    registry = SettingsRegistry()
+    registry.register(
+        SettingDescriptor(
+            key="test.password",
+            type=SettingType.STR,
+            default="",
+            description="凭据",
+            secret=True,
+        )
+    )
+    assert registry.get("test.password").secret is True
+
+    with pytest.raises(SettingsRegistryError):
+        registry.register(
+            SettingDescriptor(
+                key="test.pin",
+                type=SettingType.INT,
+                default=0,
+                description="PIN",
+                secret=True,
+            )
+        )
+    with pytest.raises(SettingsRegistryError):
+        registry.register(
+            SettingDescriptor(
+                key="test.calendar",
+                type=SettingType.COLLECTION,
+                default=0,
+                description="日历",
+                collection_kind="calendar",
+                secret=True,
+            )
+        )

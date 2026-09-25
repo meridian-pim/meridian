@@ -22,6 +22,7 @@ const emit = defineEmits<{
       v-for="setting in items"
       :key="setting.key"
       :setting="pluginSettingToRow(setting)"
+      :collection-kind="setting.collection_kind ?? null"
       :saving="savingKey === setting.key"
       @save="(value) => emit('save', setting, value)"
       @restore="emit('restore', setting)"

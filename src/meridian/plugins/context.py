@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, Any
 from fastapi import APIRouter
 
 from meridian.core.job_registry import JobDescriptor
-from meridian.core.settings_registry import SettingDescriptor
+from meridian.core.settings_registry import SettingDescriptor, SettingsRegistryError, validate_setting_descriptor
 from meridian.plugins.errors import PluginLoadError
 from meridian.plugins.manifest import PLUGIN_ID_RE, PluginInfo
 from meridian.plugins.names import is_plugin_kind_for, plugin_kind_prefix
@@ -57,10 +57,12 @@ class PluginContext:
 
     def register_admin_setting(self, descriptor: SettingDescriptor) -> None:
         _validate_plugin_setting_key(descriptor.key, reserved_enabled=True)
+        _validate_plugin_setting_descriptor(descriptor, self.info.id)
         self.admin_settings.append(descriptor)
 
     def register_user_setting(self, descriptor: SettingDescriptor) -> None:
         _validate_plugin_setting_key(descriptor.key, reserved_enabled=False)
+        _validate_plugin_setting_descriptor(descriptor, self.info.id)
         self.user_settings.append(descriptor)
 
     def register_job(self, descriptor: JobDescriptor, handler: JobHandler) -> None:
@@ -109,6 +111,13 @@ _SETTING_NAME_RE = PLUGIN_ID_RE
 _RESERVED_ADMIN_KEYS = frozenset({"enabled"})
 
 
+def _validate_plugin_setting_descriptor(descriptor: SettingDescriptor, plugin_id: str) -> None:
+    try:
+        validate_setting_descriptor(descriptor)
+    except SettingsRegistryError as exc:
+        raise PluginLoadError(str(exc), plugin_id=plugin_id) from exc
+
+
 def _validate_plugin_setting_key(key: str, *, reserved_enabled: bool) -> None:
     if _SETTING_NAME_RE.fullmatch(key) is None:
         raise PluginLoadError(f"插件设置键 {key!r} 必须匹配 ^[a-z][a-z0-9_]*$（单节，不含点）")
@@ -147,6 +156,25 @@ def set_plugin_enabled_override(plugin_id: str, enabled: bool) -> None:
 
 def clear_plugin_enabled_overrides() -> None:
     _ENABLED_OVERRIDE.clear()
+
+
+_SCHEDULE_CACHE: dict[str, int] = {}
+
+
+def _schedule_cache_key(plugin_id: str, name: str) -> str:
+    return f"plugin.{plugin_id}.{name}"
+
+
+def remember_plugin_schedule(plugin_id: str, name: str, value: int) -> None:
+    _SCHEDULE_CACHE[_schedule_cache_key(plugin_id, name)] = value
+
+
+def plugin_schedule_int(plugin_id: str, name: str) -> int | None:
+    return _SCHEDULE_CACHE.get(_schedule_cache_key(plugin_id, name))
+
+
+def clear_plugin_schedule_cache() -> None:
+    _SCHEDULE_CACHE.clear()
 
 
 @dataclass

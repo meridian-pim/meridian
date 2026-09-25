@@ -37,6 +37,7 @@ class PluginSettingOut(BaseModel):
     allowed_values: list[str] | None = None
     minimum: int | None = None
     maximum: int | None = None
+    collection_kind: Literal["calendar", "addressbook"] | None = None
     description: str
     notes: str = ""
     overridden: bool

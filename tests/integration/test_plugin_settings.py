@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import uuid
 from collections.abc import Iterator
 from pathlib import Path
@@ -10,11 +11,13 @@ import pytest
 from fastapi.testclient import TestClient
 
 from meridian.core.config import Settings
+from meridian.db.models.app_settings import AppSetting
 from meridian.db.session import create_engine, create_session_factory, session_scope
 from meridian.domain.app_settings.runtime import RuntimeSettings
+from meridian.domain.plugin_settings.service import PluginSettingsService
 from meridian.domain.users.service import UserService
 from meridian.main import create_app
-from meridian.plugins.context import clear_plugin_enabled_cache
+from meridian.plugins.context import clear_plugin_enabled_cache, clear_plugin_schedule_cache
 from meridian.plugins.loader import reset_loaded_plugins
 from tests.conftest import TEST_USER_TZID
 from tests.integration.conftest import csrf_headers, login
@@ -37,12 +40,38 @@ def register(ctx: PluginContext) -> None:
             description="管理侧标签",
         )
     )
+    ctx.register_admin_setting(
+        SettingDescriptor(
+            key="mailbox",
+            type=SettingType.STR,
+            default="",
+            description="邮箱密码",
+            secret=True,
+        )
+    )
+    ctx.register_admin_setting(
+        SettingDescriptor(
+            key="api_token",
+            type=SettingType.STR,
+            default="",
+            description="API token",
+        )
+    )
     ctx.register_user_setting(
         SettingDescriptor(
             key="show_badge",
             type=SettingType.BOOL,
             default=True,
             description="显示徽章",
+        )
+    )
+    ctx.register_user_setting(
+        SettingDescriptor(
+            key="target_calendar",
+            type=SettingType.COLLECTION,
+            default=0,
+            description="目标日历",
+            collection_kind="calendar",
         )
     )
 """
@@ -52,9 +81,11 @@ def register(ctx: PluginContext) -> None:
 def _reset_plugin_runtime() -> Iterator[None]:
     reset_loaded_plugins()
     clear_plugin_enabled_cache()
+    clear_plugin_schedule_cache()
     yield
     reset_loaded_plugins()
     clear_plugin_enabled_cache()
+    clear_plugin_schedule_cache()
 
 
 @pytest.fixture
@@ -79,9 +110,64 @@ async def admin_account(integration_settings: Settings, migrated_database: None)
         await engine.dispose()
 
 
+_SCHEDULE_PLUGIN = """\
+from meridian.core.job_registry import JobDescriptor
+from meridian.core.settings_registry import OnChange, SettingDescriptor, SettingType
+from meridian.plugins.context import PluginContext
+
+PLUGIN_NAME = "Probe"
+PLUGIN_VERSION = "0.1.0"
+
+async def tick_handler() -> None:
+    pass
+
+def register(ctx: PluginContext) -> None:
+    ctx.register_admin_setting(
+        SettingDescriptor(
+            key="tick_hour",
+            type=SettingType.INT,
+            default=2,
+            minimum=0,
+            maximum=23,
+            description="tick hour",
+            on_change=OnChange.RESCHEDULE_JOBS,
+        )
+    )
+    ctx.register_admin_setting(
+        SettingDescriptor(
+            key="tick_minute",
+            type=SettingType.INT,
+            default=17,
+            minimum=0,
+            maximum=59,
+            description="tick minute",
+            on_change=OnChange.RESCHEDULE_JOBS,
+        )
+    )
+    ctx.register_job(
+        JobDescriptor(
+            name="plugin.probe.tick",
+            title="Tick",
+            description="tick",
+            default_cron="17 2 * * *",
+            schedule_hour_key="tick_hour",
+            schedule_minute_key="tick_minute",
+        ),
+        tick_handler,
+    )
+"""
+
+
 def _plugin_client(settings: Settings, root: Path) -> TestClient:
     (root / "probe").mkdir()
     (root / "probe" / "__init__.py").write_text(_PLUGIN, encoding="utf-8")
+    configured = settings.model_copy(update={"meridian_plugins_dir": root})
+    return TestClient(create_app(configured))
+
+
+def _schedule_plugin_client(settings: Settings, root: Path) -> TestClient:
+    (root / "probe").mkdir()
+    (root / "probe" / "__init__.py").write_text(_SCHEDULE_PLUGIN, encoding="utf-8")
     configured = settings.model_copy(update={"meridian_plugins_dir": root})
     return TestClient(create_app(configured))
 
@@ -104,7 +190,7 @@ def test_plugin_admin_and_user_settings_roundtrip(
         settings_get = client.get("/api/v1/admin/plugins/probe/settings", headers=admin_headers)
         assert settings_get.status_code == 200, settings_get.text
         keys = {row["key"] for row in settings_get.json()["items"]}
-        assert keys == {"enabled", "label"}
+        assert keys == {"enabled", "label", "mailbox", "api_token"}
 
         patched = client.patch(
             "/api/v1/admin/plugins/probe/settings",
@@ -127,8 +213,7 @@ def test_plugin_admin_and_user_settings_roundtrip(
             headers=csrf_headers(client),
         )
         assert user_patch.status_code == 200, user_patch.text
-        badge = user_patch.json()["items"][0]
-        assert badge["key"] == "show_badge"
+        badge = next(row for row in user_patch.json()["items"] if row["key"] == "show_badge")
         assert badge["value"] is False
 
         admin_headers = login(client, admin_account)
@@ -149,6 +234,49 @@ def test_plugin_admin_and_user_settings_roundtrip(
         still = client.get("/api/v1/admin/plugins", headers=admin_headers)
         probe = next(item for item in still.json()["items"] if item["id"] == "probe")
         assert probe["enabled"] is False
+
+
+def test_user_collection_setting_ownership(
+    integration_settings: Settings,
+    migrated_database: None,
+    admin_account: tuple[str, str],
+    api_account: tuple[str, str],
+    tmp_path: Path,
+) -> None:
+    del migrated_database
+    with _plugin_client(integration_settings, tmp_path) as client:
+        admin_headers = login(client, admin_account)
+        admin_calendar = client.post("/api/v1/calendars", json={"name": "admin cal"}, headers=admin_headers)
+        assert admin_calendar.status_code == 200, admin_calendar.text
+        admin_calendar_id = admin_calendar.json()["id"]
+
+        user_headers = login(client, api_account)
+        user_calendar = client.post("/api/v1/calendars", json={"name": "user cal"}, headers=user_headers)
+        assert user_calendar.status_code == 200, user_calendar.text
+        user_calendar_id = user_calendar.json()["id"]
+
+        settings_get = client.get("/api/v1/plugins/probe/settings", headers=user_headers)
+        assert settings_get.status_code == 200, settings_get.text
+        target = next(row for row in settings_get.json()["items"] if row["key"] == "target_calendar")
+        assert target["type"] == "collection"
+        assert target["collection_kind"] == "calendar"
+        assert target["value"] == 0
+
+        own_patch = client.patch(
+            "/api/v1/plugins/probe/settings",
+            json={"items": [{"key": "target_calendar", "value": user_calendar_id}]},
+            headers=csrf_headers(client),
+        )
+        assert own_patch.status_code == 200, own_patch.text
+        own = next(row for row in own_patch.json()["items"] if row["key"] == "target_calendar")
+        assert own["value"] == user_calendar_id
+
+        other_patch = client.patch(
+            "/api/v1/plugins/probe/settings",
+            json={"items": [{"key": "target_calendar", "value": admin_calendar_id}]},
+            headers=csrf_headers(client),
+        )
+        assert other_patch.status_code in (404, 422), other_patch.text
 
 
 def test_unknown_plugin_is_404(
@@ -175,3 +303,84 @@ def test_admin_plugin_routes_non_admin_is_403(
         headers = login(client, api_account)
         listed = client.get("/api/v1/admin/plugins", headers=headers)
         assert listed.status_code == 403
+
+
+async def test_secret_setting_descriptor_encrypts_and_redacts(
+    integration_settings: Settings,
+    migrated_database: None,
+    admin_account: tuple[str, str],
+    tmp_path: Path,
+) -> None:
+    del migrated_database
+    with _plugin_client(integration_settings, tmp_path) as client:
+        login(client, admin_account)
+        patched = client.patch(
+            "/api/v1/admin/plugins/probe/settings",
+            json={"items": [{"key": "mailbox", "value": "s3cret-value"}]},
+            headers=csrf_headers(client),
+        )
+        assert patched.status_code == 200, patched.text
+        mailbox = next(row for row in patched.json()["items"] if row["key"] == "mailbox")
+        assert mailbox["secret"] is True
+        assert mailbox["value"] is None
+
+        engine = create_engine(integration_settings)
+        factory = create_session_factory(engine)
+        try:
+            async with session_scope(factory) as session:
+                row = await session.get(AppSetting, "plugin.probe.mailbox")
+                assert row is not None
+                stored = row.value
+                assert isinstance(stored, str)
+                assert stored != "s3cret-value"
+                assert stored.startswith("enc:v1:")
+                encrypted_blob = base64.b64decode(stored[len("enc:v1:"):])
+                assert len(encrypted_blob) > 1 + 12 + 16
+
+                entries = await PluginSettingsService().list_admin(session, "probe")
+                entry = next(item for item in entries if item.key == "mailbox")
+                assert entry.secret is True
+                assert entry.value == "s3cret-value"
+
+                empty = client.patch(
+                    "/api/v1/admin/plugins/probe/settings",
+                    json={"items": [{"key": "mailbox", "value": ""}]},
+                    headers=csrf_headers(client),
+                )
+                assert empty.status_code == 200, empty.text
+                await session.refresh(row)
+                assert row.value == stored
+
+                token = client.patch(
+                    "/api/v1/admin/plugins/probe/settings",
+                    json={"items": [{"key": "api_token", "value": "tok"}]},
+                    headers=csrf_headers(client),
+                )
+                assert token.status_code == 200, token.text
+                token_row = next(r for r in token.json()["items"] if r["key"] == "api_token")
+                assert token_row["secret"] is True
+                assert token_row["value"] is None
+        finally:
+            await engine.dispose()
+
+
+def test_admin_schedule_setting_updates_scheduler_cache(
+    integration_settings: Settings,
+    migrated_database: None,
+    admin_account: tuple[str, str],
+    tmp_path: Path,
+) -> None:
+    del migrated_database
+    with _schedule_plugin_client(integration_settings, tmp_path) as client:
+        admin_headers = login(client, admin_account)
+        patched = client.patch(
+            "/api/v1/admin/plugins/probe/settings",
+            json={"items": [{"key": "tick_hour", "value": 5}]},
+            headers=csrf_headers(client),
+        )
+        assert patched.status_code == 200, patched.text
+        from meridian.plugins.context import plugin_schedule_int
+
+        assert plugin_schedule_int("probe", "tick_hour") == 5
+        hour = next(row for row in patched.json()["items"] if row["key"] == "tick_hour")
+        assert hour["value"] == 5

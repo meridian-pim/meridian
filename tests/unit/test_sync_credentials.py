@@ -5,7 +5,15 @@ from __future__ import annotations
 import pytest
 
 from meridian.core.errors import InvalidPayloadError
-from meridian.sync.credentials import decrypt_secret, encrypt_secret, reencrypt_secret
+from meridian.sync.credentials import (
+    PLUGIN_HKDF_INFO,
+    PLUGIN_HKDF_SALT,
+    decrypt_plugin_setting,
+    decrypt_secret,
+    encrypt_plugin_setting,
+    encrypt_secret,
+    reencrypt_secret,
+)
 
 pytestmark = pytest.mark.unit
 
@@ -69,3 +77,25 @@ def test_reencrypt_then_decrypt_with_new_secret() -> None:
     assert decrypt_secret(rotated, app_secret=_OTHER) == _PASSWORD
     with pytest.raises(InvalidPayloadError):
         decrypt_secret(rotated, app_secret=_SECRET)
+
+
+def test_plugin_encrypt_decrypt_round_trip() -> None:
+    cipher = encrypt_plugin_setting(_PASSWORD, app_secret=_SECRET)
+    assert cipher.startswith("enc:v1:")
+    assert _PASSWORD not in cipher
+    assert decrypt_plugin_setting(cipher, app_secret=_SECRET) == _PASSWORD
+
+
+def test_plugin_decrypt_plaintext_without_prefix() -> None:
+    assert decrypt_plugin_setting(_PASSWORD, app_secret=_SECRET) == _PASSWORD
+
+
+def test_plugin_hkdf_cannot_decrypt_external_blob() -> None:
+    external_blob = encrypt_secret(_PASSWORD, app_secret=_SECRET)
+    with pytest.raises(InvalidPayloadError):
+        decrypt_secret(
+            external_blob,
+            app_secret=_SECRET,
+            salt=PLUGIN_HKDF_SALT,
+            info=PLUGIN_HKDF_INFO,
+        )
