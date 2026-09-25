@@ -67,6 +67,8 @@ class EventWriteService:
         collection_id: int,
         fields: EventFields,
         meta: WriteMeta,
+        *,
+        uid: str | None = None,
     ) -> PutResult:
         """从结构化字段创建 VEVENT。
 
@@ -78,9 +80,9 @@ class EventWriteService:
         )
         if collection.source_type == SourceType.LOCAL:
             self._collections.assert_writable(collection)
-            uid = new_uid()
+            effective_uid = uid or new_uid()
             href = new_rest_href()
-            raw = from_event_fields(fields, uid=uid, dtstamp=self._clock.now())
+            raw = from_event_fields(fields, uid=effective_uid, dtstamp=self._clock.now())
             return await self._resources.put(
                 session,
                 collection_id=collection.id,

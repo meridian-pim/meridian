@@ -251,6 +251,20 @@ class ResourceService:
             )
         return matches[0]
 
+    async def list_live_in_collection(
+        self,
+        session: AsyncSession,
+        user_id: int,
+        collection_id: int,
+    ) -> list[DavResource]:
+        """列出某用户某集合的存活资源（不含软删）。
+
+        事务边界：调用方持有 session；先校验集合所有权，再查询，不 flush。
+        副作用：无。
+        """
+        collection = await self.collections.get_owned(session, user_id, collection_id)
+        return await self._repo.list_live(session, collection.id)
+
     async def put(
         self,
         session: AsyncSession,
