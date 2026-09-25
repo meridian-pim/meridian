@@ -9,7 +9,11 @@ from typing import TYPE_CHECKING, Any
 from fastapi import APIRouter
 
 from meridian.core.job_registry import JobDescriptor
-from meridian.core.settings_registry import SettingDescriptor, SettingsRegistryError, validate_setting_descriptor
+from meridian.core.settings_registry import (
+    SettingDescriptor,
+    SettingsRegistryError,
+    validate_setting_descriptor,
+)
 from meridian.plugins.errors import PluginLoadError
 from meridian.plugins.manifest import PLUGIN_ID_RE, PluginInfo
 from meridian.plugins.names import is_plugin_kind_for, plugin_kind_prefix

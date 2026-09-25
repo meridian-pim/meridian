@@ -21,9 +21,9 @@ from meridian.domain.contacts.write import ContactWriteService, prepare_contact_
 from meridian.domain.events.schemas import EventFields, PartialEventFields
 from meridian.domain.events.write import EventWriteService
 from meridian.domain.resources.schemas import PutResult, WriteMeta
+from meridian.domain.resources.service import ResourceService
 from meridian.domain.tasks.schemas import PartialTaskFields, TaskFields
 from meridian.domain.tasks.write import TaskWriteService
-from meridian.domain.resources.service import ResourceService
 from meridian.domain.time_records.service import TimeRecordService
 from meridian.formats.ical.from_fields import from_event_fields, from_task_fields
 from meridian.formats.ical.recurrence_edit import update_all

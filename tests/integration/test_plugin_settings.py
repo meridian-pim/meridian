@@ -246,18 +246,24 @@ def test_user_collection_setting_ownership(
     del migrated_database
     with _plugin_client(integration_settings, tmp_path) as client:
         admin_headers = login(client, admin_account)
-        admin_calendar = client.post("/api/v1/calendars", json={"name": "admin cal"}, headers=admin_headers)
+        admin_calendar = client.post(
+            "/api/v1/calendars", json={"name": "admin cal"}, headers=admin_headers
+        )
         assert admin_calendar.status_code == 200, admin_calendar.text
         admin_calendar_id = admin_calendar.json()["id"]
 
         user_headers = login(client, api_account)
-        user_calendar = client.post("/api/v1/calendars", json={"name": "user cal"}, headers=user_headers)
+        user_calendar = client.post(
+            "/api/v1/calendars", json={"name": "user cal"}, headers=user_headers
+        )
         assert user_calendar.status_code == 200, user_calendar.text
         user_calendar_id = user_calendar.json()["id"]
 
         settings_get = client.get("/api/v1/plugins/probe/settings", headers=user_headers)
         assert settings_get.status_code == 200, settings_get.text
-        target = next(row for row in settings_get.json()["items"] if row["key"] == "target_calendar")
+        target = next(
+            row for row in settings_get.json()["items"] if row["key"] == "target_calendar"
+        )
         assert target["type"] == "collection"
         assert target["collection_kind"] == "calendar"
         assert target["value"] == 0
@@ -334,7 +340,7 @@ async def test_secret_setting_descriptor_encrypts_and_redacts(
                 assert isinstance(stored, str)
                 assert stored != "s3cret-value"
                 assert stored.startswith("enc:v1:")
-                encrypted_blob = base64.b64decode(stored[len("enc:v1:"):])
+                encrypted_blob = base64.b64decode(stored[len("enc:v1:") :])
                 assert len(encrypted_blob) > 1 + 12 + 16
 
                 entries = await PluginSettingsService().list_admin(session, "probe")
@@ -372,7 +378,7 @@ def test_admin_schedule_setting_updates_scheduler_cache(
 ) -> None:
     del migrated_database
     with _schedule_plugin_client(integration_settings, tmp_path) as client:
-        admin_headers = login(client, admin_account)
+        login(client, admin_account)
         patched = client.patch(
             "/api/v1/admin/plugins/probe/settings",
             json={"items": [{"key": "tick_hour", "value": 5}]},

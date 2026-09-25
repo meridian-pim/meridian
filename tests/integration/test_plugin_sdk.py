@@ -201,9 +201,7 @@ async def test_sdk_generated_calendar_put_by_uid_and_update(
         writable=False,
     )
 
-    event_fields = EventFields(
-        summary="Stable event", dtstart=date(2026, 8, 17), time_type="date"
-    )
+    event_fields = EventFields(summary="Stable event", dtstart=date(2026, 8, 17), time_type="date")
     event = await host.events.create(
         db_session, user_id, calendar.id, event_fields, uid="stable-evt-1"
     )
@@ -258,9 +256,7 @@ async def test_sdk_generated_calendar_external_href_and_etag(
         writable=False,
     )
 
-    fields = EventFields(
-        summary="External event", dtstart=date(2026, 8, 17), time_type="date"
-    )
+    fields = EventFields(summary="External event", dtstart=date(2026, 8, 17), time_type="date")
     created = await host.events.create(
         db_session,
         user_id,

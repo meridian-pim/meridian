@@ -10,7 +10,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from meridian.core.clock import get_clock
 from meridian.core.config import get_settings
-from meridian.core.errors import InvalidPayloadError, InvalidSettingError, NotFoundError, UnknownSettingError
+from meridian.core.errors import (
+    InvalidPayloadError,
+    InvalidSettingError,
+    NotFoundError,
+    UnknownSettingError,
+)
 from meridian.core.job_registry import JOBS, plugin_schedule_admin_keys
 from meridian.core.settings_registry import (
     OnChange,
@@ -132,9 +137,11 @@ class PluginSettingsService:
         descriptor: SettingDescriptor,
         value: SettingValue,
     ) -> None:
-        if descriptor.type is not SettingType.COLLECTION or value == 0:
+        if descriptor.type is not SettingType.COLLECTION:
             return
-        collection = await CollectionService().get_owned(session, user_id, int(value))
+        if not isinstance(value, int) or isinstance(value, bool) or value == 0:
+            return
+        collection = await CollectionService().get_owned(session, user_id, value)
         kind = descriptor.collection_kind
         if kind is not None and collection.type != kind:
             raise InvalidSettingError(
@@ -166,9 +173,11 @@ class PluginSettingsService:
                     row = await session.get(AppSetting, full)
                     if row is not None:
                         value = row.value
-                    elif admin_descriptor is not None and isinstance(
-                        admin_descriptor.default, int
-                    ) and not isinstance(admin_descriptor.default, bool):
+                    elif (
+                        admin_descriptor is not None
+                        and isinstance(admin_descriptor.default, int)
+                        and not isinstance(admin_descriptor.default, bool)
+                    ):
                         value = admin_descriptor.default
                     else:
                         continue
@@ -233,9 +242,15 @@ class PluginSettingsService:
                 row.updated_by = actor_id
             if descriptor.key == ENABLED_NAME:
                 remember_plugin_enabled(plugin_id, bool(coerced))
-            if descriptor.key in schedule_keys or descriptor.on_change is OnChange.RESCHEDULE_JOBS:
-                if isinstance(coerced, int) and not isinstance(coerced, bool):
-                    remember_plugin_schedule(plugin_id, descriptor.key, coerced)
+            if (
+                (
+                    descriptor.key in schedule_keys
+                    or descriptor.on_change is OnChange.RESCHEDULE_JOBS
+                )
+                and isinstance(coerced, int)
+                and not isinstance(coerced, bool)
+            ):
+                remember_plugin_schedule(plugin_id, descriptor.key, coerced)
             patched_on_changes.add(descriptor.on_change)
         await session.flush()
         runtime = await AppSettingsService().get_snapshot(session)

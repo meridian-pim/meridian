@@ -95,7 +95,10 @@ class JobRegistry:
             raise JobRegistryError(
                 f"{descriptor.name} 的 schedule_minute_key 只能与 default_cron 同时设置"
             )
-        if descriptor.schedule_interval_key is not None and descriptor.default_interval_seconds is None:
+        if (
+            descriptor.schedule_interval_key is not None
+            and descriptor.default_interval_seconds is None
+        ):
             raise JobRegistryError(
                 f"{descriptor.name} 的 schedule_interval_key 只能与 default_interval_seconds 同时设置"
             )
