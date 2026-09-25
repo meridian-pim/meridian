@@ -246,6 +246,12 @@ def test_user_collection_setting_ownership(
     del migrated_database
     with _plugin_client(integration_settings, tmp_path) as client:
         admin_headers = login(client, admin_account)
+        enabled = client.patch(
+            "/api/v1/admin/plugins/probe",
+            json={"enabled": True},
+            headers=csrf_headers(client),
+        )
+        assert enabled.status_code == 200, enabled.text
         admin_calendar = client.post(
             "/api/v1/calendars", json={"name": "admin cal"}, headers=admin_headers
         )
