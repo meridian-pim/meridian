@@ -17,6 +17,7 @@
 进行中的功能批次（与上表阶段计划分开）：
 
 - [插件支持](plugin-support/)（GitLab #17）
+- [插件宿主通用能力](plugin-sdk-gaps/)（待办门面、外部标识、集合设置、凭据、调度间隔）
 - [只读日历覆盖层](readonly-calendar-overlay/)（GitLab #22）
 - [富文本详情](rich-text-details/)（GitLab #24）
 
