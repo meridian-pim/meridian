@@ -1,6 +1,6 @@
 # 插件宿主通用能力（SDK 缺口）
 
-同步 / 导入类插件都会碰到、应由宿主补上的五件事。某一插件自己的协议、登录和字段映射不在本轮。
+同步 / 导入类插件都会碰到、应由宿主补上的能力。某一插件自己的协议、登录和字段映射不在本轮。01–06 已落地。
 
 对照：[plugin-support](../plugin-support/)（01–07 已落地）、[`sdk.py`](../../../src/meridian/plugins/sdk.py)、[09-settings](../../09-settings.md)、[10-jobs](../../10-jobs.md)、[ADR 0012](../../adr/0012-sidecar-webui-domains.md)。
 
@@ -25,12 +25,9 @@
 | [03](03-collection-setting.md) | 中 | 2 | 设置项能选当前用户的日历/通讯录，并新建回填 |
 | [04](04-credential-settings.md) | 中 | 2 | 描述符声明凭据：GET 不回明文、入库加密 |
 | [05](05-job-schedule-from-settings.md) | 中 | 2 | 插件 job 的间隔/时刻读设置，保存后重排本进程 |
+| [06](06-collection-writable-and-visible.md) | 中 | 2 | 可写日历下拉要过滤 generated；设置项随另一项显隐 |
 
-默认一次只做一批。全部须串行：
-
-- **01 完成后** 才能做 02（都改 `sdk.py`，02 还要给 01 的 create 加 UID）。
-- **03 / 04 / 05** 抢 `settings_registry.py`、`plugin_settings/service.py`、设置 API / `SettingRow.vue`，**禁止并行**。顺序 03 → 04 → 05。
-- 01–02 与 03–05 文件几乎不重叠，但执行器一次只做一份计划，仍按编号走。
+默认一次只做一批。01–06 已完成。
 
 没写「并行」的项，执行时当串行或主会话 / 单个子代理做。
 
@@ -43,6 +40,8 @@
 | 设置类型为当前用户的某类集合；旁边能新建，建完回填 id | 03 |
 | 描述符能声明凭据；响应不回明文，入库加密 | 04 |
 | 间隔或 hour/minute 来自该插件的设置，保存后重排本进程调度器 | 05 |
+| COLLECTION 可选「只许选可写」；picker 不含 generated | 06 |
+| 用户设置随同插件另一 bool 显隐（选日历 vs 填名字） | 06 |
 | 插件自己的协议、登录、字段映射、浏览器扩展 | 不做 |
 | `resource_plugin_data` EAV、插件私有映射表、第三方沙箱 | 不做 |
 

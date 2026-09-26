@@ -14,7 +14,7 @@ import {
   type PluginSettingOut,
   type PluginSummaryOut,
 } from '@/api/plugins'
-import { visiblePluginSettings } from '@/components/plugins/pluginSettings'
+import { nextSettingDrafts, visiblePluginSettings } from '@/components/plugins/pluginSettings'
 import { Switch } from '@/components/ui/switch'
 import { createQueryClient } from '@/lib/query'
 import { adminRoutes } from '@/router/admin.routes'
@@ -93,6 +93,8 @@ function setting(over: Partial<PluginSettingOut> = {}): PluginSettingOut {
     allowed_values: null,
     minimum: null,
     maximum: null,
+    collection_kind: null,
+    collection_writable_only: false,
     description: 'token',
     notes: '',
     overridden: true,
@@ -100,6 +102,30 @@ function setting(over: Partial<PluginSettingOut> = {}): PluginSettingOut {
     ...over,
   }
 }
+
+describe('nextSettingDrafts', () => {
+  it('保存其它行时保留未保存的显隐开关', () => {
+    const previous = { write_local: false as const, name: '' }
+    const drafts = { write_local: true as const, name: 'Ada' }
+    const saved = [
+      setting({ key: 'write_local', type: 'bool', value: false, default: false }),
+      setting({ key: 'name', type: 'str', value: 'Ada', default: '' }),
+    ]
+    const merged = nextSettingDrafts(saved, drafts, previous)
+    expect(merged.drafts.write_local).toBe(true)
+    expect(merged.drafts.name).toBe('Ada')
+  })
+
+  it('这一行的服务器值变了就采用服务器值', () => {
+    const merged = nextSettingDrafts(
+      [setting({ key: 'write_local', type: 'bool', value: true, default: false })],
+      { write_local: true },
+      { write_local: false },
+    )
+    expect(merged.drafts.write_local).toBe(true)
+    expect(merged.server.write_local).toBe(true)
+  })
+})
 
 describe('visiblePluginSettings', () => {
   it('管理侧表单去掉宿主 enabled 键', () => {

@@ -79,6 +79,9 @@ class SettingDescriptor:
     minimum: int | None = None
     maximum: int | None = None
     collection_kind: Literal["calendar", "addressbook"] | None = None
+    collection_writable_only: bool = False
+    visible_when_key: str | None = None
+    visible_when_equals: bool | int | str | None = None
     choices: tuple[str, ...] | None = None
     validator: Callable[[SettingValue], None] | None = None
     notes: str = ""
@@ -107,6 +110,9 @@ def _descriptor_identity(descriptor: SettingDescriptor) -> tuple[object, ...]:
         descriptor.minimum,
         descriptor.maximum,
         descriptor.collection_kind,
+        descriptor.collection_writable_only,
+        descriptor.visible_when_key,
+        descriptor.visible_when_equals,
         descriptor.choices,
         descriptor.restart_required,
         descriptor.secret,
@@ -122,10 +128,29 @@ def validate_setting_descriptor(descriptor: SettingDescriptor) -> None:
             )
         if descriptor.choices is not None:
             raise SettingsRegistryError(f"{descriptor.key} COLLECTION 类型不能设 choices")
-    elif descriptor.collection_kind is not None:
-        raise SettingsRegistryError(f"{descriptor.key} 只有 COLLECTION 类型才能设 collection_kind")
+    else:
+        if descriptor.collection_kind is not None:
+            raise SettingsRegistryError(
+                f"{descriptor.key} 只有 COLLECTION 类型才能设 collection_kind"
+            )
+        if descriptor.collection_writable_only:
+            raise SettingsRegistryError(
+                f"{descriptor.key} 只有 COLLECTION 类型才能设 collection_writable_only"
+            )
     if descriptor.secret and descriptor.type is not SettingType.STR:
         raise SettingsRegistryError(f"{descriptor.key} 只有 STR 类型才能设 secret=True")
+    visible_key_set = descriptor.visible_when_key is not None
+    visible_value_set = descriptor.visible_when_equals is not None
+    if visible_key_set != visible_value_set:
+        raise SettingsRegistryError(
+            f"{descriptor.key} 的 visible_when_key 和 visible_when_equals 必须同时设置或同时不设置"
+        )
+    if descriptor.visible_when_equals is not None and not isinstance(
+        descriptor.visible_when_equals, (bool, int, str)
+    ):
+        raise SettingsRegistryError(
+            f"{descriptor.key} 的 visible_when_equals 必须是 bool、int 或 str"
+        )
 
 
 def _default_has_canonical_type(descriptor: SettingDescriptor) -> bool:

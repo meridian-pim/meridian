@@ -80,3 +80,34 @@ describe('CollectionPicker readonly hint', () => {
     wrapper.unmount()
   })
 })
+
+describe('CollectionPicker writable-only filter', () => {
+  const generated = collection({
+    id: 2,
+    slug: 'gen',
+    name: 'Generated',
+    source_type: 'generated',
+    writable: false,
+  })
+
+  it('默认仍把 generated 算进列表', () => {
+    const wrapper = mountPicker([collection(), generated])
+    expect(wrapper.text()).toContain(hint)
+    wrapper.unmount()
+  })
+
+  it('hideNonWritable 为 true 时 generated 不进列表', () => {
+    const wrapper = mount(CollectionPicker, {
+      props: {
+        kind: 'calendar',
+        hideNonWritable: true,
+        collections: [collection(), generated],
+      },
+      global: {
+        plugins: [[VueQueryPlugin, { queryClient: createQueryClient() }]],
+      },
+    })
+    expect(wrapper.text()).not.toContain(hint)
+    wrapper.unmount()
+  })
+})

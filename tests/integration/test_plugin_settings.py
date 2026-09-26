@@ -13,7 +13,9 @@ from fastapi.testclient import TestClient
 from meridian.core.config import Settings
 from meridian.db.models.app_settings import AppSetting
 from meridian.db.session import create_engine, create_session_factory, session_scope
+from meridian.db.types import CollectionType, SourceType
 from meridian.domain.app_settings.runtime import RuntimeSettings
+from meridian.domain.collections.service import CollectionService
 from meridian.domain.plugin_settings.service import PluginSettingsService
 from meridian.domain.users.service import UserService
 from meridian.main import create_app
@@ -170,6 +172,55 @@ def _schedule_plugin_client(settings: Settings, root: Path) -> TestClient:
     (root / "probe" / "__init__.py").write_text(_SCHEDULE_PLUGIN, encoding="utf-8")
     configured = settings.model_copy(update={"meridian_plugins_dir": root})
     return TestClient(create_app(configured))
+
+
+_WRITABLE_ONLY_PLUGIN = """\
+from meridian.core.settings_registry import SettingDescriptor, SettingType
+from meridian.plugins.context import PluginContext
+
+PLUGIN_NAME = "Probe"
+PLUGIN_VERSION = "0.1.0"
+
+def register(ctx: PluginContext) -> None:
+    ctx.register_user_setting(
+        SettingDescriptor(
+            key="target_calendar",
+            type=SettingType.COLLECTION,
+            default=0,
+            description="目标日历",
+            collection_kind="calendar",
+            collection_writable_only=True,
+        )
+    )
+"""
+
+
+def _writable_only_plugin_client(settings: Settings, root: Path) -> TestClient:
+    (root / "probe").mkdir()
+    (root / "probe" / "__init__.py").write_text(_WRITABLE_ONLY_PLUGIN, encoding="utf-8")
+    configured = settings.model_copy(update={"meridian_plugins_dir": root})
+    return TestClient(create_app(configured))
+
+
+async def _generated_calendar_for(settings: Settings, username: str) -> int:
+    engine = create_engine(settings)
+    factory = create_session_factory(engine)
+    try:
+        async with session_scope(factory) as session:
+            user = await UserService().get_by_username(session, username)
+            collection = await CollectionService().create_with_slug(
+                session,
+                user_id=user.id,
+                collection_type=CollectionType.CALENDAR,
+                slug=f"gen-{uuid.uuid4().hex[:8]}",
+                name="Generated",
+                supported_components=["VEVENT"],
+                source_type=SourceType.GENERATED,
+                runtime=RuntimeSettings.defaults(),
+            )
+            return collection.id
+    finally:
+        await engine.dispose()
 
 
 def test_plugin_admin_and_user_settings_roundtrip(
@@ -396,3 +447,103 @@ def test_admin_schedule_setting_updates_scheduler_cache(
         assert plugin_schedule_int("probe", "tick_hour") == 5
         hour = next(row for row in patched.json()["items"] if row["key"] == "tick_hour")
         assert hour["value"] == 5
+
+
+async def test_user_collection_setting_writable_only(
+    integration_settings: Settings,
+    migrated_database: None,
+    admin_account: tuple[str, str],
+    api_account: tuple[str, str],
+    tmp_path: Path,
+) -> None:
+    del migrated_database
+    with _writable_only_plugin_client(integration_settings, tmp_path) as client:
+        login(client, admin_account)
+        enabled = client.patch(
+            "/api/v1/admin/plugins/probe",
+            json={"enabled": True},
+            headers=csrf_headers(client),
+        )
+        assert enabled.status_code == 200, enabled.text
+
+        user_headers = login(client, api_account)
+        local_cal = client.post(
+            "/api/v1/calendars", json={"name": "writable cal"}, headers=user_headers
+        )
+        assert local_cal.status_code == 201, local_cal.text
+        local_cal_id = local_cal.json()["id"]
+
+        user_generated_id = await _generated_calendar_for(integration_settings, api_account[0])
+        other_generated_id = await _generated_calendar_for(integration_settings, admin_account[0])
+
+        settings_get = client.get("/api/v1/plugins/probe/settings", headers=user_headers)
+        assert settings_get.status_code == 200, settings_get.text
+        target = next(
+            row for row in settings_get.json()["items"] if row["key"] == "target_calendar"
+        )
+        assert target["type"] == "collection"
+        assert target["collection_kind"] == "calendar"
+        assert target["collection_writable_only"] is True
+        assert target["value"] == 0
+
+        own_local = client.patch(
+            "/api/v1/plugins/probe/settings",
+            json={"items": [{"key": "target_calendar", "value": local_cal_id}]},
+            headers=csrf_headers(client),
+        )
+        assert own_local.status_code == 200, own_local.text
+        saved = next(row for row in own_local.json()["items"] if row["key"] == "target_calendar")
+        assert saved["value"] == local_cal_id
+
+        own_generated = client.patch(
+            "/api/v1/plugins/probe/settings",
+            json={"items": [{"key": "target_calendar", "value": user_generated_id}]},
+            headers=csrf_headers(client),
+        )
+        assert own_generated.status_code == 400, own_generated.text
+
+        other_generated = client.patch(
+            "/api/v1/plugins/probe/settings",
+            json={"items": [{"key": "target_calendar", "value": other_generated_id}]},
+            headers=csrf_headers(client),
+        )
+        assert other_generated.status_code in (404, 422), other_generated.text
+
+
+async def test_user_collection_setting_default_allows_generated(
+    integration_settings: Settings,
+    migrated_database: None,
+    admin_account: tuple[str, str],
+    api_account: tuple[str, str],
+    tmp_path: Path,
+) -> None:
+    del migrated_database
+    with _plugin_client(integration_settings, tmp_path) as client:
+        login(client, admin_account)
+        enabled = client.patch(
+            "/api/v1/admin/plugins/probe",
+            json={"enabled": True},
+            headers=csrf_headers(client),
+        )
+        assert enabled.status_code == 200, enabled.text
+
+        user_headers = login(client, api_account)
+        generated_id = await _generated_calendar_for(integration_settings, api_account[0])
+
+        settings_get = client.get("/api/v1/plugins/probe/settings", headers=user_headers)
+        assert settings_get.status_code == 200, settings_get.text
+        target = next(
+            row for row in settings_get.json()["items"] if row["key"] == "target_calendar"
+        )
+        assert target["collection_writable_only"] is False
+
+        generated_patch = client.patch(
+            "/api/v1/plugins/probe/settings",
+            json={"items": [{"key": "target_calendar", "value": generated_id}]},
+            headers=csrf_headers(client),
+        )
+        assert generated_patch.status_code == 200, generated_patch.text
+        saved = next(
+            row for row in generated_patch.json()["items"] if row["key"] == "target_calendar"
+        )
+        assert saved["value"] == generated_id

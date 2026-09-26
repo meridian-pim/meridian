@@ -24,10 +24,12 @@ const props = withDefaults(
     component?: string
     /** 仅日历创建：允许选只读日历作为 overlay-add 目标。通讯录 mode=write 仍跳过只读。 */
     allowReadonlyCalendars?: boolean
+    /** 为 true 时列表完全隐藏非可写集合（用于插件设置「只选可写集合」）。 */
+    hideNonWritable?: boolean
     disabled?: boolean
     hideLabel?: boolean
   }>(),
-  { mode: 'write', allowReadonlyCalendars: false, disabled: false, hideLabel: false },
+  { mode: 'write', allowReadonlyCalendars: false, hideNonWritable: false, disabled: false, hideLabel: false },
 )
 
 const { t } = useI18n()
@@ -51,7 +53,10 @@ function supportsComponent(collection: Collection): boolean {
 }
 
 const items = computed(() => {
-  const all = props.collections ?? query.data.value?.items ?? []
+  let all = props.collections ?? query.data.value?.items ?? []
+  if (props.hideNonWritable) {
+    all = all.filter((item) => !isReadonlyCollection(item))
+  }
   if (!props.component) return all
   return all.filter((item) => item.id === selectedId.value || supportsComponent(item))
 })

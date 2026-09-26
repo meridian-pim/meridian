@@ -12,6 +12,7 @@ from meridian.core.job_registry import JobDescriptor
 from meridian.core.settings_registry import (
     SettingDescriptor,
     SettingsRegistryError,
+    SettingType,
     validate_setting_descriptor,
 )
 from meridian.plugins.errors import PluginLoadError
@@ -137,6 +138,31 @@ def _require_plugin_kind(kind: str, plugin_id: str) -> None:
         f"插件 kind {kind!r} 必须匹配 {prefix}<name>（name 为 ^[a-z][a-z0-9_]*$）",
         plugin_id=plugin_id,
     )
+
+
+def validate_visible_when_references(settings: list[SettingDescriptor], plugin_id: str) -> None:
+    """校验 visible_when_key 指向同列表中的另一 bool/int/str 描述符。"""
+    descriptors = {item.key: item for item in settings}
+    for descriptor in settings:
+        if descriptor.visible_when_key is None:
+            continue
+        if descriptor.visible_when_key == descriptor.key:
+            raise PluginLoadError(
+                f"{descriptor.key} 的 visible_when_key 不能指向自身",
+                plugin_id=plugin_id,
+            )
+        controller = descriptors.get(descriptor.visible_when_key)
+        if controller is None:
+            raise PluginLoadError(
+                f"{descriptor.key} 的 visible_when_key {descriptor.visible_when_key!r} 不存在",
+                plugin_id=plugin_id,
+            )
+        if controller.type not in (SettingType.BOOL, SettingType.INT, SettingType.STR):
+            raise PluginLoadError(
+                f"{descriptor.key} 的 visible_when_key 指向类型 {controller.type}，"
+                f"必须是 bool/int/str 之一",
+                plugin_id=plugin_id,
+            )
 
 
 def plugin_is_enabled(plugin_id: str) -> bool:
