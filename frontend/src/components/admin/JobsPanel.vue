@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, h, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query'
 
@@ -10,8 +10,10 @@ import {
   retryAdminJob,
   type AdminJobQueueItemOut,
   type AdminJobRunOut,
+  type AdminJobsQuery,
 } from '@/api/admin'
 import { queryKeys } from '@/api/queryKeys'
+import JobDetailDialog, { type JobDetailKind } from '@/components/admin/JobDetailDialog.vue'
 import { apiErrorMessage } from '@/components/admin/errors'
 import { formatDateTime, formatDurationMs } from '@/components/admin/format'
 import type { DataTableColumnDef, DataTableRowAction } from '@/components/common/dataTable'
@@ -20,17 +22,52 @@ import ErrorState from '@/components/common/ErrorState.vue'
 import RefreshingFrame from '@/components/common/RefreshingFrame.vue'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
+import { Label } from '@/components/ui/label'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
 import { confirm } from '@/composables/useConfirm'
 import { useToast } from '@/composables/useToast'
+
+const QUEUE_STATES = ['pending', 'running', 'done', 'failed', 'cancelled'] as const
+const RUN_STATUSES = [
+  'running',
+  'succeeded',
+  'failed',
+  'interrupted',
+  'cancelled',
+  'skipped',
+] as const
 
 const { t, locale } = useI18n()
 const toasts = useToast()
 const queryClient = useQueryClient()
+
+const jobFilter = ref('all')
+const stateFilter = ref('all')
+const statusFilter = ref('all')
 const includeHidden = ref(false)
 
+const detailOpen = ref(false)
+const detailKind = ref<JobDetailKind | null>(null)
+const detailId = ref<number | null>(null)
+
+const filters = computed<AdminJobsQuery>(() => {
+  const query: AdminJobsQuery = {}
+  if (jobFilter.value !== 'all') query.job = jobFilter.value
+  if (stateFilter.value !== 'all') query.state = stateFilter.value
+  if (statusFilter.value !== 'all') query.status = statusFilter.value
+  if (includeHidden.value) query.include_hidden = true
+  return query
+})
+
 const jobsQuery = useQuery({
-  queryKey: computed(() => queryKeys.admin.jobs.list({ includeHidden: includeHidden.value })),
-  queryFn: ({ signal }) => fetchAdminJobs({ include_hidden: includeHidden.value }, signal),
+  queryKey: computed(() => queryKeys.admin.jobs.list({ ...filters.value })),
+  queryFn: ({ signal }) => fetchAdminJobs({ ...filters.value }, signal),
 })
 
 const extraQueue = ref<AdminJobQueueItemOut[]>([])
@@ -58,14 +95,31 @@ const jobsPending = computed(() => jobsQuery.isPending.value)
 const jobsError = computed(() => jobsQuery.isError.value)
 const jobsFetching = computed(() => jobsQuery.isFetching.value)
 
+const jobOptions = computed(() => {
+  const names = descriptors.value.map((item) => item.name)
+  if (jobFilter.value !== 'all' && !names.includes(jobFilter.value)) {
+    return [jobFilter.value, ...names]
+  }
+  return names
+})
+
 async function loadMoreQueue(): Promise<void> {
-  if (!queueCursor.value) return
+  const cursor = queueCursor.value
+  if (!cursor) return
+  const requestFilters = { ...filters.value }
   loadingQueue.value = true
   try {
     const page = await fetchAdminJobs({
-      include_hidden: includeHidden.value,
-      cursor: queueCursor.value,
+      ...requestFilters,
+      cursor,
     })
+    // 筛选已变或 cursor 已换：丢弃过期响应，避免串页。
+    if (
+      queueCursor.value !== cursor ||
+      JSON.stringify(filters.value) !== JSON.stringify(requestFilters)
+    ) {
+      return
+    }
     extraQueue.value = [...extraQueue.value, ...page.items]
     queueCursor.value = page.next_cursor ?? null
   } catch (error) {
@@ -76,13 +130,21 @@ async function loadMoreQueue(): Promise<void> {
 }
 
 async function loadMoreRuns(): Promise<void> {
-  if (!runsCursor.value) return
+  const cursor = runsCursor.value
+  if (!cursor) return
+  const requestFilters = { ...filters.value }
   loadingRuns.value = true
   try {
     const page = await fetchAdminJobs({
-      include_hidden: includeHidden.value,
-      runs_cursor: runsCursor.value,
+      ...requestFilters,
+      runs_cursor: cursor,
     })
+    if (
+      runsCursor.value !== cursor ||
+      JSON.stringify(filters.value) !== JSON.stringify(requestFilters)
+    ) {
+      return
+    }
     extraRuns.value = [...extraRuns.value, ...page.runs.items]
     runsCursor.value = page.runs.next_cursor ?? null
   } catch (error) {
@@ -94,6 +156,18 @@ async function loadMoreRuns(): Promise<void> {
 
 function invalidate(): void {
   void queryClient.invalidateQueries({ queryKey: queryKeys.admin.jobs.all })
+}
+
+function openQueueDetail(item: AdminJobQueueItemOut): void {
+  detailKind.value = 'queue'
+  detailId.value = item.id
+  detailOpen.value = true
+}
+
+function openRunDetail(item: AdminJobRunOut): void {
+  detailKind.value = 'run'
+  detailId.value = item.id
+  detailOpen.value = true
 }
 
 const enqueueMutation = useMutation({
@@ -147,6 +221,12 @@ async function onRetry(item: AdminJobQueueItemOut): Promise<void> {
   }
 }
 
+function truncateError(value: string | null): string {
+  if (!value) return '—'
+  if (value.length <= 80) return value
+  return `${value.slice(0, 80)}…`
+}
+
 const queueColumns = computed<DataTableColumnDef<AdminJobQueueItemOut>[]>(() => [
   { accessorKey: 'id', header: '#', meta: { tabular: true } },
   { accessorKey: 'job_name', header: t('admin.jobs.job') },
@@ -161,12 +241,32 @@ const queueColumns = computed<DataTableColumnDef<AdminJobQueueItemOut>[]>(() => 
   {
     accessorKey: 'last_error',
     header: t('admin.jobs.error'),
-    cell: ({ row }) => row.original.last_error ?? '—',
+    cell: ({ row }) =>
+      h(
+        'span',
+        { class: 'block max-w-64 truncate', title: row.original.last_error ?? undefined },
+        truncateError(row.original.last_error),
+      ),
+  },
+  {
+    id: 'detail',
+    cell: ({ row }) =>
+      h(
+        Button,
+        { size: 'xs', variant: 'outline', onClick: () => openQueueDetail(row.original) },
+        () => t('admin.jobs.viewDetail'),
+      ),
   },
 ])
 
 function queueActions(item: AdminJobQueueItemOut): DataTableRowAction[] {
-  const actions: DataTableRowAction[] = []
+  const actions: DataTableRowAction[] = [
+    {
+      id: 'detail',
+      label: t('admin.jobs.viewDetail'),
+      onSelect: () => openQueueDetail(item),
+    },
+  ]
   if (item.state === 'pending' || item.state === 'running') {
     actions.push({
       id: 'cancel',
@@ -204,17 +304,75 @@ const runColumns = computed<DataTableColumnDef<AdminJobRunOut>[]>(() => [
   {
     accessorKey: 'error',
     header: t('admin.jobs.error'),
-    cell: ({ row }) => row.original.error ?? '—',
+    cell: ({ row }) =>
+      h(
+        'span',
+        { class: 'block max-w-64 truncate', title: row.original.error ?? undefined },
+        truncateError(row.original.error),
+      ),
+  },
+  {
+    id: 'detail',
+    cell: ({ row }) =>
+      h(
+        Button,
+        { size: 'xs', variant: 'outline', onClick: () => openRunDetail(row.original) },
+        () => t('admin.jobs.viewDetail'),
+      ),
   },
 ])
 </script>
 
 <template>
   <div class="flex flex-col gap-6">
-    <label class="inline-flex items-center gap-2 text-sm">
-      <Checkbox :model-value="includeHidden" @update:model-value="includeHidden = $event === true" />
-      {{ t('admin.jobs.includeHidden') }}
-    </label>
+    <div class="flex flex-wrap items-end gap-3">
+      <div class="flex flex-col gap-1">
+        <Label>{{ t('admin.jobs.job') }}</Label>
+        <Select :model-value="jobFilter" @update:model-value="jobFilter = String($event ?? 'all')">
+          <SelectTrigger class="w-48">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">{{ t('admin.history.all') }}</SelectItem>
+            <SelectItem v-for="name in jobOptions" :key="name" :value="name">{{ name }}</SelectItem>
+          </SelectContent>
+        </Select>
+      </div>
+      <div class="flex flex-col gap-1">
+        <Label>{{ t('admin.jobs.state') }}</Label>
+        <Select :model-value="stateFilter" @update:model-value="stateFilter = String($event ?? 'all')">
+          <SelectTrigger class="w-36">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">{{ t('admin.history.all') }}</SelectItem>
+            <SelectItem v-for="item in QUEUE_STATES" :key="item" :value="item">{{ item }}</SelectItem>
+          </SelectContent>
+        </Select>
+      </div>
+      <div class="flex flex-col gap-1">
+        <Label>{{ t('admin.common.status') }}</Label>
+        <Select
+          :model-value="statusFilter"
+          @update:model-value="statusFilter = String($event ?? 'all')"
+        >
+          <SelectTrigger class="w-36">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">{{ t('admin.history.all') }}</SelectItem>
+            <SelectItem v-for="item in RUN_STATUSES" :key="item" :value="item">{{ item }}</SelectItem>
+          </SelectContent>
+        </Select>
+      </div>
+      <label class="inline-flex items-center gap-2 pb-2 text-sm">
+        <Checkbox
+          :model-value="includeHidden"
+          @update:model-value="includeHidden = $event === true"
+        />
+        {{ t('admin.jobs.includeHidden') }}
+      </label>
+    </div>
     <ErrorState
       v-if="jobsError"
       :message="apiErrorMessage(jobsQuery.error.value, t('common.error.generic'))"
@@ -298,5 +456,11 @@ const runColumns = computed<DataTableColumnDef<AdminJobRunOut>[]>(() => [
         </RefreshingFrame>
       </section>
     </template>
+    <JobDetailDialog
+      v-model:open="detailOpen"
+      :kind="detailKind"
+      :id="detailId"
+      :include-hidden="includeHidden"
+    />
   </div>
 </template>

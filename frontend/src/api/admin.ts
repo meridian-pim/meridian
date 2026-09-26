@@ -84,6 +84,12 @@ export type DavRequestLogOut = components['schemas']['DavRequestLogOut']
 export type AdminDavRequestsQuery = NonNullable<
   operations['admin_list_dav_requests_api_v1_admin_dav_requests_get']['parameters']['query']
 >
+export type ErrorLogOut = components['schemas']['ErrorLogOut']
+export type ErrorLogLevel = components['schemas']['ErrorLogLevel']
+export type ErrorLogSource = components['schemas']['ErrorLogSource']
+export type AdminErrorLogsQuery = NonNullable<
+  operations['admin_list_error_logs_api_v1_admin_error_logs_get']['parameters']['query']
+>
 export type AdminSyncRunsQuery = NonNullable<
   operations['admin_list_sync_runs_api_v1_admin_sync_runs_get']['parameters']['query']
 >
@@ -126,6 +132,22 @@ export function isDavDebugEnabled(settings: AdminSettingsOut | undefined): boole
 
 export function fetchAdminJobs(query?: AdminJobsQuery, signal?: AbortSignal): Promise<AdminJobsOut> {
   return api.get<AdminJobsOut>('/admin/jobs', { query, signal })
+}
+
+export function fetchAdminJobRun(
+  runId: number,
+  query?: { include_hidden?: boolean },
+  signal?: AbortSignal,
+): Promise<AdminJobRunOut> {
+  return api.get<AdminJobRunOut>(`/admin/jobs/runs/${runId}`, { query, signal })
+}
+
+export function fetchAdminJobQueueItem(
+  queueId: number,
+  query?: { include_hidden?: boolean },
+  signal?: AbortSignal,
+): Promise<AdminJobQueueItemOut> {
+  return api.get<AdminJobQueueItemOut>(`/admin/jobs/queue/${queueId}`, { query, signal })
 }
 
 export function enqueueAdminJob(body: AdminJobEnqueueIn): Promise<AdminJobQueueItemOut> {
@@ -313,6 +335,15 @@ export function fetchAdminDavRequests(
       // 开关关闭时该接口 403，但调用者仍是管理员，不能当成踢出 /admin。
       skipForbiddenHandler: true,
     })
+    .then(asPage)
+}
+
+export function fetchAdminErrorLogs(
+  query?: AdminErrorLogsQuery,
+  signal?: AbortSignal,
+): Promise<Page<ErrorLogOut>> {
+  return api
+    .get<components['schemas']['PageOut_ErrorLogOut_']>('/admin/error-logs', { query, signal })
     .then(asPage)
 }
 

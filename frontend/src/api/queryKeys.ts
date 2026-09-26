@@ -103,6 +103,8 @@ export const queryKeys = {
     jobs: {
       all: ['admin', 'jobs'] as const,
       list: (params: Record<string, unknown>) => ['admin', 'jobs', params] as const,
+      run: (id: number) => ['admin', 'jobs', 'run', id] as const,
+      queue: (id: number) => ['admin', 'jobs', 'queue', id] as const,
     },
     davCredentials: {
       all: ['admin', 'dav-credentials'] as const,
@@ -153,6 +155,10 @@ export const queryKeys = {
       all: ['admin', 'dav-requests'] as const,
       /** 只放筛选字段。请求/响应体绝不能进 key。 */
       list: (params: Record<string, unknown>) => ['admin', 'dav-requests', params] as const,
+    },
+    errorLogs: {
+      all: ['admin', 'error-logs'] as const,
+      list: (params: Record<string, unknown>) => ['admin', 'error-logs', params] as const,
     },
   },
   externalSources: {
