@@ -66,6 +66,8 @@ def _cancel_queue(client: TestClient, headers: dict[str, str], queue_id: int) ->
         ("GET", "/api/v1/admin/settings", None),
         ("PATCH", "/api/v1/admin/settings", {"items": [{"key": "dav.debug_log", "value": False}]}),
         ("GET", "/api/v1/admin/jobs", None),
+        ("GET", "/api/v1/admin/jobs/runs/1", None),
+        ("GET", "/api/v1/admin/jobs/queue/1", None),
         ("GET", "/api/v1/admin/dav-requests", None),
         ("GET", "/api/v1/admin/dav-clients", None),
         ("GET", "/api/v1/admin/rate-limit-locks", None),
@@ -94,6 +96,8 @@ def test_admin_routes_non_admin_is_403(
         ("GET", "/api/v1/admin/settings", None),
         ("PATCH", "/api/v1/admin/settings", {"items": [{"key": "dav.debug_log", "value": False}]}),
         ("GET", "/api/v1/admin/jobs", None),
+        ("GET", "/api/v1/admin/jobs/runs/1", None),
+        ("GET", "/api/v1/admin/jobs/queue/1", None),
         ("GET", "/api/v1/admin/dav-requests", None),
         ("GET", "/api/v1/admin/dav-clients", None),
         ("GET", "/api/v1/admin/rate-limit-locks", None),
@@ -372,3 +376,193 @@ def test_admin_restart_enqueues_without_killing_process(
     assert "restart_strategy" in body
     assert api_client.get("/health").status_code == 200
     _cancel_queue(api_client, headers, int(body["queue_id"]))
+
+
+def test_admin_job_queue_detail(
+    api_client: TestClient, admin_account: tuple[str, str]
+) -> None:
+    headers = login(api_client, admin_account)
+    dedupe = f"test-queue-detail-{uuid.uuid4().hex}"
+    payload = {"marker": dedupe}
+    enqueued = api_client.post(
+        "/api/v1/admin/jobs",
+        json={"name": "system.reindex", "dedupe_key": dedupe, "payload": payload},
+        headers=headers,
+    )
+    assert enqueued.status_code == 200, enqueued.text
+    queue_id = int(enqueued.json()["id"])
+    try:
+        missing = api_client.get("/api/v1/admin/jobs/queue/999999999", headers=headers)
+        assert missing.status_code == 404
+        assert missing.json()["error"]["code"] == "not_found"
+
+        detail = api_client.get(f"/api/v1/admin/jobs/queue/{queue_id}", headers=headers)
+        assert detail.status_code == 200, detail.text
+        body = detail.json()
+        assert body["id"] == queue_id
+        assert body["job_name"] == "system.reindex"
+        assert body["state"] == "pending"
+        assert body["payload"]["marker"] == dedupe
+        assert "last_error" in body
+        assert body["last_error"] is None
+        assert body["dedupe_key"] == dedupe
+    finally:
+        _cancel_queue(api_client, headers, queue_id)
+
+
+async def test_admin_job_run_detail(
+    api_client: TestClient,
+    admin_account: tuple[str, str],
+    integration_settings: Settings,
+) -> None:
+    from meridian.core.clock import get_clock
+    from meridian.db.models.jobs import JobQueueItem, JobRun
+    from meridian.db.types import JobRunStatus, JobState, JobTrigger
+
+    headers = login(api_client, admin_account)
+    engine = create_engine(integration_settings)
+    factory = create_session_factory(engine)
+    queue_id: int | None = None
+    run_id: int | None = None
+    try:
+        now = get_clock().now()
+        async with session_scope(factory) as session:
+            item = JobQueueItem(
+                job_name="system.reindex",
+                payload={"note": "run-detail"},
+                dedupe_key=f"test-run-detail-{uuid.uuid4().hex}",
+                state=JobState.DONE,
+                attempts=1,
+                max_attempts=3,
+                run_after=now,
+                last_error=None,
+                enqueued_by="test",
+            )
+            session.add(item)
+            await session.flush()
+            queue_id = item.id
+            run = JobRun(
+                job_name="system.reindex",
+                queue_id=item.id,
+                trigger=JobTrigger.MANUAL,
+                status=JobRunStatus.FAILED,
+                attempt=1,
+                started_at=now,
+                heartbeat_at=now,
+                worker_id="test-run-detail",
+                progress={"step": 1, "total": 3},
+                checkpoint={"cursor": "abc"},
+                stats={"rows": 7},
+                error="boom-full-error-text",
+            )
+            session.add(run)
+            await session.flush()
+            run_id = run.id
+
+        assert run_id is not None
+        missing = api_client.get("/api/v1/admin/jobs/runs/999999999", headers=headers)
+        assert missing.status_code == 404
+        assert missing.json()["error"]["code"] == "not_found"
+
+        detail = api_client.get(f"/api/v1/admin/jobs/runs/{run_id}", headers=headers)
+        assert detail.status_code == 200, detail.text
+        body = detail.json()
+        assert body["id"] == run_id
+        assert body["job_name"] == "system.reindex"
+        assert body["queue_id"] == queue_id
+        assert body["progress"] == {"step": 1, "total": 3}
+        assert body["checkpoint"] == {"cursor": "abc"}
+        assert body["stats"] == {"rows": 7}
+        assert body["error"] == "boom-full-error-text"
+        assert body["worker_id"] == "test-run-detail"
+    finally:
+        await engine.dispose()
+
+
+async def test_admin_job_detail_hides_hidden_unless_include_hidden(
+    api_client: TestClient,
+    admin_account: tuple[str, str],
+    integration_settings: Settings,
+) -> None:
+    from meridian.core.clock import get_clock
+    from meridian.core.errors import UnknownJobError
+    from meridian.core.job_registry import JOBS, JobDescriptor, register
+    from meridian.db.models.jobs import JobQueueItem, JobRun
+    from meridian.db.types import JobRunStatus, JobState, JobTrigger
+
+    hidden_name = "test.admin_detail_hidden"
+    try:
+        JOBS.get(hidden_name)
+    except UnknownJobError:
+        register(
+            JobDescriptor(
+                name=hidden_name,
+                title="admin detail hidden",
+                description="hidden job for admin detail visibility",
+                hidden=True,
+            )
+        )
+
+    headers = login(api_client, admin_account)
+    engine = create_engine(integration_settings)
+    factory = create_session_factory(engine)
+    queue_id: int | None = None
+    run_id: int | None = None
+    try:
+        now = get_clock().now()
+        async with session_scope(factory) as session:
+            item = JobQueueItem(
+                job_name=hidden_name,
+                payload={"secret": True},
+                dedupe_key=f"test-hidden-detail-{uuid.uuid4().hex}",
+                state=JobState.DONE,
+                attempts=1,
+                max_attempts=3,
+                run_after=now,
+                enqueued_by="test",
+            )
+            session.add(item)
+            await session.flush()
+            queue_id = item.id
+            run = JobRun(
+                job_name=hidden_name,
+                queue_id=item.id,
+                trigger=JobTrigger.MANUAL,
+                status=JobRunStatus.SUCCEEDED,
+                attempt=1,
+                started_at=now,
+                heartbeat_at=now,
+                worker_id="test-hidden-detail",
+            )
+            session.add(run)
+            await session.flush()
+            run_id = run.id
+
+        assert queue_id is not None and run_id is not None
+
+        queue_hidden = api_client.get(f"/api/v1/admin/jobs/queue/{queue_id}", headers=headers)
+        assert queue_hidden.status_code == 404
+        assert queue_hidden.json()["error"]["code"] == "not_found"
+
+        run_hidden = api_client.get(f"/api/v1/admin/jobs/runs/{run_id}", headers=headers)
+        assert run_hidden.status_code == 404
+        assert run_hidden.json()["error"]["code"] == "not_found"
+
+        queue_ok = api_client.get(
+            f"/api/v1/admin/jobs/queue/{queue_id}",
+            params={"include_hidden": "true"},
+            headers=headers,
+        )
+        assert queue_ok.status_code == 200, queue_ok.text
+        assert queue_ok.json()["job_name"] == hidden_name
+        assert queue_ok.json()["payload"]["secret"] is True
+
+        run_ok = api_client.get(
+            f"/api/v1/admin/jobs/runs/{run_id}",
+            params={"include_hidden": "true"},
+            headers=headers,
+        )
+        assert run_ok.status_code == 200, run_ok.text
+        assert run_ok.json()["job_name"] == hidden_name
+    finally:
+        await engine.dispose()

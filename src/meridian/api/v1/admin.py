@@ -66,6 +66,7 @@ from meridian.api.schemas.common import PageOut
 from meridian.core.errors import (
     InvalidJobError,
     InvalidPayloadError,
+    NotFoundError,
     PermissionDeniedError,
     UnknownJobError,
 )
@@ -212,6 +213,13 @@ def _hidden_names(*, include_hidden: bool) -> tuple[str, ...] | None:
         return None
     names = tuple(item.name for item in JOBS.descriptors(include_hidden=True) if item.hidden)
     return names or None
+
+
+def _job_is_hidden(job_name: str) -> bool:
+    try:
+        return JOBS.get(job_name).hidden
+    except UnknownJobError:
+        return False
 
 
 def _job_descriptors(job_name: str | None, *, include_hidden: bool) -> list[JobDescriptor]:
@@ -394,9 +402,9 @@ async def admin_list_jobs(
     page_size = clamp_limit(limit)
     queue_state = _parse_queue_state(state)
     run_status = _parse_run_status(status)
-    if run_status is None and status is None:
-        run_status = _parse_run_status(state)
-    if state is not None and queue_state is None and _parse_run_status(state) is None:
+    # state 只滤队列，status 只滤 runs；不要把 state 回退成 run status
+    # （管理页有独立筛选项，「状态=全部」时不应被队列 state 收窄）。
+    if state is not None and queue_state is None:
         raise InvalidPayloadError("非法任务状态", state=state)
     if status is not None and run_status is None:
         raise InvalidPayloadError("非法运行状态", status=status)
@@ -546,6 +554,52 @@ async def admin_retry_job(
         job_name=item.job_name,
         extra={"state": item.state},
     )
+    return _queue_item_out(item)
+
+
+@router.get(
+    "/jobs/runs/{run_id}",
+    summary="单次运行详情",
+    response_model=AdminJobRunOut,
+)
+async def admin_get_job_run(
+    run_id: int,
+    session: ApiSession,
+    user: ApiAdmin,
+    include_hidden: bool = Query(
+        default=False,
+        description="与列表一致：默认对 hidden 任务返回 404；true 时允许查看",
+    ),
+) -> AdminJobRunOut:
+    del user
+    _ensure_jobs_registered()
+    run = await JobService().get_run(session, run_id)
+    # Hidden visibility matches GET /jobs include_hidden (default hide → 404).
+    if not include_hidden and _job_is_hidden(run.job_name):
+        raise NotFoundError("运行记录不存在", run_id=run_id)
+    return _run_out(run)
+
+
+@router.get(
+    "/jobs/queue/{queue_id}",
+    summary="队列项详情",
+    response_model=AdminJobQueueItemOut,
+)
+async def admin_get_job_queue_item(
+    queue_id: int,
+    session: ApiSession,
+    user: ApiAdmin,
+    include_hidden: bool = Query(
+        default=False,
+        description="与列表一致：默认对 hidden 任务返回 404；true 时允许查看",
+    ),
+) -> AdminJobQueueItemOut:
+    del user
+    _ensure_jobs_registered()
+    item = await JobService().get_queue_item(session, queue_id)
+    # Hidden visibility matches GET /jobs include_hidden (default hide → 404).
+    if not include_hidden and _job_is_hidden(item.job_name):
+        raise NotFoundError("队列项不存在", queue_id=queue_id)
     return _queue_item_out(item)
 
 
