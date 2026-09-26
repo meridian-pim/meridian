@@ -2,8 +2,8 @@
 name: commit-and-push
 description: >-
   先按范围调用 review-security-scope 做提交前审查，再按本会话改动提交并推送。
-  用户声明不需要审查则跳过审查。只处理本会话改过的文件；本会话未改或第一条消息就触发则提交全部。
-  多项独立更改审查后各做一次 commit。
+  不在本地跑测试；push 后等云端 CI。用户声明不需要审查、或本会话审查已收口（如 plan-executor 第 5 步）则跳过提交前审查。
+  只处理本会话改过的文件；本会话未改或第一条消息就触发则提交全部。多项独立更改审查后各做一次 commit。
   在用户调用 commit-and-push、commit and push、提交并推送，
   或出现 Execute the selected diff-tab commit-and-push action 时使用。
   消息含独立词 auto 时不询问、满 3 轮仍有问题或仅剩跳过项则跳过并提交。
@@ -11,7 +11,14 @@ description: >-
 
 # Commit and Push
 
-先判定提交范围。用户已声明不需要审查则跳过审查，直接提交并推送；否则读并执行 [pre-push-review](../pre-push-review/SKILL.md)（内部直接调用 [review-security-scope](../review-security-scope/SKILL.md)）。审查未通过前禁止 `git commit`、`git push`。
+先判定提交范围。满足下面任一则**跳过** [pre-push-review](../pre-push-review/SKILL.md)，直接提交并推送：
+
+- 用户已声明不需要审查（见下「触发」）
+- **本会话审查已收口**：同一会话里调用方（典型是 [plan-executor](../plan-executor/SKILL.md) 第 4–5 步）已经跑完回顾 + Bugbot + Security，问题已修干净或用户已对剩余项明确放行。不要再开一轮提交前 `review-security-scope`。
+
+否则读并执行 pre-push-review（内部调用 [review-security-scope](../review-security-scope/SKILL.md)）。审查未通过前禁止 `git commit`、`git push`。
+
+**禁止**用本地测试当门槛：不要跑 pytest / vitest / `make test` / 同类套件来决定能不能提交。测试只交给云端 CI。
 
 ## 触发
 
@@ -39,13 +46,22 @@ description: >-
 
 1. 按上面判定范围；并行查看 `git status`、范围内的 `git diff`、`git log`
 2. 把范围内的改动按相对独立的项分组（不同模块、不同功能、互不依赖的修复各算一项）
-3. 未声明跳过审查：执行 pre-push-review，只审范围内的路径
-4. 范围内有非文档-only 改动：按仓库规范做本地测试，失败则停止
-5. 提交前处理临时文件（见下）
-6. 审查通过或已跳过审查 / 已选跳过并提交后，每项独立更改单独一次 commit。说明用 Angular、中文、侧重 why。**审查有未修复项但用户强制提交**（`skip_commit`、满 3 轮后默认跳过、或用户声明跳过审查以外的强制放行）：在 **body** 里加一两行未修复摘要，例如 `未修复：切屏计数仍信客户端；入口票据仍接受 query。` 不要把 TMP 文件路径写进提交说明充数。
-7. 每次 commit 用 HEREDOC，然后 `git status` 确认无关改动仍未暂存
-8. 用户要求推送或这是 commit-and-push / Diff 面板动作时再 `git push`
-9. 收口：输出审查摘要（见 pre-push-review）；若仍留着**有实质内容**的 `TMP_*UNFIXED*.md`，列路径并告诉用户；不要把它们提交上去。无实质内容的 TMP 应已删除。
+3. 未跳过审查：执行 pre-push-review，只审范围内的路径
+4. 提交前处理临时文件（见下）。不要跑本地测试。
+5. 审查通过或已跳过审查 / 已选跳过并提交后，每项独立更改单独一次 commit。说明用 Angular、中文、侧重 why。**审查有未修复项但用户强制提交**（`skip_commit`、满 3 轮后默认跳过、或用户声明跳过审查以外的强制放行）：在 **body** 里加一两行未修复摘要，例如 `未修复：切屏计数仍信客户端；入口票据仍接受 query。` 不要把 TMP 文件路径写进提交说明充数。
+6. 每次 commit 用 HEREDOC，然后 `git status` 确认无关改动仍未暂存
+7. 用户要求推送或这是 commit-and-push / Diff 面板动作时再 `git push`
+8. **等云端 CI**（见下）
+9. 收口：输出审查摘要（见 pre-push-review；本会话已收口而跳过提交前审查时，写明跳过原因）；若仍留着**有实质内容**的 `TMP_*UNFIXED*.md`，列路径并告诉用户；不要把它们提交上去。无实质内容的 TMP 应已删除。
+
+## 等云端 CI
+
+`git push` 之后必须等到这次推送对应的云端流水线结束，再结束本技能。不要用本地测试代替。
+
+- 用 `glab ci status`（或当前远程等价命令）盯这次 SHA，直到 success / failed / canceled。
+- 本仓库 `test` job 只在 **MR pipeline** 跑：推到功能分支后若没有 test 流水线，复用已有 MR 或建一个指向默认分支的 MR，再等那条 pipeline。不要为此在本地跑测试。
+- CI 失败：修、再 commit、再 push、再等；不要改成在本地复跑同一套测试当验收。
+- 纯文档、确认不会触发 test job 的改动：看一眼 pipeline 规则后若确实没 job，在收口里写明「无 CI job」，不要空等。
 
 ## 临时文件
 

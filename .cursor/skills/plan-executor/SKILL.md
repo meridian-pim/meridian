@@ -3,7 +3,8 @@ name: plan-executor
 description: >-
   按用户指定计划文件夹逐份执行其中全部计划（修 bug、改功能或其它），用 Todo 跟踪，
   子代理等齐后再开下一批，人工未决写入计划目录后继续，收口走现成
-  review-bugbot、review-security、commit-and-push。在用户给出计划文件夹、
+  review-bugbot、review-security，再 commit-and-push（跳过提交前审查）。
+  不在本地跑测试；push 后等云端 CI。在用户给出计划文件夹、
   要求执行 docs/bugs、执行批次、/plan-executor、或「按这个文件夹把计划做完」时使用。
 ---
 
@@ -28,8 +29,8 @@ description: >-
 3. 开始执行，按照计划要求开始**逐个**读取计划文档并执行计划，不要跳步
 4. 回顾：检查上面的计划执行有没有问题、遗漏、缺陷，如果没有则继续，有则修复
 5. 审查：依次使用现成的 review-bugbot 和 review-security 对本次所有更改开子 agent 进行审查，并对审查的结果做修改
-6. 提交：使用 commit-and-push 技能进行提交，注意要每个计划至少对应一次提交并写明修改内容，然后统一提交
-7. 总结：对本次执行做完整总结写在子会话最下面，包括执行情况、审查情况、提交情况、跳过的问题和具体描述，等待用户的回答和确认
+6. 提交：审查已收口后走 commit-and-push，**跳过**其中的提交前审查；每个计划至少一次 commit，再统一 push 并等云端 CI
+7. 总结：对本次执行做完整总结写在子会话最下面，包括执行情况、审查情况、提交情况、CI 结果、跳过的问题和具体描述，等待用户的回答和确认
 
 未做完上一步，不准开始下一步。
 
@@ -51,7 +52,7 @@ description: >-
 
 有 `README.md`（或同目录大纲）→ 按它的批次表/顺序列 Todo。没有 → 按文件名排序（`01`…`99` 数字优先，其余字母序）自己总结一份总计划，仍写入计划工具。
 
-用 **TodoWrite**（`merge: false` 第一次建满）。每一份待执行计划文档至少一项，另加固定项：`回顾`、`审查`、`提交`。执行过程中必须时刻检查并完善列出的进度，完成到哪钩到哪（`completed` / `in_progress` / `pending`）。
+用 **TodoWrite**（`merge: false` 第一次建满）。每一份待执行计划文档至少一项，另加固定项：`回顾`、`审查`、`提交`（含 push 与等云端 CI）。执行过程中必须时刻检查并完善列出的进度，完成到哪钩到哪（`completed` / `in_progress` / `pending`）。不要为计划执行在本地跑测试。
 
 ---
 
@@ -90,19 +91,23 @@ description: >-
 
 审查子代理失败按各 skill 自己的重试规则，不要在本文件再写一套。改完若审查 skill 要求再跑，听那个 skill。
 
+第 5 步没收口（还有未修项且用户未放行）→ 不准进入第 6 步。
+
+本步不要 `git commit` / `git push`。不要跑本地测试。
+
 ---
 
 ## 6. 提交
 
-Read 并执行 `.cursor/skills/commit-and-push/SKILL.md`。不要跳过其中的提交前审查，除非用户在这条消息里声明了该 skill 允许的「不需要审查」。
+第 5 步已收口后，Read 并执行 `.cursor/skills/commit-and-push/SKILL.md`，并声明 **本会话审查已收口**：**不要**再跑 pre-push-review / `review-security-scope`。那一轮提交前审查是重复的。
 
 覆盖分组：
 
 - **每个计划至少对应一次提交**，说明写明该计划改了什么（why + 计划文件名/编号）。
 - 纯 `needs-human/` 记录可并进相关计划那次提交，或单独一次 docs 提交，不要和无关功能揉在一起。
-- **然后统一提交**：各计划的 commit 都做完后，按 commit-and-push 做一次 push（不要每个 commit 推一次，除非该 skill 强制那样）。
+- **然后统一 push**：各计划的 commit 都做完后，按 commit-and-push 做一次 push（不要每个 commit 推一次，除非该 skill 强制那样），并等云端 CI（见 commit-and-push）。
 
-跳过未执行的计划，不要空 commit。
+跳过未执行的计划，不要空 commit。不要为了收口在本地跑测试。
 
 ---
 
@@ -112,7 +117,7 @@ Read 并执行 `.cursor/skills/commit-and-push/SKILL.md`。不要跳过其中的
 
 - **执行情况：** 做完哪些计划、计划文件如何标记
 - **审查情况：** Bugbot / Security 各几条、改了什么
-- **提交情况：** 各 commit 与是否已 push
+- **提交情况：** 各 commit、是否已 push、云端 CI 结果（pipeline URL / success|failed|无 job）
 - **跳过的问题和具体描述：** 含 `needs-human/` 路径；强制执行简陋计划也写上
 
 不要用 AskQuestion 结束。

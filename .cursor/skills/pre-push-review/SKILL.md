@@ -8,9 +8,14 @@ disable-model-invocation: true
 
 # 提交前审查
 
-在任何 `git commit` 或 `git push` 之前执行。审查未通过（含修复后复查仍有**新**问题且用户未选择跳过并提交）时，禁止提交和推送。
+在 `git commit` / `git push` 前由 [commit-and-push](../commit-and-push/SKILL.md) 调用。审查未通过（含修复后复查仍有**新**问题且用户未选择跳过并提交）时，禁止提交和推送。
 
-用户已声明不需要审查时，本技能整段跳过，见 [commit-and-push](../commit-and-push/SKILL.md)。
+整段跳过（commit-and-push 不再读本文件）当：
+
+- 用户已声明不需要审查，见 commit-and-push；或
+- **本会话审查已收口**（plan-executor 第 4–5 步已跑完回顾 + Bugbot + Security 并清干净，或用户已放行剩余项）。
+
+不要在本技能里、也不要让调用方为了「能不能提交」去跑本地测试。文档-only 同样只审不测。
 
 ## 模式
 
@@ -97,7 +102,7 @@ AskQuestion 三选项（只在下面「该问的时候」用）：
 5. 选 `continue`：再跑一轮修复+审查，然后若仍有新问题或被跳过项，再问（auto 不再 continue，改为 `skip_commit`）
 6. 过滤后没有新问题：进入提交前收口
 
-文档-only 改动也要审查，但按仓库规范可跳过本地测试。
+不要跑本地测试。push 之后怎么等 CI 见 commit-and-push。
 
 ## 审查摘要（聊天）
 

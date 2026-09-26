@@ -1,5 +1,5 @@
 ---
-description: commit-and-push 与 Diff 面板提交推送前调用 review-security-scope；用户声明不需要审查则跳过
+description: commit-and-push 与 Diff 面板提交推送前调用 review-security-scope；用户声明不需要审查、或本会话审查已收口则跳过；不跑本地测试，push 后等云端 CI
 alwaysApply: true
 ---
 
@@ -7,14 +7,15 @@ alwaysApply: true
 
 当用户使用 `commit-and-push`、`commit and push`、`提交并推送`，或出现 `Execute the selected diff-tab commit-and-push action` 时：
 
-1. 先读并执行 `.cursor/skills/commit-and-push/SKILL.md`（其中会再读 `.cursor/skills/pre-push-review/SKILL.md`）
-2. 审查走 `.cursor/skills/review-security-scope/SKILL.md`，不要改走 `review-security` 或 Bugbot
-3. 用户声明不需要审查（不需要审查 / 跳过审查 / 无需审查 / skip review / no review 等）则跳过审查，直接提交并推送
+1. 先读并执行 `.cursor/skills/commit-and-push/SKILL.md`（需要提交前审查时才会再读 `.cursor/skills/pre-push-review/SKILL.md`）
+2. 若跑提交前审查：走 `.cursor/skills/review-security-scope/SKILL.md`，不要改走 `review-security` 或 Bugbot
+3. 用户声明不需要审查（不需要审查 / 跳过审查 / 无需审查 / skip review / no review 等），或本会话审查已收口（plan-executor 回顾+Bugbot+Security 已清干净或用户已放行剩余项）→ 跳过提交前审查，直接提交并推送
 4. 只处理本会话改动；本会话未改过文件，或该动作出现在第一条用户消息里，则处理全部未提交改动
 5. 审查未通过前禁止 `git commit`、`git push`（已跳过审查或用户选了跳过并提交除外）
 6. 多项相对独立的更改：审查通过后每项单独一次 commit
 7. 审查产生的临时文件：无实质内容则删除且不要生成；有实质内容的 `TMP_*UNFIXED*.md` 不暂存，最后列给用户
 8. 每一轮审查结束在聊天里写几行摘要（见 pre-push-review）
 9. 审查有未修复项但用户强制提交：commit body 写一两行未修复摘要
+10. **不在本地跑测试**（pytest / vitest / `make test` 等）。push 后等云端 CI；本仓库 test job 只在 MR pipeline 跑，功能分支没有流水线就开/复用 MR 再等
 
 消息含独立词 `auto` 时按 pre-push-review 的自动修复循环执行；满 3 轮仍有问题、或仅剩被跳过项时默认跳过并提交。
