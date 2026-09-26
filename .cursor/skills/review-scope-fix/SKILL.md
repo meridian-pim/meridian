@@ -15,8 +15,7 @@ disable-model-invocation: true
 **用户审查、确认后**再分别开多个子代理并行、分批修复这些问题；
 修复不了的在独立临时文档中记录并跳过；后续扫描若再次出现相同项则忽略，不要反复修。修复后在子代理里提交，每个修复对应一个提交。
 
-子代理全部使用 grok 4.6 extra hight fast（Task `model`: `cursor-grok-4.6-xhigh-fast`），
-包括 `security-review`、`bugbot`、修复用的 `best-of-n-runner`。
+子代理（`security-review`、`bugbot`、修复用的 `best-of-n-runner`）无额外要求时不指定 `model`（走自动/继承）；用户点名再用指定模型。
 
 未确认前禁止改代码、禁止 `git commit`。不要 push。消息含独立词 `auto` 时，第 4 步复查满 3 轮仍有新问题、或仅剩被跳过项：默认跳过并结束（保留已落到当前分支的 commit），不要问。
 
@@ -38,7 +37,7 @@ disable-model-invocation: true
 
 两轮都完整执行对应技能（提示词形状、重试、汇总表列）。额外要求：
 
-- 每个审查子代理都加 `model: cursor-grok-4.6-xhigh-fast`
+- 审查子代理不指定 `model`（除非用户点名）
 - 先跑完 **全部** Security Review 批次，再跑 Bugbot，不要交叉
 - 本技能默认按**整文件**审用户指定范围（目录、模块、已完成部分），不要只靠相对 merge-base 的 diff。仅当用户明确只要未提交改动或只要分支 diff 时，才改用 `uncommitted changes` / 纯 `branch changes`。
   - Bugbot：必须 `Diff: natural language`，用 `Change Description` 列出范围内文件，并在 `Custom Instructions` 写明审查整份文件而非仅改动。
@@ -77,7 +76,7 @@ disable-model-invocation: true
 ### 子代理
 
 - `subagent_type: best-of-n-runner`（独立 worktree + 分支，避免并行抢同一工作区）。每一批的 worktree 必须基于主仓库**当时已 pick 完的 HEAD** 创建，不要基于缺前批提交的旧基线
-- `model: cursor-grok-4.6-xhigh-fast`
+- 不指定 `model`（除非用户点名）
 - `run_in_background: false`
 - 禁止在主仓库当前分支（如 `dev`）上直接 commit；必须新分支
 - 禁止 push、`--no-verify`、amend、改 git config
