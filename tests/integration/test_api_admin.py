@@ -378,9 +378,7 @@ def test_admin_restart_enqueues_without_killing_process(
     _cancel_queue(api_client, headers, int(body["queue_id"]))
 
 
-def test_admin_job_queue_detail(
-    api_client: TestClient, admin_account: tuple[str, str]
-) -> None:
+def test_admin_job_queue_detail(api_client: TestClient, admin_account: tuple[str, str]) -> None:
     headers = login(api_client, admin_account)
     dedupe = f"test-queue-detail-{uuid.uuid4().hex}"
     payload = {"marker": dedupe}

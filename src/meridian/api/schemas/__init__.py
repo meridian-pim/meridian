@@ -93,6 +93,7 @@ from meridian.api.schemas.contacts import (
     ContactWriteOut,
     UnstructuredPropertyOut,
 )
+from meridian.api.schemas.error_logs import ErrorLogLevel, ErrorLogOut, ErrorLogSource
 from meridian.api.schemas.events import (
     AlarmComplexityOut,
     CalendarWriteOut,
@@ -102,7 +103,6 @@ from meridian.api.schemas.events import (
     EventPatchIn,
     RecurrenceSplitOut,
 )
-from meridian.api.schemas.error_logs import ErrorLogLevel, ErrorLogOut, ErrorLogSource
 from meridian.api.schemas.external import (
     ConnectionTestIn,
     ConnectionTestOut,
