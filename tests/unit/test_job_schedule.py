@@ -7,7 +7,7 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
-from meridian.core.job_registry import JOBS
+from meridian.core.job_registry import JOBS, JobDescriptor
 from meridian.domain.app_settings.runtime import RuntimeSettings
 from meridian.domain.jobs.schedule import next_cron_at, next_run_at
 
@@ -37,3 +37,81 @@ def test_next_run_at_cleanup_when_enabled() -> None:
     assert got is not None
     assert got.hour == runtime.jobs.cleanup_hour
     assert got.minute == runtime.jobs.cleanup_minute
+
+
+def test_plugin_cron_uses_cached_schedule() -> None:
+    from meridian.jobs.scheduler import _cron_hour_minute
+    from meridian.plugins.context import (
+        clear_plugin_schedule_cache,
+        remember_plugin_schedule,
+    )
+
+    clear_plugin_schedule_cache()
+    try:
+        descriptor = JobDescriptor(
+            name="plugin.probe.tick",
+            title="Tick",
+            description="tick",
+            default_cron="17 2 * * *",
+            schedule_hour_key="tick_hour",
+            schedule_minute_key="tick_minute",
+        )
+        runtime = RuntimeSettings.defaults()
+        assert _cron_hour_minute(runtime, descriptor) == (2, 17)
+        remember_plugin_schedule("probe", "tick_hour", 5)
+        assert _cron_hour_minute(runtime, descriptor) == (5, 17)
+        remember_plugin_schedule("probe", "tick_minute", 30)
+        assert _cron_hour_minute(runtime, descriptor) == (5, 30)
+    finally:
+        clear_plugin_schedule_cache()
+
+
+def test_plugin_interval_uses_cached_schedule() -> None:
+    from meridian.jobs.scheduler import _interval_seconds
+    from meridian.plugins.context import (
+        clear_plugin_schedule_cache,
+        remember_plugin_schedule,
+    )
+
+    clear_plugin_schedule_cache()
+    try:
+        descriptor = JobDescriptor(
+            name="plugin.probe.poll",
+            title="Poll",
+            description="poll",
+            default_interval_seconds=300,
+            schedule_interval_key="poll_interval",
+        )
+        runtime = RuntimeSettings.defaults()
+        assert _interval_seconds(runtime, descriptor) == 300
+        remember_plugin_schedule("probe", "poll_interval", 120)
+        assert _interval_seconds(runtime, descriptor) == 120
+    finally:
+        clear_plugin_schedule_cache()
+
+
+def test_next_run_at_plugin_uses_cached_schedule() -> None:
+    from meridian.plugins.context import (
+        clear_plugin_schedule_cache,
+        remember_plugin_schedule,
+    )
+
+    clear_plugin_schedule_cache()
+    try:
+        descriptor = JobDescriptor(
+            name="plugin.probe.tick",
+            title="Tick",
+            description="tick",
+            default_cron="17 2 * * *",
+            schedule_hour_key="tick_hour",
+            schedule_minute_key="tick_minute",
+        )
+        runtime = RuntimeSettings.defaults()
+        remember_plugin_schedule("probe", "tick_hour", 5)
+        remember_plugin_schedule("probe", "tick_minute", 30)
+        got = next_run_at(descriptor, runtime)
+        assert got is not None
+        assert got.hour == 5
+        assert got.minute == 30
+    finally:
+        clear_plugin_schedule_cache()

@@ -26,6 +26,7 @@ Meridian 是一套自托管的个人信息管理服务器（Personal Information
 | [plan/](plan/) | 每个阶段拆到可勾选的任务清单 + 验收标准 | 每天干活时 |
 | [adr/](adr/) | 架构决策记录（Architecture Decision Record） | 想推翻某个既有决定时 |
 | [bugs/](bugs/) | 用户侧 Web UI 缺陷批次与修复思路（旧 01–18 在 `bugs/archive/`） | 修 `/app` / `/widget` 体验问题时按编号做 |
+| [plan/plugin-sdk-gaps/](plan/plugin-sdk-gaps/) | 插件宿主通用能力（待办门面、外部标识、集合设置、凭据、调度间隔） | 补插件 SDK，或写同步 / 导入类插件时 |
 
 ## 项目状态
 

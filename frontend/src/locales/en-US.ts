@@ -280,6 +280,10 @@ const enUS: typeof zhCN = {
         restored: 'Restored {key} to default',
         restoreTitle: 'Restore {key} to default?',
         restoreBody: 'Removes your override so the plugin descriptor default is used again.',
+        collection: {
+          createCalendar: 'Create calendar',
+          createAddressbook: 'Create address book',
+        },
       },
     },
     tags: {
@@ -398,6 +402,7 @@ const enUS: typeof zhCN = {
     collection: {
       label: 'Calendar',
       addressbookLabel: 'Address book',
+      name: 'Name',
       placeholder: 'Select',
       search: 'Search collections',
       empty: 'No writable collections',

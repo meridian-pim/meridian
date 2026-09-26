@@ -3,13 +3,20 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import cast
+from typing import Literal, cast
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from meridian.core.clock import get_clock
-from meridian.core.errors import InvalidSettingError, NotFoundError, UnknownSettingError
+from meridian.core.config import get_settings
+from meridian.core.errors import (
+    InvalidPayloadError,
+    InvalidSettingError,
+    NotFoundError,
+    UnknownSettingError,
+)
+from meridian.core.job_registry import JOBS, plugin_schedule_admin_keys
 from meridian.core.settings_registry import (
     OnChange,
     SettingDescriptor,
@@ -19,9 +26,18 @@ from meridian.core.settings_registry import (
 )
 from meridian.db.models.app_settings import AppSetting
 from meridian.db.models.user_plugin_setting import UserPluginSetting
-from meridian.plugins.context import LoadedPlugin, remember_plugin_enabled
+from meridian.domain.app_settings.actions import dispatch_on_change
+from meridian.domain.app_settings.redact import is_secret_setting_key
+from meridian.domain.app_settings.service import AppSettingsService
+from meridian.domain.collections.service import CollectionService
+from meridian.plugins.context import (
+    LoadedPlugin,
+    remember_plugin_enabled,
+    remember_plugin_schedule,
+)
 from meridian.plugins.loader import get_loaded_plugins
 from meridian.plugins.manifest import PluginOrigin
+from meridian.sync.credentials import decrypt_plugin_setting, encrypt_plugin_setting
 
 ENABLED_NAME = "enabled"
 
@@ -38,6 +54,14 @@ def storage_key(plugin_id: str, name: str) -> str:
     return f"plugin.{plugin_id}.{name}"
 
 
+def _is_secret(descriptor: SettingDescriptor) -> bool:
+    return descriptor.secret or is_secret_setting_key(descriptor.key)
+
+
+def _app_secret() -> str:
+    return get_settings().app_secret
+
+
 @dataclass(frozen=True, slots=True, kw_only=True)
 class PluginSettingEntry:
     key: str
@@ -49,6 +73,7 @@ class PluginSettingEntry:
     notes: str
     minimum: int | None
     maximum: int | None
+    collection_kind: Literal["calendar", "addressbook"] | None
     choices: tuple[str, ...] | None
     secret: bool
 
@@ -105,6 +130,24 @@ class PluginSettingsService:
     def _descriptor_map(self, descriptors: list[SettingDescriptor]) -> dict[str, SettingDescriptor]:
         return {item.key: item for item in descriptors}
 
+    async def _require_collection_owned(
+        self,
+        session: AsyncSession,
+        user_id: int,
+        descriptor: SettingDescriptor,
+        value: SettingValue,
+    ) -> None:
+        if descriptor.type is not SettingType.COLLECTION:
+            return
+        if not isinstance(value, int) or isinstance(value, bool) or value == 0:
+            return
+        collection = await CollectionService().get_owned(session, user_id, value)
+        kind = descriptor.collection_kind
+        if kind is not None and collection.type != kind:
+            raise InvalidSettingError(
+                f"{descriptor.key} 需要 {kind} 类型的集合，得到 {collection.type}"
+            )
+
     async def hydrate_enabled(self, session: AsyncSession) -> None:
         for plugin_id in get_loaded_plugins().ids():
             key = storage_key(plugin_id, ENABLED_NAME)
@@ -113,6 +156,33 @@ class PluginSettingsService:
                 remember_plugin_enabled(plugin_id, True)
             else:
                 remember_plugin_enabled(plugin_id, bool(row.value))
+            admin_map = self._descriptor_map(self.admin_descriptors(plugin_id))
+            prefix = f"plugin.{plugin_id}."
+            for descriptor in JOBS.descriptors(include_hidden=True):
+                if not descriptor.name.startswith(prefix):
+                    continue
+                for name in (
+                    descriptor.schedule_hour_key,
+                    descriptor.schedule_minute_key,
+                    descriptor.schedule_interval_key,
+                ):
+                    if name is None:
+                        continue
+                    admin_descriptor = admin_map.get(name)
+                    full = storage_key(plugin_id, name)
+                    row = await session.get(AppSetting, full)
+                    if row is not None:
+                        value = row.value
+                    elif (
+                        admin_descriptor is not None
+                        and isinstance(admin_descriptor.default, int)
+                        and not isinstance(admin_descriptor.default, bool)
+                    ):
+                        value = admin_descriptor.default
+                    else:
+                        continue
+                    if isinstance(value, int) and not isinstance(value, bool):
+                        remember_plugin_schedule(plugin_id, name, value)
 
     async def list_admin(self, session: AsyncSession, plugin_id: str) -> list[PluginSettingEntry]:
         descriptors = self.admin_descriptors(plugin_id)
@@ -128,7 +198,9 @@ class PluginSettingsService:
         actor_id: int | None,
     ) -> list[PluginSettingEntry]:
         descriptors = self._descriptor_map(self.admin_descriptors(plugin_id))
+        schedule_keys = plugin_schedule_admin_keys(plugin_id)
         now = get_clock().now()
+        patched_on_changes: set[OnChange] = set()
         for key, value, unset in items:
             descriptor = descriptors.get(key)
             if descriptor is None:
@@ -140,23 +212,52 @@ class PluginSettingsService:
                     await session.delete(row)
                 if descriptor.key == ENABLED_NAME:
                     remember_plugin_enabled(plugin_id, bool(descriptor.default))
+                if descriptor.key in schedule_keys:
+                    default = descriptor.default
+                    if isinstance(default, int) and not isinstance(default, bool):
+                        remember_plugin_schedule(plugin_id, descriptor.key, default)
+                patched_on_changes.add(descriptor.on_change)
+                continue
+            secret = _is_secret(descriptor)
+            if secret and value in (None, "") and row is not None:
                 continue
             coerced = coerce_descriptor(descriptor, value)
+            if actor_id is not None:
+                await self._require_collection_owned(session, actor_id, descriptor, coerced)
+            stored_value: SettingValue = coerced
+            if secret:
+                stored_value = encrypt_plugin_setting(str(coerced), app_secret=_app_secret())
             if row is None:
                 session.add(
                     AppSetting(
                         key=full,
-                        value=coerced,
+                        value=stored_value,
                         updated_at=now,
                         updated_by=actor_id,
                     )
                 )
             else:
-                row.value = coerced
+                row.value = stored_value
                 row.updated_at = now
                 row.updated_by = actor_id
             if descriptor.key == ENABLED_NAME:
                 remember_plugin_enabled(plugin_id, bool(coerced))
+            if (
+                (
+                    descriptor.key in schedule_keys
+                    or descriptor.on_change is OnChange.RESCHEDULE_JOBS
+                )
+                and isinstance(coerced, int)
+                and not isinstance(coerced, bool)
+            ):
+                remember_plugin_schedule(plugin_id, descriptor.key, coerced)
+            patched_on_changes.add(descriptor.on_change)
+        await session.flush()
+        runtime = await AppSettingsService().get_snapshot(session)
+        for action in patched_on_changes:
+            if action is OnChange.NONE:
+                continue
+            await dispatch_on_change(session, action, runtime)
         return await self.list_admin(session, plugin_id)
 
     async def list_user(
@@ -197,19 +298,26 @@ class PluginSettingsService:
                 if row is not None:
                     await session.delete(row)
                 continue
+            secret = _is_secret(descriptor)
+            if secret and value in (None, "") and row is not None:
+                continue
             coerced = coerce_descriptor(descriptor, value)
+            await self._require_collection_owned(session, user_id, descriptor, coerced)
+            stored_value: SettingValue = coerced
+            if secret:
+                stored_value = encrypt_plugin_setting(str(coerced), app_secret=_app_secret())
             if row is None:
                 session.add(
                     UserPluginSetting(
                         user_id=user_id,
                         plugin_id=plugin_id,
                         key=descriptor.key,
-                        value=coerced,
+                        value=stored_value,
                         updated_at=now,
                     )
                 )
             else:
-                row.value = coerced
+                row.value = stored_value
                 row.updated_at = now
         return await self.list_user(session, plugin_id, user_id=user_id)
 
@@ -256,12 +364,17 @@ class PluginSettingsService:
         )
 
     def _entry(self, descriptor: SettingDescriptor, stored: object | None) -> PluginSettingEntry:
-        from meridian.domain.app_settings.redact import is_secret_setting_key
-
-        value: SettingValue = descriptor.default if stored is None else stored  # type: ignore[assignment]
-        if stored is not None:
+        secret = _is_secret(descriptor)
+        plaintext: object | None = stored
+        if secret and isinstance(stored, str):
             try:
-                value = coerce_descriptor(descriptor, stored)
+                plaintext = decrypt_plugin_setting(stored, app_secret=_app_secret())
+            except InvalidPayloadError:
+                plaintext = None
+        value: SettingValue = descriptor.default if plaintext is None else plaintext  # type: ignore[assignment]
+        if plaintext is not None:
+            try:
+                value = coerce_descriptor(descriptor, plaintext)
             except InvalidSettingError:
                 value = descriptor.default
         return PluginSettingEntry(
@@ -274,6 +387,7 @@ class PluginSettingsService:
             notes=descriptor.notes,
             minimum=descriptor.minimum,
             maximum=descriptor.maximum,
+            collection_kind=descriptor.collection_kind,
             choices=descriptor.choices,
-            secret=is_secret_setting_key(descriptor.key),
+            secret=secret,
         )

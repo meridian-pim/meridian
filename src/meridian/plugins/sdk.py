@@ -1,4 +1,4 @@
-"""宿主给插件的日历 / 联系人 / 工时门面。
+"""宿主给插件的日历 / 待办 / 联系人 / 工时门面。
 
 每次请求或 job tick 用当前 session 调用；不要把服务实例挂在 ``PluginContext``
 上长期持有。运行期不 import ``meridian.db``：走 domain service。
@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import TYPE_CHECKING, Literal
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -21,8 +22,10 @@ from meridian.domain.events.schemas import EventFields, PartialEventFields
 from meridian.domain.events.write import EventWriteService
 from meridian.domain.resources.schemas import PutResult, WriteMeta
 from meridian.domain.resources.service import ResourceService
+from meridian.domain.tasks.schemas import PartialTaskFields, TaskFields
+from meridian.domain.tasks.write import TaskWriteService
 from meridian.domain.time_records.service import TimeRecordService
-from meridian.formats.ical.from_fields import from_event_fields
+from meridian.formats.ical.from_fields import from_event_fields, from_task_fields
 from meridian.formats.ical.recurrence_edit import update_all
 from meridian.formats.vcard.from_fields import from_fields
 from meridian.formats.vcard.parse import parse as parse_vcard
@@ -171,24 +174,29 @@ class PluginEvents:
         fields: EventFields,
         *,
         as_writable: bool = False,
+        uid: str | None = None,
+        external_href: str | None = None,
+        external_etag: str | None = None,
     ) -> PutResult:
         """只读日历用系统通道写入。``as_writable=True`` 时 generated 会拒绝。"""
         collection = await self._collections.get_owned(session, user_id, collection_id)
         if as_writable:
             self._collections.assert_writable(collection)
+        effective_uid = uid or new_uid()
         if collection.source_type == "local":
             return await self._writer.create(
-                session, user_id, collection_id, fields, _user_meta(user_id)
+                session, user_id, collection_id, fields, _user_meta(user_id), uid=effective_uid
             )
         self._require_generated_calendar(collection)
-        uid = new_uid()
-        raw = from_event_fields(fields, uid=uid, dtstamp=self._clock.now())
+        raw = from_event_fields(fields, uid=effective_uid, dtstamp=self._clock.now())
         return await self._resources.put(
             session,
             collection_id=collection.id,
             href=new_rest_href(),
             raw_data=raw,
             meta=_SYSTEM_JOB,
+            external_href=external_href,
+            external_etag=external_etag,
         )
 
     async def update(
@@ -197,6 +205,120 @@ class PluginEvents:
         user_id: int,
         resource_id: int,
         fields: PartialEventFields,
+        *,
+        as_writable: bool = False,
+    ) -> PutResult:
+        resource = await self.get(session, user_id, resource_id)
+        collection = await self._collections.get_owned(session, user_id, resource.collection_id)
+        if as_writable:
+            self._collections.assert_writable(collection)
+        if collection.source_type == "local":
+            result = await self._writer.update(
+                session, user_id, resource_id, fields, _user_meta(user_id, if_match=resource.etag)
+            )
+            if not isinstance(result, PutResult):
+                return result.original
+            return result
+        self._require_generated_calendar(collection)
+        updated = update_all(resource.raw_data, fields)
+        return await self._resources.put(
+            session,
+            collection_id=collection.id,
+            href=resource.href,
+            raw_data=updated,
+            meta=_SYSTEM_JOB,
+        )
+
+    async def delete(
+        self,
+        session: AsyncSession,
+        user_id: int,
+        resource_id: int,
+        *,
+        as_writable: bool = False,
+        hard: bool = False,
+    ) -> int:
+        resource = await self.get(session, user_id, resource_id)
+        collection = await self._collections.get_owned(session, user_id, resource.collection_id)
+        if as_writable:
+            self._collections.assert_writable(collection)
+        if collection.source_type == "local":
+            deleted = await self._writer.delete(
+                session, user_id, resource_id, _user_meta(user_id, if_match=resource.etag)
+            )
+            if isinstance(deleted, int):
+                return deleted
+            return deleted.sync_seq or 0
+        self._require_generated_calendar(collection)
+        return await self._resources.delete(
+            session,
+            resource_id=resource.id,
+            meta=_SYSTEM_JOB,
+            hard=hard,
+        )
+
+    def _require_generated_calendar(self, collection: DavCollection) -> None:
+        if collection.type != "calendar":
+            raise InvalidPayloadError("集合不是日历", collection_id=collection.id)
+        if collection.source_type != "generated":
+            self._collections.assert_writable(collection)
+
+
+class PluginTasks:
+    """VTODO：local 走 ``TaskWriteService``；generated 走系统通道 ``put``。"""
+
+    def __init__(self, runtime: RuntimeSettings, clock: Clock | None = None) -> None:
+        self._runtime = runtime
+        self._clock = clock or get_clock()
+        self._collections = CollectionService()
+        self._resources = ResourceService(runtime, clock)
+        self._writer = TaskWriteService(runtime, clock)
+
+    async def get(self, session: AsyncSession, user_id: int, resource_id: int) -> DavResource:
+        resource = await self._resources.get_owned(session, user_id, resource_id)
+        if resource.component_type != "VTODO":
+            raise InvalidPayloadError("不是 VTODO", resource_id=resource_id)
+        return resource
+
+    async def create(
+        self,
+        session: AsyncSession,
+        user_id: int,
+        collection_id: int,
+        fields: TaskFields,
+        *,
+        as_writable: bool = False,
+        uid: str | None = None,
+        external_href: str | None = None,
+        external_etag: str | None = None,
+    ) -> PutResult:
+        """只读日历用系统通道写入。``as_writable=True`` 时 generated 会拒绝。"""
+        collection = await self._collections.get_owned(session, user_id, collection_id)
+        if as_writable:
+            self._collections.assert_writable(collection)
+        effective_uid = uid or new_uid()
+        if collection.source_type == "local":
+            return await self._writer.create(
+                session, user_id, collection_id, fields, _user_meta(user_id), uid=effective_uid
+            )
+        self._require_generated_calendar(collection)
+        raw = from_task_fields(fields, uid=effective_uid, dtstamp=self._clock.now())
+        return await self._resources.put(
+            session,
+            collection_id=collection.id,
+            href=new_rest_href(),
+            raw_data=raw,
+            meta=_SYSTEM_JOB,
+            external_href=external_href,
+            external_etag=external_etag,
+        )
+
+    async def update(
+        self,
+        session: AsyncSession,
+        user_id: int,
+        resource_id: int,
+        fields: PartialTaskFields,
         *,
         as_writable: bool = False,
     ) -> PutResult:
@@ -278,17 +400,21 @@ class PluginContacts:
         fields: ContactFields,
         *,
         as_writable: bool = False,
+        uid: str | None = None,
+        external_href: str | None = None,
+        external_etag: str | None = None,
     ) -> PutResult:
         collection = await self._collections.get_owned(session, user_id, addressbook_id)
         if as_writable:
             self._collections.assert_writable(collection)
+        effective_uid = uid or fields.uid or new_uid()
         if collection.source_type == "local":
+            local_fields = replace(fields, uid=effective_uid)
             return await self._writer.create(
-                session, user_id, addressbook_id, fields, _user_meta(user_id)
+                session, user_id, addressbook_id, local_fields, _user_meta(user_id)
             )
         self._require_generated_addressbook(collection)
-        uid = fields.uid or new_uid()
-        raw = from_fields(prepare_contact_fields(fields), uid=uid)
+        raw = from_fields(prepare_contact_fields(fields), uid=effective_uid)
         return await self._resources.put(
             session,
             collection_id=collection.id,
@@ -296,6 +422,8 @@ class PluginContacts:
             raw_data=raw,
             content_type="text/vcard",
             meta=_SYSTEM_JOB,
+            external_href=external_href,
+            external_etag=external_etag,
         )
 
     async def update(
@@ -369,6 +497,7 @@ class PluginHost:
         self.runtime = runtime
         self.collections = PluginCollections(plugin_id, runtime)
         self.events = PluginEvents(runtime, clock)
+        self.tasks = PluginTasks(runtime, clock)
         self.contacts = PluginContacts(runtime)
         self.time_records = TimeRecordService()
         self.resources = ResourceService(runtime, clock)

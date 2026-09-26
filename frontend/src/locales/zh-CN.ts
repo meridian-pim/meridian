@@ -282,6 +282,10 @@ export default {
         restored: '已恢复 {key} 为默认值',
         restoreTitle: '恢复 {key} 为默认值？',
         restoreBody: '会去掉你的覆盖值，改回插件描述符默认。',
+        collection: {
+          createCalendar: '新建日历',
+          createAddressbook: '新建通讯录',
+        },
       },
     },
     tags: {
@@ -398,6 +402,7 @@ export default {
     collection: {
       label: '日历',
       addressbookLabel: '通讯录',
+      name: '名称',
       placeholder: '选择',
       search: '搜索集合',
       empty: '没有可写的集合',

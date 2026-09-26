@@ -8,7 +8,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from meridian.core.clock import get_clock
 from meridian.core.job_registry import JobDescriptor
 from meridian.domain.app_settings.runtime import RuntimeSettings
-from meridian.plugins.context import plugin_is_enabled
+from meridian.plugins.context import plugin_is_enabled, plugin_schedule_int
 from meridian.plugins.names import plugin_id_from_job_name
 
 
@@ -34,9 +34,22 @@ def next_run_at(descriptor: JobDescriptor, runtime: RuntimeSettings) -> datetime
             return None
         if descriptor.default_cron:
             hour, minute = cron_hour_minute(descriptor.default_cron)
+            if descriptor.schedule_hour_key is not None:
+                cached = plugin_schedule_int(plugin_id, descriptor.schedule_hour_key)
+                if cached is not None:
+                    hour = cached
+            if descriptor.schedule_minute_key is not None:
+                cached = plugin_schedule_int(plugin_id, descriptor.schedule_minute_key)
+                if cached is not None:
+                    minute = cached
             return next_cron_at(hour=hour, minute=minute, tzid=runtime.scheduler.tzid)
         if descriptor.default_interval_seconds is not None:
-            return get_clock().now() + timedelta(seconds=descriptor.default_interval_seconds)
+            seconds = descriptor.default_interval_seconds
+            if descriptor.schedule_interval_key is not None:
+                cached = plugin_schedule_int(plugin_id, descriptor.schedule_interval_key)
+                if cached is not None:
+                    seconds = cached
+            return get_clock().now() + timedelta(seconds=seconds)
         return None
     jobs = runtime.jobs
     flat = descriptor.name.replace(".", "_")

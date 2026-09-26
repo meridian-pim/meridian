@@ -288,3 +288,63 @@ def test_resolve_concurrency_key_base_and_payload_fields() -> None:
         concurrency_key_payload_fields=("_trigger", "source_id"),
     )
     assert resolve_concurrency_key(reserved, {"_trigger": "cron", "source_id": 1}) == "demo::1"
+
+
+def test_register_rejects_schedule_interval_with_cron_keys() -> None:
+    registry = JobRegistry()
+    with pytest.raises(JobRegistryError, match="schedule"):
+        registry.register(
+            JobDescriptor(
+                name="plugin.probe.bad",
+                title="bad",
+                description="测试任务",
+                default_cron="0 0 * * *",
+                schedule_hour_key="h",
+                schedule_interval_key="i",
+            )
+        )
+
+
+def test_register_rejects_schedule_keys_without_matching_default() -> None:
+    registry = JobRegistry()
+    with pytest.raises(JobRegistryError, match="schedule_hour_key"):
+        registry.register(
+            JobDescriptor(
+                name="plugin.probe.bad",
+                title="bad",
+                description="测试任务",
+                schedule_hour_key="h",
+            )
+        )
+    with pytest.raises(JobRegistryError, match="schedule_minute_key"):
+        registry.register(
+            JobDescriptor(
+                name="plugin.probe.bad",
+                title="bad",
+                description="测试任务",
+                schedule_minute_key="m",
+            )
+        )
+    with pytest.raises(JobRegistryError, match="schedule_interval_key"):
+        registry.register(
+            JobDescriptor(
+                name="plugin.probe.bad",
+                title="bad",
+                description="测试任务",
+                schedule_interval_key="i",
+            )
+        )
+
+
+def test_register_rejects_invalid_schedule_key_shape() -> None:
+    registry = JobRegistry()
+    with pytest.raises(JobRegistryError, match="schedule key"):
+        registry.register(
+            JobDescriptor(
+                name="plugin.probe.bad",
+                title="bad",
+                description="测试任务",
+                default_cron="0 0 * * *",
+                schedule_hour_key="bad.key",
+            )
+        )

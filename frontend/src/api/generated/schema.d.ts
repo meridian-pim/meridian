@@ -3453,6 +3453,8 @@ export interface components {
             minimum?: number | null;
             /** Maximum */
             maximum?: number | null;
+            /** Collection Kind */
+            collection_kind?: ("calendar" | "addressbook") | null;
             /** Description */
             description: string;
             /**

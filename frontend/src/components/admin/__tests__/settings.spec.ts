@@ -1,10 +1,12 @@
 import { nextTick } from 'vue'
 import { mount } from '@vue/test-utils'
+import { VueQueryPlugin } from '@tanstack/vue-query'
 import { describe, expect, it } from 'vitest'
 
 import type { AdminSettingOut } from '@/api/admin'
 import SettingRow from '@/components/admin/SettingRow.vue'
 import { groupSettings, isSettingOverridden, needsApplyPrompt, restoreDefaultWrite } from '@/components/admin/settings'
+import { createQueryClient } from '@/lib/query'
 
 function setting(over: Partial<AdminSettingOut> = {}): AdminSettingOut {
   return {
@@ -25,6 +27,13 @@ function setting(over: Partial<AdminSettingOut> = {}): AdminSettingOut {
     secret: false,
     ...over,
   }
+}
+
+function mountRow(row: AdminSettingOut) {
+  return mount(SettingRow, {
+    props: { setting: row },
+    global: { plugins: [[VueQueryPlugin, { queryClient: createQueryClient() }]] },
+  })
 }
 
 describe('settings override logic', () => {
@@ -54,9 +63,7 @@ describe('settings override logic', () => {
   })
 
   it('已覆盖时渲染徽章和恢复默认', async () => {
-    const wrapper = mount(SettingRow, {
-      props: { setting: setting({ value: true, default: false, overridden: true }) },
-    })
+    const wrapper = mountRow(setting({ value: true, default: false, overridden: true }))
     await nextTick()
     expect(wrapper.text()).toContain('已覆盖')
     expect(wrapper.text()).toContain('恢复默认')
@@ -66,7 +73,7 @@ describe('settings override logic', () => {
   })
 
   it('等于默认时不显示恢复默认', async () => {
-    const wrapper = mount(SettingRow, { props: { setting: setting() } })
+    const wrapper = mountRow(setting())
     await nextTick()
     expect(wrapper.text()).not.toContain('已覆盖')
     expect(wrapper.text()).not.toContain('恢复默认')

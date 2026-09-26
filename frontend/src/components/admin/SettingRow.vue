@@ -1,13 +1,27 @@
 <script setup lang="ts">
+import { useMutation, useQueryClient } from '@tanstack/vue-query'
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { Lock } from '@lucide/vue'
+import { Lock, Plus } from '@lucide/vue'
 
 import type { AdminSettingOut, SettingScalar } from '@/api/admin'
+import { ApiError } from '@/api/client'
+import { createAddressbook, createCalendar } from '@/api/collections'
+import { queryKeys } from '@/api/queryKeys'
 import { draftFromSetting, isSettingOverridden, parseSettingDraft } from '@/components/admin/settings'
+import CollectionPicker from '@/components/form/CollectionPicker.vue'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
 import {
   Select,
   SelectContent,
@@ -16,9 +30,11 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { Switch } from '@/components/ui/switch'
+import { useToast } from '@/composables/useToast'
 
 const props = defineProps<{
   setting: AdminSettingOut
+  collectionKind?: 'calendar' | 'addressbook' | null
   saving?: boolean
 }>()
 
@@ -28,18 +44,26 @@ const emit = defineEmits<{
 }>()
 
 const { t } = useI18n()
+const queryClient = useQueryClient()
+const toasts = useToast()
 
 const overridden = computed(() => isSettingOverridden(props.setting))
 const draft = ref(draftFromSetting(props.setting))
+const selectedCollectionId = ref<number | null>(null)
+const createOpen = ref(false)
+const createName = ref('')
 
 watch(
   () => [props.setting.key, props.setting.value, props.setting.default, props.setting.overridden],
   () => {
     draft.value = draftFromSetting(props.setting)
+    selectedCollectionId.value = collectionValueFromSetting(props.setting)
   },
+  { immediate: true },
 )
 
 const isBool = computed(() => props.setting.type === 'bool' || props.setting.type === 'boolean')
+const isCollection = computed(() => props.setting.type === 'collection')
 const choices = computed(() => props.setting.allowed_values ?? null)
 
 const boolValue = computed({
@@ -49,9 +73,19 @@ const boolValue = computed({
   },
 })
 
+function collectionValueFromSetting(setting: AdminSettingOut): number | null {
+  const value = setting.value
+  if (value === null || value === undefined || value === 0) return null
+  return typeof value === 'number' ? value : null
+}
+
 function onSave(): void {
   if (isBool.value) {
     emit('save', boolValue.value)
+    return
+  }
+  if (isCollection.value) {
+    emit('save', selectedCollectionId.value ?? 0)
     return
   }
   emit('save', parseSettingDraft(props.setting, draft.value))
@@ -61,6 +95,41 @@ function displayDefault(): string {
   if (props.setting.secret) return t('admin.settings.secretPlaceholder')
   if (props.setting.default == null) return '—'
   return String(props.setting.default)
+}
+
+function createCollectionLabel(): string {
+  return props.collectionKind === 'addressbook'
+    ? t('app.settings.plugins.collection.createAddressbook')
+    : t('app.settings.plugins.collection.createCalendar')
+}
+
+const createMutation = useMutation({
+  mutationFn: () => {
+    const body = { name: createName.value.trim() }
+    if (props.collectionKind === 'addressbook') {
+      return createAddressbook(body)
+    }
+    return createCalendar(body)
+  },
+  onSuccess: (row) => {
+    const key =
+      props.collectionKind === 'addressbook'
+        ? queryKeys.collections.addressbook
+        : queryKeys.collections.calendar
+    void queryClient.invalidateQueries({ queryKey: key })
+    createOpen.value = false
+    createName.value = ''
+    selectedCollectionId.value = row.id
+    emit('save', row.id)
+  },
+  onError: (error: unknown) => {
+    toasts.error(error instanceof ApiError ? error.message : t('common.error.generic'))
+  },
+})
+
+function submitCreate(): void {
+  if (!createName.value.trim() || createMutation.isPending.value) return
+  createMutation.mutate()
 }
 </script>
 
@@ -93,6 +162,19 @@ function displayDefault(): string {
           :disabled="setting.secret"
           @update:model-value="boolValue = $event"
         />
+        <div v-else-if="isCollection && collectionKind" class="flex items-end gap-2">
+          <CollectionPicker
+            :kind="collectionKind"
+            mode="filter"
+            v-model="selectedCollectionId"
+            hide-label
+            class="min-w-0 flex-1"
+          />
+          <Button type="button" size="icon" variant="outline" @click="createOpen = true">
+            <Plus class="size-4" />
+            <span class="sr-only">{{ createCollectionLabel() }}</span>
+          </Button>
+        </div>
         <Select
           v-else-if="choices"
           :model-value="draft"
@@ -131,4 +213,31 @@ function displayDefault(): string {
       </div>
     </div>
   </div>
+
+  <Dialog v-if="isCollection && collectionKind" v-model:open="createOpen">
+    <DialogContent class="z-overlay sm:max-w-sm">
+      <DialogHeader>
+        <DialogTitle>{{ createCollectionLabel() }}</DialogTitle>
+        <DialogDescription class="sr-only">{{ createCollectionLabel() }}</DialogDescription>
+      </DialogHeader>
+      <form class="flex flex-col gap-3" @submit.prevent="submitCreate">
+        <div class="flex flex-col gap-1">
+          <Label for="plugin-setting-create-collection-name">{{ t('form.collection.name') }}</Label>
+          <Input
+            id="plugin-setting-create-collection-name"
+            v-model="createName"
+            autocomplete="off"
+          />
+        </div>
+        <DialogFooter>
+          <Button type="button" variant="outline" @click="createOpen = false">
+            {{ t('common.action.cancel') }}
+          </Button>
+          <Button type="submit" :disabled="!createName.trim() || createMutation.isPending.value">
+            {{ t('common.action.create') }}
+          </Button>
+        </DialogFooter>
+      </form>
+    </DialogContent>
+  </Dialog>
 </template>

@@ -4,6 +4,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createMemoryHistory, createRouter } from 'vue-router'
 
+import { fetchCalendars } from '@/api/collections'
 import {
   fetchAdminPluginSettings,
   fetchAdminPlugins,
@@ -33,6 +34,14 @@ vi.mock('@/api/plugins', () => ({
   patchPluginSettings: vi.fn(),
 }))
 
+vi.mock('@/api/collections', () => ({
+  fetchCalendars: vi.fn(),
+  fetchAddressbooks: vi.fn(),
+  createCalendar: vi.fn(),
+  createAddressbook: vi.fn(),
+  isReadonlyCollection: vi.fn(),
+}))
+
 vi.mock('@/composables/useConfirm', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/composables/useConfirm')>()
   return { ...actual, confirm: vi.fn().mockResolvedValue(true) }
@@ -60,6 +69,7 @@ const patchAdminPluginEnabledMock = vi.mocked(patchAdminPluginEnabled)
 const fetchAdminPluginSettingsMock = vi.mocked(fetchAdminPluginSettings)
 const patchAdminPluginSettingsMock = vi.mocked(patchAdminPluginSettings)
 const fetchPluginsMock = vi.mocked(fetchPlugins)
+const fetchCalendarsMock = vi.mocked(fetchCalendars)
 
 function summary(over: Partial<PluginSummaryOut> = {}): PluginSummaryOut {
   return {
@@ -108,6 +118,8 @@ describe('admin plugin settings', { timeout: 15_000 }, () => {
     patchAdminPluginEnabledMock.mockReset()
     fetchAdminPluginSettingsMock.mockReset()
     patchAdminPluginSettingsMock.mockReset()
+    fetchCalendarsMock.mockReset()
+    fetchCalendarsMock.mockResolvedValue({ items: [], next_cursor: null })
     toastSuccess.mockReset()
     toastError.mockReset()
   })
@@ -182,6 +194,38 @@ describe('admin plugin settings', { timeout: 15_000 }, () => {
       items: [{ key: 'api_token', value: 'old-token', unset: false }],
     })
     expect(wrapper.text()).not.toContain('立即应用')
+    wrapper.unmount()
+  })
+
+  it('集合类型设置行渲染选择器而不是普通输入框', async () => {
+    const plugin = summary()
+    fetchAdminPluginsMock.mockResolvedValue({ items: [plugin] })
+    fetchAdminPluginSettingsMock.mockResolvedValue({
+      items: [
+        setting({
+          key: 'target_calendar',
+          type: 'collection',
+          collection_kind: 'calendar',
+          value: 0,
+          default: 0,
+          description: '目标日历',
+        }),
+      ],
+    })
+    patchAdminPluginSettingsMock.mockResolvedValue({ items: [] })
+    setActivePinia(createPinia())
+    const router = createRouter({ history: createMemoryHistory(), routes: [adminRoutes] })
+    await router.push({ name: 'admin-plugin-settings', params: { id: 'demo' } })
+    await router.isReady()
+    const wrapper = mount(PluginSettingsView, {
+      global: {
+        plugins: [createPinia(), router, [VueQueryPlugin, { queryClient: createQueryClient() }]],
+      },
+    })
+    await vi.waitFor(() => {
+      expect(wrapper.text()).toContain('target_calendar')
+    })
+    expect(wrapper.find('input[type="text"]').exists()).toBe(false)
     wrapper.unmount()
   })
 })

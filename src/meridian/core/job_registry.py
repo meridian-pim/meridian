@@ -15,6 +15,7 @@ from meridian.core.settings_registry import OnChange, SettingDescriptor, Setting
 
 _NAME_RE = re.compile(r"^[a-z][a-z0-9]*(?:[._][a-z][a-z0-9]*)*$")
 _SETTINGS_PREFIX_RE = re.compile(r"^[a-z][a-z0-9_]*$")
+_PLUGIN_SETTING_NAME_RE = re.compile(r"^[a-z][a-z0-9_]*$")
 _RESERVED_PAYLOAD_KEYS = frozenset({"_trigger", "_actor_id", "_resume"})
 
 _CRON_TIME_NOTES = (
@@ -46,6 +47,9 @@ class JobDescriptor:
     resumable: bool = False
     hidden: bool = False
     settings_prefix: str | None = None
+    schedule_hour_key: str | None = None
+    schedule_minute_key: str | None = None
+    schedule_interval_key: str | None = None
 
 
 def _flat_job_name(name: str) -> str:
@@ -83,6 +87,38 @@ class JobRegistry:
             and descriptor.default_interval_seconds < 1
         ):
             raise JobRegistryError(f"{descriptor.name} 的 default_interval_seconds 必须 ≥ 1")
+        if descriptor.schedule_hour_key is not None and not descriptor.default_cron:
+            raise JobRegistryError(
+                f"{descriptor.name} 的 schedule_hour_key 只能与 default_cron 同时设置"
+            )
+        if descriptor.schedule_minute_key is not None and not descriptor.default_cron:
+            raise JobRegistryError(
+                f"{descriptor.name} 的 schedule_minute_key 只能与 default_cron 同时设置"
+            )
+        if (
+            descriptor.schedule_interval_key is not None
+            and descriptor.default_interval_seconds is None
+        ):
+            raise JobRegistryError(
+                f"{descriptor.name} 的 schedule_interval_key 只能与 default_interval_seconds 同时设置"
+            )
+        if descriptor.schedule_interval_key is not None and (
+            descriptor.schedule_hour_key is not None or descriptor.schedule_minute_key is not None
+        ):
+            raise JobRegistryError(
+                f"{descriptor.name} 不能同时设置 schedule_interval_key 与 schedule_hour/minute_key"
+            )
+        for key in (
+            descriptor.schedule_hour_key,
+            descriptor.schedule_minute_key,
+            descriptor.schedule_interval_key,
+        ):
+            if key is None:
+                continue
+            if _PLUGIN_SETTING_NAME_RE.fullmatch(key) is None:
+                raise JobRegistryError(
+                    f"{descriptor.name} 的 schedule key {key!r} 必须匹配 ^[a-z][a-z0-9_]*$"
+                )
         self._descriptors[descriptor.name] = descriptor
 
     def discard(self, name: str) -> None:
@@ -125,6 +161,22 @@ JOBS = JobRegistry()
 
 def register(descriptor: JobDescriptor) -> None:
     JOBS.register(descriptor)
+
+
+def plugin_schedule_admin_keys(plugin_id: str) -> set[str]:
+    """返回指定插件已登记任务里用作调度覆盖的 admin 设置名。"""
+    prefix = f"plugin.{plugin_id}."
+    keys: set[str] = set()
+    for descriptor in JOBS.descriptors(include_hidden=True):
+        if not descriptor.name.startswith(prefix):
+            continue
+        if descriptor.schedule_hour_key is not None:
+            keys.add(descriptor.schedule_hour_key)
+        if descriptor.schedule_minute_key is not None:
+            keys.add(descriptor.schedule_minute_key)
+        if descriptor.schedule_interval_key is not None:
+            keys.add(descriptor.schedule_interval_key)
+    return keys
 
 
 def resolve_concurrency_key(

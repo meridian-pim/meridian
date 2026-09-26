@@ -13,7 +13,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from enum import StrEnum
 from types import MappingProxyType
-from typing import Any, assert_never
+from typing import Any, Literal, assert_never
 
 from meridian.core.errors import InvalidSettingError, UnknownSettingError
 from meridian.core.logging import get_logger
@@ -47,6 +47,7 @@ class SettingType(StrEnum):
     INT = "int"
     STR = "str"
     JSON = "json"
+    COLLECTION = "collection"
 
 
 class OnChange(StrEnum):
@@ -77,10 +78,12 @@ class SettingDescriptor:
     on_change: OnChange = OnChange.NONE
     minimum: int | None = None
     maximum: int | None = None
+    collection_kind: Literal["calendar", "addressbook"] | None = None
     choices: tuple[str, ...] | None = None
     validator: Callable[[SettingValue], None] | None = None
     notes: str = ""
     restart_required: bool = False
+    secret: bool = False
 
     @property
     def takes_effect_immediately(self) -> bool:
@@ -103,9 +106,26 @@ def _descriptor_identity(descriptor: SettingDescriptor) -> tuple[object, ...]:
         descriptor.on_change,
         descriptor.minimum,
         descriptor.maximum,
+        descriptor.collection_kind,
         descriptor.choices,
         descriptor.restart_required,
+        descriptor.secret,
     )
+
+
+def validate_setting_descriptor(descriptor: SettingDescriptor) -> None:
+    """校验描述符字段一致性。插件注册通道复用。"""
+    if descriptor.type is SettingType.COLLECTION:
+        if descriptor.collection_kind not in ("calendar", "addressbook"):
+            raise SettingsRegistryError(
+                f"{descriptor.key} 类型为 COLLECTION 时必须指定 collection_kind 为 calendar 或 addressbook"
+            )
+        if descriptor.choices is not None:
+            raise SettingsRegistryError(f"{descriptor.key} COLLECTION 类型不能设 choices")
+    elif descriptor.collection_kind is not None:
+        raise SettingsRegistryError(f"{descriptor.key} 只有 COLLECTION 类型才能设 collection_kind")
+    if descriptor.secret and descriptor.type is not SettingType.STR:
+        raise SettingsRegistryError(f"{descriptor.key} 只有 STR 类型才能设 secret=True")
 
 
 def _default_has_canonical_type(descriptor: SettingDescriptor) -> bool:
@@ -113,6 +133,8 @@ def _default_has_canonical_type(descriptor: SettingDescriptor) -> bool:
     if descriptor.type is SettingType.BOOL:
         return isinstance(value, bool)
     if descriptor.type is SettingType.INT:
+        return isinstance(value, int) and not isinstance(value, bool)
+    if descriptor.type is SettingType.COLLECTION:
         return isinstance(value, int) and not isinstance(value, bool)
     if descriptor.type is SettingType.STR:
         return isinstance(value, str)
@@ -155,6 +177,23 @@ def _coerce_int(descriptor: SettingDescriptor, raw: object) -> int:
     return value
 
 
+def _coerce_collection(descriptor: SettingDescriptor, raw: object) -> int:
+    key = descriptor.key
+    # 集合类型存的是 collection id，必须是整数；0 表示未设置。
+    if isinstance(raw, bool):
+        raise InvalidSettingError(f"{key} 需要整数，布尔值不被接受")
+    if isinstance(raw, int):
+        value = raw
+    elif isinstance(raw, str):
+        try:
+            value = int(raw.strip())
+        except ValueError as exc:
+            raise InvalidSettingError(f"{key} 需要整数，无法解析 {raw!r}") from exc
+    else:
+        raise InvalidSettingError(f"{key} 需要整数，无法解析 {raw!r}")
+    return value
+
+
 def _coerce_str(descriptor: SettingDescriptor, raw: object) -> str:
     key = descriptor.key
     if not isinstance(raw, str):
@@ -189,6 +228,8 @@ def _coerce_value(descriptor: SettingDescriptor, raw: object) -> SettingValue:
         coerced: SettingValue = _coerce_bool(descriptor.key, raw)
     elif descriptor.type is SettingType.INT:
         coerced = _coerce_int(descriptor, raw)
+    elif descriptor.type is SettingType.COLLECTION:
+        coerced = _coerce_collection(descriptor, raw)
     elif descriptor.type is SettingType.STR:
         coerced = _coerce_str(descriptor, raw)
     elif descriptor.type is SettingType.JSON:
@@ -264,6 +305,7 @@ class SettingsRegistry:
             if _descriptor_identity(existing) == _descriptor_identity(descriptor):
                 return
             raise SettingsRegistryError(f"重复登记配置项 {descriptor.key}")
+        validate_setting_descriptor(descriptor)
         if (
             descriptor.minimum is not None or descriptor.maximum is not None
         ) and descriptor.type is not SettingType.INT:

@@ -25,8 +25,9 @@ const props = withDefaults(
     /** 仅日历创建：允许选只读日历作为 overlay-add 目标。通讯录 mode=write 仍跳过只读。 */
     allowReadonlyCalendars?: boolean
     disabled?: boolean
+    hideLabel?: boolean
   }>(),
-  { mode: 'write', allowReadonlyCalendars: false, disabled: false },
+  { mode: 'write', allowReadonlyCalendars: false, disabled: false, hideLabel: false },
 )
 
 const { t } = useI18n()
@@ -91,7 +92,7 @@ function onSelect(collection: Collection): void {
 
 <template>
   <div class="flex flex-col gap-1">
-    <Label :for="triggerId">{{ fieldLabel }}</Label>
+    <Label v-if="!hideLabel" :for="triggerId">{{ fieldLabel }}</Label>
     <Popover v-model:open="open" modal>
       <PopoverTrigger as-child>
         <Button

@@ -25,7 +25,7 @@ from meridian.db.types import JobTrigger
 from meridian.domain.app_settings.runtime import RuntimeSettings
 from meridian.domain.jobs.schedule import cron_hour_minute
 from meridian.jobs.lock import job_lock
-from meridian.plugins.context import plugin_is_enabled
+from meridian.plugins.context import plugin_is_enabled, plugin_schedule_int
 from meridian.plugins.names import plugin_id_from_job_name
 
 log = get_logger(__name__)
@@ -124,7 +124,16 @@ def _cron_hour_minute(runtime: RuntimeSettings, descriptor: JobDescriptor) -> tu
     if plugin_id is not None:
         if not descriptor.default_cron:
             raise TypeError(f"{descriptor.name} 没有 default_cron")
-        return cron_hour_minute(descriptor.default_cron)
+        hour, minute = cron_hour_minute(descriptor.default_cron)
+        if descriptor.schedule_hour_key is not None:
+            cached = plugin_schedule_int(plugin_id, descriptor.schedule_hour_key)
+            if cached is not None:
+                hour = cached
+        if descriptor.schedule_minute_key is not None:
+            cached = plugin_schedule_int(plugin_id, descriptor.schedule_minute_key)
+            if cached is not None:
+                minute = cached
+        return hour, minute
     flat = _flat_job_name(descriptor.name)
     hour = getattr(runtime.jobs, f"{flat}_hour")
     minute = getattr(runtime.jobs, f"{flat}_minute")
@@ -141,6 +150,10 @@ def _interval_seconds(runtime: RuntimeSettings, descriptor: JobDescriptor) -> in
         seconds = descriptor.default_interval_seconds
         if seconds is None:
             raise TypeError(f"{descriptor.name} 没有 default_interval_seconds")
+        if descriptor.schedule_interval_key is not None:
+            cached = plugin_schedule_int(plugin_id, descriptor.schedule_interval_key)
+            if cached is not None:
+                seconds = cached
         return seconds
     flat = _flat_job_name(descriptor.name)
     raw = getattr(runtime.jobs, f"{flat}_interval_seconds", None)

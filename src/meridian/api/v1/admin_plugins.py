@@ -49,6 +49,7 @@ def _setting_out(entry: PluginSettingEntry) -> PluginSettingOut:
         allowed_values=None if entry.choices is None else list(entry.choices),
         minimum=entry.minimum,
         maximum=entry.maximum,
+        collection_kind=entry.collection_kind,
         description=entry.description,
         notes=entry.notes,
         overridden=entry.overridden,
