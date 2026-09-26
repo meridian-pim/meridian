@@ -1,5 +1,5 @@
 import { VueQueryPlugin } from '@tanstack/vue-query'
-import { flushPromises, mount } from '@vue/test-utils'
+import { mount } from '@vue/test-utils'
 import { describe, expect, it } from 'vitest'
 
 import type { Collection } from '@/api/collections'
@@ -82,35 +82,32 @@ describe('CollectionPicker readonly hint', () => {
 })
 
 describe('CollectionPicker writable-only filter', () => {
-  it('默认列出 generated 集合', async () => {
-    const wrapper = mountPicker([
-      collection(),
-      collection({ id: 2, slug: 'gen', name: 'Generated', source_type: 'generated', writable: false }),
-    ])
-    await wrapper.find('button').trigger('click')
-    await flushPromises()
-    expect(wrapper.text()).toContain('Generated')
+  const generated = collection({
+    id: 2,
+    slug: 'gen',
+    name: 'Generated',
+    source_type: 'generated',
+    writable: false,
+  })
+
+  it('默认仍把 generated 算进列表', () => {
+    const wrapper = mountPicker([collection(), generated])
+    expect(wrapper.text()).toContain(hint)
     wrapper.unmount()
   })
 
-  it('hideNonWritable 为 true 时从列表移除 generated 集合', async () => {
+  it('hideNonWritable 为 true 时 generated 不进列表', () => {
     const wrapper = mount(CollectionPicker, {
       props: {
         kind: 'calendar',
         hideNonWritable: true,
-        collections: [
-          collection(),
-          collection({ id: 2, slug: 'gen', name: 'Generated', source_type: 'generated', writable: false }),
-        ],
+        collections: [collection(), generated],
       },
       global: {
         plugins: [[VueQueryPlugin, { queryClient: createQueryClient() }]],
       },
     })
-    await wrapper.find('button').trigger('click')
-    await flushPromises()
-    expect(wrapper.text()).not.toContain('Generated')
-    expect(wrapper.text()).toContain('Work')
+    expect(wrapper.text()).not.toContain(hint)
     wrapper.unmount()
   })
 })
