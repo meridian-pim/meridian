@@ -2,6 +2,7 @@
 # 镜像名由 GitLab 注入，例如 registry.example.com/hexianglong/meridian
 #
 # 拉基础镜像走 1ms.run（Docker Hub / GHCR）；npm → npmmirror；PyPI → 清华。
+# test job 用 cimg/python:*-node（预装 Python / Node / uv / git / make），免每次 apt。
 # 可在 GitLab CI/CD Variables 里覆盖下面 DOCKERHUB_MIRROR / GHCR_MIRROR 等。
 #
 # 打镜像：DinD 只听 TCP。本 Runner 会把宿主机 docker.sock 挂进 job，
@@ -32,12 +33,9 @@ variables:
   DOCKER_REGISTRY_MIRROR: https://docker.1ms.run
   PYPI_INDEX: https://pypi.tuna.tsinghua.edu.cn/simple
   NPM_CONFIG_REGISTRY: https://registry.npmmirror.com
-  NODE_DIST_MIRROR: https://npmmirror.com/mirrors/node
-  NODE_VERSION: "22.21.1"
-  NODE_TARBALL_SHA256: "680d3f30b24a7ff24b98db5e96f294c0070f8f9078df658da1bce1b9c9873c88"
-  UV_WHEEL_SHA256: "f7d6248ad9f2d282fea795f248da8fa666ab382df50d8385bd98e01049440a0c"
 
-  PYTHON_CI_IMAGE: "${DOCKERHUB_MIRROR}/python:3.13-slim@sha256:9d2e5553305c7c7b0097999bb17187c69b921ccd6bc9d40e4bb5ebe652c00285"
+  # Hub digest（2026-08）；tag 浮动时以 digest 为准。Node 随 cimg LTS（当前 24.x，满足 frontend engines）。
+  PYTHON_CI_IMAGE: "${DOCKERHUB_MIRROR}/cimg/python:3.13-node@sha256:cd854cff87e44dbe6018a703dc839a65dadbf538610b610a7589898a53bd33fc"
   NODE_IMAGE: "${DOCKERHUB_MIRROR}/node:22-bookworm-slim@sha256:83f487e0a63425e5b4d146fb5e5be574bcbe1b7b843d3ebafdd95eaf7767a7e5"
   PYTHON_IMAGE: "${DOCKERHUB_MIRROR}/python:3.13-slim@sha256:9d2e5553305c7c7b0097999bb17187c69b921ccd6bc9d40e4bb5ebe652c00285"
   UV_IMAGE: "${GHCR_MIRROR}/astral-sh/uv:0.12.10@sha256:2bb3ebca0a796a155094a27773d290c4b074572e6107f171d88d086682fd2500"
@@ -47,6 +45,8 @@ variables:
 
   UV_DEFAULT_INDEX: $PYPI_INDEX
   UV_PYTHON_DOWNLOADS: "never"
+  # GitLab 把构建目录单独挂载，uv 硬链接会失败。
+  UV_LINK_MODE: "copy"
   PIP_INDEX_URL: $PYPI_INDEX
   PIP_DISABLE_PIP_VERSION_CHECK: "1"
 
@@ -92,7 +92,10 @@ workflow:
 # ---------------------------------------------------------------------------
 test:
   stage: test
-  image: $PYTHON_CI_IMAGE
+  # cimg 默认 USER=circleci；清空 entrypoint，避免干扰 runner 注入的 shell。
+  image:
+    name: $PYTHON_CI_IMAGE
+    entrypoint: [""]
   resource_group: meridian-ci
   timeout: 45m
   interruptible: true
@@ -116,19 +119,9 @@ test:
       - .venv/
       - frontend/node_modules/
   before_script:
-    - apt-get update -qq
-    - apt-get install -y -qq --no-install-recommends git make curl xz-utils ca-certificates
-    - |
-      tarball=/tmp/node-v${NODE_VERSION}-linux-x64.tar.xz
-      curl -fsSL "${NODE_DIST_MIRROR}/v${NODE_VERSION}/node-v${NODE_VERSION}-linux-x64.tar.xz" -o "$tarball"
-      echo "${NODE_TARBALL_SHA256}  ${tarball}" | sha256sum -c -
-      tar -xJ -C /usr/local --strip-components=1 -f "$tarball"
-      rm -f "$tarball"
-    - node -v && npm -v
-    - |
-      printf 'uv==0.12.10 --hash=sha256:%s\n' "$UV_WHEEL_SHA256" \
-        | pip install --index-url "$PYPI_INDEX" --require-hashes -r /dev/stdin
-    - uv --version
+    # helper 以 root 落盘时，circleci 写不了工作区 / cache。
+    - sudo chown -R "$(id -u):$(id -g)" "$CI_PROJECT_DIR"
+    - python --version && node --version && npm --version && uv --version
     - |
       python - <<'PY'
       import socket, time, sys
