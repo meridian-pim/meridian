@@ -26,6 +26,17 @@ def require_plugin_enabled(plugin_id: str) -> Any:
     return _check
 
 
+def bind_plugin_log_context(plugin_id: str) -> Any:
+    """插件 REST 请求绑定 source/plugin_id，供错误日志软区分。"""
+
+    def _bind() -> None:
+        from meridian.core.logging import bind_request_context
+
+        bind_request_context(source="plugin", plugin_id=plugin_id)
+
+    return _bind
+
+
 def drop_plugin_jobs() -> None:
     for name in list(JOBS.names()):
         if name.startswith(PLUGIN_JOB_PREFIX):
@@ -55,7 +66,10 @@ def mount_plugin_http(app: FastAPI) -> None:
         for router in loaded.context.routers:
             wrapped = APIRouter(
                 prefix=f"/api/v1/plugins/{plugin_id}",
-                dependencies=[Depends(require_plugin_enabled(plugin_id))],
+                dependencies=[
+                    Depends(require_plugin_enabled(plugin_id)),
+                    Depends(bind_plugin_log_context(plugin_id)),
+                ],
             )
             wrapped.include_router(router)
             app.include_router(wrapped)

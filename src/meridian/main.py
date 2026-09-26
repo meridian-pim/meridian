@@ -21,6 +21,7 @@ from meridian import __version__
 from meridian.core.config import Settings, get_settings
 from meridian.core.errors import InvalidPayloadError, MeridianError, RateLimitedError
 from meridian.core.logging import (
+    bind_error_log_session_factory,
     bind_request_context,
     clear_request_context,
     configure_logging,
@@ -110,7 +111,12 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     from meridian.dav.client_stats import bind_session_factory, flush_client_stats
 
     bind_session_factory(app.state.session_factory)
-    configure_logging(log_level=runtime.logging.level, log_format=runtime.logging.format)
+    bind_error_log_session_factory(app.state.session_factory)
+    configure_logging(
+        log_level=runtime.logging.level,
+        log_format=runtime.logging.format,
+        error_log_level=runtime.logging.error_log_level,
+    )
     from meridian.plugins.errors import PluginLoadError
     from meridian.plugins.loader import get_loaded_plugins, load_plugins
     from meridian.plugins.mount import apply_plugin_jobs, apply_plugin_search_live
@@ -173,6 +179,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         except Exception as exc:
             log.warning("meridian.shutdown.client_stats_flush_failed", error=str(exc))
         bind_session_factory(None)
+        bind_error_log_session_factory(None)
         await engine.dispose()
         log.info("meridian.shutdown")
 

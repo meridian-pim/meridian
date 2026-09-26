@@ -219,7 +219,7 @@ def test_tier1_keys_are_bootstrap_only() -> None:
 def test_runtime_settings_defaults_mirror_all_descriptors() -> None:
     runtime = RuntimeSettings.defaults()
     descriptors = REGISTRY.descriptors()
-    assert len(descriptors) == 77
+    assert len(descriptors) == 79
     for descriptor in descriptors:
         group, name = descriptor.key.split(".")
         actual = getattr(getattr(runtime, group), name)
@@ -288,6 +288,14 @@ def test_on_change_and_takes_effect_immediately() -> None:
     logging_level = REGISTRY.get("logging.level")
     assert logging_level.on_change is OnChange.RECONFIGURE_LOGGING
     assert logging_level.takes_effect_immediately is False
+
+    error_log_level = REGISTRY.get("logging.error_log_level")
+    assert error_log_level.on_change is OnChange.RECONFIGURE_LOGGING
+    assert error_log_level.default == "ERROR"
+
+    error_log_days = REGISTRY.get("retention.error_log_days")
+    assert error_log_days.on_change is OnChange.RUN_CLEANUP
+    assert error_log_days.default == 90
 
     scheduler_tzid = REGISTRY.get("scheduler.tzid")
     assert scheduler_tzid.on_change is OnChange.REBUILD_SCHEDULER

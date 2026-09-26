@@ -334,6 +334,7 @@ async def test_cleanup_deletes_old_audit_log_and_writes_jobs_cleanup_row(
         "dav_debug_log_deleted",
         "client_stats_deleted",
         "sync_run_history_deleted",
+        "error_log_deleted",
     ):
         assert isinstance(row.detail[key], int)
 

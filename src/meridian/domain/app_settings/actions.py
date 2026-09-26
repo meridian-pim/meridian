@@ -87,6 +87,7 @@ async def dispatch_on_change(
             configure_logging(
                 log_level=runtime.logging.level,
                 log_format=runtime.logging.format,
+                error_log_level=runtime.logging.error_log_level,
             )
 
         queue_after_commit(session, _reconfigure_logging_hook)

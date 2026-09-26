@@ -61,6 +61,16 @@ DESCRIPTORS: tuple[SettingDescriptor, ...] = (
         notes="改后需跑清理才会真正删行",
     ),
     SettingDescriptor(
+        key="retention.error_log_days",
+        type=SettingType.INT,
+        default=90,
+        minimum=1,
+        maximum=36500,
+        on_change=OnChange.RUN_CLEANUP,
+        description="进程错误日志保留天数",
+        notes="改后需跑清理才会真正删行。见 ADR 0016",
+    ),
+    SettingDescriptor(
         key="retention.version_count",
         type=SettingType.INT,
         default=0,
@@ -78,6 +88,7 @@ class RetentionSettings:
     sync_journal_days: int
     tombstone_days: int
     audit_log_days: int
+    error_log_days: int
     version_count: int
 
     @classmethod
@@ -86,6 +97,7 @@ class RetentionSettings:
             sync_journal_days=values.integer("retention.sync_journal_days"),
             tombstone_days=values.integer("retention.tombstone_days"),
             audit_log_days=values.integer("retention.audit_log_days"),
+            error_log_days=values.integer("retention.error_log_days"),
             version_count=values.integer("retention.version_count"),
         )
 

@@ -1,4 +1,4 @@
-"""每日清理：同步日志、tombstone、可选历史版本、审计日志、DAV 调试日志、客户端访问聚合、外部同步运行历史。
+"""每日清理：同步日志、tombstone、可选历史版本、审计日志、错误日志、DAV 调试日志、客户端访问聚合、外部同步运行历史。
 
 事务边界：调用方持有 session；本任务只 flush，不 commit。
 ``run`` 走任务平台：取消则立即返回；purge 前后各 ``report`` 一次。
@@ -28,6 +28,7 @@ async def run_cleanup(session: AsyncSession, runtime: RuntimeSettings) -> None:
         tombstone_days=runtime.retention.tombstone_days,
         version_retention_count=runtime.retention.version_count,
         audit_log_days=runtime.retention.audit_log_days,
+        error_log_days=runtime.retention.error_log_days,
         dav_debug_log_days=runtime.dav.debug_log_retention_days,
         client_stats_days=runtime.dav.client_stats_retention_days,
         sync_run_history_days=runtime.sync.run_history_retention_days,
@@ -42,6 +43,7 @@ async def run_cleanup(session: AsyncSession, runtime: RuntimeSettings) -> None:
         dav_debug_log_deleted=stats.dav_debug_log_deleted,
         client_stats_deleted=stats.client_stats_deleted,
         sync_run_history_deleted=stats.sync_run_history_deleted,
+        error_log_deleted=stats.error_log_deleted,
     )
 
 
@@ -58,7 +60,7 @@ register(
     JobDescriptor(
         name="cleanup",
         title="清理",
-        description="清理过期同步日志、tombstone、可选历史版本、审计日志、DAV 调试日志、客户端访问聚合与外部同步运行历史",
+        description="清理过期同步日志、tombstone、可选历史版本、审计日志、错误日志、DAV 调试日志、客户端访问聚合与外部同步运行历史",
         default_cron="17 4 * * *",
         concurrency_key="cleanup",
         resumable=False,

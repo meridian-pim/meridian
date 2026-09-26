@@ -7,6 +7,7 @@ from fastapi import APIRouter
 from meridian.api.schemas import COMMON_ERROR_RESPONSES
 from meridian.api.v1.addressbooks import router as addressbooks_router
 from meridian.api.v1.admin import router as admin_router
+from meridian.api.v1.admin_error_logs import router as admin_error_logs_router
 from meridian.api.v1.admin_plugins import router as admin_plugins_router
 from meridian.api.v1.auth import router as auth_router
 from meridian.api.v1.calendars import router as calendars_router
@@ -49,6 +50,7 @@ _routers = (
     external_sources_router,
     plugins_router,
     admin_plugins_router,
+    admin_error_logs_router,
     admin_router,
 )
 for _router in _routers:

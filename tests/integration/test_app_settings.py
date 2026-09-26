@@ -194,7 +194,9 @@ async def test_apply_reconfigures_logging(
         await svc.set(db_session, "logging.level", "DEBUG", actor_id=None, apply=True)
         mocked.assert_not_called()
         await run_after_commit_hooks(db_session)
-        mocked.assert_called_once_with(log_level="DEBUG", log_format="json")
+        mocked.assert_called_once_with(
+            log_level="DEBUG", log_format="json", error_log_level="ERROR"
+        )
 
 
 async def test_apply_rebuilds_scheduler_tzid(

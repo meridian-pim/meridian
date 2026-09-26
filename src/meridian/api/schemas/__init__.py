@@ -102,6 +102,7 @@ from meridian.api.schemas.events import (
     EventPatchIn,
     RecurrenceSplitOut,
 )
+from meridian.api.schemas.error_logs import ErrorLogLevel, ErrorLogOut, ErrorLogSource
 from meridian.api.schemas.external import (
     ConnectionTestIn,
     ConnectionTestOut,
@@ -236,6 +237,9 @@ __all__ = [
     "ContactWriteOut",
     "DavRequestLogOut",
     "DiscoveredCalendarOut",
+    "ErrorLogLevel",
+    "ErrorLogOut",
+    "ErrorLogSource",
     "EventCreateIn",
     "EventOccurrenceOut",
     "EventOut",

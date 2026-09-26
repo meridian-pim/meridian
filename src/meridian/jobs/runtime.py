@@ -19,13 +19,14 @@ from meridian.core.clock import get_clock
 from meridian.core.config import Settings
 from meridian.core.errors import NotFoundError, UnknownJobError
 from meridian.core.job_registry import JOBS, JobDescriptor, resolve_concurrency_key
-from meridian.core.logging import get_logger
+from meridian.core.logging import bind_request_context, clear_request_context, get_logger
 from meridian.db.session import session_scope
 from meridian.domain.app_settings.service import AppSettingsService, cached_snapshot
 from meridian.domain.jobs.service import JobService
 from meridian.jobs.context import JobContext
 from meridian.jobs.handlers import get_handler
 from meridian.jobs.lock import job_lock
+from meridian.plugins.names import plugin_id_from_job_name
 
 log = get_logger(__name__)
 
@@ -241,6 +242,16 @@ class JobWorker:
                 payload = dict(item.payload)
                 job_desc = JOBS.get(job_name)
             descriptor = job_desc
+            ctx_bind: dict[str, object] = {
+                "job_name": job_name,
+                "run_id": run_id,
+                "source": "system",
+            }
+            plugin_id = plugin_id_from_job_name(job_name)
+            if plugin_id is not None:
+                ctx_bind["source"] = "plugin"
+                ctx_bind["plugin_id"] = plugin_id
+            bind_request_context(**ctx_bind)
             ctx = JobContext(
                 factory=self._factory,
                 run_id=run_id,
@@ -332,6 +343,7 @@ class JobWorker:
             else:
                 await self._fail_unknown(service, queue_id, run_id, error)
         finally:
+            clear_request_context()
             self._in_flight.pop(run_id, None)
 
     async def _fail_run(

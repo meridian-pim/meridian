@@ -14,6 +14,7 @@ from meridian.db.models.contact_index import (
 )
 from meridian.db.models.dav_client_stats import DavClientStats
 from meridian.db.models.dav_request_log import DavRequestLog
+from meridian.db.models.error_log import ErrorLog
 from meridian.db.models.external import ExternalCollection, ExternalSource, ExternalSyncRun
 from meridian.db.models.idempotency import IdempotencyKey
 from meridian.db.models.jobs import JobQueueItem, JobRun
@@ -45,6 +46,7 @@ __all__ = [
     "DavCredential",
     "DavRequestLog",
     "DavResource",
+    "ErrorLog",
     "ExternalCollection",
     "ExternalSource",
     "ExternalSyncRun",
