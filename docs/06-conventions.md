@@ -7,7 +7,9 @@
 - 全量类型标注，mypy `strict` 必须通过。第三方库缺 stub 的在 `pyproject.toml`
   的 `[[tool.mypy.overrides]]` 里单独放行，不用 `# type: ignore` 散落各处。
 - 绝对导入，ruff 已禁用相对导入。
-- 禁止 `print`（ruff `T20`）；日志一律走 `structlog`。
+- 禁止 `print`（ruff `T20`）；日志一律走 `structlog`。不要并行再搞一套
+  logger（loguru、应用内文件轮转等）；进程错误入库也挂在同一管道上
+  （[ADR 0016](adr/0016-error-log-store.md)）。
 - 禁止裸 `datetime.now()`（ruff `DTZ`）；用 `core/clock.py`。
 - 异常：领域层抛 `core/errors.py` 中的领域异常，由各 adapter 翻译成
   HTTP 状态码 / DAV 错误 XML / MCP 错误。领域层不许 `raise HTTPException`。

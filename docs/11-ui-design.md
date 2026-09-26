@@ -286,7 +286,7 @@ shadcn 的 `SelectContent` / `PopoverContent` / `DropdownMenuContent` 默认已�
 结构与 `/app` 完全相同，差别只有三处：
 
 1. 侧栏导航换成系统状态 / 用户与凭证 / DAV 集合 / 外部同步 / 全局历史 /
-   后台任务 / DAV 调试；
+   后台任务 / 错误日志 / 插件 / DAV 调试；
 2. 顶栏下方可能出现 **`pending_restart` 横幅**（`warning` 色，48px，可展开看是哪些键，
    带"重启"按钮）。没有待重启项时整条不渲染，不占位；
 3. 顶栏左侧品牌旁加一个 `管理` 徽章，避免误操作。
@@ -1123,7 +1123,23 @@ common.error.conflict
   关闭前提示「关闭后无法再次查看」；
 - 重启进程后前端进入"等待重连"状态：轮询 `/health`，恢复后自动刷新。
 
-### 14.3 Debug 区
+### 14.3 后台任务与错误日志
+
+**后台任务** `/admin/jobs`：列表筛选项对齐 API（`job` / `state` / `status` /
+`include_hidden`）；队列与 runs 游标「加载更多」须带着当前筛选。点行打开
+Dialog：先 `GET /api/v1/admin/jobs/runs/{id}` 或
+`GET /api/v1/admin/jobs/queue/{id}`，再展示完整报错（等宽、可复制）及
+`progress` / `checkpoint` / `stats` / `payload`。不要用 app 侧
+`ResponsiveDetailPanel`。
+
+**错误日志** `/admin/logs`：常驻侧栏（不依赖设置开关）。
+`GET /api/v1/admin/error-logs`，游标分页；筛选 `level`、`source`
+（`system` | `plugin`）、`plugin_id`、`since` / `until`、可选 `q`。
+默认只看入库阈值以上的事件（见 [ADR 0016](adr/0016-error-log-store.md)）。
+**不要**在此页混入 audit 或 DAV 请求行。行详情用轻量 Dialog 看 message /
+`fields` 即可。
+
+### 14.4 Debug 区
 
 `dav.debug_log` 为 `false` 时：
 
@@ -1155,7 +1171,7 @@ UI 要**明确提示这份文档不完整**，不能默默显示半截。DAV 的
 这些正文是用户的日程与联系人全文：不许打日志、不许进 query key、不许存进
 任何比「当前打开的详情面板」活得更久的地方。
 
-### 14.4 配置注册表编辑
+### 14.5 配置注册表编辑
 
 - 按 `group` 分组折叠；
 - 每项显示：key、当前值、默认值、说明；
@@ -1164,7 +1180,7 @@ UI 要**明确提示这份文档不完整**，不能默默显示半截。DAV 的
 - `on_change` 非 `none` 的项，保存后弹询问「是否立即应用？」；
 - 保存成功后如果出现新的 `pending_restart`，顶部横幅立刻出现。
 
-### 14.5 本阶段补上的管理端接口
+### 14.6 本阶段补上的管理端接口
 
 - 集合软删 / 恢复走 `DELETE` / `POST /api/v1/admin/collections/{id}`（恢复是
   `/restore`），不要用用户侧 `/calendars` 删除来充当管理操作。删除必须走

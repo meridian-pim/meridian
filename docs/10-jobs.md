@@ -10,7 +10,8 @@
 [ADR 0007](adr/0007-hot-reload-and-restart.md)。旋钮清单见
 [09-settings.md](09-settings.md)。
 
-HTTP `/api/v1/admin/jobs` 与 `/admin/jobs` 留给 [Phase 9](plan/phase-09-admin-web-ui.md)。
+HTTP `/api/v1/admin/jobs` 与 `/admin/jobs` 供管理页使用；详情见 §11。
+运维亦可 `meridian jobs`。
 现在运维走 CLI。
 
 ## 1. 一条执行路径
@@ -289,7 +290,19 @@ uv run meridian restart
 
 ## 11. HTTP 与探针
 
-`GET /api/v1/admin/jobs` 是 Phase 9，现在不要发明 REST 任务路由。
+管理端任务：
+
+| 方法 | 路径 | 作用 |
+|---|---|---|
+| `GET` | `/api/v1/admin/jobs` | 描述符 + 队列页 + runs 页；筛选 `job` / `state` / `status` / `include_hidden`；游标 `cursor` / `runs_cursor` |
+| `POST` | `/api/v1/admin/jobs` | 入队 |
+| `POST` | `/api/v1/admin/jobs/{queue_id}/cancel` | 取消 |
+| `POST` | `/api/v1/admin/jobs/{queue_id}/retry` | 重试终态项 |
+| `GET` | `/api/v1/admin/jobs/runs/{run_id}` | 单次运行详情（完整 `error`、`progress`、`checkpoint`、`stats`）；语义对齐 CLI `jobs show` 命中 run；`?include_hidden=` |
+| `GET` | `/api/v1/admin/jobs/queue/{queue_id}` | 队列项详情（完整 `last_error`、`payload`）；对齐 CLI 命中 queue；`?include_hidden=` |
+
+SPA：`/admin/jobs` 用 Dialog 看详情（先 GET 再展示）。hidden 描述符是否可见与列表
+`include_hidden` 一致：详情默认对 hidden job 返回 404，除非 `include_hidden=true`。
 
 `GET /ready` 数据库可达时 200，JSON 含：
 

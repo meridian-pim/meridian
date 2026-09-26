@@ -119,6 +119,7 @@ uv run meridian config unset KEY [--apply]
 | `retention.sync_journal_days` | int | `90` | run_cleanup | false | 否 | 同步日志保留天数（1–36500） | 下一拍读到新窗口。真正删行要 `--apply` 或等每日 cleanup |
 | `retention.tombstone_days` | int | `90` | run_cleanup | false | 否 | 墓碑记录保留天数（1–36500） | 同上。必须 ≥ `sync_journal_days`，否则会出现「客户端还在问、日志已经没了」的空档 |
 | `retention.audit_log_days` | int | `180` | run_cleanup | false | 否 | 审计日志保留天数（1–36500） | 同上 |
+| `retention.error_log_days` | int | `90` | run_cleanup | false | 否 | 进程错误日志保留天数（1–36500） | 同上。见 [ADR 0016](adr/0016-error-log-store.md) |
 | `retention.version_count` | int | `0` | run_cleanup | false | 否 | 每个资源保留的历史版本数（0–1000000） | `0` = 不限。改后需跑清理才会真正删行 |
 | `sync.default_interval_seconds` | int | `3600` | none | false | 是 | 新建外部源的默认同步间隔（秒）（60–604800） | 只影响**新**建外部源；已有源看 `external_sources.sync_interval_seconds` |
 | `sync.max_failures` | int | `10` | none | false | 是 | 外部源连续失败多少次后停止同步（1–1000） | 已停的源不会因改此项自动恢复 |
@@ -163,6 +164,7 @@ uv run meridian config unset KEY [--apply]
 | `db.echo` | bool | `false` | none | true | 否 | 是否把 SQL 打到日志 | 同上。生产必须关 |
 | `logging.level` | str | `INFO` | reconfigure_logging | false | 否 | 日志级别（`DEBUG` / `INFO` / `WARNING` / `ERROR`） | 下一拍读到新值。本进程 structlog 要 `--apply` 才重配，否则仍按旧级别输出。连库之前的启动期日志仍看可选的 `LOG_LEVEL`（bootstrap，不是本键） |
 | `logging.format` | str | `json` | reconfigure_logging | false | 否 | 日志格式（`json` / `console`） | 同上。开发用 `console` 更易读 |
+| `logging.error_log_level` | str | `ERROR` | reconfigure_logging | false | 否 | 写入 `error_log` 表的最低等级（`DEBUG` / `INFO` / `WARNING` / `ERROR` / `CRITICAL`） | 同上。只影响入库阈值，不影响 stdout。默认只收 ERROR 及以上。见 [ADR 0016](adr/0016-error-log-store.md) |
 | `scheduler.enabled` | bool | `true` | rebuild_scheduler | false | 否 | 是否在本进程启动 APScheduler | `--apply` 才按新值重建调度器。进程旗标 `SCHEDULER_ENABLED`（bootstrap，不进 `.env.example`）仍可让某个 worker 拒绝跑 job，测试用；它不是产品旋钮。多 worker 时只应有一个进程真正跑任务 |
 | `scheduler.tzid` | str | `UTC` | rebuild_scheduler | false | 否 | APScheduler 的 IANA 时区 | `--apply` 才重建调度器；`jobs.*` 的时刻按此时区解释。不再是 env |
 | `server.base_url` | str | `http://localhost:8000` | none | false | 是 | 对外访问地址（含协议，不带末尾斜杠） | 下一请求的 DAV 发现绝对 URL、会话 cookie domain 即按新值。已签发的 cookie 不会自动改 domain |

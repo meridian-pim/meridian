@@ -28,6 +28,7 @@
 │  resource_versions    历史版本（面向"恢复到过去某个版本"）            │
 │  collection_changes   同步日志（面向 CalDAV sync-token）            │
 │  audit_log            操作审计                                    │
+│  error_log            进程错误日志（阈值等级以上；见 ADR 0016）      │
 └──────────────────────────────────────────────────────────────────┘
 
 ┌─ 外部同步 ────────────────────────────────────────────────────────┐
@@ -580,6 +581,35 @@ CREATE INDEX ix_dav_client_stats_last_seen
     ON dav_client_stats (last_seen_at DESC, user_agent DESC);
 ```
 
+## 10c. 进程错误日志
+
+仅收达到 ``logging.error_log_level``（默认 ``ERROR``）的进程 structlog 事件；
+stdout 仍照常输出。``source`` 为 ``system`` 或 ``plugin``；插件事件可带
+``plugin_id``。可选 ``request_id`` / ``job_name`` / ``run_id``（有则写）。
+**不**替代 ``job_runs.error`` / ``audit_log`` / ``dav_request_log``（见
+[ADR 0016](adr/0016-error-log-store.md)）。
+
+```sql
+CREATE TABLE error_log (
+    id          BIGSERIAL PRIMARY KEY,
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    level       TEXT        NOT NULL,           -- DEBUG/INFO/WARNING/ERROR/CRITICAL
+    logger_name TEXT        NOT NULL DEFAULT '',
+    event       TEXT        NOT NULL DEFAULT '',
+    message     TEXT        NOT NULL DEFAULT '',
+    source      TEXT        NOT NULL,           -- system | plugin
+    plugin_id   TEXT,
+    request_id  TEXT,
+    job_name    TEXT,
+    run_id      BIGINT,
+    fields      JSONB       NOT NULL DEFAULT '{}'
+);
+CREATE INDEX ix_error_log_created_at ON error_log (created_at DESC);
+CREATE INDEX ix_error_log_source_created ON error_log (source, created_at DESC);
+CREATE INDEX ix_error_log_plugin_created ON error_log (plugin_id, created_at DESC)
+    WHERE plugin_id IS NOT NULL;
+```
+
 ## 11. 运行时配置
 
 产品行为（保留天数、展开窗口、限流、默认可视名、定时任务时刻）存在这里，
@@ -723,6 +753,7 @@ CREATE EXTENSION IF NOT EXISTS btree_gin;  -- GIN 复合索引中混用标量列
 | `dav_resources` tombstone | 保留 90 天后物理删除（连带历史） | 与同步日志窗口保持一致，否则会出现"有历史没日志"的空档 |
 | generated Highlights 行 | **例外**：不走 90 天 tombstone；对账时立即硬删 | 派生数据可重算；须物理删才能释放同一 UID 的 href（见第 3 节） |
 | `audit_log` | 保留 180 天 | 安全审计 |
+| `error_log` | 保留 90 天（``retention.error_log_days``） | 进程错误事件；默认只收 ERROR+（ADR 0016） |
 | `dav_request_log` | 保留 7 天（``dav.debug_log_retention_days``） | 含日程与联系人全文，只为排查问题 |
 | `dav_client_stats` | 保留 90 天（``dav.client_stats_retention_days``） | 按 UA 聚合的请求量；不含请求体 |
 | `external_sync_runs` | 保留 90 天（``sync.run_history_retention_days``） | 每源每轮一条，只含计数与错误摘要 |
@@ -734,5 +765,5 @@ CREATE EXTENSION IF NOT EXISTS btree_gin;  -- GIN 复合索引中混用标量列
 `dav.debug_log_retention_days`、`dav.client_stats_retention_days` 与
 `sync.run_history_retention_days`
 （见 [09-settings.md](09-settings.md)）。
-它现在清同步日志、tombstone、可选历史版本、审计日志、DAV 调试日志、
+它现在清同步日志、tombstone、可选历史版本、审计日志、进程错误日志、DAV 调试日志、
 外部同步运行历史，**还不删** `job_queue` / `job_runs`。

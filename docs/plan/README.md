@@ -20,6 +20,7 @@
 - [插件宿主通用能力](plugin-sdk-gaps/)（待办门面、外部标识、集合设置、凭据、调度间隔）
 - [只读日历覆盖层](readonly-calendar-overlay/)（GitLab #22）
 - [富文本详情](rich-text-details/)（GitLab #24）
+- [后台错误日志与任务详情](admin-logs-and-tasks/)（错误日志入库、任务筛选/详情）
 
 | 阶段 | 文档 |
 |---|---|

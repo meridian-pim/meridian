@@ -46,3 +46,4 @@
 | [0013](0013-plugin-runtime.md) | 插件运行时：启动加载、重启换代码、设置分两套入口 | 已采纳 |
 | [0014](0014-readonly-calendar-overlay.md) | 只读日历覆盖层 | 已采纳 |
 | [0015](0015-markdown-details.md) | 详情 Markdown 存在协议字段里 | 已采纳 |
+| [0016](0016-error-log-store.md) | 进程错误日志入库，与任务/审计分渠 | 已采纳 |

@@ -173,7 +173,13 @@ URL 布局必须在 Phase 0 一次定好。DAV 客户端会把发现到的 URL �
 /api/v1/admin/users             GET POST
 /api/v1/admin/users/{id}        GET PATCH DELETE
 /api/v1/admin/dav-credentials   GET POST
-/api/v1/admin/jobs              GET
+/api/v1/admin/jobs              GET                 ?job=&state=&status=&include_hidden=&limit=&cursor=&runs_cursor=
+/api/v1/admin/jobs              POST                入队
+/api/v1/admin/jobs/{queue_id}/cancel POST
+/api/v1/admin/jobs/{queue_id}/retry  POST
+/api/v1/admin/jobs/runs/{run_id}     GET            单次运行详情（含完整 error）；?include_hidden=
+/api/v1/admin/jobs/queue/{queue_id}  GET            队列项详情（含完整 last_error / payload）；?include_hidden=
+/api/v1/admin/error-logs        GET                 进程错误日志；?level=&source=&plugin_id=&since=&until=&q=&limit=&cursor=
 /api/v1/admin/collections       GET
 /api/v1/admin/collections/{id}  DELETE
 /api/v1/admin/collections/{id}/restore POST
@@ -205,9 +211,10 @@ URL 布局必须在 Phase 0 一次定好。DAV 客户端会把发现到的 URL �
   `detail.fields` 是压平后的字段路径（`body.summary` → `summary`），供表单定位。
 - 版本前缀 `/api/v1` 固定；不兼容变更走 `/api/v2`，不在 v1 里悄悄改语义。
 
-`/api/v1/admin/jobs` 与 `/admin/jobs` 仍是 [Phase 9](plan/phase-09-admin-web-ui.md)。
-现在运维走 CLI：`meridian jobs` / `status` / `restart`。不要在本阶段发明其它
-REST 任务路由。
+管理后台任务与错误日志路由（`/api/v1/admin/jobs*`、`/api/v1/admin/error-logs`、
+`/admin/jobs`、`/admin/logs`）见上文；契约见 [10-jobs.md](10-jobs.md) 与
+[ADR 0016](adr/0016-error-log-store.md)。运维 CLI（`meridian jobs` / `status` /
+`restart`）仍可用。
 
 ## 4. MCP
 
@@ -253,6 +260,7 @@ REST 任务路由。
 /admin/external-sync
 /admin/history
 /admin/jobs
+/admin/logs
 /admin/plugins
 /admin/plugins/{id}
 /admin/debug
