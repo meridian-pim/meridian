@@ -74,6 +74,9 @@ class PluginSettingEntry:
     minimum: int | None
     maximum: int | None
     collection_kind: Literal["calendar", "addressbook"] | None
+    collection_writable_only: bool
+    visible_when_key: str | None
+    visible_when_equals: bool | int | str | None
     choices: tuple[str, ...] | None
     secret: bool
 
@@ -146,6 +149,10 @@ class PluginSettingsService:
         if kind is not None and collection.type != kind:
             raise InvalidSettingError(
                 f"{descriptor.key} 需要 {kind} 类型的集合，得到 {collection.type}"
+            )
+        if descriptor.collection_writable_only and not collection.is_writable:
+            raise InvalidSettingError(
+                f"{descriptor.key} 需要可写集合，得到 {collection.source_type}"
             )
 
     async def hydrate_enabled(self, session: AsyncSession) -> None:
@@ -388,6 +395,9 @@ class PluginSettingsService:
             minimum=descriptor.minimum,
             maximum=descriptor.maximum,
             collection_kind=descriptor.collection_kind,
+            collection_writable_only=descriptor.collection_writable_only,
+            visible_when_key=descriptor.visible_when_key,
+            visible_when_equals=descriptor.visible_when_equals,
             choices=descriptor.choices,
             secret=secret,
         )

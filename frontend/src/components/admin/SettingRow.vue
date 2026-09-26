@@ -35,12 +35,14 @@ import { useToast } from '@/composables/useToast'
 const props = defineProps<{
   setting: AdminSettingOut
   collectionKind?: 'calendar' | 'addressbook' | null
+  collectionWritableOnly?: boolean
   saving?: boolean
 }>()
 
 const emit = defineEmits<{
   save: [value: SettingScalar | null]
   restore: []
+  draft: [value: SettingScalar | null]
 }>()
 
 const { t } = useI18n()
@@ -52,15 +54,7 @@ const draft = ref(draftFromSetting(props.setting))
 const selectedCollectionId = ref<number | null>(null)
 const createOpen = ref(false)
 const createName = ref('')
-
-watch(
-  () => [props.setting.key, props.setting.value, props.setting.default, props.setting.overridden],
-  () => {
-    draft.value = draftFromSetting(props.setting)
-    selectedCollectionId.value = collectionValueFromSetting(props.setting)
-  },
-  { immediate: true },
-)
+const lastEmittedDraft = ref<SettingScalar | null>(null)
 
 const isBool = computed(() => props.setting.type === 'bool' || props.setting.type === 'boolean')
 const isCollection = computed(() => props.setting.type === 'collection')
@@ -78,6 +72,33 @@ function collectionValueFromSetting(setting: AdminSettingOut): number | null {
   if (value === null || value === undefined || value === 0) return null
   return typeof value === 'number' ? value : null
 }
+
+function currentDraftScalar(): SettingScalar | null {
+  if (isBool.value) return boolValue.value
+  if (isCollection.value) return selectedCollectionId.value ?? 0
+  if (choices.value) return draft.value
+  return parseSettingDraft(props.setting, draft.value)
+}
+
+function maybeEmitDraft(): void {
+  const value = currentDraftScalar()
+  if (value === lastEmittedDraft.value) return
+  lastEmittedDraft.value = value
+  emit('draft', value)
+}
+
+watch(
+  () => [props.setting.key, props.setting.value, props.setting.default, props.setting.overridden],
+  () => {
+    draft.value = draftFromSetting(props.setting)
+    selectedCollectionId.value = collectionValueFromSetting(props.setting)
+    lastEmittedDraft.value = currentDraftScalar()
+  },
+  { immediate: true },
+)
+
+watch(draft, maybeEmitDraft)
+watch(selectedCollectionId, maybeEmitDraft)
 
 function onSave(): void {
   if (isBool.value) {
@@ -167,6 +188,7 @@ function submitCreate(): void {
             :kind="collectionKind"
             mode="filter"
             v-model="selectedCollectionId"
+            :hide-non-writable="collectionWritableOnly"
             hide-label
             class="min-w-0 flex-1"
           />

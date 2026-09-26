@@ -7,7 +7,12 @@ import sys
 from pathlib import Path
 from types import ModuleType
 
-from meridian.plugins.context import LoadedPlugin, PluginContext, PluginRegistry
+from meridian.plugins.context import (
+    LoadedPlugin,
+    PluginContext,
+    PluginRegistry,
+    validate_visible_when_references,
+)
 from meridian.plugins.errors import PluginLoadError
 from meridian.plugins.manifest import PLUGIN_ID_RE, PluginInfo, PluginOrigin
 
@@ -93,6 +98,8 @@ def _load_source(registry: PluginRegistry, root: Path, *, origin: PluginOrigin) 
                 f"插件 {plugin_id} 的 register() 失败：{exc}",
                 plugin_id=plugin_id,
             ) from exc
+        validate_visible_when_references(context.user_settings, plugin_id)
+        validate_visible_when_references(context.admin_settings, plugin_id)
         registry.add(LoadedPlugin(info=info, context=context, module=module))
 
 

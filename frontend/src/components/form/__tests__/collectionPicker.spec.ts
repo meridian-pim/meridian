@@ -1,5 +1,5 @@
 import { VueQueryPlugin } from '@tanstack/vue-query'
-import { mount } from '@vue/test-utils'
+import { flushPromises, mount } from '@vue/test-utils'
 import { describe, expect, it } from 'vitest'
 
 import type { Collection } from '@/api/collections'
@@ -77,6 +77,40 @@ describe('CollectionPicker readonly hint', () => {
     })
     expect(wrapper.text()).toContain('选只读日历会把事件加到覆盖层')
     expect(wrapper.text()).not.toContain(hint)
+    wrapper.unmount()
+  })
+})
+
+describe('CollectionPicker writable-only filter', () => {
+  it('默认列出 generated 集合', async () => {
+    const wrapper = mountPicker([
+      collection(),
+      collection({ id: 2, slug: 'gen', name: 'Generated', source_type: 'generated', writable: false }),
+    ])
+    await wrapper.find('button').trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).toContain('Generated')
+    wrapper.unmount()
+  })
+
+  it('hideNonWritable 为 true 时从列表移除 generated 集合', async () => {
+    const wrapper = mount(CollectionPicker, {
+      props: {
+        kind: 'calendar',
+        hideNonWritable: true,
+        collections: [
+          collection(),
+          collection({ id: 2, slug: 'gen', name: 'Generated', source_type: 'generated', writable: false }),
+        ],
+      },
+      global: {
+        plugins: [[VueQueryPlugin, { queryClient: createQueryClient() }]],
+      },
+    })
+    await wrapper.find('button').trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).not.toContain('Generated')
+    expect(wrapper.text()).toContain('Work')
     wrapper.unmount()
   })
 })

@@ -3455,6 +3455,14 @@ export interface components {
             maximum?: number | null;
             /** Collection Kind */
             collection_kind?: ("calendar" | "addressbook") | null;
+            /**
+             * Collection Writable Only
+             * @default false
+             */
+            collection_writable_only: boolean;
+            /** Visible When Key */
+            visible_when_key?: string | null;
+            visible_when_equals?: components["schemas"]["SettingScalar"] | null;
             /** Description */
             description: string;
             /**

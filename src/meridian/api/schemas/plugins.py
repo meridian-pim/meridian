@@ -38,6 +38,9 @@ class PluginSettingOut(BaseModel):
     minimum: int | None = None
     maximum: int | None = None
     collection_kind: Literal["calendar", "addressbook"] | None = None
+    collection_writable_only: bool = False
+    visible_when_key: str | None = None
+    visible_when_equals: SettingScalar | None = None
     description: str
     notes: str = ""
     overridden: bool
