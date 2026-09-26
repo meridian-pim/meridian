@@ -43,6 +43,12 @@ export const adminRoutes: RouteRecordRaw = {
       meta: { titleKey: 'admin.nav.jobs' },
     },
     {
+      path: 'logs',
+      name: 'admin-logs',
+      component: () => import('@/views/admin/LogsView.vue'),
+      meta: { titleKey: 'admin.nav.logs' },
+    },
+    {
       path: 'plugins',
       name: 'admin-plugins',
       component: () => import('@/views/admin/PluginsView.vue'),
