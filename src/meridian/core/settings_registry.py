@@ -145,18 +145,12 @@ def validate_setting_descriptor(descriptor: SettingDescriptor) -> None:
         raise SettingsRegistryError(
             f"{descriptor.key} 的 visible_when_key 和 visible_when_equals 必须同时设置或同时不设置"
         )
-    if descriptor.visible_when_equals is not None:
-        value = descriptor.visible_when_equals
-        if isinstance(value, bool):
-            pass
-        elif isinstance(value, int) and not isinstance(value, bool):
-            pass
-        elif isinstance(value, str):
-            pass
-        else:
-            raise SettingsRegistryError(
-                f"{descriptor.key} 的 visible_when_equals 必须是 bool、int 或 str"
-            )
+    if descriptor.visible_when_equals is not None and not isinstance(
+        descriptor.visible_when_equals, (bool, int, str)
+    ):
+        raise SettingsRegistryError(
+            f"{descriptor.key} 的 visible_when_equals 必须是 bool、int 或 str"
+        )
 
 
 def _default_has_canonical_type(descriptor: SettingDescriptor) -> bool:

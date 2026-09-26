@@ -11,8 +11,8 @@ from fastapi import APIRouter
 from meridian.core.job_registry import JobDescriptor
 from meridian.core.settings_registry import (
     SettingDescriptor,
-    SettingType,
     SettingsRegistryError,
+    SettingType,
     validate_setting_descriptor,
 )
 from meridian.plugins.errors import PluginLoadError
@@ -140,9 +140,7 @@ def _require_plugin_kind(kind: str, plugin_id: str) -> None:
     )
 
 
-def validate_visible_when_references(
-    settings: list[SettingDescriptor], plugin_id: str
-) -> None:
+def validate_visible_when_references(settings: list[SettingDescriptor], plugin_id: str) -> None:
     """校验 visible_when_key 指向同列表中的另一 bool/int/str 描述符。"""
     descriptors = {item.key: item for item in settings}
     for descriptor in settings:

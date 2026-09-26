@@ -500,7 +500,7 @@ async def test_user_collection_setting_writable_only(
             json={"items": [{"key": "target_calendar", "value": user_generated_id}]},
             headers=csrf_headers(client),
         )
-        assert own_generated.status_code == 422, own_generated.text
+        assert own_generated.status_code == 400, own_generated.text
 
         other_generated = client.patch(
             "/api/v1/plugins/probe/settings",
