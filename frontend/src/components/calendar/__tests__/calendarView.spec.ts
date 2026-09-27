@@ -413,6 +413,16 @@ async function mountView() {
   return wrapper
 }
 
+async function selectCreateEvent(wrapper: Awaited<ReturnType<typeof mountView>>): Promise<void> {
+  await wrapper.get('[data-testid="stub-select"]').trigger('click')
+  await flushPromises()
+  const menu = document.querySelector('[data-testid="create-kind-menu"]')
+  const eventBtn = menu?.querySelectorAll('button')[0]
+  expect(eventBtn).toBeTruthy()
+  eventBtn!.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+  await flushPromises()
+}
+
 describe('CalendarView 侧栏守卫', () => {
   beforeEach(() => {
     editorDirty.value = false
@@ -428,8 +438,7 @@ describe('CalendarView 侧栏守卫', () => {
 
   it('脏草稿换条会走守卫，取消仍留在编辑器', async () => {
     const wrapper = await mountView()
-    await wrapper.get('[data-testid="stub-select"]').trigger('click')
-    await flushPromises()
+    await selectCreateEvent(wrapper)
     expect(wrapper.find('[data-testid="item-editor"]').exists()).toBe(true)
     editorDirty.value = true
 
@@ -443,25 +452,21 @@ describe('CalendarView 侧栏守卫', () => {
     wrapper.unmount()
   })
 
-  it('脏草稿开新建会走守卫', async () => {
+  it('创建中再拖选只改时间，不弹守卫', async () => {
     const wrapper = await mountView()
-    await wrapper.get('[data-testid="stub-select"]').trigger('click')
-    await flushPromises()
+    await selectCreateEvent(wrapper)
     editorDirty.value = true
 
     await wrapper.get('[data-testid="stub-select"]').trigger('click')
     await flushPromises()
-    expect(unsavedState.open).toBe(true)
-    resolveUnsaved('cancel')
-    await flushPromises()
+    expect(unsavedState.open).toBe(false)
     expect(wrapper.find('[data-testid="item-editor"]').exists()).toBe(true)
     wrapper.unmount()
   })
 
   it('干净换条不问，关掉编辑只开详情', async () => {
     const wrapper = await mountView()
-    await wrapper.get('[data-testid="stub-select"]').trigger('click')
-    await flushPromises()
+    await selectCreateEvent(wrapper)
     expect(wrapper.find('[data-testid="item-editor"]').exists()).toBe(true)
 
     await wrapper.get('[data-testid="stub-event-1"]').trigger('click')
