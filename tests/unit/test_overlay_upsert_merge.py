@@ -51,7 +51,7 @@ async def test_upsert_patch_second_call_merges_without_add() -> None:
         add=AsyncMock(),
     )
     svc = OverlayService()
-    svc._repo = repo  # type: ignore[method-assign]
+    svc._repo = repo  # type: ignore[assignment]
 
     row = await svc.upsert_patch(
         _session(),  # type: ignore[arg-type]
@@ -90,7 +90,7 @@ async def test_upsert_patch_tolerates_none_existing_patch() -> None:
         add=AsyncMock(),
     )
     svc = OverlayService()
-    svc._repo = repo  # type: ignore[method-assign]
+    svc._repo = repo  # type: ignore[assignment]
 
     row = await svc.upsert_patch(
         _session(),  # type: ignore[arg-type]
@@ -127,7 +127,7 @@ async def test_upsert_patch_retries_merge_on_integrity_error() -> None:
         add=AsyncMock(side_effect=IntegrityError("stmt", {}, Exception("uq"))),
     )
     svc = OverlayService()
-    svc._repo = repo  # type: ignore[method-assign]
+    svc._repo = repo  # type: ignore[assignment]
 
     row = await svc.upsert_patch(
         _session(),  # type: ignore[arg-type]
