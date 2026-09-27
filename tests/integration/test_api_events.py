@@ -789,6 +789,42 @@ def test_readonly_patch_keeps_raw_and_marks_overlay(
     assert restored["raw_data"] == original_raw
 
 
+def test_readonly_second_patch_merges_overlay(
+    api_client: TestClient,
+    api_account: tuple[str, str],
+    integration_settings: Settings,
+) -> None:
+    """已有 overlay 后再 PATCH（GitLab #41）。"""
+    headers = login(api_client, api_account)
+    user_id = int(api_client.get("/api/v1/auth/me").json()["user"]["id"])
+    _ext_id, event_id, _todo_id = _seed_external_event(integration_settings, user_id)
+    original_raw = api_client.get(f"/api/v1/events/{event_id}").json()["raw_data"]
+
+    first = api_client.patch(
+        f"/api/v1/events/{event_id}",
+        json={"summary": "First patch"},
+        headers=headers,
+    )
+    assert first.status_code == 200, first.text
+    first_etag = first.json()["etag"]
+
+    second = api_client.patch(
+        f"/api/v1/events/{event_id}",
+        json={"summary": "Second patch", "location": "Room B"},
+        headers={**headers, "If-Match": first_etag},
+    )
+    assert second.status_code == 200, second.text
+    assert second.json()["etag"] != first_etag
+
+    detail = api_client.get(f"/api/v1/events/{event_id}")
+    assert detail.status_code == 200, detail.text
+    body = detail.json()
+    assert body["summary"] == "Second patch"
+    assert body["location"] == "Room B"
+    assert body["raw_data"] == original_raw
+    assert body["etag"] == second.json()["etag"]
+
+
 def test_readonly_delete_hides_in_list(
     api_client: TestClient,
     api_account: tuple[str, str],

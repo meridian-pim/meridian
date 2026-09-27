@@ -8,7 +8,7 @@ import json
 from collections.abc import Callable
 from datetime import UTC, date, datetime
 from typing import Any
-from zoneinfo import ZoneInfo
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from fastapi import Request, Response
 from sqlalchemy import select
@@ -222,7 +222,11 @@ def _format_point(point: Any) -> str:
     if kind == "utc":
         return str(point.utc.isoformat())
     if point.tzid:
-        return str(point.local.replace(tzinfo=ZoneInfo(point.tzid)).isoformat())
+        try:
+            return str(point.local.replace(tzinfo=ZoneInfo(point.tzid)).isoformat())
+        except ZoneInfoNotFoundError:
+            # 覆盖层/损坏 TZID 不应打成裸 500；退回 UTC 瞬时
+            return str(point.utc.isoformat())
     return str(point.local.isoformat())
 
 

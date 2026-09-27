@@ -52,8 +52,12 @@ export async function fetchEventOccurrences(
   return items
 }
 
+export function eventResourcePath(id: number | string): string {
+  return `/events/${encodeURIComponent(String(id))}`
+}
+
 export function fetchEvent(id: number | string, signal?: AbortSignal): Promise<EventOut> {
-  return api.get<EventOut>(`/events/${id}`, { signal })
+  return api.get<EventOut>(eventResourcePath(id), { signal })
 }
 
 export function createEvent(body: EventCreateIn): Promise<ResourceWriteOut> {
@@ -65,7 +69,7 @@ export function patchEvent(
   body: EventPatchIn,
   etag: string,
 ): Promise<CalendarWriteOut> {
-  return api.patch<CalendarWriteOut>(`/events/${id}`, body, { ifMatch: etag })
+  return api.patch<CalendarWriteOut>(eventResourcePath(id), body, { ifMatch: etag })
 }
 
 export function deleteEvent(
@@ -73,7 +77,7 @@ export function deleteEvent(
   etag: string,
   options: { scope?: RecurrenceScope; recurrenceId?: string | null } = {},
 ): Promise<ResourceWriteOut | undefined> {
-  return api.delete<ResourceWriteOut | undefined>(`/events/${id}`, {
+  return api.delete<ResourceWriteOut | undefined>(eventResourcePath(id), {
     ifMatch: etag,
     query: {
       scope: options.scope,
@@ -83,16 +87,16 @@ export function deleteEvent(
 }
 
 export function copyEvent(id: number | string, to: number): Promise<ResourceWriteOut> {
-  return api.post<ResourceWriteOut>(`/events/${id}/copy`, undefined, { query: { to } })
+  return api.post<ResourceWriteOut>(`${eventResourcePath(id)}/copy`, undefined, { query: { to } })
 }
 
 export function restoreDeletedEvent(id: number | string): Promise<ResourceAckOut> {
-  return api.post<ResourceAckOut>(`/trash/event/${id}/restore`)
+  return api.post<ResourceAckOut>(`/trash/event/${encodeURIComponent(String(id))}/restore`)
 }
 
 export function clearEventOverlay(
   id: number | string,
   body?: OverlayClearIn | null,
 ): Promise<void> {
-  return api.post<void>(`/events/${id}/overlay/clear`, body ?? null)
+  return api.post<void>(`${eventResourcePath(id)}/overlay/clear`, body ?? null)
 }

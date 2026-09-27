@@ -33,8 +33,12 @@ export function fetchTasks(query: TaskListQuery, signal?: AbortSignal): Promise<
   }))
 }
 
+export function taskResourcePath(id: string | number): string {
+  return `/tasks/${encodeURIComponent(String(id))}`
+}
+
 export function fetchTask(id: string | number, signal?: AbortSignal): Promise<TaskOut> {
-  return api.get<TaskOut>(`/tasks/${id}`, { signal })
+  return api.get<TaskOut>(taskResourcePath(id), { signal })
 }
 
 export function createTask(body: TaskCreateIn): Promise<ResourceWriteOut> {
@@ -46,14 +50,14 @@ export function patchTask(
   body: TaskPatchIn,
   etag?: string | null,
 ): Promise<CalendarWriteOut> {
-  return api.patch<CalendarWriteOut>(`/tasks/${id}`, body, { ifMatch: etag ?? undefined })
+  return api.patch<CalendarWriteOut>(taskResourcePath(id), body, { ifMatch: etag ?? undefined })
 }
 
 export function deleteTask(
   id: string | number,
   options: { scope?: RecurrenceScope; recurrenceId?: string | null; etag?: string | null } = {},
 ): Promise<ResourceWriteOut | undefined> {
-  return api.delete<ResourceWriteOut | undefined>(`/tasks/${id}`, {
+  return api.delete<ResourceWriteOut | undefined>(taskResourcePath(id), {
     query: {
       scope: options.scope,
       recurrence_id: options.recurrenceId,
@@ -66,7 +70,7 @@ export function completeTask(
   id: string | number,
   options: { scope?: RecurrenceScope; recurrenceId?: string | null; etag?: string | null } = {},
 ): Promise<CalendarWriteOut> {
-  return api.post<CalendarWriteOut>(`/tasks/${id}/complete`, undefined, {
+  return api.post<CalendarWriteOut>(`${taskResourcePath(id)}/complete`, undefined, {
     query: {
       scope: options.scope,
       recurrence_id: options.recurrenceId,
@@ -76,12 +80,12 @@ export function completeTask(
 }
 
 export function restoreTaskFromTrash(id: string | number): Promise<ResourceAckOut> {
-  return api.post<ResourceAckOut>(`/trash/task/${id}/restore`)
+  return api.post<ResourceAckOut>(`/trash/task/${encodeURIComponent(String(id))}/restore`)
 }
 
 export function clearTaskOverlay(
   id: string | number,
   body?: OverlayClearIn | null,
 ): Promise<void> {
-  return api.post<void>(`/tasks/${id}/overlay/clear`, body ?? null)
+  return api.post<void>(`${taskResourcePath(id)}/overlay/clear`, body ?? null)
 }

@@ -299,6 +299,9 @@ class OverlayService:
         patch: dict[str, object],
         resource_id: int | None,
     ) -> CalendarOverlay:
+        from sqlalchemy.exc import IntegrityError
+        from sqlalchemy.orm.attributes import flag_modified
+
         existing = await self._repo.get_window(
             session,
             user_id,
@@ -323,10 +326,33 @@ class OverlayService:
                 patch=patch,
                 overlay_rev=rev,
             )
-            return await self._repo.add(session, row)
+            try:
+                async with session.begin_nested():
+                    return await self._repo.add(session, row)
+            except IntegrityError:
+                # 并发或 get_window 漏检：落到同窗 merge，避免裸 500（GitLab #41）
+                existing = await self._repo.get_window(
+                    session,
+                    user_id,
+                    collection_id=collection_id,
+                    uid=uid,
+                    kind=kind,
+                    scope=scope,
+                    recurrence_id=recurrence_id,
+                    range_start=range_start,
+                )
+                if existing is None:
+                    raise ConflictError("覆盖层窗口冲突", uid=uid) from None
+                rev = await self._repo.next_rev(session)
         if kind == OverlayKind.PATCH:
-            merged = {**existing.patch, **patch}
-            existing.patch = merged
+            base = existing.patch if isinstance(existing.patch, dict) else {}
+            existing.patch = {**base, **patch}
+            if hasattr(existing, "_sa_instance_state"):
+                flag_modified(existing, "patch")
+        elif kind == OverlayKind.HIDE:
+            existing.patch = {}
+            if hasattr(existing, "_sa_instance_state"):
+                flag_modified(existing, "patch")
         existing.resource_id = resource_id if resource_id is not None else existing.resource_id
         existing.overlay_rev = rev
         await session.flush()
