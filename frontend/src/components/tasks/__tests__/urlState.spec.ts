@@ -20,7 +20,13 @@ function repeatedKeys(query: Record<string, string | string[]>): URLSearchParams
 }
 
 describe('task URL state', () => {
-  it('缺省 view 是 today，单值筛选写入 query 且不含 new', () => {
+  it('缺省与非法 view 回落到 all，显式 view 保留', () => {
+    expect(parseTaskSearch({}).view).toBe('all')
+    expect(parseTaskSearch({ view: 'nope' }).view).toBe('all')
+    expect(parseTaskSearch({ view: 'today' }).view).toBe('today')
+  })
+
+  it('单值筛选写入 query 且不含 new', () => {
     const parsed = parseTaskSearch({
       view: 'upcoming',
       calendar: '3',
@@ -46,10 +52,6 @@ describe('task URL state', () => {
       id: '9',
       rid: '20260820T090000Z',
     })
-  })
-
-  it('非法 view 回落到 today', () => {
-    expect(parseTaskSearch({ view: 'nope' }).view).toBe('today')
   })
 
   it('多日历 + 多标签 + 多优先级以重复键 round-trip，与 view/overdue 共存', () => {

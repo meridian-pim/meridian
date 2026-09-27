@@ -44,7 +44,7 @@ import {
 import { TASK_VIEWS, type TaskView } from '@/components/tasks/urlState'
 import { useToast } from '@/composables/useToast'
 
-const view = defineModel<TaskView>('view', { default: 'today' })
+const view = defineModel<TaskView>('view', { default: 'all' })
 const calendarIds = defineModel<number[]>('calendarIds', { default: () => [] })
 const tags = defineModel<string[]>('tags', { default: () => [] })
 const priorities = defineModel<PriorityBand[]>('priorities', { default: () => [] })
