@@ -48,7 +48,7 @@ const tags = computed(() => {
 const visibleTags = computed(() => tags.value.slice(0, 2))
 const showTags = computed(() => visibleTags.value.length > 0)
 const showTagDots = computed(() => !showMeta.value)
-const showIcons = computed(() => showMeta.value && (hasReminder.value || readOnly.value))
+const showIcons = computed(() => showMeta.value && hasReminder.value)
 const calendarName = computed(() => {
   const name = props.arg.event.extendedProps.calendarName
   return typeof name === 'string' && name ? name : ''
@@ -125,6 +125,12 @@ function colorForTag(name: string): string | null {
               data-testid="event-live"
               aria-hidden="true"
             />
+            <Lock
+              v-if="readOnly && showMeta"
+              class="size-3 shrink-0"
+              data-testid="event-readonly-lock"
+              aria-hidden="true"
+            />
             <SquareCheck v-if="isTask" class="size-3 shrink-0" aria-hidden="true" />
             <Timer v-if="isTime" class="size-3 shrink-0" aria-hidden="true" />
             <span class="truncate font-medium">{{ titleText }}</span>
@@ -156,7 +162,6 @@ function colorForTag(name: string): string | null {
           </span>
           <span v-if="showIcons" class="flex items-center gap-1">
             <Bell v-if="hasReminder" class="size-3 shrink-0" aria-hidden="true" />
-            <Lock v-if="readOnly" class="size-3 shrink-0" aria-hidden="true" />
           </span>
         </span>
         <div

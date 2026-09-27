@@ -28,6 +28,8 @@ function arg(over: {
   overlay?: 'none' | 'patch' | 'hide' | 'add'
   overlayHidden?: boolean
   kind?: 'event' | 'task'
+  readOnly?: boolean
+  hasReminder?: boolean
   isDragging?: boolean
   isMirror?: boolean
   isResizing?: boolean
@@ -57,13 +59,13 @@ function arg(over: {
       startStr: over.startStr,
       endStr: over.endStr,
       extendedProps: {
-        readOnly: false,
+        readOnly: over.readOnly === true,
         overlay: over.overlay ?? 'none',
         overlayHidden: over.overlayHidden === true,
         cancelled: over.cancelled === true,
         completed: over.completed === true,
         kind: over.kind,
-        hasReminder: false,
+        hasReminder: over.hasReminder === true,
         tags,
         tagColors: over.tagColors ?? ['#ff8800', '#112233', '#445566'],
         tagColorMap,
@@ -209,6 +211,29 @@ describe('CalendarEventBar', () => {
     expect(cancelled.get('.relative.flex').classes()).toContain('line-through')
     expect(cancelled.get('.relative.flex').classes()).not.toContain('meridian-event-overlay-hidden')
     cancelled.unmount()
+  })
+
+  it('只读锁在标题之前，不在时间/标签下方', () => {
+    const week = mountBar({ readOnly: true })
+    const lock = week.get('[data-testid="event-readonly-lock"]')
+    const titleRow = week.findAll('span.flex.min-w-0.items-center').find((s) =>
+      s.text().includes('Standup'),
+    )
+    expect(titleRow).toBeTruthy()
+    expect(titleRow!.find('[data-testid="event-readonly-lock"]').exists()).toBe(true)
+    expect(lock.classes()).toContain('size-3')
+    // 底部图标行不应再挂 Lock
+    const afterTags = week.findAll('span.flex.items-center.gap-1')
+    for (const row of afterTags) {
+      if (row.find('[data-testid="event-readonly-lock"]').exists()) {
+        expect(row.text()).toContain('Standup')
+      }
+    }
+    week.unmount()
+
+    const month = mountBar({ readOnly: true, viewType: 'dayGridMonth' })
+    expect(month.find('[data-testid="event-readonly-lock"]').exists()).toBe(false)
+    month.unmount()
   })
 
   it('拖或缩放时在两端显示起止，松手后不留', () => {
