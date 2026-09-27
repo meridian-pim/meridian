@@ -356,6 +356,8 @@ class OverlayService:
         existing.resource_id = resource_id if resource_id is not None else existing.resource_id
         existing.overlay_rev = rev
         await session.flush()
+        # onupdate 会 expire updated_at；同步读会 MissingGreenlet
+        await session.refresh(existing, attribute_names=["updated_at"])
         return existing
 
 
