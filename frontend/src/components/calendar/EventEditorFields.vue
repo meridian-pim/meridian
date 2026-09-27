@@ -302,6 +302,7 @@ defineExpose({ isReminderDirty, markReminderPristine })
           <Label :for="startId">{{ t('app.calendar.editor.start') }}</Label>
           <Input
             :id="startId"
+            :key="form.allDay ? 'start-date' : 'start-datetime'"
             :type="form.allDay ? 'date' : 'datetime-local'"
             :model-value="form.start"
             :aria-invalid="Boolean(fieldErrors.start)"
@@ -316,6 +317,7 @@ defineExpose({ isReminderDirty, markReminderPristine })
           <Label :for="endId">{{ t('app.calendar.editor.end') }}</Label>
           <Input
             :id="endId"
+            :key="form.allDay ? 'end-date' : 'end-datetime'"
             :type="form.allDay ? 'date' : 'datetime-local'"
             :model-value="form.end"
             :aria-invalid="Boolean(fieldErrors.end)"

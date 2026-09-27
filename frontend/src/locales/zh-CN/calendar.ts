@@ -22,6 +22,10 @@ export default {
     filtered: '筛选把日历藏起来了',
     action: '新建事件',
   },
+  createKind: {
+    event: '新建事件',
+    task: '新建待办',
+  },
   untitled: '无标题',
   showTasks: '显示待办',
   showTimeRecords: '显示工时',

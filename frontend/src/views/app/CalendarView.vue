@@ -62,10 +62,12 @@ import {
 import {
   fcRangeToFormTimes,
   fcRangeToTimeFields,
+  formTimesToFcSelect,
   timeFieldsFromOccurrence,
   undoTargetFromWrite,
 } from '@/components/calendar/eventPatch'
-import { formatEventWhen, isoToDateInput, snappedCreateTimes } from '@/components/calendar/eventTime'
+import { isoToDateInput, snappedCreateTimes } from '@/components/calendar/eventTime'
+import CreateKindMenu from '@/components/calendar/CreateKindMenu.vue'
 import {
   canOverlayEdit,
   occurrenceEventId,
@@ -198,9 +200,20 @@ const editorRef = ref<{
   save: () => Promise<boolean>
   requestClose: () => Promise<boolean>
   reloadFromServer: () => void
+  applyCreateTimes?: (partial: Partial<EventEditorDraft>) => void
 } | null>(null)
 const taskPanelOpen = ref(false)
 const selectedTask = ref<TaskOccurrenceOut | null>(null)
+const taskCreateDefaults = ref<{
+  allDay: boolean
+  dtstart: string | null
+  due: string | null
+  tzid: string
+} | null>(null)
+const createKindOpen = ref(false)
+const createKindPos = ref({ x: 0, y: 0 })
+const pendingCreateRange = ref<CalendarSelectRange | null>(null)
+const syncingSelectFromForm = ref(false)
 const taskPanelRef = ref<{
   isDirty: () => boolean
   save: () => Promise<boolean>
@@ -636,36 +649,129 @@ useHotkeys({
   },
 })
 
+function syncEngineSelectFromDraft(draft: Pick<EventEditorDraft, 'start' | 'end' | 'allDay' | 'tzid'>): void {
+  const mapped = formTimesToFcSelect(draft.start, draft.end, draft.allDay, draft.tzid || timeZone.value)
+  if (!mapped) return
+  syncingSelectFromForm.value = true
+  try {
+    engineRef.value?.selectRange(mapped.start, mapped.end, mapped.allDay)
+  } finally {
+    syncingSelectFromForm.value = false
+  }
+}
+
+function onCreateDraftChange(draft: EventEditorDraft): void {
+  if (!editorOpen.value || editorMode.value !== 'create') return
+  syncEngineSelectFromDraft(draft)
+}
+
 function onSelect(rangeInfo: CalendarSelectRange): void {
+  if (syncingSelectFromForm.value) return
   if (collections.value.length === 0) {
     toasts.error(t('app.calendar.noWritable'))
     engineRef.value?.unselect()
     return
   }
   clearEventHighlight()
+
+  if (editorOpen.value && editorMode.value === 'create') {
+    const times = fcRangeToFormTimes(
+      rangeInfo.start,
+      rangeInfo.end,
+      rangeInfo.allDay,
+      timeZone.value,
+    )
+    editorRef.value?.applyCreateTimes?.({
+      allDay: rangeInfo.allDay,
+      start: times.start,
+      end: times.end,
+      tzid: timeZone.value,
+    })
+    return
+  }
+
+  if (taskPanelOpen.value && selectedTask.value == null) {
+    const times = fcRangeToFormTimes(
+      rangeInfo.start,
+      rangeInfo.end,
+      rangeInfo.allDay,
+      timeZone.value,
+    )
+    taskCreateDefaults.value = {
+      allDay: rangeInfo.allDay,
+      dtstart: times.start || null,
+      due: times.end || null,
+      tzid: timeZone.value,
+    }
+    syncEngineSelectFromDraft({
+      start: times.start,
+      end: times.end,
+      allDay: rangeInfo.allDay,
+      tzid: timeZone.value,
+    })
+    return
+  }
+
+  pendingCreateRange.value = rangeInfo
+  createKindPos.value = {
+    x: rangeInfo.jsEvent?.clientX ?? 0,
+    y: rangeInfo.jsEvent?.clientY ?? 0,
+  }
+  createKindOpen.value = true
+}
+
+function rangeToCreateDefaults(rangeInfo: CalendarSelectRange): Partial<EventEditorDraft> {
   const times = fcRangeToFormTimes(
     rangeInfo.start,
     rangeInfo.end,
     rangeInfo.allDay,
     timeZone.value,
   )
-  void openCreate(
-    {
-      allDay: rangeInfo.allDay,
-      start: times.start,
-      end: times.end,
-      tzid: timeZone.value,
-      calendarId: defaultCreateCalendarId(),
-    },
-    true,
-    formatEventWhen(
-      rangeInfo.start,
-      rangeInfo.end || rangeInfo.start,
-      rangeInfo.allDay,
-      timeZone.value,
-      locale.value,
-    ),
-  )
+  return {
+    allDay: rangeInfo.allDay,
+    start: times.start,
+    end: times.end,
+    tzid: timeZone.value,
+    calendarId: defaultCreateCalendarId(),
+  }
+}
+
+async function onCreateKindEvent(): Promise<void> {
+  const range = pendingCreateRange.value
+  if (!range) return
+  await openCreate(rangeToCreateDefaults(range), false)
+}
+
+async function onCreateKindTask(): Promise<void> {
+  const range = pendingCreateRange.value
+  if (!range) return
+  if (!(await confirmLeave())) {
+    engineRef.value?.unselect()
+    return
+  }
+  createKindOpen.value = false
+  pendingCreateRange.value = null
+  closeEntirePanel()
+  const times = fcRangeToFormTimes(range.start, range.end, range.allDay, timeZone.value)
+  taskCreateDefaults.value = {
+    allDay: range.allDay,
+    dtstart: times.start || null,
+    due: times.end || null,
+    tzid: timeZone.value,
+  }
+  selectedTask.value = null
+  taskPanelOpen.value = true
+  syncEngineSelectFromDraft({
+    start: times.start,
+    end: times.end,
+    allDay: range.allDay,
+    tzid: timeZone.value,
+  })
+}
+
+function onCreateKindDismiss(): void {
+  pendingCreateRange.value = null
+  engineRef.value?.unselect()
 }
 
 function occurrenceByEventId(eventId: string): EventOccurrenceOut | undefined {
@@ -693,6 +799,7 @@ function taskByCalendarId(eventId: string): TaskOccurrenceOut | undefined {
 function closeTaskPanel(): void {
   taskPanelOpen.value = false
   selectedTask.value = null
+  taskCreateDefaults.value = null
 }
 
 async function onShowTasksChange(show: boolean): Promise<void> {
@@ -839,6 +946,8 @@ async function openCreate(
     return
   }
   if (!(await confirmLeave())) return
+  createKindOpen.value = false
+  pendingCreateRange.value = null
   closeTaskPanel()
   clearEventHighlight()
   detailOpen.value = false
@@ -849,10 +958,21 @@ async function openCreate(
   editorResourceId.value = null
   previewOcc.value = null
   editorDefaults.value = defaults ?? defaultCreateTimes()
+  // 拖选/点新建都允许改时间；lockTimes 仅保留兼容（本批默认 false）。
   editorLockTimes.value = lockTimes
   editorLockedTimeLabel.value = lockTimes ? lockedLabel : ''
   conflictDraft.value = null
   editorOpen.value = true
+  const draft = editorDefaults.value
+  await nextTick()
+  if (draft.start && draft.end) {
+    syncEngineSelectFromDraft({
+      start: draft.start,
+      end: draft.end,
+      allDay: draft.allDay ?? false,
+      tzid: draft.tzid ?? timeZone.value,
+    })
+  }
 }
 
 function defaultCreateTimes(): Partial<EventEditorDraft> {
@@ -1198,6 +1318,13 @@ watch(editorOpen, (open, wasOpen) => {
   }
 })
 
+watch(taskPanelOpen, (open, wasOpen) => {
+  if (wasOpen && !open) {
+    taskCreateDefaults.value = null
+    if (!editorOpen.value) engineRef.value?.unselect()
+  }
+})
+
 const collectionsAllHidden = computed(
   () =>
     collections.value.length > 0 && collections.value.every((item) => !filter.isVisible(item.id)),
@@ -1361,6 +1488,7 @@ const showEmpty = computed(
           :persist="onEditorSave"
           @dismiss="closeEntirePanel"
           @history="openHistory"
+          @draft-change="onCreateDraftChange"
         />
         <template v-else-if="detailOcc">
           <div class="flex h-full min-h-0 flex-col" data-testid="event-details">
@@ -1392,11 +1520,21 @@ const showEmpty = computed(
         :occurrence="selectedTask"
         :recurrence-id="selectedTask?.recurrence_id ?? null"
         :writable="selectedTaskWritable"
+        :create-defaults="taskCreateDefaults"
         intent="detail"
         :split="useSplitDetail"
         @toggle-complete="onTaskToggle"
       />
     </div>
+
+    <CreateKindMenu
+      v-model:open="createKindOpen"
+      :x="createKindPos.x"
+      :y="createKindPos.y"
+      @event="() => void onCreateKindEvent()"
+      @task="() => void onCreateKindTask()"
+      @dismiss="onCreateKindDismiss"
+    />
 
     <ItemContextMenu
       v-model:open="contextOpen"

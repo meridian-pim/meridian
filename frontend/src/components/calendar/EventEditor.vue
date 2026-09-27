@@ -58,6 +58,7 @@ const emit = defineEmits<{
   save: [payload: EditorSavePayload]
   dismiss: []
   history: []
+  'draft-change': [draft: EventEditorDraft]
 }>()
 
 const { t } = useI18n()
@@ -428,7 +429,19 @@ watch(open, (value) => {
   if (!value) localBusy.value = false
 })
 
-defineExpose({ isDirty, save, requestClose, reloadFromServer })
+function applyCreateTimes(partial: Partial<EventEditorDraft>): void {
+  Object.assign(form, partial)
+}
+
+watch(
+  () => [form.start, form.end, form.allDay, form.tzid, open.value, props.mode] as const,
+  () => {
+    if (!open.value || props.mode !== 'create') return
+    emit('draft-change', snapshot())
+  },
+)
+
+defineExpose({ isDirty, save, requestClose, reloadFromServer, applyCreateTimes })
 </script>
 
 <template>

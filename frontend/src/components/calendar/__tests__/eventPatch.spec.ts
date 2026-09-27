@@ -7,6 +7,7 @@ import {
   buildEventPatch,
   fcRangeToFormTimes,
   fcRangeToTimeFields,
+  formTimesToFcSelect,
   timeFieldsFromOccurrence,
   undoTargetFromWrite,
 } from '../eventPatch'
@@ -76,6 +77,15 @@ describe('buildEventPatch reminder_minutes', () => {
 
 describe('fcRangeToFormTimes all-day exclusive end', () => {
   const shanghai = 'Asia/Shanghai'
+
+  it('formTimesToFcSelect round-trips all-day inclusive dates', () => {
+    const form = fcRangeToFormTimes('2026-08-12', '2026-08-13', true, shanghai)
+    expect(formTimesToFcSelect(form.start, form.end, true, shanghai)).toEqual({
+      start: '2026-08-12',
+      end: '2026-08-13',
+      allDay: true,
+    })
+  })
 
   it('点 12 日 → 表单 12–12、API DTEND=13', () => {
     expect(fcRangeToFormTimes('2026-08-12', '2026-08-13', true, shanghai)).toEqual({
