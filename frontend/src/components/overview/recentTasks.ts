@@ -25,9 +25,12 @@ export function selectRecentTasks(
   items: readonly TaskOccurrenceOut[],
   todayYmd: string,
   recentDayKeys: readonly string[],
+  options: { includeCompleted?: boolean } = {},
 ): OverviewRecentTasks {
-  const incomplete = items.filter(isActiveIncomplete)
-  const todayItems = incomplete.filter((item) => inTodayWindow(item, todayYmd))
+  const pool = options.includeCompleted
+    ? items.filter((item) => !isCancelledStatus(item.status))
+    : items.filter(isActiveIncomplete)
+  const todayItems = pool.filter((item) => inTodayWindow(item, todayYmd))
   if (todayItems.length > 0) {
     return { offset: 0, date: todayYmd, items: sortByDueThenSummary(todayItems) }
   }
@@ -35,7 +38,7 @@ export function selectRecentTasks(
   for (let offset = 1; offset < recentDayKeys.length; offset += 1) {
     const date = recentDayKeys[offset]
     if (!date) continue
-    const matches = incomplete.filter((item) => occurrenceDueKey(item) === date)
+    const matches = pool.filter((item) => occurrenceDueKey(item) === date)
     if (matches.length > 0) {
       return { offset, date, items: sortByDueThenSummary(matches) }
     }

@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { keepPreviousData, useInfiniteQuery, useQuery } from '@tanstack/vue-query'
+import { storeToRefs } from 'pinia'
 import { useI18n } from 'vue-i18n'
-import { useRouter } from 'vue-router'
+import { RouterLink, useRouter } from 'vue-router'
 
 import { fetchCalendars } from '@/api/collections'
 import { ApiError, cursorPagination, flattenPages } from '@/api/client'
@@ -15,26 +16,46 @@ import OverviewRow from '@/components/overview/OverviewRow.vue'
 import { selectRecentTasks } from '@/components/overview/recentTasks'
 import { addDaysYmd, dayBoundsIso, eventDayKey, todayInZone } from '@/components/overview/window'
 import ContentToolbar from '@/components/shell/ContentToolbar.vue'
-import { overdueWindowStart } from '@/components/tasks/dates'
-import { isTaskOverdue } from '@/components/tasks/grouping'
+import { overdueWindowStart, isCancelledStatus } from '@/components/tasks/dates'
+import { isTaskCompleted, isTaskOverdue } from '@/components/tasks/grouping'
 import { Button } from '@/components/ui/button'
 import { Spinner } from '@/components/ui/spinner'
 import { useAuthStore } from '@/stores/auth'
-
-const HIGHLIGHT_DAYS = 7
-const RECENT_DAYS = 3
+import {
+  calendarIdAllowed,
+  rangeDayCount,
+  sectionAllowsCompleted,
+  useOverviewPrefsStore,
+} from '@/stores/overviewPrefs'
 
 const { t, locale } = useI18n()
 const auth = useAuthStore()
 const router = useRouter()
+const overviewPrefs = useOverviewPrefsStore()
+const { prefs, anySectionEnabled } = storeToRefs(overviewPrefs)
 
 const timeZone = computed(() => auth.user?.default_tzid || 'UTC')
 const todayYmd = computed(() => todayInZone(timeZone.value))
-const highlightWindow = computed(() => dayBoundsIso(todayYmd.value, timeZone.value, HIGHLIGHT_DAYS))
-const weekWindow = computed(() => dayBoundsIso(todayYmd.value, timeZone.value, HIGHLIGHT_DAYS))
-const recentWindow = computed(() => dayBoundsIso(todayYmd.value, timeZone.value, RECENT_DAYS))
-const recentDayKeys = computed(() =>
-  Array.from({ length: RECENT_DAYS }, (_, offset) => addDaysYmd(todayYmd.value, offset)),
+
+const eventsDays = computed(() => rangeDayCount(prefs.value.events))
+const tasksDays = computed(() => rangeDayCount(prefs.value.tasks))
+const highlightsDays = computed(() => rangeDayCount(prefs.value.highlights))
+
+const eventsWindow = computed(() =>
+  dayBoundsIso(todayYmd.value, timeZone.value, eventsDays.value),
+)
+const tasksEndWindow = computed(() =>
+  dayBoundsIso(todayYmd.value, timeZone.value, tasksDays.value),
+)
+const highlightWindow = computed(() =>
+  dayBoundsIso(todayYmd.value, timeZone.value, highlightsDays.value),
+)
+
+const eventsDayKeys = computed(() =>
+  Array.from({ length: eventsDays.value }, (_, offset) => addDaysYmd(todayYmd.value, offset)),
+)
+const tasksDayKeys = computed(() =>
+  Array.from({ length: tasksDays.value }, (_, offset) => addDaysYmd(todayYmd.value, offset)),
 )
 
 const calendarsQuery = useQuery({
@@ -50,16 +71,26 @@ const generatedIds = computed(() => {
   return ids
 })
 
+const eventsEnabled = computed(() => prefs.value.events.enabled)
+const tasksEnabled = computed(() => prefs.value.tasks.enabled)
+const highlightsEnabled = computed(() => prefs.value.highlights.enabled)
+
 const eventsQuery = useQuery({
-  queryKey: computed(() => queryKeys.events.list({ start: weekWindow.value.start, end: weekWindow.value.end })),
+  queryKey: computed(() =>
+    queryKeys.events.list({ start: eventsWindow.value.start, end: eventsWindow.value.end }),
+  ),
   queryFn: ({ signal }) =>
-    fetchEventOccurrences({ start: weekWindow.value.start, end: weekWindow.value.end }, signal),
+    fetchEventOccurrences(
+      { start: eventsWindow.value.start, end: eventsWindow.value.end },
+      signal,
+    ),
   placeholderData: keepPreviousData,
+  enabled: eventsEnabled,
 })
 
 const tasksWindow = computed(() => ({
   start: overdueWindowStart(),
-  end: recentWindow.value.end,
+  end: tasksEndWindow.value.end,
 }))
 
 const tasksQuery = useQuery({
@@ -77,34 +108,52 @@ const tasksQuery = useQuery({
       signal,
     ),
   placeholderData: keepPreviousData,
+  enabled: tasksEnabled,
 })
 
 const highlightsQuery = useInfiniteQuery({
   queryKey: computed(() =>
-    queryKeys.highlights.window({ start: highlightWindow.value.start, end: highlightWindow.value.end }),
+    queryKeys.highlights.window({
+      start: highlightWindow.value.start,
+      end: highlightWindow.value.end,
+    }),
   ),
   queryFn: ({ pageParam, signal }) =>
     fetchHighlights(
-      { start: highlightWindow.value.start, end: highlightWindow.value.end, cursor: pageParam },
+      {
+        start: highlightWindow.value.start,
+        end: highlightWindow.value.end,
+        cursor: pageParam,
+      },
       signal,
     ),
   placeholderData: keepPreviousData,
+  enabled: highlightsEnabled,
   ...cursorPagination<HighlightOccurrenceOut>(),
 })
 
 const allEvents = computed(() => eventsQuery.data.value ?? [])
-function firstPopulatedDay<T>(items: T[], dayKey: (item: T) => string | null) {
-  for (const [offset, date] of recentDayKeys.value.entries()) {
+
+function firstPopulatedDay<T>(items: T[], dayKey: (item: T) => string | null, dayKeys: string[]) {
+  for (const [offset, date] of dayKeys.entries()) {
     const matches = items.filter((item) => dayKey(item) === date)
     if (matches.length > 0) return { offset, date, items: matches }
   }
   return { offset: 0, date: todayYmd.value, items: [] as T[] }
 }
 
+function eventIncluded(item: EventOccurrenceOut): boolean {
+  if (generatedIds.value.has(item.collection_id)) return false
+  if (!calendarIdAllowed(item.collection_id, prefs.value.events.calendarIds)) return false
+  if (!sectionAllowsCompleted(prefs.value.events) && isCancelledStatus(item.status)) return false
+  return true
+}
+
 const recentEvents = computed(() =>
   firstPopulatedDay(
-    allEvents.value.filter((item) => !generatedIds.value.has(item.collection_id)),
+    allEvents.value.filter(eventIncluded),
     (item) => eventDayKey(item.instance_start, item.is_all_day, timeZone.value),
+    eventsDayKeys.value,
   ),
 )
 
@@ -126,15 +175,34 @@ const nextEvent = computed(() => {
   return upcoming[0] ?? null
 })
 
+const filteredTasks = computed(() => {
+  const items = tasksQuery.data.value?.items ?? []
+  return items.filter((item) =>
+    calendarIdAllowed(item.collection_id, prefs.value.tasks.calendarIds),
+  )
+})
+
 const recentTasks = computed(() =>
-  selectRecentTasks(tasksQuery.data.value?.items ?? [], todayYmd.value, recentDayKeys.value),
+  selectRecentTasks(filteredTasks.value, todayYmd.value, tasksDayKeys.value, {
+    includeCompleted: sectionAllowsCompleted(prefs.value.tasks),
+  }),
 )
 const highlights = computed(() => flattenPages(highlightsQuery.data.value?.pages))
 
 function relativeDayLabel(offset: number): string {
   if (offset === 1) return t('app.overview.tomorrow')
   if (offset === 2) return t('app.overview.dayAfterTomorrow')
-  return t('app.overview.today')
+  if (offset <= 0) return t('app.overview.today')
+  const date = addDaysYmd(todayYmd.value, offset)
+  return formatCivilDayLabel(date, locale.value)
+}
+
+function formatCivilDayLabel(ymd: string, loc: string): string {
+  const [y, m, d] = ymd.split('-').map(Number)
+  if (!y || !m || !d) return ymd
+  return new Intl.DateTimeFormat(loc, { month: 'short', day: 'numeric' }).format(
+    new Date(y, m - 1, d),
+  )
 }
 
 const eventsTitle = computed(() =>
@@ -151,14 +219,22 @@ function queryError(error: unknown, isError: boolean): string | null {
 
 const eventsError = computed(() => queryError(eventsQuery.error.value, eventsQuery.isError.value))
 const tasksError = computed(() => queryError(tasksQuery.error.value, tasksQuery.isError.value))
-const highlightsError = computed(() => queryError(highlightsQuery.error.value, highlightsQuery.isError.value))
+const highlightsError = computed(() =>
+  queryError(highlightsQuery.error.value, highlightsQuery.isError.value),
+)
 
-const eventsPending = computed(() => eventsQuery.isPending.value || calendarsQuery.isPending.value)
-const tasksPending = computed(() => tasksQuery.isPending.value)
-const highlightsPending = computed(() => highlightsQuery.isPending.value)
+const eventsPending = computed(
+  () => eventsEnabled.value && (eventsQuery.isPending.value || calendarsQuery.isPending.value),
+)
+const tasksPending = computed(() => tasksEnabled.value && tasksQuery.isPending.value)
+const highlightsPending = computed(
+  () => highlightsEnabled.value && highlightsQuery.isPending.value,
+)
 const eventsRefreshing = computed(() => eventsQuery.isFetching.value && !eventsPending.value)
 const tasksRefreshing = computed(() => tasksQuery.isFetching.value && !tasksPending.value)
-const highlightsRefreshing = computed(() => highlightsQuery.isFetching.value && !highlightsPending.value)
+const highlightsRefreshing = computed(
+  () => highlightsQuery.isFetching.value && !highlightsPending.value,
+)
 const highlightsHasMore = computed(() => Boolean(highlightsQuery.hasNextPage.value))
 const highlightsLoadingMore = computed(() => highlightsQuery.isFetchingNextPage.value)
 
@@ -235,83 +311,101 @@ function openHighlight(item: HighlightOccurrenceOut): void {
       <h1 class="text-sm font-semibold">{{ t('app.overview.title') }}</h1>
     </ContentToolbar>
     <div class="min-h-0 flex-1 overflow-y-auto">
-      <OverviewPanel
-        :title="eventsTitle"
-        :pending="eventsPending"
-        :refreshing="eventsRefreshing"
-        :error-message="eventsError"
-        :empty="recentEvents.items.length === 0"
-        :empty-description="t('app.overview.emptyRecentEvents')"
-        :empty-action-label="t('app.overview.emptyEventsAction')"
-        :empty-to="{ name: 'app-calendar', query: { new: '1' } }"
-        @retry="eventsQuery.refetch()"
+      <div
+        v-if="!anySectionEnabled"
+        class="text-content-muted flex flex-col items-start gap-3 px-4 py-8 text-sm"
       >
-        <OverviewRow
-          v-for="item in recentEvents.items"
-          :key="`${item.id}:${item.recurrence_id ?? ''}`"
-          :title="eventTitle(item)"
-          :when="formatWhen(item)"
-          :color="item.collection_color"
-          :tags="item.tags"
-          :badge="nextEvent && nextEvent.id === item.id ? t('app.overview.nextEvent') : undefined"
-          @click="openEvent(item)"
-        />
-      </OverviewPanel>
+        <p>{{ t('app.settings.overview.allDisabled') }}</p>
+        <Button as-child variant="outline" size="sm">
+          <RouterLink :to="{ name: 'app-settings' }">{{
+            t('app.settings.overview.openSettings')
+          }}</RouterLink>
+        </Button>
+      </div>
 
-      <OverviewPanel
-        :title="tasksTitle"
-        :pending="tasksPending"
-        :refreshing="tasksRefreshing"
-        :error-message="tasksError"
-        :empty="recentTasks.items.length === 0"
-        :empty-description="t('app.overview.emptyRecentTasks')"
-        :empty-action-label="t('app.overview.emptyTasksAction')"
-        :empty-to="{ name: 'app-tasks', query: { new: '1' } }"
-        @retry="tasksQuery.refetch()"
-      >
-        <OverviewRow
-          v-for="item in recentTasks.items"
-          :key="`${item.id}:${item.recurrence_id ?? ''}`"
-          :title="item.summary?.trim() || t('app.overview.untitled')"
-          :when="formatTaskWhen(item)"
-          :color="item.collection_color"
-          :tags="item.tags"
-          :overdue="isTaskOverdue(item, todayYmd)"
-          @click="openTask(item)"
-        />
-      </OverviewPanel>
+      <template v-else>
+        <OverviewPanel
+          v-if="eventsEnabled"
+          :title="eventsTitle"
+          :pending="eventsPending"
+          :refreshing="eventsRefreshing"
+          :error-message="eventsError"
+          :empty="recentEvents.items.length === 0"
+          :empty-description="t('app.overview.emptyRecentEvents')"
+          :empty-action-label="t('app.overview.emptyEventsAction')"
+          :empty-to="{ name: 'app-calendar', query: { new: '1' } }"
+          @retry="eventsQuery.refetch()"
+        >
+          <OverviewRow
+            v-for="item in recentEvents.items"
+            :key="`${item.id}:${item.recurrence_id ?? ''}`"
+            :title="eventTitle(item)"
+            :when="formatWhen(item)"
+            :color="item.collection_color"
+            :tags="item.tags"
+            :badge="nextEvent && nextEvent.id === item.id ? t('app.overview.nextEvent') : undefined"
+            @click="openEvent(item)"
+          />
+        </OverviewPanel>
 
-      <OverviewPanel
-        :title="t('app.overview.highlights')"
-        :pending="highlightsPending"
-        :refreshing="highlightsRefreshing"
-        :error-message="highlightsError"
-        :empty="highlights.length === 0"
-        :empty-description="t('app.overview.emptyHighlights')"
-        :empty-action-label="t('app.overview.emptyHighlightsAction')"
-        :empty-to="{ name: 'app-contacts' }"
-        @retry="highlightsQuery.refetch()"
-      >
-        <OverviewRow
-          v-for="item in highlights"
-          :key="`${item.resource_id}:${item.recurrence_id ?? ''}`"
-          :title="highlightTitle(item)"
-          :when="formatHighlightWhen(item)"
-          :tags="item.tags"
-          @click="openHighlight(item)"
-        />
-        <li v-if="highlightsHasMore" class="flex justify-center py-3">
-          <Button
-            type="button"
-            variant="outline"
-            :disabled="highlightsLoadingMore"
-            @click="() => highlightsQuery.fetchNextPage()"
-          >
-            <Spinner v-if="highlightsLoadingMore" class="size-4" />
-            {{ t('common.action.loadMore') }}
-          </Button>
-        </li>
-      </OverviewPanel>
+        <OverviewPanel
+          v-if="tasksEnabled"
+          :title="tasksTitle"
+          :pending="tasksPending"
+          :refreshing="tasksRefreshing"
+          :error-message="tasksError"
+          :empty="recentTasks.items.length === 0"
+          :empty-description="t('app.overview.emptyRecentTasks')"
+          :empty-action-label="t('app.overview.emptyTasksAction')"
+          :empty-to="{ name: 'app-tasks', query: { new: '1' } }"
+          @retry="tasksQuery.refetch()"
+        >
+          <OverviewRow
+            v-for="item in recentTasks.items"
+            :key="`${item.id}:${item.recurrence_id ?? ''}`"
+            :title="item.summary?.trim() || t('app.overview.untitled')"
+            :when="formatTaskWhen(item)"
+            :color="item.collection_color"
+            :tags="item.tags"
+            :completed="isTaskCompleted(item)"
+            :overdue="isTaskOverdue(item, todayYmd)"
+            @click="openTask(item)"
+          />
+        </OverviewPanel>
+
+        <OverviewPanel
+          v-if="highlightsEnabled"
+          :title="t('app.overview.highlights')"
+          :pending="highlightsPending"
+          :refreshing="highlightsRefreshing"
+          :error-message="highlightsError"
+          :empty="highlights.length === 0"
+          :empty-description="t('app.overview.emptyHighlights')"
+          :empty-action-label="t('app.overview.emptyHighlightsAction')"
+          :empty-to="{ name: 'app-contacts' }"
+          @retry="highlightsQuery.refetch()"
+        >
+          <OverviewRow
+            v-for="item in highlights"
+            :key="`${item.resource_id}:${item.recurrence_id ?? ''}`"
+            :title="highlightTitle(item)"
+            :when="formatHighlightWhen(item)"
+            :tags="item.tags"
+            @click="openHighlight(item)"
+          />
+          <li v-if="highlightsHasMore" class="flex justify-center py-3">
+            <Button
+              type="button"
+              variant="outline"
+              :disabled="highlightsLoadingMore"
+              @click="() => highlightsQuery.fetchNextPage()"
+            >
+              <Spinner v-if="highlightsLoadingMore" class="size-4" />
+              {{ t('common.action.loadMore') }}
+            </Button>
+          </li>
+        </OverviewPanel>
+      </template>
     </div>
   </div>
 </template>
