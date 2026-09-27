@@ -71,7 +71,10 @@ const headerLabel = computed(() =>
 
       <SidebarGroup v-if="$slots.collections">
         <SidebarSeparator />
-        <SidebarGroupLabel>{{ t(collectionsLabelKey) }}</SidebarGroupLabel>
+        <SidebarGroupLabel class="flex items-center justify-between gap-2 pr-2">
+          <span class="truncate">{{ t(collectionsLabelKey) }}</span>
+          <slot name="collections-select-all" />
+        </SidebarGroupLabel>
         <SidebarGroupContent>
           <slot name="collections" />
         </SidebarGroupContent>

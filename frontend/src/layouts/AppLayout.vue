@@ -7,6 +7,7 @@ import CalendarCollectionNav from '@/components/calendar/CalendarCollectionNav.v
 import CollectionDetail from '@/components/calendar/CollectionDetail.vue'
 import AddressbookCollectionNav from '@/components/contacts/AddressbookCollectionNav.vue'
 import AppShell from '@/components/shell/AppShell.vue'
+import CollectionsSelectAll from '@/components/shell/CollectionsSelectAll.vue'
 import { useLiveInvalidation } from '@/composables/useLiveInvalidation'
 import { useTimeReminders } from '@/composables/useTimeReminders'
 
@@ -31,6 +32,12 @@ watch(showCalendarCollections, (show) => {
 
 <template>
   <AppShell variant="app" :collections-label-key="collectionsLabelKey">
+    <template v-if="showCalendarCollections" #collections-select-all>
+      <CollectionsSelectAll kind="calendar" />
+    </template>
+    <template v-else-if="showAddressbookCollections" #collections-select-all>
+      <CollectionsSelectAll kind="addressbook" />
+    </template>
     <template v-if="showCalendarCollections" #collections>
       <CalendarCollectionNav @details="detail = $event" />
     </template>
