@@ -156,6 +156,13 @@ const enUS: typeof zhCN = {
       priorityOpLt: '<',
       priorityOpRange: '…',
       priorityTo: 'to',
+      filterGroup: {
+        kind: 'Type',
+        tags: 'Tags',
+        time: 'Time',
+        status: 'Status',
+        priority: 'Priority',
+      },
       kind: {
         event: 'Event',
         task: 'Task',

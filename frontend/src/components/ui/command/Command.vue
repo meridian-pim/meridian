@@ -66,10 +66,11 @@ function filterItems() {
 }
 
 watch(
-  () => filterState.search,
+  [() => filterState.search, allItems, allGroups],
   () => {
     filterItems()
   },
+  { deep: true },
 )
 
 provideCommandContext({

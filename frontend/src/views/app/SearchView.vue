@@ -223,19 +223,23 @@ onMounted(() => {
 
 <template>
   <div class="flex min-h-0 flex-1 flex-col">
-    <ContentToolbar>
-      <Search class="text-content-muted size-4 shrink-0" />
-      <Input
-        ref="inputRef"
-        v-model="draft"
-        class="h-8 min-w-0 flex-1"
-        :placeholder="t('app.search.placeholder')"
-        :aria-label="t('app.search.title')"
-        type="search"
-        name="q"
-        autocomplete="off"
-        autofocus
-      />
+    <ContentToolbar
+      class="h-auto min-h-(--toolbar-height) flex-col items-stretch gap-2 overflow-visible py-2"
+    >
+      <div class="flex min-w-0 items-center gap-2">
+        <Search class="text-content-muted size-4 shrink-0" />
+        <Input
+          ref="inputRef"
+          v-model="draft"
+          class="h-8 min-w-0 flex-1"
+          :placeholder="t('app.search.placeholder')"
+          :aria-label="t('app.search.title')"
+          type="search"
+          name="q"
+          autocomplete="off"
+          autofocus
+        />
+      </div>
       <SearchFilters
         :kinds="urlState.kinds"
         :plugin-kinds="pluginKinds"

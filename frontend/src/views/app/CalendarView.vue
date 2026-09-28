@@ -15,6 +15,7 @@ import {
   deleteEvent,
   fetchEvent,
   fetchEventOccurrences,
+  isRecurrenceSplit,
   patchEvent,
   restoreDeletedEvent,
   type EventOccurrenceOut,
@@ -967,11 +968,12 @@ async function onEditorSave(payload: EditorSavePayload): Promise<boolean> {
       return true
     }
     if (payload.resourceId === null || !payload.etag) return false
-    await patchEvent(
+    const write = await patchEvent(
       payload.resourceId,
       payload.body as Parameters<typeof patchEvent>[1],
       payload.etag,
     )
+    const nextEtag = isRecurrenceSplit(write) ? write.original.etag : write.etag
     toasts.success(t('app.calendar.saved'))
     await Promise.all([
       queryClient.invalidateQueries({ queryKey: queryKeys.events.all }),
@@ -988,6 +990,7 @@ async function onEditorSave(payload: EditorSavePayload): Promise<boolean> {
         location: payload.draft.location || null,
         tags: [...payload.draft.tags],
         status: payload.draft.status,
+        etag: nextEtag,
       }
     } else if (previewOcc.value?.id === payload.resourceId) {
       detailOcc.value = {
@@ -996,6 +999,7 @@ async function onEditorSave(payload: EditorSavePayload): Promise<boolean> {
         location: payload.draft.location || null,
         tags: [...payload.draft.tags],
         status: payload.draft.status,
+        etag: nextEtag,
       }
     } else {
       try {

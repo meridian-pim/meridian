@@ -161,6 +161,13 @@ export default {
       priorityOpLt: '<',
       priorityOpRange: '…',
       priorityTo: '到',
+      filterGroup: {
+        kind: '类型',
+        tags: '标签',
+        time: '时间',
+        status: '状态',
+        priority: '优先级',
+      },
       kind: {
         event: '事件',
         task: '待办',

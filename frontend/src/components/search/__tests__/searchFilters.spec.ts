@@ -15,7 +15,7 @@ vi.mock('@/api/tags', () => ({
 const fetchTagsMock = vi.mocked(fetchTags)
 
 function kindButtons(wrapper: ReturnType<typeof mount>) {
-  return wrapper.get('[role="group"]').findAll('button')
+  return wrapper.get('[role="group"][aria-label="按类型筛选"]').findAll('button')
 }
 
 function pressedFlags(wrapper: ReturnType<typeof mount>): boolean[] {
@@ -120,6 +120,11 @@ describe('SearchFilters kind chips', () => {
     expect(kinds.value).toEqual([])
     expect(kindButtons(wrapper)).toHaveLength(4)
     expect(pressedFlags(wrapper)).toEqual([true, true, true, true])
+    expect(wrapper.get('[data-testid="search-filters"]').text()).toContain('类型')
+    expect(wrapper.get('[data-testid="search-filters"]').text()).toContain('标签')
+    expect(wrapper.get('[data-testid="search-filters"]').text()).toContain('时间')
+    expect(wrapper.get('[data-testid="search-filters"]').text()).toContain('状态')
+    expect(wrapper.get('[data-testid="search-filters"]').text()).toContain('优先级')
     wrapper.unmount()
   })
 

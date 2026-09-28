@@ -134,6 +134,13 @@ describe('CommandPalette search', () => {
     await vi.waitFor(() => expect(fetchSearchMock).toHaveBeenCalled())
     await flushPromises()
     expect(fetchSearchMock.mock.calls[0]?.[0]).toMatchObject({ q: 'standup', limit: 12 })
+    // 异步挂上的命中须立刻可见，勿依赖再删一字才触发 filter（GitLab #32）
+    await vi.waitFor(() => {
+      const eventHit = document.querySelector('[data-slot="command-item"][data-kind="event"]')
+      expect(eventHit).toBeTruthy()
+      const group = eventHit?.closest('[data-slot="command-group"]')
+      expect(group?.hasAttribute('hidden')).toBe(false)
+    })
     const dialog = document.querySelector('[data-slot="dialog-content"]')
     expect(dialog?.textContent).toContain('Standup')
     expect(dialog?.textContent).toContain('Write notes')

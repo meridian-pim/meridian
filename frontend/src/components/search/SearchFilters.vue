@@ -154,124 +154,153 @@ const PRIORITY_OPS: { value: SearchPriorityOp; key: string }[] = [
 </script>
 
 <template>
-  <div class="flex min-w-0 flex-wrap items-center gap-2">
-    <div class="flex items-center gap-1" role="group" :aria-label="t('app.search.kindFilter')">
-      <Button
-        v-for="kind in catalog"
-        :key="kind"
-        type="button"
-        size="sm"
-        :variant="isKindOn(kind) ? 'default' : 'outline'"
-        :aria-pressed="isKindOn(kind)"
-        @click="toggleKind(kind)"
-      >
-        {{ kindLabel(kind) }}
-      </Button>
-    </div>
-    <DropdownMenu v-model:open="tagsOpen">
-      <DropdownMenuTrigger as-child>
-        <Button type="button" size="sm" variant="outline" class="max-w-48 shrink-0">
-          <span class="truncate">{{ tagLabel }}</span>
-          <ChevronDown class="size-4" />
-        </Button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent class="w-56" align="end">
-        <div class="p-1" @click.stop>
-          <Input
-            v-model="tagQuery"
-            type="search"
-            :placeholder="t('app.search.tagSearch')"
-            :aria-label="t('app.search.tagFilter')"
-            @keydown.stop
-            @click.stop
-          />
-        </div>
-        <DropdownMenuCheckboxItem
-          v-for="item in visibleTags"
-          :key="item.name"
-          :model-value="tags.includes(item.name)"
-          @update:model-value="onTagChecked(item.name, $event)"
+  <div class="flex min-w-0 flex-col gap-2" data-testid="search-filters">
+    <div class="flex min-w-0 flex-wrap items-center gap-2">
+      <span class="text-content-muted shrink-0 text-xs font-medium">
+        {{ t('app.search.filterGroup.kind') }}
+      </span>
+      <div class="flex flex-wrap items-center gap-1" role="group" :aria-label="t('app.search.kindFilter')">
+        <Button
+          v-for="kind in catalog"
+          :key="kind"
+          type="button"
+          size="sm"
+          :variant="isKindOn(kind) ? 'default' : 'outline'"
+          :aria-pressed="isKindOn(kind)"
+          @click="toggleKind(kind)"
         >
-          #{{ item.display_name }}
-        </DropdownMenuCheckboxItem>
-        <DropdownMenuSeparator v-if="tags.length > 0" />
-        <DropdownMenuItem v-if="tags.length > 0" @select="clearTags">
-          {{ t('common.action.clear') }}
-        </DropdownMenuItem>
-      </DropdownMenuContent>
-    </DropdownMenu>
-    <label class="flex items-center gap-1 text-sm">
-      <span class="text-content-muted shrink-0">{{ t('app.search.after') }}</span>
-      <Input v-model="after" type="date" class="h-8 w-[9.75rem]" />
-    </label>
-    <label class="flex items-center gap-1 text-sm">
-      <span class="text-content-muted shrink-0">{{ t('app.search.before') }}</span>
-      <Input v-model="before" type="date" class="h-8 w-[9.75rem]" />
-    </label>
-    <div class="flex items-center gap-1" role="group" :aria-label="t('app.search.status')">
-      <Button
-        type="button"
-        size="sm"
-        :variant="status === '' ? 'default' : 'outline'"
-        :aria-pressed="status === ''"
-        @click="status = ''"
-      >
-        {{ t('app.search.statusAll') }}
-      </Button>
-      <Button
-        type="button"
-        size="sm"
-        :variant="status === 'todo' ? 'default' : 'outline'"
-        :aria-pressed="status === 'todo'"
-        @click="status = 'todo'"
-      >
-        {{ t('app.search.statusTodo') }}
-      </Button>
-      <Button
-        type="button"
-        size="sm"
-        :variant="status === 'done' ? 'default' : 'outline'"
-        :aria-pressed="status === 'done'"
-        @click="status = 'done'"
-      >
-        {{ t('app.search.statusDone') }}
-      </Button>
+          {{ kindLabel(kind) }}
+        </Button>
+      </div>
     </div>
-    <Select :model-value="priorityOp" @update:model-value="onPriorityOp">
-      <SelectTrigger size="sm" :aria-label="t('app.search.priority')">
-        <SelectValue />
-      </SelectTrigger>
-      <SelectContent>
-        <SelectItem v-for="item in PRIORITY_OPS" :key="item.value" :value="item.value">
-          {{ t(`app.search.${item.key}`) }}
-        </SelectItem>
-      </SelectContent>
-    </Select>
-    <Select :model-value="priorityBand || 'all'" @update:model-value="onPriorityBand">
-      <SelectTrigger size="sm" :aria-label="t('app.search.priority')">
-        <SelectValue />
-      </SelectTrigger>
-      <SelectContent>
-        <SelectItem value="all">{{ t('app.search.priorityAll') }}</SelectItem>
-        <SelectItem v-for="band in PRIORITY_BANDS" :key="band" :value="band">
-          {{ t(`app.tasks.priority.${band}`) }}
-        </SelectItem>
-      </SelectContent>
-    </Select>
-    <Select
-      v-if="priorityOp === 'range'"
-      :model-value="priorityBandTo || 'all'"
-      @update:model-value="onPriorityBandTo"
-    >
-      <SelectTrigger size="sm" :aria-label="t('app.search.priorityTo')">
-        <SelectValue />
-      </SelectTrigger>
-      <SelectContent>
-        <SelectItem value="all">{{ t('app.search.priorityAll') }}</SelectItem>
-        <SelectItem v-for="band in PRIORITY_BANDS" :key="band" :value="band">
-          {{ t(`app.tasks.priority.${band}`) }}
-        </SelectItem>
-      </SelectContent>
-    </Select>
+
+    <div class="flex min-w-0 flex-wrap items-center gap-2">
+      <span class="text-content-muted shrink-0 text-xs font-medium">
+        {{ t('app.search.filterGroup.tags') }}
+      </span>
+      <DropdownMenu v-model:open="tagsOpen">
+        <DropdownMenuTrigger as-child>
+          <Button type="button" size="sm" variant="outline" class="max-w-48 shrink-0">
+            <span class="truncate">{{ tagLabel }}</span>
+            <ChevronDown class="size-4" />
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent class="w-56" align="end">
+          <div class="p-1" @click.stop>
+            <Input
+              v-model="tagQuery"
+              type="search"
+              :placeholder="t('app.search.tagSearch')"
+              :aria-label="t('app.search.tagFilter')"
+              @keydown.stop
+              @click.stop
+            />
+          </div>
+          <DropdownMenuCheckboxItem
+            v-for="item in visibleTags"
+            :key="item.name"
+            :model-value="tags.includes(item.name)"
+            @update:model-value="onTagChecked(item.name, $event)"
+          >
+            #{{ item.display_name }}
+          </DropdownMenuCheckboxItem>
+          <DropdownMenuSeparator v-if="tags.length > 0" />
+          <DropdownMenuItem v-if="tags.length > 0" @select="clearTags">
+            {{ t('common.action.clear') }}
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </div>
+
+    <div class="flex min-w-0 flex-wrap items-center gap-2">
+      <span class="text-content-muted shrink-0 text-xs font-medium">
+        {{ t('app.search.filterGroup.time') }}
+      </span>
+      <label class="flex items-center gap-1 text-sm">
+        <span class="text-content-muted shrink-0">{{ t('app.search.after') }}</span>
+        <Input v-model="after" type="date" class="h-8 w-[9.75rem]" />
+      </label>
+      <label class="flex items-center gap-1 text-sm">
+        <span class="text-content-muted shrink-0">{{ t('app.search.before') }}</span>
+        <Input v-model="before" type="date" class="h-8 w-[9.75rem]" />
+      </label>
+    </div>
+
+    <div class="flex min-w-0 flex-wrap items-center gap-2">
+      <span class="text-content-muted shrink-0 text-xs font-medium">
+        {{ t('app.search.filterGroup.status') }}
+      </span>
+      <div class="flex flex-wrap items-center gap-1" role="group" :aria-label="t('app.search.status')">
+        <Button
+          type="button"
+          size="sm"
+          :variant="status === '' ? 'default' : 'outline'"
+          :aria-pressed="status === ''"
+          @click="status = ''"
+        >
+          {{ t('app.search.statusAll') }}
+        </Button>
+        <Button
+          type="button"
+          size="sm"
+          :variant="status === 'todo' ? 'default' : 'outline'"
+          :aria-pressed="status === 'todo'"
+          @click="status = 'todo'"
+        >
+          {{ t('app.search.statusTodo') }}
+        </Button>
+        <Button
+          type="button"
+          size="sm"
+          :variant="status === 'done' ? 'default' : 'outline'"
+          :aria-pressed="status === 'done'"
+          @click="status = 'done'"
+        >
+          {{ t('app.search.statusDone') }}
+        </Button>
+      </div>
+    </div>
+
+    <div class="flex min-w-0 flex-wrap items-center gap-2">
+      <span class="text-content-muted shrink-0 text-xs font-medium">
+        {{ t('app.search.filterGroup.priority') }}
+      </span>
+      <Select :model-value="priorityOp" @update:model-value="onPriorityOp">
+        <SelectTrigger size="sm" :aria-label="t('app.search.priority')">
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          <SelectItem v-for="item in PRIORITY_OPS" :key="item.value" :value="item.value">
+            {{ t(`app.search.${item.key}`) }}
+          </SelectItem>
+        </SelectContent>
+      </Select>
+      <Select :model-value="priorityBand || 'all'" @update:model-value="onPriorityBand">
+        <SelectTrigger size="sm" :aria-label="t('app.search.priority')">
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          <SelectItem value="all">{{ t('app.search.priorityAll') }}</SelectItem>
+          <SelectItem v-for="band in PRIORITY_BANDS" :key="band" :value="band">
+            {{ t(`app.tasks.priority.${band}`) }}
+          </SelectItem>
+        </SelectContent>
+      </Select>
+      <Select
+        v-if="priorityOp === 'range'"
+        :model-value="priorityBandTo || 'all'"
+        @update:model-value="onPriorityBandTo"
+      >
+        <SelectTrigger size="sm" :aria-label="t('app.search.priorityTo')">
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          <SelectItem value="all">{{ t('app.search.priorityAll') }}</SelectItem>
+          <SelectItem v-for="band in PRIORITY_BANDS" :key="band" :value="band">
+            {{ t(`app.tasks.priority.${band}`) }}
+          </SelectItem>
+        </SelectContent>
+      </Select>
+    </div>
   </div>
 </template>
