@@ -160,6 +160,9 @@ function onChecked(value: boolean | 'indeterminate'): void {
             :model-value="completed"
             :aria-label="completed ? t('app.tasks.incomplete') : t('app.tasks.complete')"
             class="duration-fast"
+            :class="
+              overdue && !completed && 'border-warning bg-surface data-[state=checked]:border-primary'
+            "
             @update:model-value="onChecked"
             @click.stop
           />

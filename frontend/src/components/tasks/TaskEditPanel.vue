@@ -48,8 +48,14 @@ const props = withDefaults(
     split: boolean
     recurrenceId?: string | null
     intent?: 'detail' | 'edit'
+    createDefaults?: {
+      allDay: boolean
+      dtstart: string | null
+      due: string | null
+      tzid: string
+    } | null
   }>(),
-  { recurrenceId: null, intent: 'detail' },
+  { recurrenceId: null, intent: 'detail', createDefaults: null },
 )
 
 const emit = defineEmits<{
@@ -452,6 +458,7 @@ const createMutation = useMutation({
             :writable="true"
             :submitting="saving"
             :default-calendar-id="defaultCalendarId"
+            :create-defaults="createDefaults"
             @save="onSave"
           />
         </template>

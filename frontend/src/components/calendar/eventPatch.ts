@@ -10,7 +10,7 @@ import {
 import { reminderPatchField, type AlarmComplexity } from '@/lib/reminder'
 
 import { addDaysYmd, eventDayKey } from './date'
-import { exclusiveEndToInclusive } from './eventTime'
+import { exclusiveEndToInclusive, inclusiveEndToExclusive, dateTimeLocalToOffsetIso } from './eventTime'
 import { occurrenceToCalendarEvent } from './occurrence'
 
 export interface EventPatchInput {
@@ -87,6 +87,32 @@ export function fcRangeToTimeFields(
     dtend: end,
     time_type: 'zoned',
     tzid,
+  }
+}
+
+/** 表单开始/结束 → FullCalendar select（全天 end 为开区间次日）。 */
+export function formTimesToFcSelect(
+  start: string,
+  end: string,
+  allDay: boolean,
+  timeZone: string,
+): { start: string; end: string; allDay: boolean } | null {
+  if (!start || !end) return null
+  if (allDay) {
+    const startYmd = start.slice(0, 10)
+    const endYmd = end.slice(0, 10)
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(startYmd) || !/^\d{4}-\d{2}-\d{2}$/.test(endYmd)) return null
+    return {
+      start: startYmd,
+      end: inclusiveEndToExclusive(endYmd, true),
+      allDay: true,
+    }
+  }
+  if (start.length < 16 || end.length < 16) return null
+  return {
+    start: dateTimeLocalToOffsetIso(start.slice(0, 16), timeZone),
+    end: dateTimeLocalToOffsetIso(end.slice(0, 16), timeZone),
+    allDay: false,
   }
 }
 

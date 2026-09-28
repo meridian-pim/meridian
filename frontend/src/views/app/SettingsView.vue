@@ -8,6 +8,7 @@ import { fetchPlugins } from '@/api/plugins'
 import { queryKeys } from '@/api/queryKeys'
 import SettingsPasswordForm from '@/components/settings/SettingsPasswordForm.vue'
 import SettingsProfileForm from '@/components/settings/SettingsProfileForm.vue'
+import OverviewPrefsForm from '@/components/settings/OverviewPrefsForm.vue'
 import { Button } from '@/components/ui/button'
 import { useUiStore } from '@/stores/ui'
 import type { Theme } from '@/stores/ui'
@@ -52,6 +53,8 @@ const plugins = computed(() => pluginsQuery.data.value?.items ?? [])
       </div>
       <p class="text-content-muted mt-2 text-xs">{{ t('app.settings.appearanceHint') }}</p>
     </div>
+
+    <OverviewPrefsForm />
 
     <div>
       <h2 class="text-content text-base font-medium">{{ t('app.tags.title') }}</h2>

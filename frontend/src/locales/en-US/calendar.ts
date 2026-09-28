@@ -22,6 +22,10 @@ export default {
     filtered: 'Filters are hiding every calendar',
     action: 'New event',
   },
+  createKind: {
+    event: 'New event',
+    task: 'New task',
+  },
   untitled: 'Untitled',
   showTasks: 'Show tasks',
   showTimeRecords: 'Show time records',

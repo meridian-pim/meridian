@@ -146,6 +146,9 @@ useHotkeys(
           <template v-if="$slots.collections" #collections>
             <slot name="collections" />
           </template>
+          <template v-if="$slots['collections-select-all']" #collections-select-all>
+            <slot name="collections-select-all" />
+          </template>
         </AppSidebar>
         <SidebarInset class="min-h-0 min-w-0 overflow-hidden">
           <div class="flex min-h-0 flex-1 flex-col overflow-hidden">

@@ -77,7 +77,7 @@ export function parseTaskSearch(query: Record<string, unknown>): TaskUrlState {
   const overdueRaw = firstQueryValue(query.overdue)
   const newRaw = firstQueryValue(query.new)
   return {
-    view: viewRaw && VIEWS.has(viewRaw) ? (viewRaw as TaskView) : 'today',
+    view: viewRaw && VIEWS.has(viewRaw) ? (viewRaw as TaskView) : 'all',
     calendarIds: uniqueSortedInts(allQueryValues(query.calendar)),
     tags: uniqueSortedTags(allQueryValues(query.tag)),
     priorities: uniqueSortedPriorities(allQueryValues(query.priority)),

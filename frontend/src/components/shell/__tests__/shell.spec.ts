@@ -155,6 +155,7 @@ describe('AppLayout calendar collections', () => {
     await nextTick()
     const sidebar = document.querySelector('[data-slot="sidebar"]')
     expect(sidebar?.textContent).toContain('我的日历')
+    expect(sidebar?.querySelector('[data-testid="collections-select-all"]')).toBeTruthy()
     wrapper.unmount()
   })
 
@@ -189,6 +190,7 @@ describe('AppLayout calendar collections', () => {
     const sidebar = document.querySelector('[data-slot="sidebar"]')
     expect(sidebar?.textContent).toContain('我的通讯录')
     expect(sidebar?.textContent).not.toContain('我的日历')
+    expect(sidebar?.querySelector('[data-testid="collections-select-all"]')).toBeTruthy()
     wrapper.unmount()
   })
 })

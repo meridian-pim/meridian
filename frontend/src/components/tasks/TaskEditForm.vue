@@ -16,6 +16,7 @@ import {
   convertDateTimeLocalBetweenZones,
   eventFormTimesForAllDay,
   isoToDateTimeLocal,
+  timePartOfFormTime,
 } from '@/components/calendar/eventTime'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -52,6 +53,12 @@ const props = withDefaults(
     recurrenceId?: string | null
     yourChanges?: Omit<TaskPatchDraft, 'scope'> | null
     showClearOverlay?: boolean
+    createDefaults?: {
+      allDay: boolean
+      dtstart: string | null
+      due: string | null
+      tzid: string
+    } | null
   }>(),
   {
     mode: 'edit',
@@ -63,6 +70,7 @@ const props = withDefaults(
     recurrenceId: null,
     yourChanges: null,
     showClearOverlay: false,
+    createDefaults: null,
   },
 )
 
@@ -136,12 +144,13 @@ function taskFormDate(iso: string | null | undefined, isAllDay: boolean, zone: s
 }
 
 function resetCreate(): void {
+  const seeded = props.createDefaults
   summary.value = ''
   description.value = ''
-  dtstart.value = null
-  due.value = null
-  allDay.value = true
-  tzid.value = defaultTzid.value
+  dtstart.value = seeded?.dtstart ?? null
+  due.value = seeded?.due ?? null
+  allDay.value = seeded?.allDay ?? true
+  tzid.value = seeded?.tzid ?? defaultTzid.value
   tags.value = []
   calendarId.value = props.defaultCalendarId
   rrule.value = null
@@ -151,12 +160,12 @@ function resetCreate(): void {
   original.value = {
     summary: '',
     description: '',
-    dtstart: null,
+    dtstart: seeded?.dtstart ?? null,
     dtstartRaw: null,
-    due: null,
+    due: seeded?.due ?? null,
     dueRaw: null,
-    allDay: true,
-    tzid: defaultTzid.value,
+    allDay: seeded?.allDay ?? true,
+    tzid: seeded?.tzid ?? defaultTzid.value,
     timeType: null,
     tags: [],
     calendarId: props.defaultCalendarId ?? 0,
@@ -208,7 +217,7 @@ function resetFromTask(task: TaskOut): void {
 }
 
 watch(
-  () => [props.mode, props.task?.id] as const,
+  () => [props.mode, props.task?.id, props.createDefaults] as const,
   () => {
     if (isCreate.value || !props.task) {
       resetCreate()
@@ -216,7 +225,7 @@ watch(
     }
     resetFromTask(props.task)
   },
-  { immediate: true },
+  { immediate: true, deep: true },
 )
 
 watch(
@@ -326,6 +335,12 @@ function restoreFromYourChanges(): void {
 
 function onAllDayChange(next: boolean): void {
   if (next === allDay.value) return
+  if (next) {
+    const startClock = timePartOfFormTime(dtstart.value ?? '')
+    const endClock = timePartOfFormTime(due.value ?? '')
+    if (startClock) lastTimedClock.value.start = startClock
+    if (endClock) lastTimedClock.value.end = endClock
+  }
   const converted = eventFormTimesForAllDay(
     dtstart.value ?? '',
     due.value ?? '',
@@ -443,6 +458,7 @@ function onKeydown(event: KeyboardEvent): void {
           <Input
             :id="startId"
             data-testid="task-dtstart"
+            :key="allDay ? 'task-start-date' : 'task-start-datetime'"
             :type="allDay ? 'date' : 'datetime-local'"
             :model-value="dtstart ?? ''"
             :disabled="!canEdit"
@@ -454,6 +470,7 @@ function onKeydown(event: KeyboardEvent): void {
           <Input
             :id="endId"
             data-testid="task-due"
+            :key="allDay ? 'task-due-date' : 'task-due-datetime'"
             :type="allDay ? 'date' : 'datetime-local'"
             :model-value="due ?? ''"
             :disabled="!canEdit"
