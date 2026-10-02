@@ -7,6 +7,7 @@ import { createMemoryHistory, createRouter } from 'vue-router'
 
 import { fetchCalendars, type Collection } from '@/api/collections'
 import {
+  clearEventOverlay,
   copyEvent,
   fetchEventOccurrences,
   patchEvent,
@@ -43,6 +44,7 @@ vi.mock('@/api/events', async (importOriginal) => {
     fetchEvent: vi.fn(),
     copyEvent: vi.fn(),
     patchEvent: vi.fn(),
+    clearEventOverlay: vi.fn(),
   }
 })
 
@@ -114,6 +116,7 @@ const fetchOccsMock = vi.mocked(fetchEventOccurrences)
 const fetchTasksMock = vi.mocked(fetchTasks)
 const copyEventMock = vi.mocked(copyEvent)
 const patchEventMock = vi.mocked(patchEvent)
+const clearEventOverlayMock = vi.mocked(clearEventOverlay)
 
 function calendar(over: Partial<Collection> = {}): Collection {
   return {
@@ -300,7 +303,7 @@ const CalendarEngineStub = defineComponent({
 
 const EventDetailsStub = defineComponent({
   name: 'EventDetails',
-  emits: ['edit', 'delete', 'copy', 'history'],
+  emits: ['edit', 'delete', 'copy', 'history', 'clear-overlay'],
   setup(_, { emit }) {
     return () =>
       h('div', { 'data-testid': 'event-details' }, [
@@ -313,6 +316,11 @@ const EventDetailsStub = defineComponent({
           type: 'button',
           'data-testid': 'details-copy',
           onClick: () => emit('copy'),
+        }),
+        h('button', {
+          type: 'button',
+          'data-testid': 'clear-overlay',
+          onClick: () => emit('clear-overlay'),
         }),
       ])
   },
@@ -494,6 +502,21 @@ describe('CalendarView 侧栏守卫', () => {
     expect(wrapper.find('[data-testid="item-editor"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="event-details"]').exists()).toBe(false)
     expect(document.querySelector('[data-testid="detail-panel"]')).toBeNull()
+    wrapper.unmount()
+  })
+
+  it('详情 clear-overlay 调用 clearEventOverlay 并关栏', async () => {
+    clearEventOverlayMock.mockReset()
+    clearEventOverlayMock.mockResolvedValue(undefined)
+    const wrapper = await mountView()
+    await wrapper.get('[data-testid="stub-event-1"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-testid="event-details"]').exists()).toBe(true)
+
+    await wrapper.get('[data-testid="clear-overlay"]').trigger('click')
+    await flushPromises()
+    expect(clearEventOverlayMock).toHaveBeenCalledWith(1)
+    await waitPanelGone()
     wrapper.unmount()
   })
 

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent } from 'vue'
+import { computed, defineAsyncComponent, ref } from 'vue'
 import { useQuery } from '@tanstack/vue-query'
 import { Lock } from '@lucide/vue'
 import { useI18n } from 'vue-i18n'
@@ -11,6 +11,7 @@ import LinkedText from '@/components/common/LinkedText.vue'
 import ErrorState from '@/components/common/ErrorState.vue'
 import ListSkeleton from '@/components/common/ListSkeleton.vue'
 import { loadMarkdownBody } from '@/components/form/markdown'
+import OverlayInfoSheet from '@/components/overlay/OverlayInfoSheet.vue'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { useTagColors } from '@/composables/useTagColors'
@@ -39,6 +40,7 @@ const eventQuery = useQuery({
   queryFn: ({ signal }) => fetchEvent(props.occurrence.id, signal),
 })
 
+const overlaySheetOpen = ref(false)
 const readOnly = computed(() => (props.collection ? isReadonlyCollection(props.collection) : true))
 const overlayEdit = computed(() => canOverlayEdit(props.occurrence, props.collection))
 const overlayKind = computed(() => props.occurrence.overlay ?? 'none')
@@ -89,6 +91,11 @@ function reminderLabel(): string {
   if (loaded.reminder_minutes === 0) return t('form.reminder.onTime')
   return t('form.reminder.minutesBefore', { n: loaded.reminder_minutes })
 }
+
+function onClearOverlay(): void {
+  overlaySheetOpen.value = false
+  emit('clear-overlay')
+}
 </script>
 
 <template>
@@ -109,9 +116,35 @@ function reminderLabel(): string {
         :aria-label="t('app.calendar.readonlyLock')"
       />
     </div>
-    <p v-if="overlayBadge" class="text-content-muted text-sm" data-testid="overlay-badge">
-      {{ overlayBadge }}
-    </p>
+    <div
+      v-if="showClearOverlay"
+      class="flex flex-wrap items-center gap-2 text-sm"
+      data-testid="overlay-badge"
+    >
+      <button
+        type="button"
+        class="text-content underline-offset-2 hover:underline"
+        data-testid="overlay-layer"
+        @click="overlaySheetOpen = true"
+      >
+        {{ t('app.calendar.overlayLayer') }}
+      </button>
+      <span v-if="overlayBadge" class="text-content-muted">{{ overlayBadge }}</span>
+    </div>
+    <OverlayInfoSheet
+      v-model:open="overlaySheetOpen"
+      i18n-prefix="app.calendar"
+      :overlay="overlayKind"
+      :overlay-hidden="occurrence.overlay_hidden"
+      :current="{
+        summary: event.summary,
+        location: event.location,
+        status: event.status ? statusLabel(event.status) : null,
+        description: event.description,
+      }"
+      :raw-data="event.raw_data"
+      @clear-overlay="onClearOverlay"
+    />
     <dl class="grid grid-cols-[auto_1fr] gap-x-3 gap-y-2 text-sm">
       <dt class="text-content-muted">{{ t('app.calendar.details.time') }}</dt>
       <dd class="text-content tabular-nums">{{ when }}</dd>
@@ -159,15 +192,6 @@ function reminderLabel(): string {
       </Button>
       <Button type="button" variant="destructive" :disabled="!overlayEdit" @click="emit('delete')">
         {{ t('common.action.delete') }}
-      </Button>
-      <Button
-        v-if="showClearOverlay"
-        type="button"
-        variant="outline"
-        data-testid="clear-overlay"
-        @click="emit('clear-overlay')"
-      >
-        {{ t('app.calendar.clearOverlay') }}
       </Button>
       <Button type="button" variant="outline" @click="emit('copy')">
         {{ t('app.calendar.preview.copy') }}

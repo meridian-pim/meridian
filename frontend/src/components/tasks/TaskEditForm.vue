@@ -52,7 +52,7 @@ const props = withDefaults(
     defaultCalendarId?: number | null
     recurrenceId?: string | null
     yourChanges?: Omit<TaskPatchDraft, 'scope'> | null
-    showClearOverlay?: boolean
+    showOverlayEditHint?: boolean
     createDefaults?: {
       allDay: boolean
       dtstart: string | null
@@ -69,7 +69,7 @@ const props = withDefaults(
     defaultCalendarId: null,
     recurrenceId: null,
     yourChanges: null,
-    showClearOverlay: false,
+    showOverlayEditHint: false,
     createDefaults: null,
   },
 )
@@ -78,7 +78,6 @@ const emit = defineEmits<{
   save: [draft: Omit<TaskPatchDraft, 'scope'>]
   delete: []
   history: []
-  clearOverlay: []
 }>()
 
 const { t } = useI18n()
@@ -430,6 +429,13 @@ function onKeydown(event: KeyboardEvent): void {
 <template>
   <form class="flex flex-col gap-4" @submit.prevent="onSave" @keydown="onKeydown">
     <p v-if="!canEdit" class="text-content-muted text-xs">{{ t('app.tasks.form.readonly') }}</p>
+    <p
+      v-else-if="showOverlayEditHint"
+      class="text-content-muted text-xs"
+      data-testid="overlay-edit-hint"
+    >
+      {{ t('app.tasks.overlayEditHint') }}
+    </p>
     <div class="flex flex-col gap-4" :class="!canEdit && 'pointer-events-none opacity-60'">
       <div class="flex flex-col gap-1">
         <Label for="task-title">{{ t('app.tasks.form.title') }}</Label>
@@ -610,15 +616,6 @@ function onKeydown(event: KeyboardEvent): void {
         @click="emit('delete')"
       >
         {{ t('app.tasks.form.delete') }}
-      </Button>
-      <Button
-        v-if="showClearOverlay && !isCreate"
-        type="button"
-        variant="outline"
-        :disabled="submitting"
-        @click="emit('clearOverlay')"
-      >
-        {{ t('app.tasks.clearOverlay') }}
       </Button>
       <Button v-if="!isCreate" type="button" variant="ghost" @click="emit('history')">
         {{ t('app.tasks.form.history') }}
