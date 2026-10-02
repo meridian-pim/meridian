@@ -16,6 +16,7 @@ from meridian.dav.compat.projection import project_calendar
 from meridian.dav.deps import dav_compat_of, dav_show_original_of
 from meridian.dav.views import collection_view
 from meridian.dav.webdav.props import CollectionView, PropContext
+from meridian.db.types import OverlayScope
 from meridian.domain.events.write import range_start_from_recurrence_id
 from meridian.domain.overlay.apply import view_etag
 from meridian.domain.overlay.schemas import OverlayKind, OverlayRow
@@ -100,6 +101,8 @@ async def list_view_members(
     for resource in live:
         uid = str(resource.uid or "")
         uid_rows = by_uid.get(uid, [])
+        if _fully_hidden(uid_rows):
+            continue
         members.append(
             await _wrap_dav_resource(
                 session,
@@ -148,6 +151,8 @@ async def resolve_view_resource(
         overlay = OverlayService()
         uid = str(resource.uid or "")
         uid_rows = await overlay.list_for_uid(session, user.id, collection.id, uid)
+        if _fully_hidden(uid_rows):
+            raise NotFoundError("资源不存在", href=href)
         return await _wrap_dav_resource(
             session,
             overlay,
@@ -400,6 +405,11 @@ async def _add_by_uid(
         if row.uid == uid:
             return row
     return None
+
+
+def _fully_hidden(rows: list[OverlayRow]) -> bool:
+    """OverlayKind.HIDE + OverlayScope.ALL：覆盖后视图视同已删，不列入成员 / GET 404。"""
+    return any(row.kind == OverlayKind.HIDE and row.scope == OverlayScope.ALL for row in rows)
 
 
 def _check_put_preconditions(

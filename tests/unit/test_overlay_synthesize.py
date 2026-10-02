@@ -1,4 +1,4 @@
-"""覆盖层 ICS 合成：href、PUT 意图、expand 里仅合成 CANCELLED。"""
+"""覆盖层 ICS 合成：href、PUT 意图、expand 里省略 hide。"""
 
 from __future__ import annotations
 
@@ -76,7 +76,7 @@ def test_exdate_and_cancelled_become_hide_not_patch_status() -> None:
     assert hide_all.patch.get("status") != "CANCELLED"
 
 
-def test_expand_hide_is_cancelled_only_on_copy() -> None:
+def test_expand_hide_omits_component_only_on_copy() -> None:
     tree = CalComponent(
         name="VCALENDAR",
         components=[
@@ -106,8 +106,10 @@ def test_expand_hide_is_cancelled_only_on_copy() -> None:
         )
     ]
     overlaid = apply_expand_overlay(tree, rows, collection_id=9, default_tzid="UTC")
-    assert overlaid.components[0].text("STATUS") == "CANCELLED"
+    assert overlaid.components == []
+    assert len(tree.components) == 1
     assert tree.components[0].text("STATUS") is None
     original_bytes = serialize(tree)
     assert b"CANCELLED" not in original_bytes
-    assert b"STATUS:CANCELLED" in serialize(overlaid)
+    assert b"STATUS:CANCELLED" not in serialize(overlaid)
+    assert b"VEVENT" not in serialize(overlaid)
