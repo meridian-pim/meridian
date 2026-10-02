@@ -102,6 +102,9 @@ copy 是切断联系；overlay 仍绑原文 UID。两条路径并列。否决（
 
 - 0001 对「覆盖后」DAV 凭据不再「字节 ≡ 存储」；必须靠测试钉死合成结果不写回。
 - 两套 ETag / sync-token（原文 vs 覆盖后），实现复杂。
-- CalDAV 无法「浅色显示」隐藏实例：REST/Web 返回 hide 标记；合成 ICS 对 hide
-  用仅存在于响应中的 CANCELLED（或从 expand 省略），不得写回 `raw_data`。
+- CalDAV 无法「浅色显示」隐藏实例：REST/Web 返回 hide 标记并浅色显示；
+  CalDAV `show_original=false` 的覆盖后视图对 hide **从 expand / 成员列表省略**
+  （整 UID `scope=all` 时 PROPFIND/GET 视同不存在）；**不得**用合成
+  `STATUS:CANCELLED` 冒充仍发给客户端，更不得写回 `raw_data`。
+  `show_original=true` 仍只看 `raw_data`，不受 overlay hide 影响。
 - sidecar 不进 `resource_versions`；覆盖层历史若以后要做，另开表。
