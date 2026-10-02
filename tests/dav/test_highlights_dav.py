@@ -339,6 +339,7 @@ async def test_delete_event_hides_via_overlay(
     dav_auth_header: dict[str, str],
     integration_settings: Settings,
 ) -> None:
+    """覆盖后视图 DELETE = hide；整 UID hide 后 GET 404，原文仍留在库里。"""
     username, _password = dav_account
     _put_vcard(dav_client, dav_auth_header, username)
     await _reconcile_contact(integration_settings, username, contact_uid=_CONTACT_UID)
@@ -348,7 +349,22 @@ async def test_delete_event_hides_via_overlay(
     deleted = dav_client.delete(href, headers=dav_auth_header, follow_redirects=False)
     assert deleted.status_code == 204
     still = dav_client.get(href, headers=dav_auth_header, follow_redirects=False)
-    assert still.status_code == 200
+    assert still.status_code == 404
+
+    engine = create_engine(integration_settings)
+    factory = create_session_factory(engine)
+    try:
+        async with session_scope(factory) as session:
+            user = await UserService().get_by_username(session, username)
+            coll = await CollectionService().get_by_slug(session, user.id, "calendar", "highlights")
+            uid = highlight_uid(kind="birthday", contact_uid=_CONTACT_UID, year=2026)
+            rows = await ResourceRepository().list_live(session, coll.id)
+            match = next((row for row in rows if str(row.uid or "") == uid), None)
+            assert match is not None
+            assert match.deleted_at is None
+            assert match.raw_data
+    finally:
+        await engine.dispose()
 
 
 def test_proppatch_calendar_color_succeeds(
