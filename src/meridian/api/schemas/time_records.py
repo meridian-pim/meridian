@@ -5,7 +5,9 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+GoalPolarity = Literal["longer", "shorter"]
 
 
 class TimeRecordCreateIn(BaseModel):
@@ -14,6 +16,15 @@ class TimeRecordCreateIn(BaseModel):
     started_at: datetime | None = None
     ended_at: datetime | None = None
     linked_resource_id: int | None = None
+    goal_polarity: GoalPolarity | None = None
+    target_ended_at: datetime | None = None
+    target_duration_ms: int | None = Field(default=None, ge=1, le=7 * 24 * 60 * 60 * 1000)
+
+    @model_validator(mode="after")
+    def _target_fields(self) -> TimeRecordCreateIn:
+        if self.target_ended_at is not None and self.target_duration_ms is not None:
+            raise ValueError("target_ended_at 与 target_duration_ms 只能二选一")
+        return self
 
 
 class TimeRecordPatchIn(BaseModel):
@@ -22,8 +33,17 @@ class TimeRecordPatchIn(BaseModel):
     started_at: datetime | None = None
     ended_at: datetime | None = None
     linked_resource_id: int | None = None
+    goal_polarity: GoalPolarity | None = None
+    target_ended_at: datetime | None = None
+    target_duration_ms: int | None = Field(default=None, ge=1, le=7 * 24 * 60 * 60 * 1000)
     reminded_at: datetime | None = None
     overrun_reminded_at: datetime | None = None
+
+    @model_validator(mode="after")
+    def _target_fields(self) -> TimeRecordPatchIn:
+        if self.target_ended_at is not None and self.target_duration_ms is not None:
+            raise ValueError("target_ended_at 与 target_duration_ms 只能二选一")
+        return self
 
 
 class TimeRecordOut(BaseModel):
@@ -35,6 +55,8 @@ class TimeRecordOut(BaseModel):
     linked_component_type: Literal["VEVENT", "VTODO"] | None
     linked_summary: str | None
     planned_end_at: datetime | None
+    goal_polarity: GoalPolarity | None
+    target_ended_at: datetime | None
     reminded_at: datetime | None
     overrun_reminded_at: datetime | None
     created_at: datetime

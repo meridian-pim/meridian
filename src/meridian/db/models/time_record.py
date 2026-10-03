@@ -39,5 +39,8 @@ class TimeRecord(TimestampMixin, Base):
     linked_summary: Mapped[str | None] = mapped_column(Text)
     # ponytail: 起表快照，不是实时查 calendar_index。重复事件要再存 recurrence_id 才能对上实例。
     planned_end_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # longer / shorter：展示极性；null = 中性。倒计时目标用绝对结束时间，利多端对齐。
+    goal_polarity: Mapped[str | None] = mapped_column(Text)
+    target_ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     reminded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     overrun_reminded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
