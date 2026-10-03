@@ -71,6 +71,29 @@ async def api_account(integration_settings: Settings, migrated_database: None) -
         await engine.dispose()
 
 
+@pytest.fixture
+async def other_api_account(
+    integration_settings: Settings, migrated_database: None
+) -> tuple[str, str]:
+    del migrated_database
+    engine = create_engine(integration_settings)
+    factory = create_session_factory(engine)
+    username = f"api-{uuid.uuid4().hex[:12]}"
+    password = "login-pw"
+    try:
+        async with session_scope(factory) as session:
+            await UserService().create_user(
+                session,
+                username=username,
+                password=password,
+                tzid=TEST_USER_TZID,
+                runtime=RuntimeSettings.defaults(),
+            )
+        return username, password
+    finally:
+        await engine.dispose()
+
+
 def csrf_headers(client: TestClient) -> dict[str, str]:
     token = client.cookies.get("meridian_csrf")
     assert token

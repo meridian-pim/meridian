@@ -1,6 +1,6 @@
 # Meridian
 
-自托管个人信息管理服务器：日历、待办、联系人共用同一领域层，对外提供 CalDAV / CardDAV / REST / MCP / Web UI。原始 iCalendar / vCard 是权威数据，结构化列只是可重建的投影。第一版按单用户做完；`/app` 与 `/admin` 只是界面分区。
+自托管个人信息管理服务器：日历、待办、联系人共用同一领域层，对外提供 CalDAV / CardDAV / REST / MCP / Web UI。原始 iCalendar / vCard 是权威数据，结构化列只是可重建的投影。支持多账号隔离（管理员开通用户；各人只能访问自己的日历/待办/联系人）；日历共享与 ACL 未做。`/app` 与 `/admin` 是界面分区；实例级产品配置仍是全局一份。
 
 产品定义与总计划书在 [`docs/00-product.md`](docs/00-product.md)。工程文档索引在 [`docs/README.md`](docs/README.md)。
 
