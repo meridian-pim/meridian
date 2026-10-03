@@ -272,6 +272,7 @@ function eventClass(info: EventDisplayInfo): string {
     info.event.extendedProps.selected === true && 'meridian-event-current',
     info.isDragging && !info.isMirror && 'meridian-event-dragging',
     info.isMirror && 'meridian-event-mirror',
+    info.isResizing && 'meridian-event-resizing',
   )
 }
 

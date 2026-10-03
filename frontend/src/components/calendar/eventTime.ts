@@ -175,6 +175,55 @@ export function formatEventWhen(
   return `${fmt.format(start)} – ${fmt.format(end)}`
 }
 
+const RANGE_SEP = ' – '
+
+/**
+ * 日历悬停 / 条上区间：同日定时只写钟点，跨天带日期，全天单日只写开始日。
+ * 无开始返回空串；无结束只写开始侧。
+ */
+export function formatCalendarRange(
+  startIso: string,
+  endIso: string | null | undefined,
+  allDay: boolean,
+  timeZone: string,
+  locale: string,
+): string {
+  if (!startIso) return ''
+  if (allDay) {
+    const start = isoToDateInput(startIso, timeZone)
+    if (!start) return ''
+    const startLabel = formatCivilDateLabel(start, locale)
+    if (!endIso) return startLabel
+    const endCivil = isoToDateInput(endIso, timeZone)
+    const endInclusive = exclusiveEndToInclusive(endCivil, true, start)
+    if (endInclusive === start) return startLabel
+    return `${startLabel}${RANGE_SEP}${formatCivilDateLabel(endInclusive, locale)}`
+  }
+  const startLocal = isoToDateTimeLocal(startIso, timeZone)
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(startLocal)) return ''
+  const startDay = startLocal.slice(0, 10)
+  const startTime = startLocal.slice(11, 16)
+  if (!endIso) return startTime
+  const endLocal = isoToDateTimeLocal(endIso, timeZone)
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(endLocal)) return startTime
+  const endDay = endLocal.slice(0, 10)
+  const endTime = endLocal.slice(11, 16)
+  if (startDay === endDay) return `${startTime}${RANGE_SEP}${endTime}`
+  return `${formatCivilDateLabel(startDay, locale)} ${startTime}${RANGE_SEP}${formatCivilDateLabel(endDay, locale)} ${endTime}`
+}
+
+/** 全天跨天（闭区间多于一日）时条上才写日期区间。 */
+export function isAllDayMultiDay(
+  startIso: string,
+  endIso: string | null | undefined,
+  timeZone: string,
+): boolean {
+  if (!startIso || !endIso) return false
+  const start = isoToDateInput(startIso, timeZone)
+  const endInclusive = exclusiveEndToInclusive(isoToDateInput(endIso, timeZone), true, start)
+  return endInclusive !== start
+}
+
 /** 拖/缩放时叠在条两端：计时 HH:mm，全天民用日（结束按闭区间）。 */
 export function formatDragEdge(
   iso: string,

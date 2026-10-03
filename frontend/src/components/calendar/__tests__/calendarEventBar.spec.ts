@@ -97,9 +97,9 @@ describe('CalendarEventBar', () => {
     vi.useRealTimers()
   })
 
-  it('周/日非短条写下时间和两个标签芯片，月视图只留标题', () => {
+  it('周/日非短条写下起止时间和两个标签芯片，月视图只留标题', () => {
     const week = mountBar()
-    expect(week.get('time').text()).toBe('09:00')
+    expect(week.get('time').text()).toBe('09:00 – 10:00')
     expect(week.text()).toContain('#work')
     expect(week.text()).toContain('#focus')
     expect(week.text()).not.toContain('#home')
@@ -113,11 +113,29 @@ describe('CalendarEventBar', () => {
     month.unmount()
   })
 
-  it('全天不写钟点，有空间仍写标签芯片', () => {
-    const wrapper = mountBar({ allDay: true, timeText: '' })
-    expect(wrapper.find('time').exists()).toBe(false)
-    expect(wrapper.text()).toContain('#work')
-    wrapper.unmount()
+  it('全天单日条上不写日期，跨天有空间时写区间；悬停有日期', () => {
+    const single = mountBar({
+      allDay: true,
+      timeText: '',
+      start: new Date('2026-08-21T00:00:00.000Z'),
+      end: new Date('2026-08-22T00:00:00.000Z'),
+      startStr: '2026-08-21',
+      endStr: '2026-08-22',
+    })
+    expect(single.find('time').exists()).toBe(false)
+    expect(single.text()).toContain('#work')
+    single.unmount()
+
+    const multi = mountBar({
+      allDay: true,
+      timeText: '',
+      start: new Date('2026-08-21T00:00:00.000Z'),
+      end: new Date('2026-08-23T00:00:00.000Z'),
+      startStr: '2026-08-21',
+      endStr: '2026-08-23',
+    })
+    expect(multi.get('time').text()).toBe('8月21日 – 8月22日')
+    multi.unmount()
   })
 
   it('不再渲染右侧竖条，有色标签用芯片、没色用 outline', () => {
@@ -253,9 +271,10 @@ describe('CalendarEventBar', () => {
     }
   })
 
-  it('拖或缩放时在两端显示起止，松手后不留', () => {
+  it('拖或缩放时在块外显示起止，松手后不留', () => {
     const idle = mountBar({ isShort: true, timeText: '' })
     expect(idle.find('[data-testid="event-drag-start"]').exists()).toBe(false)
+    expect(idle.get('.relative.flex').classes()).toContain('overflow-hidden')
     idle.unmount()
 
     const drag = mountBar({
@@ -265,8 +284,13 @@ describe('CalendarEventBar', () => {
       startStr: '2026-08-21T01:00:00.000Z',
       endStr: '2026-08-21T02:00:00.000Z',
     })
-    expect(drag.get('[data-testid="event-drag-start"]').text()).toBe('09:00')
-    expect(drag.get('[data-testid="event-drag-end"]').text()).toBe('10:00')
+    expect(drag.get('.relative.flex').classes()).toContain('overflow-visible')
+    const start = drag.get('[data-testid="event-drag-start"]')
+    const end = drag.get('[data-testid="event-drag-end"]')
+    expect(start.text()).toBe('09:00')
+    expect(end.text()).toBe('10:00')
+    expect(start.classes().join(' ')).toMatch(/bottom-full/)
+    expect(end.classes().join(' ')).toMatch(/top-full/)
     drag.unmount()
 
     const allDay = mountBar({
@@ -277,6 +301,8 @@ describe('CalendarEventBar', () => {
     })
     expect(allDay.get('[data-testid="event-drag-start"]').text()).toBe('8月21日')
     expect(allDay.get('[data-testid="event-drag-end"]').text()).toBe('8月21日')
+    expect(allDay.get('[data-testid="event-drag-start"]').classes().join(' ')).toMatch(/right-full/)
+    expect(allDay.get('[data-testid="event-drag-end"]').classes().join(' ')).toMatch(/left-full/)
     allDay.unmount()
   })
 })

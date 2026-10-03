@@ -195,7 +195,20 @@
 }
 
 .meridian-event-mirror {
+  overflow: visible !important;
   box-shadow: var(--shadow-overlay) !important;
+}
+
+.meridian-event-resizing {
+  overflow: visible !important;
+}
+
+.meridian-event-drag-edge {
+  white-space: nowrap;
+  background: color-mix(in oklch, var(--color-surface) 88%, transparent);
+  border-radius: var(--radius-sm);
+  padding: 0 0.2rem;
+  line-height: 1.25;
 }
 
 /* 周/日全天行：没有全天事件时也不要塌成 0。一行事件约 22px（§9.3）。 */

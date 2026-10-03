@@ -5,9 +5,11 @@ import {
   dateTimeLocalToIso,
   eventFormTimesForAllDay,
   exclusiveEndToInclusive,
+  formatCalendarRange,
   formatDragEdge,
   formatEventWhen,
   inclusiveEndToExclusive,
+  isAllDayMultiDay,
   isoToDateTimeLocal,
 } from '../eventTime'
 
@@ -124,5 +126,54 @@ describe('formatDragEdge', () => {
     expect(formatDragEdge('2026-08-21', true, shanghai, 'zh-CN', 'start')).toBe('8月21日')
     expect(formatDragEdge('2026-08-22', true, shanghai, 'zh-CN', 'end')).toBe('8月21日')
     expect(formatDragEdge('2026-08-23', true, shanghai, 'zh-CN', 'end')).toBe('8月22日')
+  })
+})
+
+describe('formatCalendarRange', () => {
+  const shanghai = 'Asia/Shanghai'
+
+  it('all-day single day is start date only', () => {
+    expect(formatCalendarRange('2026-08-21', '2026-08-22', true, shanghai, 'zh-CN')).toBe('8月21日')
+    expect(formatCalendarRange('2026-08-21', '2026-08-21', true, shanghai, 'zh-CN')).toBe('8月21日')
+    expect(isAllDayMultiDay('2026-08-21', '2026-08-22', shanghai)).toBe(false)
+  })
+
+  it('all-day multi-day uses inclusive ends', () => {
+    expect(formatCalendarRange('2026-08-21', '2026-08-23', true, shanghai, 'zh-CN')).toBe(
+      '8月21日 – 8月22日',
+    )
+    expect(isAllDayMultiDay('2026-08-21', '2026-08-23', shanghai)).toBe(true)
+  })
+
+  it('timed same day is clock range only', () => {
+    expect(
+      formatCalendarRange(
+        '2026-08-21T01:00:00.000Z',
+        '2026-08-21T02:00:00.000Z',
+        false,
+        shanghai,
+        'zh-CN',
+      ),
+    ).toBe('09:00 – 10:00')
+  })
+
+  it('timed cross-day includes dates', () => {
+    expect(
+      formatCalendarRange(
+        '2026-08-21T01:00:00.000Z',
+        '2026-08-22T02:00:00.000Z',
+        false,
+        shanghai,
+        'zh-CN',
+      ),
+    ).toBe('8月21日 09:00 – 8月22日 10:00')
+  })
+
+  it('missing end shows start side only; empty start is blank', () => {
+    expect(formatCalendarRange('2026-08-21T01:00:00.000Z', null, false, shanghai, 'zh-CN')).toBe(
+      '09:00',
+    )
+    expect(formatCalendarRange('2026-08-21', null, true, shanghai, 'zh-CN')).toBe('8月21日')
+    expect(formatCalendarRange('', '2026-08-22', true, shanghai, 'zh-CN')).toBe('')
   })
 })

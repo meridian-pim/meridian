@@ -144,6 +144,38 @@ describe('taskToCalendarEvent', () => {
     expect(taskToCalendarEvent(task({ percent_complete: 100 }), undefined, 'UTC')?.completed).toBe(true)
   })
 
+  it('仅开始或仅截止画在该日/该时刻，不虚构多余跨天', () => {
+    const startOnlyAllDay = taskToCalendarEvent(
+      task({
+        instance_start: '2026-08-21',
+        instance_end: null,
+        due: null,
+        is_all_day: true,
+        time_type: 'date',
+      }),
+      undefined,
+      'UTC',
+    )
+    expect(startOnlyAllDay).toMatchObject({ start: '2026-08-21', end: '2026-08-22', allDay: true })
+
+    const startOnlyTimed = taskToCalendarEvent(
+      task({
+        is_all_day: false,
+        time_type: 'zoned',
+        instance_start: '2026-08-21T01:00:00.000Z',
+        instance_end: null,
+        due: null,
+      }),
+      undefined,
+      'Asia/Shanghai',
+    )
+    expect(startOnlyTimed).toMatchObject({
+      start: '2026-08-21T01:00:00.000Z',
+      end: '2026-08-21T01:00:00.000Z',
+      allDay: false,
+    })
+  })
+
   it('带上 overlay / overlay_hidden', () => {
     const patched = taskToCalendarEvent(task({ overlay: 'patch', overlay_hidden: false }), undefined, 'UTC')
     expect(patched).toMatchObject({ overlay: 'patch', overlayHidden: false })
