@@ -57,6 +57,6 @@ Phase 8/9 的 iPhone 往返、以及看板投屏 / OBS / 真机小窗仍待人�
 
 ## 当前阶段
 
-第一版单用户。`/app` 与 `/admin` 分开只为页面不乱，不是两套用户或两套配置。
-产品旋钮进全局注册表；数据行保留 `user_id`，DAV 仍校验路径属于当前主体。
-真要多人再用，现在不为那件事拆设置模型。详见 [01-architecture.md](01-architecture.md) 第 0 节。
+多账号隔离已支持（管理员开通用户；REST / DAV / MCP 按 `user_id` 与路径 `{user}` 隔离）。
+`/app` 与 `/admin` 分开只为页面不乱。产品旋钮仍进全局注册表，不为每人复制一份。
+日历共享与 ACL 未做。详见 [01-architecture.md](01-architecture.md) 第 0 节。

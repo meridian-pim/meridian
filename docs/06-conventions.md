@@ -113,8 +113,8 @@ test(dav): add iOS 18 PROPFIND regression fixture
   让某个 worker 拒绝跑 job），不是产品旋钮，不进 `.env.example`。
 - 新增 Tier 0 项必须同时更新 `.env.example`；新增注册表项必须加描述符
   并更新 `docs/09-settings.md`。
-- 第一版单用户：注册表全局一份，不为每个用户复制。不要加 `user_id`，
-  也不要把管理区里的项预先分类成「用户偏好」。
+- 实例注册表全局一份，不为每个用户复制。不要给 `app_settings` 加 `user_id`，
+  也不要把管理区里的实例项预先分类成「用户偏好」。用户时区等继续在 `users` 行。
 - 代码里不允许出现除 `Settings` 之外的 `os.environ` 读取。
 - 密钥不进镜像、不进仓库；`APP_SECRET` 缺失时应用应拒绝启动而不是用默认值。
   MCP 鉴权不走环境变量，见 [ADR 0008](adr/0008-mcp-token-auth.md)。

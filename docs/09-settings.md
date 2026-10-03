@@ -20,7 +20,7 @@
 | Tier 1.5 | `app_settings` + `restart_required` | 这个实例的使用者（现在 `meridian config`，以后 `/admin`） | 写库后当前进程仍按启动指纹跑；等优雅重启 |
 | Tier 2 | `app_settings` + 描述符默认值 | 同上 | 下一个 HTTP 请求 / 下一个 job tick；部分键要 `--apply` 才跑 `on_change` |
 
-第一版单用户：注册表全局一份，表上**没有** `user_id`，不为每个用户复制。
+多账号下注册表仍全局一份，表上**没有** `user_id`，不为每个用户复制。
 `users` 行上已有的时区、周起始日仍读那一行；不要再做 `user_settings`。
 
 `app_settings` 只存**被显式改过**的键。未出现的键回落到描述符的 `default`。
