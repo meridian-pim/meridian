@@ -4,7 +4,13 @@ import { useMutation, useQueryClient } from '@tanstack/vue-query'
 import { useI18n } from 'vue-i18n'
 
 import { isApiError } from '@/api/client'
-import { createTimeRecord, deleteTimeRecord, patchTimeRecord, type TimeRecordOut } from '@/api/time'
+import {
+  createTimeRecord,
+  deleteTimeRecord,
+  patchTimeRecord,
+  type GoalPolarity,
+  type TimeRecordOut,
+} from '@/api/time'
 import { queryKeys } from '@/api/queryKeys'
 import { dateTimeLocalToIso, isoToDateTimeLocal } from '@/components/calendar/eventTime'
 import ResponsiveDetailPanel from '@/components/common/ResponsiveDetailPanel.vue'
@@ -15,7 +21,10 @@ import { Label } from '@/components/ui/label'
 import { confirm } from '@/composables/useConfirm'
 import { useUnsavedPrompt } from '@/composables/useUnsavedGuard'
 import { useToast } from '@/composables/useToast'
+import { useTimeDuration } from '@/composables/useTimeDuration'
 import { useAuthStore } from '@/stores/auth'
+
+type PolarityChoice = '' | GoalPolarity
 
 const props = defineProps<{
   record: TimeRecordOut | null
@@ -27,6 +36,7 @@ const props = defineProps<{
 const emit = defineEmits<{ close: [] }>()
 const localEditing = ref(false)
 const { t } = useI18n()
+const { format } = useTimeDuration()
 const { confirmLeave } = useUnsavedPrompt()
 const auth = useAuthStore()
 const toasts = useToast()
@@ -44,6 +54,9 @@ const description = ref('')
 const startLocal = ref('')
 const endLocal = ref('')
 const running = ref(false)
+const goalPolarity = ref<PolarityChoice>('')
+const countdownEnabled = ref(false)
+const targetMinutes = ref(25)
 const baseline = ref('')
 
 function snapshot(): string {
@@ -52,14 +65,43 @@ function snapshot(): string {
     startLocal: startLocal.value,
     endLocal: endLocal.value,
     running: running.value,
+    goalPolarity: goalPolarity.value,
+    countdownEnabled: countdownEnabled.value,
+    targetMinutes: countdownEnabled.value ? targetMinutes.value : null,
   })
 }
 
-function applyDraft(row: { started_at: string; ended_at: string | null }, desc: string): void {
+function applyGoalFields(row: {
+  started_at: string
+  goal_polarity?: GoalPolarity | null
+  target_ended_at?: string | null
+}): void {
+  goalPolarity.value = row.goal_polarity ?? ''
+  const target = row.target_ended_at
+  if (target) {
+    countdownEnabled.value = true
+    const ms = Date.parse(target) - Date.parse(row.started_at)
+    targetMinutes.value = Number.isFinite(ms) ? Math.max(1, Math.round(ms / 60_000)) : 25
+  } else {
+    countdownEnabled.value = false
+    targetMinutes.value = 25
+  }
+}
+
+function applyDraft(
+  row: {
+    started_at: string
+    ended_at: string | null
+    goal_polarity?: GoalPolarity | null
+    target_ended_at?: string | null
+  },
+  desc: string,
+): void {
   description.value = desc
   startLocal.value = isoToDateTimeLocal(row.started_at, timeZone.value)
   running.value = row.ended_at == null
   endLocal.value = row.ended_at ? isoToDateTimeLocal(row.ended_at, timeZone.value) : ''
+  applyGoalFields(row)
   baseline.value = snapshot()
 }
 
@@ -80,12 +122,26 @@ function invalidate(): void {
   void queryClient.invalidateQueries({ queryKey: queryKeys.time.all })
 }
 
+function goalPayload(): {
+  goal_polarity: GoalPolarity | null
+  target_duration_ms?: number
+  target_ended_at?: null
+} {
+  const polarity = goalPolarity.value || null
+  if (countdownEnabled.value) {
+    const minutes = Math.max(1, Math.round(Number(targetMinutes.value) || 1))
+    return { goal_polarity: polarity, target_duration_ms: minutes * 60_000 }
+  }
+  return { goal_polarity: polarity, target_ended_at: null }
+}
+
 const save = useMutation({
   mutationFn: () => {
     const body = {
       description: description.value,
       started_at: dateTimeLocalToIso(startLocal.value, timeZone.value),
       ended_at: running.value ? null : dateTimeLocalToIso(endLocal.value, timeZone.value),
+      ...goalPayload(),
     }
     if (props.record) return patchTimeRecord(props.record.id, body)
     return createTimeRecord(body)
@@ -116,6 +172,21 @@ const remove = useMutation({
 
 const saving = computed(() => save.isPending.value)
 const removing = computed(() => remove.isPending.value)
+
+const detailPolarity = computed(() => {
+  const value = props.record?.goal_polarity
+  if (value === 'longer') return t('app.time.editor.polarityLonger')
+  if (value === 'shorter') return t('app.time.editor.polarityShorter')
+  return null
+})
+
+const detailTargetMs = computed(() => {
+  const row = props.record
+  const target = row?.target_ended_at
+  if (!row || !target) return null
+  const ms = Date.parse(target) - Date.parse(row.started_at)
+  return Number.isFinite(ms) && ms > 0 ? ms : null
+})
 
 async function onDelete(): Promise<void> {
   const ok = await confirm({
@@ -187,6 +258,12 @@ defineExpose({ maybeClose, isDirty, save: persist })
           <p class="text-content-muted tabular-nums">{{ startLocal }}</p>
           <p v-if="!running" class="text-content-muted tabular-nums">{{ endLocal }}</p>
           <p v-else class="text-content-muted">{{ t('app.time.editor.running') }}</p>
+          <p v-if="detailPolarity" class="text-content-muted">
+            {{ t('app.time.editor.polarity') }}: {{ detailPolarity }}
+          </p>
+          <p v-if="detailTargetMs != null" class="text-content-muted tabular-nums">
+            {{ t('app.time.editor.target') }}: {{ format(detailTargetMs) }}
+          </p>
           <div class="mt-4 flex flex-wrap gap-2">
             <Button type="button" @click="localEditing = true">{{ t('common.action.edit') }}</Button>
             <Button type="button" variant="destructive" :disabled="removing" @click="onDelete">
@@ -210,6 +287,32 @@ defineExpose({ maybeClose, isDirty, save: persist })
           <div v-if="!running" class="flex flex-col gap-1">
             <Label for="time-end">{{ t('app.time.editor.end') }}</Label>
             <Input id="time-end" v-model="endLocal" type="datetime-local" />
+          </div>
+          <div class="flex flex-col gap-1">
+            <Label for="time-polarity">{{ t('app.time.editor.polarity') }}</Label>
+            <select
+              id="time-polarity"
+              v-model="goalPolarity"
+              class="border-input bg-background text-content h-9 rounded-md border px-3 text-sm"
+            >
+              <option value="">{{ t('app.time.editor.polarityUnset') }}</option>
+              <option value="longer">{{ t('app.time.editor.polarityLonger') }}</option>
+              <option value="shorter">{{ t('app.time.editor.polarityShorter') }}</option>
+            </select>
+          </div>
+          <label class="text-content flex items-center gap-2 text-sm">
+            <input v-model="countdownEnabled" type="checkbox" />
+            {{ t('app.time.editor.countdown') }}
+          </label>
+          <div v-if="countdownEnabled" class="flex flex-col gap-1">
+            <Label for="time-target-minutes">{{ t('app.time.editor.targetMinutes') }}</Label>
+            <Input
+              id="time-target-minutes"
+              v-model.number="targetMinutes"
+              type="number"
+              min="1"
+              step="1"
+            />
           </div>
           <div class="mt-4 flex flex-wrap gap-2">
             <Button

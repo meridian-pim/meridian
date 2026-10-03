@@ -38,6 +38,8 @@ describe('StartTimerButton', () => {
       linked_component_type: 'VTODO',
       linked_summary: 'Homework',
       planned_end_at: null,
+      goal_polarity: null,
+      target_ended_at: null,
       reminded_at: null,
       overrun_reminded_at: null,
       created_at: '2026-08-22T00:00:00+00:00',
@@ -45,11 +47,13 @@ describe('StartTimerButton', () => {
     } satisfies TimeRecordOut)
   })
 
-  it('idle start button is enabled', async () => {
+  it('idle start button opens dialog then creates on confirm', async () => {
     const wrapper = mount(StartTimerButton, {
       props: { resourceId: 9, description: 'Homework' },
+      attachTo: document.body,
       global: {
         plugins: [createPinia(), [VueQueryPlugin, { queryClient: createQueryClient() }]],
+        stubs: { teleport: false },
       },
     })
     await flushPromises()
@@ -57,9 +61,55 @@ describe('StartTimerButton', () => {
     expect(button.attributes('disabled')).toBeUndefined()
     await button.trigger('click')
     await flushPromises()
+    expect(create).not.toHaveBeenCalled()
+
+    const confirm = document.querySelector(
+      '[data-testid="start-timer-confirm"]',
+    ) as HTMLButtonElement | null
+    expect(confirm).toBeTruthy()
+    confirm!.click()
+    await flushPromises()
     expect(create).toHaveBeenCalledWith({
       description: 'Homework',
       linked_resource_id: 9,
+      goal_polarity: null,
+    })
+    wrapper.unmount()
+  })
+
+  it('prefills shorter + countdown from plannedDurationMs', async () => {
+    const wrapper = mount(StartTimerButton, {
+      props: {
+        resourceId: 9,
+        description: 'Meeting',
+        plannedDurationMs: 30 * 60_000,
+      },
+      attachTo: document.body,
+      global: {
+        plugins: [createPinia(), [VueQueryPlugin, { queryClient: createQueryClient() }]],
+        stubs: { teleport: false },
+      },
+    })
+    await flushPromises()
+    await wrapper.get('button').trigger('click')
+    await flushPromises()
+
+    const polarity = document.querySelector('#start-timer-polarity') as HTMLSelectElement | null
+    expect(polarity?.value).toBe('shorter')
+    const minutes = document.querySelector('#start-timer-minutes') as HTMLInputElement | null
+    expect(Number(minutes?.value)).toBe(30)
+
+    const confirm = document.querySelector(
+      '[data-testid="start-timer-confirm"]',
+    ) as HTMLButtonElement | null
+    expect(confirm).toBeTruthy()
+    confirm!.click()
+    await flushPromises()
+    expect(create).toHaveBeenCalledWith({
+      description: 'Meeting',
+      linked_resource_id: 9,
+      goal_polarity: 'shorter',
+      target_duration_ms: 30 * 60_000,
     })
     wrapper.unmount()
   })

@@ -1,13 +1,15 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+import { useNow } from '@vueuse/core'
 import { keepPreviousData, useQuery } from '@tanstack/vue-query'
 import { useI18n } from 'vue-i18n'
 
 import type { EventOccurrenceOut } from '@/api/events'
-import { fetchTimeRecords, fetchTimeRecordSummary, type TimeRecordOut } from '@/api/time'
+import { fetchTimeRecords, fetchTimeRecordSummary, type GoalPolarity, type TimeRecordOut } from '@/api/time'
 import { queryKeys } from '@/api/queryKeys'
 import { Input } from '@/components/ui/input'
 import { useTimeDuration } from '@/composables/useTimeDuration'
+import { recordDurationMs } from '@/lib/timeDuration'
 import { tagsFromDescription } from '@/lib/timeTags'
 import { cn } from '@/lib/utils'
 
@@ -19,6 +21,7 @@ const props = defineProps<{
 
 const { t } = useI18n()
 const { format } = useTimeDuration()
+const now = useNow({ interval: 1000 })
 const search = ref('')
 
 const summaryQuery = useQuery({
@@ -72,6 +75,28 @@ const plannedMs = computed(() => {
 const actualMs = computed(() => (summaryQuery.data.value?.total_seconds ?? 0) * 1000)
 const deltaMs = computed(() => actualMs.value - plannedMs.value)
 const maxBar = computed(() => Math.max(plannedMs.value, actualMs.value, 1))
+
+function targetDurationMs(row: TimeRecordOut): number | null {
+  if (!row.target_ended_at) return null
+  const start = Date.parse(row.started_at)
+  const end = Date.parse(row.target_ended_at)
+  if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) return null
+  return end - start
+}
+
+function polarityTone(
+  polarity: GoalPolarity | null | undefined,
+  actual: number,
+  target: number,
+): string {
+  if (polarity === 'shorter') {
+    return actual > target ? 'text-danger' : 'text-content-muted'
+  }
+  if (polarity === 'longer') {
+    return actual >= target ? 'text-brand' : 'text-content-muted'
+  }
+  return 'text-content-muted'
+}
 </script>
 
 <template>
@@ -154,6 +179,29 @@ const maxBar = computed(() => Math.max(plannedMs.value, actualMs.value, 1))
         >
           <span class="min-w-0 truncate">
             {{ row.description || row.linked_summary || t('app.time.untitled') }}
+          </span>
+          <span
+            v-if="targetDurationMs(row) != null"
+            :class="
+              cn(
+                'shrink-0 tabular-nums',
+                polarityTone(
+                  row.goal_polarity,
+                  recordDurationMs(row.started_at, row.ended_at, now),
+                  targetDurationMs(row)!,
+                ),
+              )
+            "
+          >
+            {{
+              t('app.time.reportPage.vsTarget', {
+                actual: format(recordDurationMs(row.started_at, row.ended_at, now)),
+                target: format(targetDurationMs(row)!),
+              })
+            }}
+          </span>
+          <span v-else class="text-content-muted shrink-0 tabular-nums">
+            {{ format(recordDurationMs(row.started_at, row.ended_at, now)) }}
           </span>
         </li>
       </ul>

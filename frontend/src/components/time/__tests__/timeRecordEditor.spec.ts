@@ -36,6 +36,8 @@ function record(over: Partial<TimeRecordOut> = {}): TimeRecordOut {
     linked_component_type: null,
     linked_summary: null,
     planned_end_at: null,
+    goal_polarity: null,
+    target_ended_at: null,
     reminded_at: null,
     overrun_reminded_at: null,
     created_at: '2026-08-23T01:00:00+00:00',
@@ -115,6 +117,8 @@ describe('TimeRecordEditor maybeClose', () => {
       description: '',
       started_at: expect.any(String),
       ended_at: expect.any(String),
+      goal_polarity: null,
+      target_ended_at: null,
     })
     expect(wrapper.emitted('close')).toBeTruthy()
     wrapper.unmount()
