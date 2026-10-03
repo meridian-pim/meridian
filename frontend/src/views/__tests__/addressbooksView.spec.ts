@@ -107,7 +107,7 @@ describe('AddressbooksView', () => {
     const rows = wrapper.findAll('[data-testid="addressbook-row"]')
     expect(rows[0]?.find('[data-testid="addressbook-rename"]').exists()).toBe(true)
     expect(rows[1]?.find('[data-testid="addressbook-rename"]').exists()).toBe(false)
-    expect(rows[1]?.find('[data-testid="addressbook-delete"]').exists()).toBe(false)
+    expect(rows[1]?.find('[data-testid="addressbook-delete"]').exists()).toBe(true)
     await rows[0]?.get('[data-testid="addressbook-color"]').trigger('click')
     await flushPromises()
     const preset = document.querySelector<HTMLElement>('[data-testid="calendar-color-preset"]')
