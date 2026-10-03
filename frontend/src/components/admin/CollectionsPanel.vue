@@ -80,7 +80,9 @@ function canMutate(row: AdminCollectionOut): boolean {
 }
 
 function canSoftDelete(row: AdminCollectionOut): boolean {
-  return row.deleted_at == null && (row.writable || row.source_type === 'external')
+  if (row.deleted_at != null) return false
+  if (row.writable || row.source_type === 'external') return true
+  return row.source_type === 'generated' && row.slug !== 'highlights'
 }
 
 function isDeleted(row: AdminCollectionOut): boolean {
@@ -258,15 +260,17 @@ const saveMutation = useMutation({
 const saving = computed(() => saveMutation.isPending.value)
 
 async function onDelete(row: AdminCollectionOut): Promise<void> {
+  const generated = row.source_type === 'generated'
   const ok = await confirm({
     title: t('admin.dav.deleteTitle', { name: row.name }),
-    description: t('admin.dav.deleteBody'),
+    description: t(generated ? 'admin.dav.deleteGeneratedBody' : 'admin.dav.deleteBody'),
     confirmLabel: t('admin.action.delete'),
     destructive: true,
   })
   if (!ok) return
   try {
-    await deleteAdminCollection(row.id)
+    if (generated) await deleteAdminCollection(row.id, { force: true })
+    else await deleteAdminCollection(row.id)
     toasts.success(t('admin.dav.deleted'))
     invalidate()
   } catch (error) {

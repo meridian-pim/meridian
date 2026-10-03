@@ -1607,6 +1607,7 @@ async def admin_delete_collection(
     response: Response,
     session: ApiSession,
     user: ApiAdmin,
+    force: bool = Query(default=False, description="删除插件只读集合时需确认"),
 ) -> Response:
     runtime: RuntimeSettings = request.state.runtime
     collection = await CollectionService().soft_delete(
@@ -1614,6 +1615,7 @@ async def admin_delete_collection(
         collection_id,
         runtime=runtime,
         meta=rest_write_meta(request, user),
+        force=force,
     )
     await _audit_admin(
         request,

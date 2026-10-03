@@ -165,6 +165,8 @@ export default {
     unsubscribe: '退订',
     deleteTitle: '删除「{name}」？',
     deleteBody: '这个日历里的事件和待办会进回收站。',
+    deleteGeneratedBody:
+      '这是插件创建的只读日历。若仍有插件在使用它，删除后插件可能报错或重建；仍可强制删除。',
     unsubscribeTitle: '退订「{name}」？',
     unsubscribeBody: '外部日历会从列表里移除。',
     count: '{n} 项',

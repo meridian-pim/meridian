@@ -332,8 +332,9 @@ export default {
     editTitle: 'Edit {name}',
     color: 'Color',
     deleteTitle: 'Delete collection “{name}”?',
-    deleteBody:
-      'The collection is soft-deleted and live resources become tombstones. Generated read-only collections cannot be deleted.',
+    deleteBody: 'The collection is soft-deleted and live resources become tombstones.',
+    deleteGeneratedBody:
+      'This is a plugin-created read-only collection. If a plugin still uses it, deleting may break or recreate it; you can force delete anyway. System Highlights cannot be deleted.',
     deleted: 'Collection deleted',
     restoreTitle: 'Restore collection “{name}”?',
     restoreBody: 'Restore fails if a live collection already occupies the same slug for this user.',

@@ -122,8 +122,16 @@ class PluginCollections:
     async def delete(
         self, session: AsyncSession, user_id: int, collection_id: int
     ) -> DavCollection:
-        """软删可写集合。generated 拒绝（与 ``CollectionService.soft_delete`` 一致）。"""
+        """软删本插件拥有的集合。自有 generated 走 force；其它仍要求可写。"""
         collection = await self.get(session, user_id, collection_id)
+        prefix = f"plugin-{self._plugin_id.replace('_', '-')}-"
+        owned_generated = collection.source_type == "generated" and collection.slug.startswith(
+            prefix
+        )
+        if owned_generated:
+            return await self._svc.soft_delete(
+                session, collection_id, runtime=self._runtime, force=True
+            )
         self.require_writable(collection)
         return await self._svc.soft_delete(session, collection_id, runtime=self._runtime)
 

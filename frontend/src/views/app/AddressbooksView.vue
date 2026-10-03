@@ -60,7 +60,8 @@ const editing = ref<Collection | null>(null)
 const colorBusy = ref<number | null>(null)
 
 function canDelete(item: Collection): boolean {
-  return item.source_type === 'local' || item.source_type === 'external'
+  if (item.source_type === 'local' || item.source_type === 'external') return true
+  return item.source_type === 'generated'
 }
 
 function invalidate(): Promise<void> {
@@ -105,22 +106,26 @@ async function applyColor(item: Collection, color: string | null): Promise<void>
 
 async function onDelete(item: Collection): Promise<void> {
   const external = item.source_type === 'external'
+  const generated = item.source_type === 'generated'
+  const titleKey = external
+    ? 'app.contacts.manage.unsubscribeTitle'
+    : 'app.contacts.manage.deleteTitle'
+  const bodyKey = external
+    ? 'app.contacts.manage.unsubscribeBody'
+    : generated
+      ? 'app.contacts.manage.deleteGeneratedBody'
+      : 'app.contacts.manage.deleteBody'
+  const labelKey = external ? 'app.contacts.manage.unsubscribe' : 'app.contacts.manage.delete'
   const ok = await confirm({
-    title: t(
-      external ? 'app.contacts.manage.unsubscribeTitle' : 'app.contacts.manage.deleteTitle',
-      {
-        name: item.name,
-      },
-    ),
-    description: t(
-      external ? 'app.contacts.manage.unsubscribeBody' : 'app.contacts.manage.deleteBody',
-    ),
-    confirmLabel: t(external ? 'app.contacts.manage.unsubscribe' : 'app.contacts.manage.delete'),
+    title: t(titleKey, { name: item.name }),
+    description: t(bodyKey),
+    confirmLabel: t(labelKey),
     destructive: true,
   })
   if (!ok) return
   try {
-    await deleteAddressbook(item.id)
+    if (generated) await deleteAddressbook(item.id, { force: true })
+    else await deleteAddressbook(item.id)
     toasts.success(t('app.contacts.manage.deleted'))
     await invalidate()
   } catch (error) {

@@ -48,8 +48,10 @@ export function patchCalendar(
   return api.patch<Collection>(`/calendars/${id}`, body)
 }
 
-export function deleteCalendar(id: number): Promise<void> {
-  return api.delete<void>(`/calendars/${id}`)
+export function deleteCalendar(id: number, options?: { force?: boolean }): Promise<void> {
+  return api.delete<void>(`/calendars/${id}`, {
+    query: options?.force ? { force: true } : undefined,
+  })
 }
 
 export function fetchAddressbooks(signal?: AbortSignal): Promise<Page<Collection>> {
@@ -74,6 +76,8 @@ export function patchAddressbook(
   return api.patch<Collection>(`/addressbooks/${id}`, body)
 }
 
-export function deleteAddressbook(id: number): Promise<void> {
-  return api.delete<void>(`/addressbooks/${id}`)
+export function deleteAddressbook(id: number, options?: { force?: boolean }): Promise<void> {
+  return api.delete<void>(`/addressbooks/${id}`, {
+    query: options?.force ? { force: true } : undefined,
+  })
 }

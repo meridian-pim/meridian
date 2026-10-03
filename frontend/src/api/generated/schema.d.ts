@@ -6082,7 +6082,10 @@ export interface operations {
     };
     delete_calendar_api_v1_calendars__collection_id__delete: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description 删除插件只读日历时需确认 */
+                force?: boolean;
+            };
             header?: never;
             path: {
                 collection_id: number;
@@ -9167,7 +9170,10 @@ export interface operations {
     };
     delete_addressbook_api_v1_addressbooks__collection_id__delete: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description 删除插件只读通讯录时需确认 */
+                force?: boolean;
+            };
             header?: never;
             path: {
                 collection_id: number;
@@ -22370,7 +22376,10 @@ export interface operations {
     };
     admin_delete_collection_api_v1_admin_collections__collection_id__delete: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description 删除插件只读集合时需确认 */
+                force?: boolean;
+            };
             header?: never;
             path: {
                 collection_id: number;

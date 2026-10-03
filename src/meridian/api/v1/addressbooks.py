@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from fastapi import APIRouter, Request, Response
+from fastapi import APIRouter, Query, Request, Response
 
 from meridian.api.deps import ApiSession, ApiUser, rest_write_meta
 from meridian.api.schemas.collections import CollectionCreateIn, CollectionOut, CollectionPatchIn
@@ -111,6 +111,7 @@ async def delete_addressbook(
     response: Response,
     session: ApiSession,
     user: ApiUser,
+    force: bool = Query(default=False, description="删除插件只读通讯录时需确认"),
 ) -> Response:
     row = await CollectionService().get_owned(session, user.id, collection_id)
     if row.type != "addressbook":
@@ -120,6 +121,7 @@ async def delete_addressbook(
         collection_id,
         runtime=_runtime(request),
         meta=rest_write_meta(request, user),
+        force=force,
     )
     response.status_code = 204
     return response

@@ -129,6 +129,8 @@ export default {
     unsubscribe: '退订',
     deleteTitle: '删除「{name}」？',
     deleteBody: '这本通讯录里的联系人会进回收站。',
+    deleteGeneratedBody:
+      '这是插件创建的只读通讯录。若仍有插件在使用它，删除后插件可能报错或重建；仍可强制删除。',
     unsubscribeTitle: '退订「{name}」？',
     unsubscribeBody: '外部通讯录会从列表里移除。',
     count: '{n} 项',

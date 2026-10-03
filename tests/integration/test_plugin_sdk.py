@@ -47,8 +47,6 @@ async def test_sdk_generated_calendar_put_and_reject_writable(
     assert calendar.slug.startswith("plugin-syncdemo-")
     with pytest.raises(ReadOnlyCollectionError):
         host.collections.require_writable(calendar)
-    with pytest.raises(ReadOnlyCollectionError):
-        await host.collections.delete(db_session, user_id, calendar.id)
 
     fields = EventFields(summary="Plugin event", dtstart=date(2026, 8, 17), time_type="date")
     with pytest.raises(ReadOnlyCollectionError):
@@ -73,6 +71,9 @@ async def test_sdk_generated_calendar_put_and_reject_writable(
 
     seq = await host.events.delete(db_session, user_id, created.resource_id)
     assert seq >= 0
+
+    deleted = await host.collections.delete(db_session, user_id, calendar.id)
+    assert deleted.deleted_at is not None
 
 
 async def test_sdk_writable_addressbook_and_time_records(

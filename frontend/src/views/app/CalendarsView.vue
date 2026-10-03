@@ -60,7 +60,9 @@ const editing = ref<Collection | null>(null)
 const colorBusy = ref<number | null>(null)
 
 function canDelete(item: Collection): boolean {
-  return item.source_type === 'local' || item.source_type === 'external'
+  if (item.source_type === 'local' || item.source_type === 'external') return true
+  // 系统 Highlights 不可删；其它 generated（多为插件只读日历）可强制删
+  return item.source_type === 'generated' && item.slug !== 'highlights'
 }
 
 function invalidate(): Promise<void> {
@@ -105,22 +107,26 @@ async function applyColor(item: Collection, color: string | null): Promise<void>
 
 async function onDelete(item: Collection): Promise<void> {
   const external = item.source_type === 'external'
+  const generated = item.source_type === 'generated'
+  const titleKey = external
+    ? 'app.calendar.manage.unsubscribeTitle'
+    : 'app.calendar.manage.deleteTitle'
+  const bodyKey = external
+    ? 'app.calendar.manage.unsubscribeBody'
+    : generated
+      ? 'app.calendar.manage.deleteGeneratedBody'
+      : 'app.calendar.manage.deleteBody'
+  const labelKey = external ? 'app.calendar.manage.unsubscribe' : 'app.calendar.manage.delete'
   const ok = await confirm({
-    title: t(
-      external ? 'app.calendar.manage.unsubscribeTitle' : 'app.calendar.manage.deleteTitle',
-      {
-        name: item.name,
-      },
-    ),
-    description: t(
-      external ? 'app.calendar.manage.unsubscribeBody' : 'app.calendar.manage.deleteBody',
-    ),
-    confirmLabel: t(external ? 'app.calendar.manage.unsubscribe' : 'app.calendar.manage.delete'),
+    title: t(titleKey, { name: item.name }),
+    description: t(bodyKey),
+    confirmLabel: t(labelKey),
     destructive: true,
   })
   if (!ok) return
   try {
-    await deleteCalendar(item.id)
+    if (generated) await deleteCalendar(item.id, { force: true })
+    else await deleteCalendar(item.id)
     toasts.success(t('app.calendar.manage.deleted'))
     await invalidate()
   } catch (error) {
