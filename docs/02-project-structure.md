@@ -98,6 +98,7 @@ src/meridian/
 │   ├── search/                统一 Search Service（Web UI 与 MCP 共用）
 │   ├── highlights/            系统派生日历（生日 / 纪念日等）
 │   ├── external_sources/      外部 CalDAV 源 CRUD、退避、集合对账
+│   ├── dav_import/            一次性 CalDAV → 本地可写导入（凭据不落库）
 │   ├── app_settings/          运行时配置读写与 on_change
 │   ├── jobs/                  JobService（入队 / 领取 / 心跳 / 取消）
 │   ├── mcp_tokens/            MCP Bearer token 签发 / 校验 / 吊销
@@ -118,7 +119,7 @@ src/meridian/
 │   ├── deps.py                FastAPI 依赖（当前用户、session、service 工厂）
 │   └── v1/                    setup / auth / calendars / events / tasks / contacts / tags /
 │                              search / highlights / widget / history / external_sources /
-│                              import_export / plugins / admin_plugins / admin
+│                              dav_import / import_export / plugins / admin_plugins / admin
 │
 ├── mcp/
 │   ├── server.py              MCPServer + Streamable HTTP，挂到 /mcp
