@@ -29,6 +29,8 @@ export default {
   untitled: 'Untitled',
   showTasks: 'Show tasks',
   showTimeRecords: 'Show time records',
+  zoomIn: 'Zoom in time axis',
+  zoomOut: 'Zoom out time axis',
   task: 'Task',
   timeRecord: 'Time record',
   filter: {

@@ -182,7 +182,13 @@ const engineRef = ref<{
   unselect: () => void
   selectRange: (start: string, end: string, allDay: boolean) => void
   updateSize: () => void
+  zoomIn: () => void
+  zoomOut: () => void
+  canZoomIn: boolean
+  canZoomOut: boolean
 } | null>(null)
+
+const timeGridZoom = computed(() => view.value === 'week' || view.value === 'day')
 
 const editorSaving = ref(false)
 const previewOcc = ref<EventOccurrenceOut | null>(null)
@@ -1377,6 +1383,9 @@ const showEmpty = computed(
           :show-tasks-label="t('app.calendar.showTasks')"
           :show-time-records="ui.calendarShowTimeRecords"
           :show-time-records-label="t('app.calendar.showTimeRecords')"
+          :show-zoom="timeGridZoom"
+          :can-zoom-in="engineRef?.canZoomIn === true"
+          :can-zoom-out="engineRef?.canZoomOut === true"
           @change-view="setView"
           @update:date="onDateJump"
           @today="onToday"
@@ -1384,6 +1393,8 @@ const showEmpty = computed(
           @next="onNext"
           @update:show-tasks="onShowTasksChange"
           @update:show-time-records="onShowTimeRecordsChange"
+          @zoom-in="engineRef?.zoomIn()"
+          @zoom-out="engineRef?.zoomOut()"
         />
       </EventQuickFilters>
       <CalendarToolbar
@@ -1397,6 +1408,9 @@ const showEmpty = computed(
         :show-tasks-label="t('app.calendar.showTasks')"
         :show-time-records="ui.calendarShowTimeRecords"
         :show-time-records-label="t('app.calendar.showTimeRecords')"
+        :show-zoom="timeGridZoom"
+        :can-zoom-in="engineRef?.canZoomIn === true"
+        :can-zoom-out="engineRef?.canZoomOut === true"
         @change-view="setView"
         @update:date="onDateJump"
         @today="onToday"
@@ -1404,6 +1418,8 @@ const showEmpty = computed(
         @next="onNext"
         @update:show-tasks="onShowTasksChange"
         @update:show-time-records="onShowTimeRecordsChange"
+        @zoom-in="engineRef?.zoomIn()"
+        @zoom-out="engineRef?.zoomOut()"
       />
     </ContentToolbar>
     <div class="relative flex min-h-0 flex-1">

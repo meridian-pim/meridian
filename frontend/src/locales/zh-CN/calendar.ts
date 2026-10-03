@@ -29,6 +29,8 @@ export default {
   untitled: '无标题',
   showTasks: '显示待办',
   showTimeRecords: '显示工时',
+  zoomIn: '放大时间轴',
+  zoomOut: '缩小时间轴',
   task: '待办',
   timeRecord: '工时',
   filter: {
