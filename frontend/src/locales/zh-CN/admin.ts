@@ -324,7 +324,9 @@ export default {
     editTitle: '编辑 {name}',
     color: '颜色',
     deleteTitle: '删除集合「{name}」？',
-    deleteBody: '集合会进入软删除，存活资源一并墓碑。只读的生成集合不能删。',
+    deleteBody: '集合会进入软删除，存活资源一并墓碑。',
+    deleteGeneratedBody:
+      '这是插件创建的只读集合。若仍有插件在使用它，删除后插件可能报错或重建；仍可强制删除。系统 Highlights 除外。',
     deleted: '集合已删除',
     restoreTitle: '恢复集合「{name}」？',
     restoreBody: '若同用户下已有相同 slug 的存活集合，恢复会失败。',

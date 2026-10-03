@@ -29,6 +29,7 @@ if TYPE_CHECKING:
     from meridian.domain.resources.schemas import WriteMeta
 
 _COLOR_RE = re.compile(r"^#[0-9A-Fa-f]{6}$")
+_PLUGIN_SLUG_PREFIX = "plugin-"
 
 
 class _Unset:
@@ -43,6 +44,25 @@ def _notify_live(session: AsyncSession, user_id: int) -> None:
     from meridian.domain.resources.service import queue_live_notify
 
     queue_live_notify(session, user_id, "collections")
+
+
+def resolve_plugin_association(collection: DavCollection) -> tuple[str, str | None]:
+    """解析 generated 集合与插件的关联。
+
+    返回 ``(status, plugin_id)``：
+    - ``associated``：slug 匹配已加载插件的 ``plugin-<id>-`` 前缀
+    - ``unknown``：非插件前缀、插件已卸、或无法可靠解析 —— 调用方应始终警告
+    """
+    slug = collection.slug
+    if not slug.startswith(_PLUGIN_SLUG_PREFIX):
+        return ("unknown", None)
+    from meridian.plugins.loader import get_loaded_plugins
+
+    for plugin_id in get_loaded_plugins().ids():
+        prefix = f"{_PLUGIN_SLUG_PREFIX}{plugin_id.replace('_', '-')}-"
+        if slug.startswith(prefix):
+            return ("associated", plugin_id)
+    return ("unknown", None)
 
 
 @dataclass(frozen=True, slots=True)
@@ -422,6 +442,7 @@ class CollectionService:
         *,
         runtime: RuntimeSettings,
         meta: WriteMeta | None = None,
+        force: bool = False,
     ) -> DavCollection:
         """软删除集合及其存活资源。
 
@@ -431,14 +452,31 @@ class CollectionService:
         （时间取删除开始时刻，便于 restore 用 ``deleted_at >= 墓碑``
         识别随集合删掉的子资源）。不为集合单独写入 collection_changes。
         external 集合允许整集退订（跳过 assert_writable）；子资源走
-        sync 通道软删除。generated 集合仍拒绝。
+        sync 通道软删除。generated 集合在 ``force=True`` 时可删（系统
+        Highlights 除外）；未 force 时要求确认。
         """
         from meridian.domain.resources.repository import ResourceRepository
         from meridian.domain.resources.schemas import WriteMeta
         from meridian.domain.resources.service import ResourceService
 
         collection = await self.get_for_update(session, collection_id)
-        if collection.source_type != SourceType.EXTERNAL:
+        if collection.source_type == SourceType.GENERATED:
+            if collection.slug == runtime.collections.default_highlights_slug:
+                raise ReadOnlyCollectionError(
+                    "系统 Highlights 集合不能删除",
+                    collection_id=collection.id,
+                    source_type=collection.source_type,
+                )
+            status, plugin_id = resolve_plugin_association(collection)
+            if not force:
+                raise InvalidPayloadError(
+                    "删除插件创建的只读集合需要确认（force=true）",
+                    force_required=True,
+                    association=status,
+                    plugin_id=plugin_id,
+                    collection_id=collection.id,
+                )
+        elif collection.source_type != SourceType.EXTERNAL:
             self.assert_writable(collection)
 
         live = await ResourceRepository().list_live(session, collection_id)

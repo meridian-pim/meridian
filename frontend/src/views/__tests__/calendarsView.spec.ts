@@ -107,7 +107,7 @@ describe('CalendarsView', () => {
     const rows = wrapper.findAll('[data-testid="calendar-row"]')
     expect(rows[0]?.find('[data-testid="calendar-rename"]').exists()).toBe(true)
     expect(rows[1]?.find('[data-testid="calendar-rename"]').exists()).toBe(false)
-    expect(rows[1]?.find('[data-testid="calendar-delete"]').exists()).toBe(false)
+    expect(rows[1]?.find('[data-testid="calendar-delete"]').exists()).toBe(true)
     await rows[0]?.get('[data-testid="calendar-color"]').trigger('click')
     await flushPromises()
     const preset = document.querySelector<HTMLElement>('[data-testid="calendar-color-preset"]')
@@ -115,6 +115,19 @@ describe('CalendarsView', () => {
     preset?.click()
     await flushPromises()
     expect(patch).toHaveBeenCalledWith(1, { color: '#e11d48' })
+    wrapper.unmount()
+  })
+
+  it('force-deletes generated calendars after warning confirm', async () => {
+    remove.mockResolvedValue(undefined)
+    const wrapper = await mountView()
+    const rows = wrapper.findAll('[data-testid="calendar-row"]')
+    await rows[1]?.get('[data-testid="calendar-delete"]').trigger('click')
+    await flushPromises()
+    expect(confirmMock).toHaveBeenCalled()
+    const args = confirmMock.mock.calls[0]?.[0] as { description?: string }
+    expect(String(args?.description ?? '')).toMatch(/插件|plugin/i)
+    expect(remove).toHaveBeenCalledWith(2, { force: true })
     wrapper.unmount()
   })
 })

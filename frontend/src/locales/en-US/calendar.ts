@@ -151,6 +151,8 @@ export default {
     unsubscribe: 'Unsubscribe',
     deleteTitle: 'Delete “{name}”?',
     deleteBody: 'Events and tasks in this calendar go to the trash.',
+    deleteGeneratedBody:
+      'This is a plugin-created read-only calendar. If a plugin still uses it, deleting may break or recreate it; you can force delete anyway.',
     unsubscribeTitle: 'Unsubscribe from “{name}”?',
     unsubscribeBody: 'The external calendar will leave your list.',
     count: '{n} items',

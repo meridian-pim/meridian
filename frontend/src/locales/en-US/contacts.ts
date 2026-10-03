@@ -129,6 +129,8 @@ export default {
     unsubscribe: 'Unsubscribe',
     deleteTitle: 'Delete “{name}”?',
     deleteBody: 'Contacts in this address book go to the trash.',
+    deleteGeneratedBody:
+      'This is a plugin-created read-only address book. If a plugin still uses it, deleting may break or recreate it; you can force delete anyway.',
     unsubscribeTitle: 'Unsubscribe from “{name}”?',
     unsubscribeBody: 'The external address book will leave your list.',
     count: '{n} items',

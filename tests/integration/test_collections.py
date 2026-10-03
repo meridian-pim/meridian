@@ -267,17 +267,39 @@ async def test_restore_collection_slug_collision_is_conflict(
     assert occupant.deleted_at is None
 
 
-async def test_soft_delete_readonly_collection_rejected(
+async def test_soft_delete_generated_requires_force(
     db_session: AsyncSession, runtime_settings: RuntimeSettings
 ) -> None:
     user_id, _calendar = await _user_and_calendar(db_session, runtime_settings)
     collection = await _add_collection(
-        db_session, user_id=user_id, slug="gen-cal", source_type=SourceType.GENERATED
+        db_session, user_id=user_id, slug="plugin-demo-cal", source_type=SourceType.GENERATED
     )
-    with pytest.raises(ReadOnlyCollectionError):
+    with pytest.raises(InvalidPayloadError, match="force") as caught:
         await CollectionService().soft_delete(db_session, collection.id, runtime=runtime_settings)
+    assert caught.value.detail.get("force_required") is True
     await db_session.refresh(collection)
     assert collection.deleted_at is None
+
+    await CollectionService().soft_delete(
+        db_session, collection.id, runtime=runtime_settings, force=True
+    )
+    await db_session.refresh(collection)
+    assert collection.deleted_at is not None
+
+
+async def test_soft_delete_highlights_rejected(
+    db_session: AsyncSession, runtime_settings: RuntimeSettings
+) -> None:
+    user_id, _calendar = await _user_and_calendar(db_session, runtime_settings)
+    highlights = await CollectionService().ensure_highlights(
+        db_session, user_id, runtime_settings
+    )
+    with pytest.raises(ReadOnlyCollectionError, match="Highlights"):
+        await CollectionService().soft_delete(
+            db_session, highlights.id, runtime=runtime_settings, force=True
+        )
+    await db_session.refresh(highlights)
+    assert highlights.deleted_at is None
 
 
 async def test_soft_delete_external_collection_unsubscribes_children(

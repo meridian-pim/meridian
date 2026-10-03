@@ -282,8 +282,13 @@ export function fetchAdminCollections(
     .then(asPage)
 }
 
-export function deleteAdminCollection(collectionId: number): Promise<void> {
-  return api.delete<void>(`/admin/collections/${collectionId}`)
+export function deleteAdminCollection(
+  collectionId: number,
+  options?: { force?: boolean },
+): Promise<void> {
+  return api.delete<void>(`/admin/collections/${collectionId}`, {
+    query: options?.force ? { force: true } : undefined,
+  })
 }
 
 export function restoreAdminCollection(collectionId: number): Promise<AdminCollectionOut> {
