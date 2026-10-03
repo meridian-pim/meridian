@@ -8,7 +8,7 @@ import FollowCursorInfo from '@/components/common/FollowCursorInfo.vue'
 import { Badge } from '@/components/ui/badge'
 import { tagBadgeStyle } from '@/lib/tags'
 
-import { formatDragEdge } from './eventTime'
+import { formatCalendarRange, formatDragEdge, isAllDayMultiDay } from './eventTime'
 import { isTimedEventLive } from './occurrence'
 
 const props = defineProps<{
@@ -39,9 +39,34 @@ const completed = computed(() => props.arg.event.extendedProps.completed === tru
 const hasReminder = computed(() => props.arg.event.extendedProps.hasReminder === true)
 const isMonth = computed(() => props.arg.view.type.startsWith('dayGrid'))
 const showMeta = computed(() => !isMonth.value && !props.arg.isShort)
-const showTime = computed(
-  () => showMeta.value && !props.arg.event.allDay && Boolean(props.arg.timeText),
+const eventStartIso = computed(
+  () => props.arg.event.startStr || props.arg.event.start?.toISOString() || '',
 )
+const eventEndIso = computed(() => {
+  const fromStr = props.arg.event.endStr
+  if (typeof fromStr === 'string' && fromStr) return fromStr
+  const end = props.arg.event.end
+  return end ? end.toISOString() : null
+})
+const rangeText = computed(() =>
+  formatCalendarRange(
+    eventStartIso.value,
+    eventEndIso.value,
+    props.arg.event.allDay,
+    props.timeZone,
+    locale.value,
+  ),
+)
+const barTimeText = computed(() => {
+  if (!showMeta.value || !rangeText.value) return ''
+  if (props.arg.event.allDay) {
+    return isAllDayMultiDay(eventStartIso.value, eventEndIso.value, props.timeZone)
+      ? rangeText.value
+      : ''
+  }
+  return rangeText.value
+})
+const showTime = computed(() => Boolean(barTimeText.value))
 const emptyTitle = computed(() => !props.arg.event.title)
 const titleText = computed(() => props.arg.event.title || t('app.calendar.untitled'))
 const tagColorMap = computed(() => {
@@ -72,10 +97,7 @@ const statusLabel = computed(() => {
   if (key === 'COMPLETED') return t('app.calendar.editor.statusCompleted')
   return key || ''
 })
-const timeLine = computed(() => {
-  if (props.arg.event.allDay) return t('app.calendar.editor.allDay')
-  return props.arg.timeText || ''
-})
+const timeLine = computed(() => rangeText.value)
 const live = computed(
   () =>
     !cancelled.value &&
@@ -87,12 +109,12 @@ const showDragTimes = computed(
   () => props.arg.isDragging || props.arg.isMirror || props.arg.isResizing,
 )
 const dragStart = computed(() => {
-  const iso = props.arg.event.startStr || props.arg.event.start?.toISOString() || ''
+  const iso = eventStartIso.value
   if (!iso) return ''
   return formatDragEdge(iso, props.arg.event.allDay, props.timeZone, locale.value, 'start')
 })
 const dragEnd = computed(() => {
-  const iso = props.arg.event.endStr || props.arg.event.end?.toISOString() || ''
+  const iso = eventEndIso.value
   if (!iso) return ''
   return formatDragEdge(iso, props.arg.event.allDay, props.timeZone, locale.value, 'end')
 })
@@ -105,8 +127,10 @@ function colorForTag(name: string): string | null {
 <template>
   <FollowCursorInfo :disabled="showDragTimes">
       <div
-        class="relative flex h-full min-h-0 w-full min-w-0 items-stretch overflow-hidden"
+        class="relative flex h-full min-h-0 w-full min-w-0 items-stretch"
         :class="{
+          'overflow-hidden': !showDragTimes,
+          'overflow-visible': showDragTimes,
           'line-through': cancelled || completed,
           'meridian-event-overlay': overlayMarked,
           'meridian-event-overlay-hidden': overlayHidden,
@@ -148,7 +172,7 @@ function colorForTag(name: string): string | null {
             <Timer v-if="isTime" class="size-3 shrink-0" aria-hidden="true" />
             <span class="truncate font-medium">{{ titleText }}</span>
           </span>
-          <time v-if="showTime" class="text-xs tabular-nums shrink-0">{{ arg.timeText }}</time>
+          <time v-if="showTime" class="text-xs tabular-nums shrink-0">{{ barTimeText }}</time>
           <span v-if="showTags" class="flex min-w-0 shrink items-center gap-1">
             <template v-if="showTagDots">
               <span
@@ -178,26 +202,30 @@ function colorForTag(name: string): string | null {
           </span>
         </span>
         <div
-          v-if="showDragTimes && dragStart && dragEnd"
-          class="pointer-events-none absolute inset-0 text-xs tabular-nums"
+          v-if="showDragTimes && (dragStart || dragEnd)"
+          class="pointer-events-none absolute inset-0 z-10 text-xs tabular-nums text-content"
           aria-hidden="true"
         >
           <span
+            v-if="dragStart"
             data-testid="event-drag-start"
+            class="meridian-event-drag-edge"
             :class="
               arg.event.allDay
-                ? 'absolute top-1/2 left-1 -translate-y-1/2'
-                : 'absolute top-0 left-1/2 -translate-x-1/2'
+                ? 'absolute top-1/2 right-full mr-1 -translate-y-1/2'
+                : 'absolute bottom-full left-1/2 mb-0.5 -translate-x-1/2'
             "
           >
             {{ dragStart }}
           </span>
           <span
+            v-if="dragEnd"
             data-testid="event-drag-end"
+            class="meridian-event-drag-edge"
             :class="
               arg.event.allDay
-                ? 'absolute top-1/2 right-1 -translate-y-1/2'
-                : 'absolute bottom-0 left-1/2 -translate-x-1/2'
+                ? 'absolute top-1/2 left-full ml-1 -translate-y-1/2'
+                : 'absolute top-full left-1/2 mt-0.5 -translate-x-1/2'
             "
           >
             {{ dragEnd }}
