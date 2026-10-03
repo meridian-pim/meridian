@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ChevronLeft, ChevronRight } from '@lucide/vue'
+import { ChevronLeft, ChevronRight, ZoomIn, ZoomOut } from '@lucide/vue'
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
@@ -24,10 +24,16 @@ const props = withDefaults(
     showTasksLabel?: string
     showTimeRecords?: boolean
     showTimeRecordsLabel?: string
+    showZoom?: boolean
+    canZoomIn?: boolean
+    canZoomOut?: boolean
   }>(),
   {
     weekStart: 1,
     labels: () => ({ ...DEFAULT_CALENDAR_TOOLBAR_LABELS }),
+    showZoom: false,
+    canZoomIn: false,
+    canZoomOut: false,
   },
 )
 
@@ -39,6 +45,8 @@ const emit = defineEmits<{
   next: []
   'update:showTasks': [show: boolean]
   'update:showTimeRecords': [show: boolean]
+  'zoom-in': []
+  'zoom-out': []
 }>()
 
 const { t, locale } = useI18n()
@@ -148,6 +156,34 @@ function onViewChange(value: unknown): void {
       <ToggleGroupItem value="day">{{ labels.day }}</ToggleGroupItem>
       <ToggleGroupItem value="agenda">{{ labels.agenda }}</ToggleGroupItem>
     </ToggleGroup>
+    <div
+      v-if="showZoom"
+      class="flex shrink-0 items-center gap-1"
+      data-testid="calendar-zoom-controls"
+    >
+      <Button
+        type="button"
+        variant="outline"
+        size="icon-sm"
+        :aria-label="t('app.calendar.zoomOut')"
+        :disabled="!canZoomOut"
+        data-testid="calendar-zoom-out"
+        @click="emit('zoom-out')"
+      >
+        <ZoomOut />
+      </Button>
+      <Button
+        type="button"
+        variant="outline"
+        size="icon-sm"
+        :aria-label="t('app.calendar.zoomIn')"
+        :disabled="!canZoomIn"
+        data-testid="calendar-zoom-in"
+        @click="emit('zoom-in')"
+      >
+        <ZoomIn />
+      </Button>
+    </div>
     <label
       v-if="showTasksLabel"
       class="flex shrink-0 items-center gap-2 text-sm"

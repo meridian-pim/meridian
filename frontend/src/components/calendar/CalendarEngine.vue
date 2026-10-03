@@ -21,7 +21,7 @@ import zhCnLocale from '@fullcalendar/vue3/locales/zh-cn'
 import classicTheme from '@fullcalendar/vue3/themes/classic'
 import timeGridPlugin from '@fullcalendar/vue3/timegrid'
 import { useMutationObserver, useMediaQuery } from '@vueuse/core'
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import { useTagColors } from '@/composables/useTagColors'
@@ -33,6 +33,14 @@ import CalendarEventBar from './CalendarEventBar.vue'
 import { formatYmdInZone, resolveUrlDateFromDatesSet, todayInZone } from './date'
 import { clampEventColor, fallbackEventColor, type ColorScheme } from './eventColor'
 import { isTimedEventLive } from './occurrence'
+import {
+  canZoomIn as zoomCanIn,
+  canZoomOut as zoomCanOut,
+  clampZoomIndex,
+  defaultZoomIndex,
+  expandRowsForZoom,
+  zoomLevelAt,
+} from './timeZoom'
 import type {
   CalendarDatesSet,
   CalendarEvent,
@@ -83,6 +91,7 @@ const emit = defineEmits<{
 
 const { t } = useI18n()
 const controller = useCalendarController()
+const rootEl = ref<HTMLElement | null>(null)
 const fcRef = ref<{
   getApi: () => {
     unselect: () => void
@@ -93,6 +102,12 @@ const fcRef = ref<{
 } | null>(null)
 const isDark = ref(document.documentElement.classList.contains('dark'))
 const isNarrow = useMediaQuery('(max-width: 767px)')
+const zoomIndex = ref(defaultZoomIndex(isNarrow.value))
+const zoomLevel = computed(() => zoomLevelAt(zoomIndex.value))
+const defaultZoom = computed(() => defaultZoomIndex(isNarrow.value))
+const canZoomIn = computed(() => zoomCanIn(zoomIndex.value))
+const canZoomOut = computed(() => zoomCanOut(zoomIndex.value))
+const timeGridZoom = computed(() => props.view === 'week' || props.view === 'day')
 let lastView: CalendarViewName | undefined
 let suppressDateEmit = false
 let suppressSelectEmit = false
@@ -376,6 +391,59 @@ function updateSize(): void {
   fcRef.value?.getApi().updateSize()
 }
 
+function timeScroller(): HTMLElement | null {
+  return rootEl.value?.querySelector<HTMLElement>('.fc-timegrid-body .fc-scroller') ?? null
+}
+
+function withPreservedTimeScroll(run: () => void): void {
+  const scroller = timeScroller()
+  const beforeTop = scroller?.scrollTop ?? 0
+  const beforeMax = scroller ? scroller.scrollHeight - scroller.clientHeight : 0
+  const ratio = beforeMax > 0 ? beforeTop / beforeMax : 0
+  run()
+  void nextTick(() => {
+    updateSize()
+    const next = timeScroller()
+    if (!next) return
+    const max = next.scrollHeight - next.clientHeight
+    if (max > 0) next.scrollTop = ratio * max
+  })
+}
+
+function applyZoomIndex(next: number): void {
+  const resolved = clampZoomIndex(next)
+  if (resolved === zoomIndex.value) return
+  withPreservedTimeScroll(() => {
+    zoomIndex.value = resolved
+  })
+}
+
+function zoomIn(): void {
+  if (!timeGridZoom.value || !canZoomIn.value) return
+  applyZoomIndex(zoomIndex.value + 1)
+}
+
+function zoomOut(): void {
+  if (!timeGridZoom.value || !canZoomOut.value) return
+  applyZoomIndex(zoomIndex.value - 1)
+}
+
+function onTimeZoomWheel(event: WheelEvent): void {
+  if (!event.ctrlKey && !event.metaKey) return
+  if (!timeGridZoom.value) return
+  event.preventDefault()
+  if (event.deltaY < 0) zoomIn()
+  else if (event.deltaY > 0) zoomOut()
+}
+
+onMounted(() => {
+  rootEl.value?.addEventListener('wheel', onTimeZoomWheel, { passive: false })
+})
+
+onBeforeUnmount(() => {
+  rootEl.value?.removeEventListener('wheel', onTimeZoomWheel)
+})
+
 watch(
   () => props.view,
   (view) => {
@@ -430,13 +498,14 @@ const calendarOptions = computed<CalendarOptions>(() => ({
   nowIndicator: true,
   allDaySlot: true,
   dayMaxEvents: true,
-  expandRows: true,
+  expandRows: expandRowsForZoom(zoomIndex.value, defaultZoom.value),
   height: '100%',
   tableHeaderSticky: true,
-  slotDuration: '00:30:00',
+  slotDuration: zoomLevel.value.slotDuration,
+  slotLabelInterval: zoomLevel.value.slotLabelInterval,
+  slotMinHeight: zoomLevel.value.slotMinHeight,
   snapDuration: '00:15:00',
   eventMinHeight: isNarrow.value ? 32 : 22,
-  ...(isNarrow.value ? { slotMinHeight: 32 } : {}),
   longPressDelay: 400,
   eventLongPressDelay: 400,
   selectLongPressDelay: 400,
@@ -472,11 +541,16 @@ defineExpose({
   unselect,
   selectRange,
   updateSize,
+  zoomIn,
+  zoomOut,
+  zoomIndex,
+  canZoomIn,
+  canZoomOut,
 })
 </script>
 
 <template>
-  <div class="flex h-full min-h-0 flex-col" data-testid="calendar-engine">
+  <div ref="rootEl" class="flex h-full min-h-0 flex-col" data-testid="calendar-engine">
     <slot
       name="toolbar"
       :controller="controller"

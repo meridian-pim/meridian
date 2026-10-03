@@ -204,12 +204,7 @@
   min-height: 22px;
 }
 
-@media (max-width: 767px) {
-  /* 手机上把 30 分钟格子抬到约 32px，长按拖拽才够得着。桌面仍走 expandRows。 */
-  .meridian-calendar .fc-timegrid-slot {
-    height: 2rem;
-  }
-}
+/* 窄屏行高改由 CalendarEngine 的 slotMinHeight / 缩放档位驱动，不再写死 2rem。 */
 
 .meridian-event-bar {
   width: 3px;
