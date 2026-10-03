@@ -26,6 +26,7 @@ import {
   isoToDateInput,
   isoToDateTimeLocal,
 } from './eventTime'
+import { canOverlayEdit, isOverlayAddId } from './occurrence'
 import { promptRecurrenceScopeIfNeeded } from './recurrenceScope'
 
 export type { EventEditorDraft }
@@ -418,6 +419,23 @@ const eventErrorMessage = computed(() =>
     : t('common.error.generic'),
 )
 
+const editorCollection = computed(() => {
+  const collectionId =
+    props.occurrence?.collection_id ?? loaded.value?.collection_id ?? form.calendarId
+  if (collectionId == null) return undefined
+  return props.collections.find((item) => item.id === collectionId)
+})
+
+const showOverlayEditHint = computed(() => {
+  if (props.mode !== 'edit') return false
+  const occ = props.occurrence
+  if (occ && (occ.overlay === 'add' || isOverlayAddId(occ.id))) return true
+  if (props.resourceId != null && isOverlayAddId(props.resourceId)) return true
+  const collection = editorCollection.value
+  if (collection == null || !isReadonlyCollection(collection)) return false
+  return occ == null || canOverlayEdit(occ, collection)
+})
+
 watch(
   () => props.submitting,
   (value, wasSubmitting) => {
@@ -459,21 +477,29 @@ defineExpose({ isDirty, save, requestClose, reloadFromServer, applyCreateTimes }
         :message="eventErrorMessage"
         @retry="eventQuery.refetch()"
       />
-      <EventEditorFields
-        v-else
-        ref="fieldsRef"
-        v-model:form="form"
-        :field-errors="fieldErrors"
-        :alarm-complexity="alarmComplexity"
-        :conflict-draft="conflictDraft"
-        :collections="collections"
-        :open-nonce="fieldsOpenNonce"
-        :lock-times="lockTimes"
-        :locked-time-label="lockedTimeLabel"
-        :lock-calendar="mode === 'edit'"
-        :allow-readonly-calendars="mode === 'create'"
-        @restore-conflict="restoreConflictDraft"
-      />
+      <template v-else>
+        <p
+          v-if="showOverlayEditHint"
+          class="text-content-muted mb-3 text-xs"
+          data-testid="overlay-edit-hint"
+        >
+          {{ t('app.calendar.overlayEditHint') }}
+        </p>
+        <EventEditorFields
+          ref="fieldsRef"
+          v-model:form="form"
+          :field-errors="fieldErrors"
+          :alarm-complexity="alarmComplexity"
+          :conflict-draft="conflictDraft"
+          :collections="collections"
+          :open-nonce="fieldsOpenNonce"
+          :lock-times="lockTimes"
+          :locked-time-label="lockedTimeLabel"
+          :lock-calendar="mode === 'edit'"
+          :allow-readonly-calendars="mode === 'create'"
+          @restore-conflict="restoreConflictDraft"
+        />
+      </template>
     </div>
     <DrawerFooter class="flex-row justify-end">
       <Button v-if="mode === 'edit'" type="button" variant="outline" @click="emit('history')">

@@ -45,19 +45,26 @@ function catalogTag(name: string, color: string | null): Tag {
 
 function mountRow(
   item: TaskOccurrenceOut,
-  extras: { selected?: boolean } = {},
+  extras: { selected?: boolean; sourceReadonly?: boolean } = {},
   tags: Tag[] = [],
 ): VueWrapper {
   const queryClient = createQueryClient()
   queryClient.setQueryData(queryKeys.tags.all, { items: tags, next_cursor: null })
   const now = new Date(2026, 7, 19, 12, 0, 0)
+  const sourceReadonly = extras.sourceReadonly === true
   return mount(
     {
       components: { TaskRow, TooltipProvider },
-      setup: () => ({ item, selected: extras.selected, now }),
+      setup: () => ({ item, selected: extras.selected, now, sourceReadonly }),
       template: `
         <TooltipProvider :delay-duration="0">
-          <TaskRow :item="item" :source-readonly="false" :can-overlay-edit="true" :now="now" :selected="selected" />
+          <TaskRow
+            :item="item"
+            :source-readonly="sourceReadonly"
+            :can-overlay-edit="true"
+            :now="now"
+            :selected="selected"
+          />
         </TooltipProvider>
       `,
     },
@@ -135,11 +142,27 @@ describe('TaskRow', () => {
         global: { plugins: [[VueQueryPlugin, { queryClient }]], stubs: { teleport: false } },
       },
     )
-    expect(mounted.find('svg').exists()).toBe(true)
+    expect(mounted.find('[data-testid="task-readonly-lock"]').exists()).toBe(true)
+    expect(mounted.find('svg.lucide-lock').exists()).toBe(true)
+    expect(mounted.find('svg.lucide-lock-open').exists()).toBe(false)
     expect(mounted.find('[role="checkbox"]').exists()).toBe(true)
     await mounted.get('[role="checkbox"]').trigger('click')
     expect(mounted.findComponent(TaskRow).emitted('toggle')?.[0]).toEqual([true])
     mounted.unmount()
+  })
+
+  it('源只读且有覆盖时用开锁', () => {
+    for (const over of [
+      { overlay: 'patch' as const },
+      { overlay: 'add' as const },
+      { overlay: 'hide' as const, overlay_hidden: true },
+      { overlay_hidden: true },
+    ]) {
+      const wrapper = mountRow(task(over), { sourceReadonly: true })
+      expect(wrapper.find('svg.lucide-lock-open').exists()).toBe(true)
+      expect(wrapper.find('svg.lucide-lock').exists()).toBe(false)
+      wrapper.unmount()
+    }
   })
 
   it('覆盖隐藏行浅色，标题不加删除线', () => {

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { Bell, Lock } from '@lucide/vue'
+import { Bell, Lock, LockOpen } from '@lucide/vue'
 
 import type { TaskOccurrenceOut } from '@/api/tasks'
 import ItemContextMenu from '@/components/common/ItemContextMenu.vue'
@@ -43,6 +43,9 @@ const { colorFor } = useTagColors()
 
 const completed = computed(() => isTaskCompleted(props.item))
 const overdue = computed(() => isTaskOverdue(props.item, todayKey(props.now)))
+const overlayHasCoverage = computed(
+  () => props.item.overlay !== 'none' || props.item.overlay_hidden,
+)
 const dueLabel = computed(() => {
   if (props.item.undated) return ''
   const iso = occurrenceDueIso(props.item)
@@ -154,7 +157,18 @@ function onChecked(value: boolean | 'indeterminate'): void {
             :class="sourceReadonly && 'readonly-stripe'"
             :style="item.collection_color ? { backgroundColor: item.collection_color } : undefined"
           />
-          <Lock v-if="sourceReadonly" class="text-readonly size-4 shrink-0" />
+          <LockOpen
+            v-if="sourceReadonly && overlayHasCoverage"
+            class="text-readonly size-4 shrink-0"
+            data-testid="task-readonly-lock"
+            :aria-label="t('app.tasks.readonlyOverlayLock')"
+          />
+          <Lock
+            v-else-if="sourceReadonly"
+            class="text-readonly size-4 shrink-0"
+            data-testid="task-readonly-lock"
+            :aria-label="t('app.tasks.readonlyLock')"
+          />
           <Checkbox
             v-if="canOverlayEdit"
             :model-value="completed"

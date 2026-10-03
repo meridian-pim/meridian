@@ -79,17 +79,19 @@ def apply_expand_overlay(
     collection_id: int,
     default_tzid: str,
 ) -> CalComponent:
-    """展开后的实例：字段补丁叠上；hide 仅在此合成树里标 STATUS:CANCELLED。
+    """展开后的实例：字段补丁叠上；匹配 hide 的组件从合成树里省略。
 
-    不得把 CANCELLED 写回 raw_data。CalDAV expand 用 CANCELLED 避免当普通忙碌块；
-    REST 仍返回 overlay=hide。
+    不得把 CANCELLED / EXDATE 写回 raw_data。CalDAV overlay 视图对 hide
+    直接不发给客户端；REST/Web 仍返回 overlay=hide（浅色显示）。
     """
     if not rows:
         return tree
     cloned = copy.deepcopy(tree)
     tz_map = vtimezone_map(cloned)
-    for index, child in enumerate(cloned.components):
+    kept: list[CalComponent] = []
+    for child in cloned.components:
         if child.name not in _MAIN:
+            kept.append(child)
             continue
         uid = child.text("UID") or ""
         probe = _probe_for_component(
@@ -98,11 +100,11 @@ def apply_expand_overlay(
         matching = [row for row in rows if row.uid == uid and row_matches(probe, row)]
         patches = [row for row in matching if row.kind == OverlayKind.PATCH]
         hides = [row for row in matching if row.kind == OverlayKind.HIDE]
-        merged, _rev = merge_patches(patches)
-        inst = apply_component(child, merged) if merged else child
         if hides:
-            inst.replace("STATUS", "CANCELLED")
-        cloned.components[index] = inst
+            continue
+        merged, _rev = merge_patches(patches)
+        kept.append(apply_component(child, merged) if merged else child)
+    cloned.components = kept
     return cloned
 
 

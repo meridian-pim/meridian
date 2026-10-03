@@ -222,6 +222,8 @@ describe('CalendarEventBar', () => {
     expect(titleRow).toBeTruthy()
     expect(titleRow!.find('[data-testid="event-readonly-lock"]').exists()).toBe(true)
     expect(lock.classes()).toContain('size-3')
+    expect(week.find('svg.lucide-lock').exists()).toBe(true)
+    expect(week.find('svg.lucide-lock-open').exists()).toBe(false)
     // 底部图标行不应再挂 Lock
     const afterTags = week.findAll('span.flex.items-center.gap-1')
     for (const row of afterTags) {
@@ -234,6 +236,21 @@ describe('CalendarEventBar', () => {
     const month = mountBar({ readOnly: true, viewType: 'dayGridMonth' })
     expect(month.find('[data-testid="event-readonly-lock"]').exists()).toBe(false)
     month.unmount()
+  })
+
+  it('只读且有覆盖时用开锁', () => {
+    for (const over of [
+      { overlay: 'patch' as const },
+      { overlay: 'add' as const },
+      { overlay: 'hide' as const },
+      { overlayHidden: true },
+    ]) {
+      const wrapper = mountBar({ readOnly: true, ...over })
+      expect(wrapper.find('svg.lucide-lock-open').exists()).toBe(true)
+      expect(wrapper.find('svg.lucide-lock').exists()).toBe(false)
+      expect(wrapper.get('[data-testid="event-readonly-lock"]').attributes('aria-label')).toBeTruthy()
+      wrapper.unmount()
+    }
   })
 
   it('拖或缩放时在两端显示起止，松手后不留', () => {

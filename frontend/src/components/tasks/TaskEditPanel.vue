@@ -17,11 +17,12 @@ import {
   type TaskOccurrenceOut,
   type TaskOut,
 } from '@/api/tasks'
-import { canOverlayEdit } from '@/components/calendar/occurrence'
+import { canOverlayEdit, isOverlayAddId } from '@/components/calendar/occurrence'
 import ErrorState from '@/components/common/ErrorState.vue'
 import ListSkeleton from '@/components/common/ListSkeleton.vue'
 import ResponsiveDetailPanel from '@/components/common/ResponsiveDetailPanel.vue'
 import HistoryDrawer from '@/components/history/HistoryDrawer.vue'
+import OverlayInfoSheet from '@/components/overlay/OverlayInfoSheet.vue'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { DrawerHeader } from '@/components/ui/drawer'
@@ -71,6 +72,7 @@ const toasts = useToast()
 const queryClient = useQueryClient()
 const historyOpen = ref(false)
 const editing = ref(false)
+const overlaySheetOpen = ref(false)
 
 watch(
   () => [open.value, props.taskId, props.intent] as const,
@@ -324,12 +326,44 @@ const showClearOverlay = computed(() => {
   return occ.overlay !== 'none' || occ.overlay_hidden === true
 })
 
+const overlayKind = computed(() => headerOccurrence.value?.overlay ?? 'none')
+const overlayBadge = computed(() => {
+  const occ = headerOccurrence.value
+  if (!occ) return ''
+  if (occ.overlay_hidden || occ.overlay === 'hide') return t('app.tasks.overlayBadgeHidden')
+  if (occ.overlay === 'add') return t('app.tasks.overlayBadgeAdd')
+  if (occ.overlay === 'patch') return t('app.tasks.overlayBadge')
+  return ''
+})
+
+const STATUS_I18N = {
+  'NEEDS-ACTION': 'needsAction',
+  'IN-PROCESS': 'inProcess',
+  COMPLETED: 'completed',
+  CANCELLED: 'cancelled',
+} as const
+
+function taskStatusLabel(status: string | null | undefined): string | null {
+  if (!status) return null
+  const key = STATUS_I18N[status.toUpperCase() as keyof typeof STATUS_I18N]
+  return key ? t(`app.tasks.status.${key}`) : status
+}
+
+const showOverlayEditHint = computed(() => {
+  if (isCreate.value || !taskWritable.value) return false
+  const occ = headerOccurrence.value
+  if (!canOverlayEdit(occ, taskCollection.value ?? undefined)) return false
+  if (occ && (occ.overlay === 'add' || isOverlayAddId(occ.id))) return true
+  return taskCollection.value != null && isReadonlyCollection(taskCollection.value)
+})
+
 const clearOverlayMutation = useMutation({
   mutationFn: async () => {
     if (props.taskId == null) throw new Error('missing task')
     await clearTaskOverlay(props.taskId)
   },
   onSuccess: async () => {
+    overlaySheetOpen.value = false
     toasts.success(t('app.tasks.toast.overlayCleared'))
     await queryClient.invalidateQueries({ queryKey: queryKeys.tasks.all })
     if (props.taskId != null) {
@@ -465,6 +499,36 @@ const createMutation = useMutation({
         <ListSkeleton v-else-if="taskPending" :rows="6" />
         <ErrorState v-else-if="errorMessage" :message="errorMessage" @retry="taskQuery.refetch()" />
         <template v-else-if="task">
+          <div
+            v-if="showClearOverlay"
+            class="mb-3 flex flex-wrap items-center gap-2 text-sm"
+            data-testid="overlay-badge"
+          >
+            <button
+              type="button"
+              class="text-content underline-offset-2 hover:underline"
+              data-testid="overlay-layer"
+              @click="overlaySheetOpen = true"
+            >
+              {{ t('app.tasks.overlayLayer') }}
+            </button>
+            <span v-if="overlayBadge" class="text-content-muted">{{ overlayBadge }}</span>
+          </div>
+          <OverlayInfoSheet
+            v-model:open="overlaySheetOpen"
+            i18n-prefix="app.tasks"
+            :overlay="overlayKind"
+            :overlay-hidden="headerOccurrence?.overlay_hidden === true"
+            :current="{
+              summary: task.summary,
+              location: task.location,
+              status: taskStatusLabel(task.status),
+              description: task.description,
+            }"
+            :raw-data="task.raw_data"
+            :pending="clearOverlayMutation.isPending.value"
+            @clear-overlay="clearOverlayMutation.mutate"
+          />
           <TaskEditForm
             v-if="showingForm"
             :key="`${task.id}-${formEpoch}`"
@@ -476,11 +540,10 @@ const createMutation = useMutation({
             :submitting="saving"
             :your-changes="yourChanges"
             :default-calendar-id="defaultCalendarId"
-            :show-clear-overlay="showClearOverlay"
+            :show-overlay-edit-hint="showOverlayEditHint"
             @save="onSave"
             @delete="deleteMutation.mutate"
             @history="() => void openHistory()"
-            @clear-overlay="clearOverlayMutation.mutate"
           />
           <template v-else>
             <TaskDetailSummary
@@ -503,14 +566,6 @@ const createMutation = useMutation({
                 @click="deleteMutation.mutate"
               >
                 {{ t('common.action.delete') }}
-              </Button>
-              <Button
-                v-if="showClearOverlay"
-                type="button"
-                variant="outline"
-                @click="clearOverlayMutation.mutate"
-              >
-                {{ t('app.tasks.clearOverlay') }}
               </Button>
             </div>
           </template>

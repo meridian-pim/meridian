@@ -119,8 +119,8 @@ def render_calendar_data(
     tree = parsed.tree
     if spec.expand is not None:
         tree = _expand_tree(parsed, spec.expand, default_tzid, max_instances)
-        # Overlay hide in CalDAV expand: STATUS:CANCELLED in the synthetic
-        # expanded calendar-data only. Never written to raw_data (ADR 0014).
+        # Overlay hide in CalDAV expand: omit matching instances from the
+        # synthetic expanded calendar-data. Never written to raw_data (ADR 0014).
         if overlay_rows and collection_id is not None:
             from meridian.domain.overlay.synthesize import apply_expand_overlay
 

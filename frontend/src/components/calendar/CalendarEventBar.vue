@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { EventDisplayInfo } from '@fullcalendar/vue3'
-import { Bell, Lock, SquareCheck, Timer } from '@lucide/vue'
+import { Bell, Lock, LockOpen, SquareCheck, Timer } from '@lucide/vue'
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 
@@ -24,6 +24,13 @@ const overlay = computed(() => {
 })
 const overlayMarked = computed(() => overlay.value === 'patch' || overlay.value === 'add')
 const overlayHidden = computed(() => props.arg.event.extendedProps.overlayHidden === true)
+const overlayHasCoverage = computed(
+  () =>
+    overlay.value === 'patch' ||
+    overlay.value === 'add' ||
+    overlay.value === 'hide' ||
+    overlayHidden.value,
+)
 const isTask = computed(() => props.arg.event.extendedProps.kind === 'task')
 const isTime = computed(() => props.arg.event.extendedProps.kind === 'time')
 const running = computed(() => props.arg.event.extendedProps.running === true)
@@ -125,11 +132,17 @@ function colorForTag(name: string): string | null {
               data-testid="event-live"
               aria-hidden="true"
             />
-            <Lock
-              v-if="readOnly && showMeta"
+            <LockOpen
+              v-if="readOnly && showMeta && overlayHasCoverage"
               class="size-3 shrink-0"
               data-testid="event-readonly-lock"
-              aria-hidden="true"
+              :aria-label="t('app.calendar.readonlyOverlayLock')"
+            />
+            <Lock
+              v-else-if="readOnly && showMeta"
+              class="size-3 shrink-0"
+              data-testid="event-readonly-lock"
+              :aria-label="t('app.calendar.readonlyLock')"
             />
             <SquareCheck v-if="isTask" class="size-3 shrink-0" aria-hidden="true" />
             <Timer v-if="isTime" class="size-3 shrink-0" aria-hidden="true" />

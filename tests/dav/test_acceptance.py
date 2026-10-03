@@ -392,7 +392,7 @@ async def test_overlay_view_put_does_not_touch_raw_or_sync_seq(
     assert overlay_ctag != original_ctag
 
 
-async def test_overlay_expand_hide_is_cancelled_not_written_to_raw(
+async def test_overlay_expand_hide_is_omitted_not_written_to_raw(
     dav_client: TestClient,
     dav_account: tuple[str, str],
     dav_auth_header: dict[str, str],
@@ -459,5 +459,8 @@ async def test_overlay_expand_hide_is_cancelled_not_written_to_raw(
         content=query,
     )
     assert report.status_code == 207
-    assert b"STATUS:CANCELLED" in report.content
-    assert b"20260902T010000Z" in report.content
+    # Overlay hide: omit the instance from expand; do not synthesize CANCELLED.
+    assert b"STATUS:CANCELLED" not in report.content
+    assert b"20260902T010000Z" not in report.content
+    assert b"20260901T010000Z" in report.content
+    assert b"20260903T010000Z" in report.content
