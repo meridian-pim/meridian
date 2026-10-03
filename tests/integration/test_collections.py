@@ -291,9 +291,7 @@ async def test_soft_delete_highlights_rejected(
     db_session: AsyncSession, runtime_settings: RuntimeSettings
 ) -> None:
     user_id, _calendar = await _user_and_calendar(db_session, runtime_settings)
-    highlights = await CollectionService().ensure_highlights(
-        db_session, user_id, runtime_settings
-    )
+    highlights = await CollectionService().ensure_highlights(db_session, user_id, runtime_settings)
     with pytest.raises(ReadOnlyCollectionError, match="Highlights"):
         await CollectionService().soft_delete(
             db_session, highlights.id, runtime=runtime_settings, force=True

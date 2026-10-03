@@ -125,8 +125,8 @@ class PluginCollections:
         """软删本插件拥有的集合。自有 generated 走 force；其它仍要求可写。"""
         collection = await self.get(session, user_id, collection_id)
         prefix = f"plugin-{self._plugin_id.replace('_', '-')}-"
-        owned_generated = (
-            collection.source_type == "generated" and collection.slug.startswith(prefix)
+        owned_generated = collection.source_type == "generated" and collection.slug.startswith(
+            prefix
         )
         if owned_generated:
             return await self._svc.soft_delete(
