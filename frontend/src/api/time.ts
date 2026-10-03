@@ -1,6 +1,7 @@
 import { api, type Page } from '@/api/client'
 import type { components, operations } from '@/api/generated/schema'
 
+export type GoalPolarity = NonNullable<components['schemas']['TimeRecordOut']['goal_polarity']>
 export type TimeRecordOut = components['schemas']['TimeRecordOut']
 export type TimeRecordCreateIn = components['schemas']['TimeRecordCreateIn']
 export type TimeRecordPatchIn = components['schemas']['TimeRecordPatchIn']

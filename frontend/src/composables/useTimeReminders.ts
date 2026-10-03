@@ -17,6 +17,11 @@ export async function ensureNotificationPermission(): Promise<boolean> {
   return (await Notification.requestPermission()) === 'granted'
 }
 
+/** Prefer explicit countdown target; fall back to linked-event planned end. */
+function reminderClockEnd(record: TimeRecordOut): string | null {
+  return record.target_ended_at ?? record.planned_end_at
+}
+
 export function useTimeReminders() {
   const { t, locale } = useI18n()
   const auth = useAuthStore()
@@ -55,14 +60,14 @@ export function useTimeReminders() {
     }).format(date)
   }
 
-  function fire(record: TimeRecordOut, kind: 'soon' | 'overrun'): void {
+  function fire(record: TimeRecordOut, kind: 'soon' | 'overrun', endIso: string): void {
     const key = `${record.id}:${kind}`
     if (inFlight.has(key)) return
     inFlight.add(key)
     const title =
       kind === 'soon'
         ? t('app.time.reminder.soon', {
-            time: formatHm(record.planned_end_at ?? ''),
+            time: formatHm(endIso),
             minutes: auth.user?.time_reminder_lead_minutes ?? 10,
           })
         : t('app.time.reminder.overrun')
@@ -86,15 +91,16 @@ export function useTimeReminders() {
     () => {
       const current = now.value.getTime()
       for (const record of runningQuery.data.value ?? []) {
-        if (!record.planned_end_at) continue
-        const end = Date.parse(record.planned_end_at)
+        const endIso = reminderClockEnd(record)
+        if (!endIso) continue
+        const end = Date.parse(endIso)
         if (!Number.isFinite(end)) continue
         if (current >= end && !record.overrun_reminded_at) {
-          fire(record, 'overrun')
+          fire(record, 'overrun', endIso)
           continue
         }
         if (current >= end - leadMs() && !record.reminded_at && current < end) {
-          fire(record, 'soon')
+          fire(record, 'soon', endIso)
         }
       }
     },

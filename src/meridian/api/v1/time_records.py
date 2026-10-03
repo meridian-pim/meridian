@@ -31,6 +31,14 @@ def _component(value: str | None) -> Literal["VEVENT", "VTODO"] | None:
     return None
 
 
+def _polarity(value: str | None) -> Literal["longer", "shorter"] | None:
+    if value == "longer":
+        return "longer"
+    if value == "shorter":
+        return "shorter"
+    return None
+
+
 def _out(row: TimeRecord) -> TimeRecordOut:
     return TimeRecordOut(
         id=row.id,
@@ -41,6 +49,8 @@ def _out(row: TimeRecord) -> TimeRecordOut:
         linked_component_type=_component(row.linked_component_type),
         linked_summary=row.linked_summary,
         planned_end_at=row.planned_end_at,
+        goal_polarity=_polarity(row.goal_polarity),
+        target_ended_at=row.target_ended_at,
         reminded_at=row.reminded_at,
         overrun_reminded_at=row.overrun_reminded_at,
         created_at=row.created_at,
@@ -118,6 +128,9 @@ async def create_time_record(
         started_at=body.started_at,
         ended_at=body.ended_at,
         linked_resource_id=body.linked_resource_id,
+        goal_polarity=body.goal_polarity,
+        target_ended_at=body.target_ended_at,
+        target_duration_ms=body.target_duration_ms,
     )
     return _out(row)
 
@@ -145,6 +158,9 @@ async def patch_time_record(
         started_at=fields.get("started_at", UNSET),
         ended_at=fields.get("ended_at", UNSET),
         linked_resource_id=fields.get("linked_resource_id", UNSET),
+        goal_polarity=fields.get("goal_polarity", UNSET),
+        target_ended_at=fields.get("target_ended_at", UNSET),
+        target_duration_ms=fields.get("target_duration_ms", UNSET),
         reminded_at=fields.get("reminded_at", UNSET),
         overrun_reminded_at=fields.get("overrun_reminded_at", UNSET),
     )

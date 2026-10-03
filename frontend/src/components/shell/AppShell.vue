@@ -16,6 +16,7 @@ import MobileTabBar from '@/components/shell/MobileTabBar.vue'
 import PendingRestartBanner from '@/components/shell/PendingRestartBanner.vue'
 import ShellSidebarProvider from '@/components/shell/ShellSidebarProvider.vue'
 import SkipLink from '@/components/shell/SkipLink.vue'
+import FocusModeOverlay from '@/components/time/FocusModeOverlay.vue'
 import {
   ADMIN_DEBUG_NAV,
   ADMIN_PRIMARY_NAV,
@@ -24,7 +25,8 @@ import {
 } from '@/components/shell/nav'
 import type { ShellNavItem } from '@/components/shell/nav'
 import { SidebarInset } from '@/components/ui/sidebar'
-import { useHotkeys } from '@/composables/useHotkeys'
+import { useFocusMode } from '@/composables/useFocusMode'
+import { isOverlayLayerOpen, useHotkeys } from '@/composables/useHotkeys'
 import { todayInZone } from '@/lib/datetime'
 import { useAuthStore } from '@/stores/auth'
 import { useUiStore } from '@/stores/ui'
@@ -39,6 +41,7 @@ const auth = useAuthStore()
 const route = useRoute()
 const router = useRouter()
 const queryClient = useQueryClient()
+const focusMode = useFocusMode()
 
 const isAdmin = toRef(() => props.variant === 'admin')
 
@@ -96,6 +99,12 @@ useHotkeys(
       }
       if (ui.createMenuOpen) {
         ui.createMenuOpen = false
+        return true
+      }
+      if (props.variant === 'app' && focusMode.open.value) {
+        // Reka 下拉 / 弹层开着时 Esc 先交给它们，不要直接关专注模式。
+        if (isOverlayLayerOpen()) return false
+        focusMode.closeFocus()
         return true
       }
       return false
@@ -171,5 +180,6 @@ useHotkeys(
       </div>
     </ShellSidebarProvider>
     <CommandPalette />
+    <FocusModeOverlay v-if="variant === 'app'" />
   </div>
 </template>

@@ -50,6 +50,10 @@
 ┌─ 只读日历覆盖层（sidecar，不可从 raw_data 重建） ────────────────────┐
 │  calendar_overlays    对只读日历的增 / 字段补丁 / 隐藏               │
 └──────────────────────────────────────────────────────────────────┘
+
+┌─ 工时（sidecar，不可从 raw_data 重建） ──────────────────────────────┐
+│  time_records         WebUI 工时；可选目标时长与展示极性             │
+└──────────────────────────────────────────────────────────────────┘
 ```
 
 ### 两条贯穿全局的不变量
@@ -724,6 +728,36 @@ sidecar，**不能**从 `raw_data` 重建，也不进 `resource_versions` / 原�
 - `kind`：`add` | `patch` | `hide`。`patch` 只存改过的字段；原文更新后这些字段仍赢。
 - `add` 自有 UID，挂在原只读 `collection_id`，不插入 `dav_resources`。
 - 覆盖层变更用自己的代数 / `updated_at` 参与合成 ETag，不推高原集合 `sync_seq`。
+
+## 12b. 工时记录
+
+sidecar，**不进** `raw_data` / `resource_versions`，写操作只 `queue_live_notify(..., "time")`，不推 `sync_seq`。
+见 [ADR 0012](adr/0012-sidecar-webui-domains.md)。
+
+```sql
+CREATE TABLE time_records (
+    id                    BIGSERIAL PRIMARY KEY,
+    user_id               BIGINT NOT NULL REFERENCES users(id),
+    description           TEXT NOT NULL DEFAULT '',          -- 可含 #tag
+    started_at            TIMESTAMPTZ NOT NULL,
+    ended_at              TIMESTAMPTZ,                      -- NULL = 进行中
+    linked_resource_id    BIGINT REFERENCES dav_resources(id) ON DELETE SET NULL,
+    linked_component_type TEXT,                             -- VEVENT / VTODO 快照
+    linked_summary        TEXT,
+    planned_end_at        TIMESTAMPTZ,                      -- 关联事项结束/due 快照
+    goal_polarity         TEXT,                             -- longer | shorter | NULL
+    target_ended_at       TIMESTAMPTZ,                      -- 倒计时目标绝对结束（多端对齐）
+    reminded_at           TIMESTAMPTZ,
+    overrun_reminded_at   TIMESTAMPTZ,
+    created_at            TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at            TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    CHECK (ended_at IS NULL OR ended_at >= started_at),
+    CHECK (goal_polarity IS NULL OR goal_polarity IN ('longer', 'shorter'))
+);
+```
+
+- REST Create/Patch 可传 `target_duration_ms`（便捷字段），服务端换算为 `target_ended_at = started_at + duration`。
+- 浏览器提醒优先级：`target_ended_at` → 否则 `planned_end_at`。用户级提前提醒分钟数在 `users.time_reminder_lead_minutes`。
 
 ## 13. 需要的 PostgreSQL 扩展
 

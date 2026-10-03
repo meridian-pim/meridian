@@ -4070,6 +4070,12 @@ export interface components {
             ended_at?: string | null;
             /** Linked Resource Id */
             linked_resource_id?: number | null;
+            /** Goal Polarity */
+            goal_polarity?: ("longer" | "shorter") | null;
+            /** Target Ended At */
+            target_ended_at?: string | null;
+            /** Target Duration Ms */
+            target_duration_ms?: number | null;
         };
         /** TimeRecordLinkSummaryOut */
         TimeRecordLinkSummaryOut: {
@@ -4103,6 +4109,10 @@ export interface components {
             linked_summary: string | null;
             /** Planned End At */
             planned_end_at: string | null;
+            /** Goal Polarity */
+            goal_polarity: ("longer" | "shorter") | null;
+            /** Target Ended At */
+            target_ended_at: string | null;
             /** Reminded At */
             reminded_at: string | null;
             /** Overrun Reminded At */
@@ -4128,6 +4138,12 @@ export interface components {
             ended_at?: string | null;
             /** Linked Resource Id */
             linked_resource_id?: number | null;
+            /** Goal Polarity */
+            goal_polarity?: ("longer" | "shorter") | null;
+            /** Target Ended At */
+            target_ended_at?: string | null;
+            /** Target Duration Ms */
+            target_duration_ms?: number | null;
             /** Reminded At */
             reminded_at?: string | null;
             /** Overrun Reminded At */

@@ -79,6 +79,8 @@ function record(over: Partial<TimeRecordOut> = {}): TimeRecordOut {
     linked_component_type: 'VEVENT',
     linked_summary: 'Standup',
     planned_end_at: null,
+    goal_polarity: null,
+    target_ended_at: null,
     reminded_at: null,
     overrun_reminded_at: null,
     created_at: '2026-08-23T01:00:00.000Z',

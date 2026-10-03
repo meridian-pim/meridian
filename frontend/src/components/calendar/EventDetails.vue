@@ -183,7 +183,11 @@ function onClearOverlay(): void {
     </div>
     <TrackedTimeSection :resource-id="event.id" :planned-ms="plannedMs" />
     <div class="flex flex-wrap gap-2">
-      <StartTimerButton :resource-id="event.id" :description="event.summary || ''" />
+      <StartTimerButton
+        :resource-id="event.id"
+        :description="event.summary || ''"
+        :planned-duration-ms="plannedMs"
+      />
       <Button type="button" :disabled="!overlayEdit" @click="emit('edit')">
         {{ t('common.action.edit') }}
       </Button>

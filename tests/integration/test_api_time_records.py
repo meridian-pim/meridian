@@ -2,10 +2,17 @@
 
 from __future__ import annotations
 
+from datetime import datetime
+
 import pytest
 from fastapi.testclient import TestClient
 
 from tests.integration.conftest import login
+
+
+def _iso(value: str) -> datetime:
+    return datetime.fromisoformat(value.replace("Z", "+00:00"))
+
 
 pytestmark = pytest.mark.integration
 
@@ -159,6 +166,54 @@ def test_summary_groups_by_tag(api_client: TestClient, api_account: tuple[str, s
     assert body["total_seconds"] == 3600
     tags = {item["name"]: item["seconds"] for item in body["by_tag"]}
     assert tags["code"] == 3600
+
+
+def test_goal_polarity_and_target_duration(
+    api_client: TestClient, api_account: tuple[str, str]
+) -> None:
+    headers = login(api_client, api_account)
+    created = api_client.post(
+        "/api/v1/time-records",
+        headers=headers,
+        json={
+            "description": "focus #code",
+            "started_at": "2026-09-07T09:00:00+08:00",
+            "goal_polarity": "shorter",
+            "target_duration_ms": 25 * 60 * 1000,
+        },
+    )
+    assert created.status_code == 201, created.text
+    body = created.json()
+    assert body["goal_polarity"] == "shorter"
+    assert _iso(body["target_ended_at"]) == _iso("2026-09-07T09:25:00+08:00")
+
+    patched = api_client.patch(
+        f"/api/v1/time-records/{body['id']}",
+        headers=headers,
+        json={"goal_polarity": "longer", "target_duration_ms": 40 * 60 * 1000},
+    )
+    assert patched.status_code == 200, patched.text
+    assert patched.json()["goal_polarity"] == "longer"
+    assert _iso(patched.json()["target_ended_at"]) == _iso("2026-09-07T09:40:00+08:00")
+
+    cleared = api_client.patch(
+        f"/api/v1/time-records/{body['id']}",
+        headers=headers,
+        json={"target_ended_at": None},
+    )
+    assert cleared.status_code == 200, cleared.text
+    assert cleared.json()["target_ended_at"] is None
+
+    both = api_client.post(
+        "/api/v1/time-records",
+        headers=headers,
+        json={
+            "started_at": "2026-09-07T11:00:00+08:00",
+            "target_ended_at": "2026-09-07T11:30:00+08:00",
+            "target_duration_ms": 10 * 60 * 1000,
+        },
+    )
+    assert both.status_code == 422
 
 
 def test_patch_me_reminder_lead(api_client: TestClient, api_account: tuple[str, str]) -> None:

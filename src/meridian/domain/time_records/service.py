@@ -159,6 +159,9 @@ class TimeRecordService:
         started_at: datetime | None = None,
         ended_at: datetime | None = None,
         linked_resource_id: int | None = None,
+        goal_polarity: str | None = None,
+        target_ended_at: datetime | None = None,
+        target_duration_ms: int | None = None,
     ) -> TimeRecord:
         """新建记录。省略 ``ended_at`` 即开始计时。只 flush，不 commit。"""
         text = _normalize_description(description)
@@ -169,6 +172,12 @@ class TimeRecordService:
         )
         end = _require_aware("ended_at", ended_at) if ended_at is not None else None
         _require_range(start, end)
+        polarity = _normalize_polarity(goal_polarity)
+        target_end = _resolve_target_end(
+            started_at=start,
+            target_ended_at=target_ended_at,
+            target_duration_ms=target_duration_ms,
+        )
         snapshot = await self._snapshot_link(session, user_id, linked_resource_id)
         row = TimeRecord(
             user_id=user_id,
@@ -179,6 +188,8 @@ class TimeRecordService:
             linked_component_type=snapshot[1],
             linked_summary=snapshot[2],
             planned_end_at=snapshot[3],
+            goal_polarity=polarity,
+            target_ended_at=target_end,
         )
         row = await self._repo.add(session, row)
         _notify_live(session, user_id)
@@ -194,6 +205,9 @@ class TimeRecordService:
         started_at: datetime | _Unset | None = UNSET,
         ended_at: datetime | _Unset | None = UNSET,
         linked_resource_id: int | _Unset | None = UNSET,
+        goal_polarity: str | _Unset | None = UNSET,
+        target_ended_at: datetime | _Unset | None = UNSET,
+        target_duration_ms: int | _Unset | None = UNSET,
         reminded_at: datetime | _Unset | None = UNSET,
         overrun_reminded_at: datetime | _Unset | None = UNSET,
     ) -> TimeRecord:
@@ -217,6 +231,30 @@ class TimeRecordService:
             row.linked_component_type = snapshot[1]
             row.linked_summary = snapshot[2]
             row.planned_end_at = snapshot[3]
+            row.reminded_at = None
+            row.overrun_reminded_at = None
+            changed = True
+        if not isinstance(goal_polarity, _Unset):
+            row.goal_polarity = _normalize_polarity(goal_polarity)
+            changed = True
+        if not isinstance(target_duration_ms, _Unset):
+            if target_duration_ms is None:
+                row.target_ended_at = None
+            else:
+                row.target_ended_at = _resolve_target_end(
+                    started_at=row.started_at,
+                    target_ended_at=None,
+                    target_duration_ms=target_duration_ms,
+                )
+            row.reminded_at = None
+            row.overrun_reminded_at = None
+            changed = True
+        elif not isinstance(target_ended_at, _Unset):
+            row.target_ended_at = (
+                _require_aware("target_ended_at", target_ended_at)
+                if target_ended_at is not None
+                else None
+            )
             row.reminded_at = None
             row.overrun_reminded_at = None
             changed = True
@@ -272,6 +310,9 @@ class TimeRecordService:
         )
 
 
+_POLARITIES = frozenset({"longer", "shorter"})
+
+
 def _normalize_description(value: str) -> str:
     text = value.strip()
     if len(text) > _DESCRIPTION_MAX:
@@ -280,6 +321,34 @@ def _normalize_description(value: str) -> str:
             length=len(text),
         )
     return text
+
+
+def _normalize_polarity(value: str | None) -> str | None:
+    if value is None:
+        return None
+    if value not in _POLARITIES:
+        raise InvalidPayloadError("goal_polarity 必须是 longer 或 shorter", value=value)
+    return value
+
+
+def _resolve_target_end(
+    *,
+    started_at: datetime,
+    target_ended_at: datetime | None,
+    target_duration_ms: int | None,
+) -> datetime | None:
+    if target_ended_at is not None and target_duration_ms is not None:
+        raise InvalidPayloadError("target_ended_at 与 target_duration_ms 只能二选一")
+    if target_duration_ms is not None:
+        if target_duration_ms < 1:
+            raise InvalidPayloadError("target_duration_ms 必须为正整数")
+        return started_at + timedelta(milliseconds=target_duration_ms)
+    if target_ended_at is None:
+        return None
+    end = _require_aware("target_ended_at", target_ended_at)
+    if end < started_at:
+        raise InvalidPayloadError("target_ended_at 不能早于 started_at")
+    return end
 
 
 def _require_aware(name: str, value: datetime) -> datetime:
