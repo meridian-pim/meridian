@@ -2,6 +2,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { VueQueryPlugin } from '@tanstack/vue-query'
 import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { nextTick } from 'vue'
 import { createMemoryHistory, createRouter } from 'vue-router'
 
 import {
@@ -11,6 +12,7 @@ import {
   patchCalendar,
   type Collection,
 } from '@/api/collections'
+import { discoverDavCalendars, importDavCalendar } from '@/api/davImport'
 import { confirm } from '@/composables/useConfirm'
 import { createQueryClient } from '@/lib/query'
 import { appRoutes } from '@/router/app.routes'
@@ -27,6 +29,11 @@ vi.mock('@/api/collections', async (importOriginal) => {
   }
 })
 
+vi.mock('@/api/davImport', () => ({
+  discoverDavCalendars: vi.fn(),
+  importDavCalendar: vi.fn(),
+}))
+
 vi.mock('@/composables/useConfirm', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/composables/useConfirm')>()
   return { ...actual, confirm: vi.fn() }
@@ -36,6 +43,8 @@ const fetchList = vi.mocked(fetchCalendars)
 const create = vi.mocked(createCalendar)
 const patch = vi.mocked(patchCalendar)
 const remove = vi.mocked(deleteCalendar)
+const discover = vi.mocked(discoverDavCalendars)
+const importDav = vi.mocked(importDavCalendar)
 const confirmMock = vi.mocked(confirm)
 
 function collection(over: Partial<Collection> = {}): Collection {
@@ -83,6 +92,8 @@ describe('CalendarsView', () => {
     create.mockReset()
     patch.mockReset()
     remove.mockReset()
+    discover.mockReset()
+    importDav.mockReset()
     confirmMock.mockReset()
     confirmMock.mockResolvedValue(true)
     fetchList.mockResolvedValue({
@@ -99,6 +110,37 @@ describe('CalendarsView', () => {
       ],
       next_cursor: null,
     })
+  })
+
+  it('opens dav import dialog and discovers remote calendars', async () => {
+    discover.mockResolvedValue({
+      calendars: [
+        {
+          href: '/calendars/work/',
+          display_name: 'Work',
+          components: ['VEVENT'],
+        },
+      ],
+    })
+    const wrapper = await mountView()
+    await wrapper.get('[data-testid="calendar-dav-import"]').trigger('click')
+    await flushPromises()
+    await nextTick()
+    expect(document.body.querySelector('[data-testid="dav-import-dialog"]')).toBeTruthy()
+    const url = document.body.querySelector<HTMLInputElement>('[data-testid="dav-import-url"]')
+    expect(url).toBeTruthy()
+    url!.value = 'https://dav.example/cal/'
+    url!.dispatchEvent(new Event('input', { bubbles: true }))
+    await flushPromises()
+    await nextTick()
+    document.body.querySelector<HTMLButtonElement>('[data-testid="dav-import-discover"]')?.click()
+    await flushPromises()
+    expect(discover).toHaveBeenCalledWith({
+      base_url: 'https://dav.example/cal/',
+      username: null,
+      password: null,
+    })
+    wrapper.unmount()
   })
 
   it('recolors immediately and hides rename on generated', async () => {

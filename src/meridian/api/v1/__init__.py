@@ -12,6 +12,7 @@ from meridian.api.v1.admin_plugins import router as admin_plugins_router
 from meridian.api.v1.auth import router as auth_router
 from meridian.api.v1.calendars import router as calendars_router
 from meridian.api.v1.contacts import router as contacts_router
+from meridian.api.v1.dav_import import router as dav_import_router
 from meridian.api.v1.events import router as events_router
 from meridian.api.v1.external_sources import router as external_sources_router
 from meridian.api.v1.highlights import router as highlights_router
@@ -40,6 +41,7 @@ _routers = (
     contacts_router,
     highlights_router,
     imex_router,
+    dav_import_router,
     tags_router,
     task_sort_presets_router,
     time_records_router,

@@ -124,3 +124,6 @@ tests/integration/test_external_sync.py
 
 反向写入远端、Google Calendar API、iCal 订阅（`webcal://` 纯 ICS URL 可作为
 后续增强，本阶段只做 CalDAV）、外部 CardDAV（结构相同，需要时再开）。
+
+> 注：一次性把远端日历拷进**本地可写**集合见 `/api/v1/dav-import`（不经过
+> external_sources / jobs），与本阶段持续只读镜像不同。

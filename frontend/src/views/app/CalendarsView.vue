@@ -13,9 +13,11 @@ import {
   patchCalendar,
   type Collection,
 } from '@/api/collections'
+import type { DavImportResult } from '@/api/davImport'
 import { queryKeys } from '@/api/queryKeys'
 import CalendarColorPicker from '@/components/calendar/CalendarColorPicker.vue'
 import CalendarRenameDialog from '@/components/calendar/CalendarRenameDialog.vue'
+import DavImportDialog from '@/components/calendar/DavImportDialog.vue'
 import { canRename, sourceLabel } from '@/components/calendar/calendarManage'
 import EmptyState from '@/components/common/EmptyState.vue'
 import ErrorState from '@/components/common/ErrorState.vue'
@@ -56,6 +58,7 @@ const pending = computed(() => listQuery.isPending.value && items.value.length =
 
 const createOpen = ref(false)
 const createName = ref('')
+const davImportOpen = ref(false)
 const editing = ref<Collection | null>(null)
 const colorBusy = ref<number | null>(null)
 
@@ -105,6 +108,11 @@ async function applyColor(item: Collection, color: string | null): Promise<void>
   }
 }
 
+function onDavImportSuccess(payload: { result: DavImportResult; createdNew: boolean }): void {
+  if (payload.createdNew) filter.setVisible(payload.result.collection_id, true)
+  void invalidate()
+}
+
 async function onDelete(item: Collection): Promise<void> {
   const external = item.source_type === 'external'
   const generated = item.source_type === 'generated'
@@ -139,9 +147,20 @@ async function onDelete(item: Collection): Promise<void> {
   <section class="mx-auto flex w-full max-w-2xl flex-col gap-6 px-6 py-8">
     <div class="flex items-center justify-between gap-3">
       <h1 class="text-content text-xl font-semibold">{{ t('app.calendar.manage.title') }}</h1>
-      <Button type="button" size="sm" @click="createOpen = true">
-        {{ t('app.calendar.manage.create') }}
-      </Button>
+      <div class="flex shrink-0 items-center gap-2">
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          data-testid="calendar-dav-import"
+          @click="davImportOpen = true"
+        >
+          {{ t('app.calendar.manage.davImport.open') }}
+        </Button>
+        <Button type="button" size="sm" @click="createOpen = true">
+          {{ t('app.calendar.manage.create') }}
+        </Button>
+      </div>
     </div>
 
     <ListSkeleton v-if="pending" />
@@ -248,5 +267,6 @@ async function onDelete(item: Collection): Promise<void> {
     </Dialog>
 
     <CalendarRenameDialog v-model="editing" />
+    <DavImportDialog v-model="davImportOpen" :calendars="items" @success="onDavImportSuccess" />
   </section>
 </template>

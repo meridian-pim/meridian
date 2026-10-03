@@ -93,6 +93,13 @@ from meridian.api.schemas.contacts import (
     ContactWriteOut,
     UnstructuredPropertyOut,
 )
+from meridian.api.schemas.dav_import import (
+    DavImportCalendarOut,
+    DavImportDiscoverIn,
+    DavImportDiscoverOut,
+    DavImportIn,
+    DavImportResultOut,
+)
 from meridian.api.schemas.error_logs import ErrorLogLevel, ErrorLogOut, ErrorLogSource
 from meridian.api.schemas.events import (
     AlarmComplexityOut,
@@ -235,6 +242,11 @@ __all__ = [
     "ContactPhotoWriteOut",
     "ContactValueIn",
     "ContactWriteOut",
+    "DavImportCalendarOut",
+    "DavImportDiscoverIn",
+    "DavImportDiscoverOut",
+    "DavImportIn",
+    "DavImportResultOut",
     "DavRequestLogOut",
     "DiscoveredCalendarOut",
     "ErrorLogLevel",
