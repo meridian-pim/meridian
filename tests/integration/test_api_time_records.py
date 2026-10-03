@@ -2,10 +2,16 @@
 
 from __future__ import annotations
 
+from datetime import datetime
+
 import pytest
 from fastapi.testclient import TestClient
 
 from tests.integration.conftest import login
+
+
+def _iso(value: str) -> datetime:
+    return datetime.fromisoformat(value.replace("Z", "+00:00"))
 
 pytestmark = pytest.mark.integration
 
@@ -178,7 +184,7 @@ def test_goal_polarity_and_target_duration(
     assert created.status_code == 201, created.text
     body = created.json()
     assert body["goal_polarity"] == "shorter"
-    assert body["target_ended_at"].startswith("2026-09-07T09:25:00")
+    assert _iso(body["target_ended_at"]) == _iso("2026-09-07T09:25:00+08:00")
 
     patched = api_client.patch(
         f"/api/v1/time-records/{body['id']}",
@@ -187,7 +193,7 @@ def test_goal_polarity_and_target_duration(
     )
     assert patched.status_code == 200, patched.text
     assert patched.json()["goal_polarity"] == "longer"
-    assert patched.json()["target_ended_at"].startswith("2026-09-07T09:40:00")
+    assert _iso(patched.json()["target_ended_at"]) == _iso("2026-09-07T09:40:00+08:00")
 
     cleared = api_client.patch(
         f"/api/v1/time-records/{body['id']}",
