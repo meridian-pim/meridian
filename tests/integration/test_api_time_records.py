@@ -13,6 +13,7 @@ from tests.integration.conftest import login
 def _iso(value: str) -> datetime:
     return datetime.fromisoformat(value.replace("Z", "+00:00"))
 
+
 pytestmark = pytest.mark.integration
 
 _WINDOW = {
