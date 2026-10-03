@@ -6,6 +6,7 @@ import { Monitor, Moon, PanelLeft, Plus, RefreshCw, Search, Sun } from '@lucide/
 
 import CreateMenu from '@/components/shell/CreateMenu.vue'
 import UserMenu from '@/components/shell/UserMenu.vue'
+import FocusModeButton from '@/components/time/FocusModeButton.vue'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Kbd } from '@/components/ui/kbd'
@@ -104,6 +105,8 @@ function refresh(): void {
           {{ t('app.shell.new') }}
         </Button>
       </CreateMenu>
+
+      <FocusModeButton v-if="variant === 'app'" />
 
       <Button
         variant="ghost"
