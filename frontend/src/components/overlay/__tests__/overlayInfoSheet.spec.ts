@@ -12,11 +12,13 @@ const passthrough = (name: string) =>
     },
   })
 
-function mountSheet(props: Record<string, unknown>) {
+function mountSheet(props: Record<string, unknown> = {}) {
   return mount(OverlayInfoSheet, {
     props: {
       open: true,
-      i18nPrefix: 'app.calendar',
+      i18nPrefix: 'app.calendar' as const,
+      overlay: 'none' as const,
+      current: {},
       ...props,
     },
     global: {

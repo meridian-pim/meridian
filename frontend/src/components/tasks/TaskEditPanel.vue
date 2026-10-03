@@ -526,7 +526,7 @@ const createMutation = useMutation({
               description: task.description,
             }"
             :raw-data="task.raw_data"
-            :pending="clearOverlayMutation.isPending"
+            :pending="clearOverlayMutation.isPending.value"
             @clear-overlay="clearOverlayMutation.mutate"
           />
           <TaskEditForm
