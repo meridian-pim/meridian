@@ -625,6 +625,17 @@ def _view_text(row: Any, packed: dict[str, Any] | None, name: str) -> str | None
     return value if isinstance(value, str) else None
 
 
+def _is_completed_occurrence(row: Any, packed: dict[str, Any] | None) -> bool:
+    """识别主资源状态或完成百分比表示的已完成待办。"""
+    status = getattr(row, "status", None)
+    if status is None and packed is not None:
+        status = packed.get("status")
+    percent = getattr(row, "percent_complete", None)
+    if percent is None and packed is not None:
+        percent = packed.get("percent_complete")
+    return str(status or "").casefold() == "completed" or percent == 100
+
+
 async def list_occurrence_page[T: EventOccurrenceOut](
     session: Any,
     user: Any,
@@ -638,6 +649,7 @@ async def list_occurrence_page[T: EventOccurrenceOut](
     limit: int | None,
     cursor: str | None,
     exclude_statuses: frozenset[str] | None = None,
+    exclude_completed: bool = False,
     priority: list[PriorityBandIn] | None = None,
     item_model: type[T],
     keep: Callable[[Any, dict[str, Any] | None], bool] | None = None,
@@ -680,6 +692,8 @@ async def list_occurrence_page[T: EventOccurrenceOut](
         if status_key and current_status.casefold() != status_key:
             continue
         if excluded and current_status.casefold() in excluded:
+            continue
+        if exclude_completed and _is_completed_occurrence(row, packed):
             continue
         if bands:
             band_value = None if raw_priority is None else int(raw_priority)

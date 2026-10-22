@@ -215,6 +215,18 @@ describe('task list pagination / complete', () => {
     wrapper.unmount()
   })
 
+  it('已完成分组保持折叠，展开时才请求完成项', async () => {
+    const wrapper = mount(TaskList, {
+      props: { ...listProps, items: [task({ status: 'COMPLETED', percent_complete: 100 })] },
+    })
+    expect(wrapper.emitted('completedToggled')).toBeUndefined()
+    const trigger = wrapper.findAll('button').find((button) => button.text().includes('已完成'))
+    expect(trigger).toBeTruthy()
+    await trigger?.trigger('click')
+    expect(wrapper.emitted('completedToggled')).toEqual([[true]])
+    wrapper.unmount()
+  })
+
   it('今天视图请求不带 start / end', async () => {
     const { wrapper } = await mountTasksView({ view: 'today' })
     expect(fetchTasksMock).toHaveBeenCalled()

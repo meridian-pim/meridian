@@ -45,7 +45,7 @@ from meridian.domain.tasks.write import TaskWriteService
 router = APIRouter(prefix="/tasks", tags=["tasks"])
 
 _VIEWS = frozenset({"today", "upcoming", "all", "completed"})
-_UNDATED_VIEWS = frozenset({"all", "completed", "today"})
+_UNDATED_VIEWS = frozenset({"all", "completed", "today", "upcoming"})
 
 
 def today_window(tzid: str) -> tuple[datetime, datetime]:
@@ -196,6 +196,7 @@ async def list_tasks(
         limit=limit,
         cursor=cursor,
         exclude_statuses=exclude,
+        exclude_completed=view == "all" and status is None,
         priority=priority,
         item_model=TaskOccurrenceOut,
         keep=(
