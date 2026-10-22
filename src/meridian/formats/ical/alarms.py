@@ -150,7 +150,11 @@ def _supported_display_alarm(alarm: CalComponent) -> AlarmSpec | None:
     names = [prop.name for prop in alarm.props]
     if any(names.count(name) != 1 for name in ("ACTION", "TRIGGER", "DESCRIPTION")):
         return None
-    action, trigger, description = alarm.get("ACTION"), alarm.get("TRIGGER"), alarm.get("DESCRIPTION")
+    action, trigger, description = (
+        alarm.get("ACTION"),
+        alarm.get("TRIGGER"),
+        alarm.get("DESCRIPTION"),
+    )
     if (
         action is None
         or action.params
