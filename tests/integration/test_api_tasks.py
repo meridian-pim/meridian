@@ -378,7 +378,8 @@ def test_undated_task_detail_and_views(
 
     all_items = api_client.get("/api/v1/tasks", params={"view": "all"}).json()["items"]
     all_ids = {int(item["id"]) for item in all_items}
-    assert {open_id, done_id, dated_id} <= all_ids
+    assert {open_id, dated_id} <= all_ids
+    assert done_id not in all_ids
     inbox = next(item for item in all_items if int(item["id"]) == open_id)
     assert inbox["undated"] is True
     assert inbox["instance_start"] is None
@@ -645,7 +646,12 @@ def test_readonly_complete_writes_sidecar_only(
 
     listed = api_client.get(
         "/api/v1/tasks",
-        params={"view": "all", "start": _WINDOW["start"], "end": _WINDOW["end"]},
+        params={
+            "view": "all",
+            "status": "COMPLETED",
+            "start": _WINDOW["start"],
+            "end": _WINDOW["end"],
+        },
     )
     assert listed.status_code == 200, listed.text
     match = next(item for item in listed.json()["items"] if item["id"] == todo_id)

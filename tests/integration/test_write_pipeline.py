@@ -6,6 +6,7 @@ import asyncio
 import uuid
 from dataclasses import replace
 from datetime import timedelta
+from zoneinfo import ZoneInfo
 
 import pytest
 from sqlalchemy import func, select
@@ -335,8 +336,17 @@ async def test_occurrences_query(
 ) -> None:
     _user_id, calendar = await _user_and_calendar(db_session, runtime_settings)
     service = ResourceService(runtime_settings)
+    start_local = get_clock().now().astimezone(ZoneInfo("Asia/Shanghai")).replace(
+        hour=9, minute=0, second=0, microsecond=0
+    ) + timedelta(days=1)
+    sample = SAMPLE.replace(
+        b"20260907T090000", start_local.strftime("%Y%m%dT%H%M%S").encode()
+    ).replace(
+        b"20260907T100000",
+        (start_local + timedelta(hours=1)).strftime("%Y%m%dT%H%M%S").encode(),
+    )
     created = await service.put(
-        db_session, collection_id=calendar.id, href=new_href(), raw_data=SAMPLE
+        db_session, collection_id=calendar.id, href=new_href(), raw_data=sample
     )
     start = get_clock().now()
     end = start + timedelta(days=45)

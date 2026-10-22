@@ -61,6 +61,8 @@ def test_automation_crud_and_webhook_authentication(
     assert (
         api_client.get(f"/api/v1/automations/{rule_id}", headers=other_headers).status_code == 404
     )
+    # login() mutates the shared client's session cookie as well as returning CSRF headers.
+    headers = login(api_client, api_account)
     assert (
         api_client.post(
             f"/api/v1/automations/webhooks/{rule_id}",
