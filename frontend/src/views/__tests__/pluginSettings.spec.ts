@@ -9,6 +9,7 @@ import {
   fetchAdminPluginSettings,
   fetchAdminPlugins,
   fetchPlugins,
+  fetchPluginSettings,
   patchAdminPluginEnabled,
   patchAdminPluginSettings,
   type PluginSettingOut,
@@ -23,6 +24,7 @@ import PluginSettingsView from '@/views/admin/PluginSettingsView.vue'
 import PluginsView from '@/views/admin/PluginsView.vue'
 import SettingsView from '@/views/app/SettingsView.vue'
 import AppPluginsView from '@/views/app/PluginsView.vue'
+import AppPluginSettingsView from '@/views/app/PluginSettingsView.vue'
 
 vi.mock('@/api/plugins', () => ({
   fetchAdminPlugins: vi.fn(),
@@ -69,6 +71,7 @@ const patchAdminPluginEnabledMock = vi.mocked(patchAdminPluginEnabled)
 const fetchAdminPluginSettingsMock = vi.mocked(fetchAdminPluginSettings)
 const patchAdminPluginSettingsMock = vi.mocked(patchAdminPluginSettings)
 const fetchPluginsMock = vi.mocked(fetchPlugins)
+const fetchPluginSettingsMock = vi.mocked(fetchPluginSettings)
 const fetchCalendarsMock = vi.mocked(fetchCalendars)
 
 function summary(over: Partial<PluginSummaryOut> = {}): PluginSummaryOut {
@@ -259,6 +262,7 @@ describe('admin plugin settings', { timeout: 15_000 }, () => {
 describe('user plugin settings entry', { timeout: 15_000 }, () => {
   beforeEach(() => {
     fetchPluginsMock.mockReset()
+    fetchPluginSettingsMock.mockReset()
   })
 
   async function mountSettings(items: PluginSummaryOut[]) {
@@ -275,7 +279,7 @@ describe('user plugin settings entry', { timeout: 15_000 }, () => {
       },
     })
     await flushPromises()
-    return wrapper
+    return { wrapper, router }
   }
 
   async function mountUserList(items: PluginSummaryOut[]) {
@@ -291,33 +295,61 @@ describe('user plugin settings entry', { timeout: 15_000 }, () => {
       },
     })
     await flushPromises()
-    return wrapper
+    return { wrapper, router }
   }
 
-  it('禁用插件从用户入口和列表消失', async () => {
+  async function mountUserDetail(items: PluginSummaryOut[], id: string) {
+    fetchPluginsMock.mockResolvedValue({ items })
+    fetchPluginSettingsMock.mockResolvedValue({ items: [] })
+    const pinia = createPinia()
+    setActivePinia(pinia)
+    const router = createRouter({ history: createMemoryHistory(), routes: [appRoutes] })
+    await router.push({ name: 'app-plugin-settings-detail', params: { id } })
+    await router.isReady()
+    const wrapper = mount(AppPluginSettingsView, {
+      global: {
+        plugins: [pinia, router, [VueQueryPlugin, { queryClient: createQueryClient() }]],
+      },
+    })
+    await flushPromises()
+    return { wrapper, router }
+  }
+
+  it('设置页提供插件入口，插件列表与详情深链保持可用', async () => {
     const plugin = summary({ id: 'kitchen', name: 'Kitchen Sink' })
     const settings = await mountSettings([plugin])
     await vi.waitFor(() => {
-      expect(settings.text()).toContain('Kitchen Sink')
+      expect(settings.wrapper.find('a[href="/app/settings/plugins"]').text()).toContain('插件')
     })
-    settings.unmount()
+    expect(settings.router.currentRoute.value.name).toBe('app-settings-appearance')
+    expect(settings.wrapper.text()).not.toContain('Kitchen Sink')
+    settings.wrapper.unmount()
 
     const list = await mountUserList([plugin])
     await vi.waitFor(() => {
-      expect(list.text()).toContain('Kitchen Sink')
+      expect(list.wrapper.text()).toContain('Kitchen Sink')
     })
-    list.unmount()
+    expect(list.router.currentRoute.value.name).toBe('app-plugin-settings')
+    expect(list.wrapper.get('a[href="/app/settings/plugins/kitchen"]').text()).toContain('Kitchen Sink')
+    list.wrapper.unmount()
+
+    const detail = await mountUserDetail([plugin], plugin.id)
+    await vi.waitFor(() => {
+      expect(detail.wrapper.get('h1').text()).toBe('Kitchen Sink')
+    })
+    expect(detail.router.currentRoute.value.name).toBe('app-plugin-settings-detail')
+    detail.wrapper.unmount()
 
     const settingsEmpty = await mountSettings([])
-    expect(settingsEmpty.text()).not.toContain('Kitchen Sink')
-    expect(settingsEmpty.text()).toContain('打开插件设置')
-    settingsEmpty.unmount()
+    expect(settingsEmpty.wrapper.text()).not.toContain('Kitchen Sink')
+    expect(settingsEmpty.wrapper.find('a[href="/app/settings/plugins"]').exists()).toBe(true)
+    settingsEmpty.wrapper.unmount()
 
     const listEmpty = await mountUserList([])
     await vi.waitFor(() => {
-      expect(listEmpty.text()).toContain('没有可配置的插件')
+      expect(listEmpty.wrapper.text()).toContain('没有可配置的插件')
     })
-    expect(listEmpty.text()).not.toContain('Kitchen Sink')
-    listEmpty.unmount()
+    expect(listEmpty.wrapper.text()).not.toContain('Kitchen Sink')
+    listEmpty.wrapper.unmount()
   })
 })
