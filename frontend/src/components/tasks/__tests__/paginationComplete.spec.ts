@@ -132,6 +132,7 @@ const listProps = {
   collectionsById: new Map(),
   overdueFilter: false,
   hasActiveFilters: false,
+  hasMore: false,
   loadingMore: false,
 }
 
@@ -177,6 +178,7 @@ describe('task list pagination / complete', () => {
   it('空分组但还有下一页时不显示假空文案，仍显示加载更多', async () => {
     const wrapper = mount(TaskList, {
       props: { ...listProps, hasMore: true },
+      global: { plugins: [[VueQueryPlugin, { queryClient: createQueryClient() }]] },
     })
     expect(wrapper.text()).not.toContain('还没有待办')
     expect(wrapper.text()).toContain('加载更多')
@@ -192,6 +194,7 @@ describe('task list pagination / complete', () => {
   it('空分组且 hasMore 时自动发出 loadMore', async () => {
     const wrapper = mount(TaskList, {
       props: { ...listProps, hasMore: true },
+      global: { plugins: [[VueQueryPlugin, { queryClient: createQueryClient() }]] },
     })
     await flushPromises()
     expect(wrapper.emitted('loadMore')?.length).toBeGreaterThanOrEqual(1)
@@ -201,6 +204,7 @@ describe('task list pagination / complete', () => {
   it('没有下一页的空列表才显示空态文案', () => {
     const wrapper = mount(TaskList, {
       props: { ...listProps, hasMore: false },
+      global: { plugins: [[VueQueryPlugin, { queryClient: createQueryClient() }]] },
     })
     expect(wrapper.text()).toContain('还没有待办')
     expect(wrapper.text()).not.toContain('加载更多')
@@ -210,6 +214,7 @@ describe('task list pagination / complete', () => {
   it('今天空态说明含逾期与未设日期', () => {
     const wrapper = mount(TaskList, {
       props: { ...listProps, view: 'today', hasMore: false },
+      global: { plugins: [[VueQueryPlugin, { queryClient: createQueryClient() }]] },
     })
     expect(wrapper.text()).toContain('今天没有到期、逾期或未设日期的待办')
     wrapper.unmount()
@@ -218,6 +223,7 @@ describe('task list pagination / complete', () => {
   it('已完成分组保持折叠，展开时才请求完成项', async () => {
     const wrapper = mount(TaskList, {
       props: { ...listProps, items: [task({ status: 'COMPLETED', percent_complete: 100 })] },
+      global: { plugins: [[VueQueryPlugin, { queryClient: createQueryClient() }]] },
     })
     expect(wrapper.emitted('completedToggled')).toBeUndefined()
     const trigger = wrapper.findAll('button').find((button) => button.text().includes('已完成'))

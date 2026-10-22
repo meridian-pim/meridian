@@ -181,6 +181,7 @@ async def list_tasks(
         window_end,
         default_tzid=user.default_tzid,
         include_undated=view in _UNDATED_VIEWS,
+        include_resource_masters=view == "all" and start is None and end is None,
         user_id=user.id,
     )
     status_filter = status if status is not None else view_status
