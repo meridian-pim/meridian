@@ -224,6 +224,7 @@ const enUS: typeof zhCN = {
     },
     settings: {
       title: 'Settings',
+      section: { appearance: 'Appearance', today: 'Today view', account: 'Account', plugins: 'Plugins' },
       appearance: 'Appearance',
       appearanceHint: 'Applies immediately',
       theme: {

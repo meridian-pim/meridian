@@ -139,7 +139,24 @@ describe('settings profile chrome', () => {
     const router = createRouter({
       history: createMemoryHistory(),
       routes: [
-        { path: '/app/settings', name: 'app-settings', component: SettingsView },
+        {
+          path: '/app/settings/appearance',
+          name: 'app-settings-appearance',
+          component: SettingsView,
+          meta: { settingsSection: 'appearance' },
+        },
+        {
+          path: '/app/settings/today',
+          name: 'app-settings-today',
+          component: SettingsView,
+          meta: { settingsSection: 'today' },
+        },
+        {
+          path: '/app/settings/account',
+          name: 'app-settings-account',
+          component: SettingsView,
+          meta: { settingsSection: 'account' },
+        },
         { path: '/app/tags', name: 'app-tags', component: { template: '<div />' } },
         { path: '/app/calendars', name: 'app-calendars', component: { template: '<div />' } },
         {
@@ -154,7 +171,7 @@ describe('settings profile chrome', () => {
         },
       ],
     })
-    await router.push({ name: 'app-settings' })
+    await router.push({ name: 'app-settings-account' })
     await router.isReady()
     const wrapper = mount(SettingsView, {
       global: {
@@ -163,6 +180,9 @@ describe('settings profile chrome', () => {
       },
     })
     expect(wrapper.text()).toContain('登录名不可改')
+    expect(wrapper.text()).not.toContain('立即生效')
+    await router.push({ name: 'app-settings-appearance' })
+    await flushPromises()
     expect(wrapper.text()).toContain('立即生效')
     wrapper.unmount()
   })

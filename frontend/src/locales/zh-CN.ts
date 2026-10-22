@@ -228,6 +228,7 @@ export default {
     },
     settings: {
       title: '设置',
+      section: { appearance: '外观', today: '今日视图', account: '账户', plugins: '插件' },
       appearance: '外观',
       appearanceHint: '立即生效',
       theme: {
