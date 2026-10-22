@@ -43,12 +43,15 @@ def test_alembic_upgrade_downgrade_upgrade(integration_settings: object) -> None
         upgrade_head()
         assert "dav_request_log" in asyncio.run(_public_tables(migrate_url))
         assert "external_sync_runs" in asyncio.run(_public_tables(migrate_url))
+        assert "automation_rules" in asyncio.run(_public_tables(migrate_url))
         downgrade_base()
         assert "dav_request_log" not in asyncio.run(_public_tables(migrate_url))
         assert "external_sync_runs" not in asyncio.run(_public_tables(migrate_url))
+        assert "automation_rules" not in asyncio.run(_public_tables(migrate_url))
         upgrade_head()
         assert "dav_request_log" in asyncio.run(_public_tables(migrate_url))
         assert "external_sync_runs" in asyncio.run(_public_tables(migrate_url))
+        assert "automation_rules" in asyncio.run(_public_tables(migrate_url))
     finally:
         os.environ["DATABASE_URL"] = previous
         get_settings.cache_clear()
