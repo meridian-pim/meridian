@@ -199,6 +199,30 @@ def test_apply_reminder_preserves_complex_alarm(ics_fixture: Callable[[str], byt
     assert next(child for child in parsed.master.components if child.name == "VALARM") == original
 
 
+def test_legacy_reminder_patch_edits_only_supported_subset(
+    ics_fixture: Callable[[str], bytes],
+) -> None:
+    raw = ics_fixture("korganizer-alarm.ics")
+    original = parse(raw, default_tzid="UTC").master.components[0]
+    patched = parse(patch_master(raw, PartialFields(reminder_minutes=10)), default_tzid="UTC")
+    assert patched.master.components[0] == original
+    view = classify_alarms(patched.master)
+    assert view.complexity == "complex"
+    assert view.unsupported_count == 1
+    assert [(alarm.offset_minutes, alarm.related) for alarm in view.alarms] == [(-10, "START")]
+
+    cleared = parse(
+        patch_master(
+            patch_master(raw, PartialFields(reminder_minutes=10)),
+            PartialFields(reminder_minutes=None),
+        ),
+        default_tzid="UTC",
+    )
+    assert len([child for child in cleared.master.components if child.name == "VALARM"]) == 1
+    assert classify_alarms(cleared.master).alarms == ()
+    assert classify_alarms(cleared.master).unsupported_count == 1
+
+
 def test_create_and_patch_simple_alarm_roundtrip() -> None:
     raw = from_event_fields(
         EventFields(
