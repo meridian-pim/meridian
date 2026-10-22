@@ -15,6 +15,7 @@ function draft(over: Partial<EventEditorDraft> = {}): EventEditorDraft {
     calendarId: null,
     rrule: null,
     reminderMinutes: null,
+    alarms: [],
     location: '',
     tags: [],
     description: '',

@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from meridian.api.schemas.common import (
     JsonTemporal,
@@ -14,6 +15,29 @@ from meridian.api.schemas.common import (
 )
 
 type AlarmComplexityOut = Literal["none", "simple", "complex"]
+
+
+class AlarmIn(BaseModel):
+    """Supported DISPLAY alarm. Relative offsets are signed minutes from start/end."""
+
+    trigger_type: Literal["relative", "absolute"]
+    offset_minutes: int | None = None
+    related: Literal["START", "END"] = "START"
+    at: datetime | None = None
+
+    @model_validator(mode="after")
+    def validate_trigger(self) -> AlarmIn:
+        if self.trigger_type == "relative":
+            if self.offset_minutes is None or self.at is not None:
+                raise ValueError("relative alarm needs offset_minutes and no at")
+        elif (
+            self.at is None
+            or self.at.tzinfo is None
+            or self.offset_minutes is not None
+            or self.related != "START"
+        ):
+            raise ValueError("absolute alarm needs timezone-aware at and no offset_minutes")
+        return self
 
 
 class EventCreateIn(BaseModel):
@@ -45,6 +69,7 @@ class EventCreateIn(BaseModel):
     rrule: str | None = None
     categories: list[str] = Field(default_factory=list)
     reminder_minutes: int | None = Field(default=None, ge=0)
+    alarms: list[AlarmIn] | None = None
     priority: int | None = Field(default=None, ge=0, le=9)
 
 
@@ -61,6 +86,7 @@ class EventPatchIn(BaseModel):
     rrule: str | None = None
     categories: list[str] | None = None
     reminder_minutes: int | None = Field(default=None, ge=0)
+    alarms: list[AlarmIn] | None = None
     priority: int | None = Field(default=None, ge=0, le=9)
     calendar_id: int | None = None
     scope: RecurrenceScopeIn = "all"
@@ -119,6 +145,8 @@ class EventOut(BaseModel):
     is_recurring: bool
     undated: bool
     reminder_minutes: int | None
+    alarms: list[AlarmIn] = Field(default_factory=list)
+    unsupported_alarm_count: int = 0
     priority: int | None
     alarm_complexity: AlarmComplexityOut
     raw_data: str

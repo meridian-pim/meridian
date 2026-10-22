@@ -10,6 +10,7 @@ export default {
     views: 'View',
   },
   today: 'Today',
+  reminderDue: '{kind} reminder',
   prev: 'Previous',
   next: 'Next',
   jumpToDate: 'Jump to date',

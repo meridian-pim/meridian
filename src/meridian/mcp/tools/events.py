@@ -7,6 +7,7 @@ from typing import Any
 
 from mcp.server import MCPServer
 
+from meridian.api.schemas.events import AlarmIn
 from meridian.core.errors import InvalidPayloadError, NotFoundError
 from meridian.domain.collections.service import CollectionService
 from meridian.domain.events.schemas import EventFields
@@ -19,6 +20,7 @@ from meridian.domain.search.service import SearchService
 from meridian.domain.tags.schemas import normalize_tag_name
 from meridian.domain.tags.service import TagService
 from meridian.domain.trash.service import TrashService
+from meridian.formats.ical.alarms import parse_alarm_specs
 from meridian.formats.ical.from_fields import PartialFields
 from meridian.mcp.context import (
     apply_overlay_view,
@@ -303,6 +305,7 @@ def _event_fields(
     classification: str | None,
     rrule: str | None,
     categories: list[str] | None,
+    alarms: list[AlarmIn] | None = None,
 ) -> EventFields:
     parsed_start = parse_create_temporal(dtstart, tzid)
     parsed_end = None if dtend is None else parse_create_temporal(dtend, tzid)
@@ -318,6 +321,9 @@ def _event_fields(
         classification=classification,
         rrule=rrule,
         categories=list(categories or []),
+        alarms=None
+        if alarms is None
+        else parse_alarm_specs([item.model_dump() for item in alarms]),
     )
 
 
@@ -335,6 +341,7 @@ def _event_patch(
     classification: str | None,
     rrule: str | None,
     categories: list[str] | None,
+    alarms: list[AlarmIn] | None = None,
 ) -> PartialFields:
     kwargs: dict[str, Any] = {}
     parse_tzid = tzid or tzid_context
@@ -358,6 +365,8 @@ def _event_patch(
         kwargs["rrule"] = rrule
     if categories is not None:
         kwargs["categories"] = list(categories)
+    if alarms is not None:
+        kwargs["alarms"] = parse_alarm_specs([item.model_dump() for item in alarms])
     if tzid is not None:
         kwargs["tzid"] = tzid
     if time_type is not None:
@@ -435,7 +444,8 @@ def register(server: MCPServer[Any]) -> None:
             "按 id 读取一条事件。id 可以是数字资源 id，或 uid: 前缀的 iCalendar UID。"
             "先用 event_search 找到 id，再调本工具看详情。"
             "默认只返回摘要（标题、时间、状态、标签、是否重复）；"
-            "detail=true 才返回 description / location / classification / categories / rrule。"
+            "detail=true 才返回 description / location / classification / categories / rrule / 受支持 DISPLAY alarms；复杂 VALARM 原样保留且不触发。"
+            "description 支持 Markdown 标记与换行。"
             "不含 raw_ical。已删除的事件请改用 event_history 或 event_restore。"
             "覆盖后令牌详情已叠覆盖层；原文令牌返回 raw。"
         ),
@@ -458,10 +468,11 @@ def register(server: MCPServer[Any]) -> None:
             "覆盖后令牌可以把只读日历当覆盖层新增目标；原文令牌指定只读日历会失败。"
             "tzid 默认用户时区。time_type 不传则按 dtstart 推断："
             "纯日期为 date，带时区为 zoned。"
-            "description / location / status / classification / rrule / categories 可选。"
+            "description / location / status / classification / rrule / categories 可选；description 支持 Markdown 标记与换行。"
+            "alarms 可选：支持的 DISPLAY 提醒数组；元素为 {trigger_type:'relative', offset_minutes:有符号分钟, related:'START'|'END'}，或 {trigger_type:'absolute', at:带时区 ISO 8601}。不支持的原始 VALARM 保持不变。"
             "client_token：可选幂等键。同一用户、同一 token 重复调用不会新建，"
             "而是返回原先那条事件且 replayed=true。"
-            "detail=true 返回完整字段。"
+            "detail=true 返回完整字段（含受支持 DISPLAY alarms）。"
         ),
     )
     async def event_create(
@@ -477,6 +488,7 @@ def register(server: MCPServer[Any]) -> None:
         classification: str | None = None,
         rrule: str | None = None,
         categories: list[str] | None = None,
+        alarms: list[AlarmIn] | None = None,
         client_token: str | None = None,
         detail: bool = False,
     ) -> dict[str, Any]:
@@ -500,6 +512,7 @@ def register(server: MCPServer[Any]) -> None:
                     classification=classification,
                     rrule=rrule,
                     categories=categories,
+                    alarms=alarms,
                 )
                 writes = EventWriteService(runtime)
 
@@ -539,7 +552,8 @@ def register(server: MCPServer[Any]) -> None:
             "只传要改的字段，未传的保持不变。"
             "dtstart / dtend 格式与 event_create 相同，支持相对时间。"
             "time_type / tzid / description / location / status / classification / "
-            "rrule / categories 均为可选补丁。"
+            "rrule / categories 均为可选补丁；description 支持 Markdown 标记与换行。"
+            "alarms 传入时整体替换受支持的 DISPLAY 提醒；其它复杂 VALARM 原样保留。"
             "scope：all（默认，改整组重复）/ this（仅此实例）/ this_and_future"
             "（从此实例起拆成两条）。this 与 this_and_future 必须带 recurrence_id"
             "（来自 event_search 返回的实例）。"
@@ -561,6 +575,7 @@ def register(server: MCPServer[Any]) -> None:
         classification: str | None = None,
         rrule: str | None = None,
         categories: list[str] | None = None,
+        alarms: list[AlarmIn] | None = None,
         scope: str = "all",
         recurrence_id: str | None = None,
         if_match: str | None = None,
@@ -584,6 +599,7 @@ def register(server: MCPServer[Any]) -> None:
                     classification=classification,
                     rrule=rrule,
                     categories=categories,
+                    alarms=alarms,
                 )
                 result = await EventWriteService(runtime).update(
                     session,

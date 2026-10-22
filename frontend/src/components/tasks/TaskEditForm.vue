@@ -7,7 +7,7 @@ import type { TaskOccurrenceOut, TaskOut } from '@/api/tasks'
 import CollectionPicker from '@/components/form/CollectionPicker.vue'
 import { loadMarkdownEditor, TimezonePicker } from '@/components/form'
 import RecurrenceEditor from '@/components/form/RecurrenceEditor.vue'
-import ReminderSelector from '@/components/form/ReminderSelector.vue'
+import AlarmManager from '@/components/form/AlarmManager.vue'
 import TagInput from '@/components/form/TagInput.vue'
 import SmartTextInput from '@/components/form/SmartTextInput.vue'
 import StartTimerButton from '@/components/time/StartTimerButton.vue'
@@ -37,6 +37,7 @@ import { priorityBand, priorityToIcal, type PriorityBand } from '@/components/ta
 import { focusFirstInvalid } from '@/lib/focusInvalid'
 import { searchMarkdownMentions } from '@/lib/markdown/searchMentions'
 import { normalizeTagName } from '@/lib/tags'
+import { copyAlarms, type AlarmSpec } from '@/lib/alarms'
 import { useAuthStore } from '@/stores/auth'
 import type { AcceptableValue } from 'reka-ui'
 
@@ -95,6 +96,7 @@ const tags = ref<string[]>([])
 const calendarId = ref<number | null>(null)
 const rrule = ref<string | null>(null)
 const reminderMinutes = ref<number | null>(null)
+const alarms = ref<AlarmSpec[]>([])
 const priority = ref<PriorityBand>('none')
 const percentComplete = ref(0)
 const titleError = ref('')
@@ -154,6 +156,7 @@ function resetCreate(): void {
   calendarId.value = props.defaultCalendarId
   rrule.value = null
   reminderMinutes.value = null
+  alarms.value = []
   priority.value = 'none'
   percentComplete.value = 0
   original.value = {
@@ -191,6 +194,7 @@ function resetFromTask(task: TaskOut): void {
   calendarId.value = task.collection_id
   rrule.value = task.rrule
   reminderMinutes.value = task.reminder_minutes
+  alarms.value = copyAlarms(task.alarms)
   priority.value = priorityBand(task.priority)
   percentComplete.value = task.percent_complete ?? 0
   original.value = {
@@ -268,6 +272,7 @@ function getDraft(): Omit<TaskPatchDraft, 'scope'> {
     originalRrule: original.value.rrule,
     reminderDirty: reminderDirty(),
     reminderMinutes: reminderMinutes.value,
+    alarms: copyAlarms(alarms.value),
     alarmComplexity: alarmComplexity.value,
     recurrenceId: props.occurrence?.recurrence_id ?? props.recurrenceId ?? null,
   }
@@ -327,6 +332,7 @@ function restoreFromYourChanges(): void {
   calendarId.value = stash.calendarId
   rrule.value = stash.rrule
   reminderMinutes.value = stash.reminderMinutes
+  alarms.value = copyAlarms(stash.alarms)
   priority.value = priorityBand(stash.priority)
   percentComplete.value = stash.percentComplete ?? 0
   moreOpen.value = true
@@ -545,10 +551,12 @@ function onKeydown(event: KeyboardEvent): void {
             />
           </div>
           <RecurrenceEditor v-model="rrule" />
-          <ReminderSelector
+          <AlarmManager
             ref="reminderRef"
-            v-model="reminderMinutes"
-            :alarm-complexity="alarmComplexity"
+            v-model="alarms"
+            :timezone="tzid"
+            :unsupported-count="task?.unsupported_alarm_count ?? 0"
+            :disabled="!canEdit"
           />
         </CollapsibleContent>
       </Collapsible>

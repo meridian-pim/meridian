@@ -1,4 +1,5 @@
 import { priorityBand } from '@/components/tasks/priority'
+import type { AlarmSpec } from '@/lib/alarms'
 
 export interface EventEditorDraft {
   summary: string
@@ -9,6 +10,7 @@ export interface EventEditorDraft {
   calendarId: number | null
   rrule: string | null
   reminderMinutes: number | null
+  alarms: AlarmSpec[]
   location: string
   tags: string[]
   description: string
@@ -19,7 +21,7 @@ export interface EventEditorDraft {
 export function hasEventAdvancedValues(
   form: Pick<
     EventEditorDraft,
-    'rrule' | 'tags' | 'location' | 'description' | 'reminderMinutes' | 'status' | 'priority'
+    'rrule' | 'tags' | 'location' | 'description' | 'reminderMinutes' | 'alarms' | 'status' | 'priority'
   >,
 ): boolean {
   return (
@@ -28,6 +30,7 @@ export function hasEventAdvancedValues(
     Boolean(form.location.trim()) ||
     Boolean(form.description.trim()) ||
     form.reminderMinutes !== null ||
+    form.alarms.length > 0 ||
     (form.status !== '' && form.status !== 'CONFIRMED') ||
     priorityBand(form.priority) !== 'none'
   )

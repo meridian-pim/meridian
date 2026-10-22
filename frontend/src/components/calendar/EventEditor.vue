@@ -18,6 +18,7 @@ import { focusFirstInvalid } from '@/lib/focusInvalid'
 
 import EventEditorFields from './EventEditorFields.vue'
 import type { EventEditorDraft } from './eventForm'
+import { copyAlarms } from '@/lib/alarms'
 import { buildEventPatch } from './eventPatch'
 import {
   dateTimeLocalToIso,
@@ -85,6 +86,7 @@ const form = reactive<EventEditorDraft>({
   calendarId: null,
   rrule: null,
   reminderMinutes: null,
+  alarms: [],
   location: '',
   tags: [],
   description: '',
@@ -105,14 +107,13 @@ const eventQuery = useQuery({
 const loaded = computed<EventOut | null>(() => eventQuery.data.value ?? null)
 
 const reminderDirty = computed(() => fieldsRef.value?.isReminderDirty() === true)
-const alarmComplexity = computed(() => loaded.value?.alarm_complexity ?? 'none')
 
 function applyDraft(draft: EventEditorDraft): void {
-  Object.assign(form, { ...draft, tags: [...draft.tags] })
+  Object.assign(form, { ...draft, tags: [...draft.tags], alarms: copyAlarms(draft.alarms) })
 }
 
 function snapshot(): EventEditorDraft {
-  return { ...form, tags: [...form.tags] }
+  return { ...form, tags: [...form.tags], alarms: copyAlarms(form.alarms) }
 }
 
 function draftFromOccurrence(occ: EventOccurrenceOut, tz: string): Partial<EventEditorDraft> {
@@ -152,6 +153,7 @@ function draftFromEvent(event: EventOut, tz: string): EventEditorDraft {
     calendarId: event.collection_id,
     rrule: event.rrule,
     reminderMinutes: event.reminder_minutes,
+    alarms: copyAlarms(event.alarms),
     location: event.location ?? '',
     tags: [...event.tags],
     description: event.description ?? '',
@@ -172,6 +174,7 @@ function resetCreate(): void {
     calendarId: firstWritable?.id ?? firstAny?.id ?? null,
     rrule: null,
     reminderMinutes: null,
+    alarms: [],
     location: '',
     tags: [],
     description: '',
@@ -325,15 +328,14 @@ async function save(): Promise<boolean> {
         status: form.status || null,
         rrule: form.rrule,
         categories: form.tags,
-        reminder_minutes: form.reminderMinutes,
+        alarms: form.alarms,
         ...(form.priority != null ? { priority: form.priority } : {}),
       },
     }
   } else {
     const event = loaded.value
     if (!event || props.resourceId === null) return false
-    const reminderChanged =
-      fieldsRef.value?.isReminderDirty() === true && event.alarm_complexity !== 'complex'
+    const reminderChanged = fieldsRef.value?.isReminderDirty() === true
     const scopeResult = await promptRecurrenceScopeIfNeeded(event.is_recurring, {
       reminderSeriesOnly: reminderChanged,
     })
@@ -367,11 +369,12 @@ async function save(): Promise<boolean> {
       calendarId: form.calendarId !== base?.calendarId ? form.calendarId : undefined,
       reminderDirty: fieldsRef.value?.isReminderDirty() === true,
       reminderMinutes: form.reminderMinutes,
+      alarms: form.alarms,
       alarmComplexity: event.alarm_complexity,
       scope,
       recurrenceId: props.occurrence?.recurrence_id ?? null,
     })
-    if (reminderChanged && body.reminder_minutes === undefined) return false
+    if (reminderChanged && body.alarms === undefined) return false
     payload = {
       mode: 'edit',
       resourceId: props.resourceId,
@@ -489,7 +492,7 @@ defineExpose({ isDirty, save, requestClose, reloadFromServer, applyCreateTimes }
           ref="fieldsRef"
           v-model:form="form"
           :field-errors="fieldErrors"
-          :alarm-complexity="alarmComplexity"
+          :unsupported-alarm-count="loaded?.unsupported_alarm_count ?? 0"
           :conflict-draft="conflictDraft"
           :collections="collections"
           :open-nonce="fieldsOpenNonce"
