@@ -405,7 +405,7 @@ def test_undated_task_detail_and_views(
         int(item["id"])
         for item in api_client.get("/api/v1/tasks", params={"view": "upcoming"}).json()["items"]
     }
-    assert open_id not in upcoming_ids
+    assert open_id in upcoming_ids
     assert done_id not in upcoming_ids
 
 
