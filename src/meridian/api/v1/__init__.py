@@ -11,6 +11,7 @@ from meridian.api.v1.admin_error_logs import router as admin_error_logs_router
 from meridian.api.v1.admin_plugins import router as admin_plugins_router
 from meridian.api.v1.auth import router as auth_router
 from meridian.api.v1.calendars import router as calendars_router
+from meridian.api.v1.comments import router as comments_router
 from meridian.api.v1.contacts import router as contacts_router
 from meridian.api.v1.dav_import import router as dav_import_router
 from meridian.api.v1.events import router as events_router
@@ -39,6 +40,7 @@ _routers = (
     tasks_router,
     addressbooks_router,
     contacts_router,
+    comments_router,
     highlights_router,
     imex_router,
     dav_import_router,

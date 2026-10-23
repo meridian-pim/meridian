@@ -69,6 +69,12 @@ from meridian.api.schemas.collections import (
     CollectionPatchIn,
     CollectionSourceType,
 )
+from meridian.api.schemas.comments import (
+    CommentCreateIn,
+    CommentOut,
+    CommentPatchIn,
+    CommentTargetType,
+)
 from meridian.api.schemas.common import (
     _ERROR_SCHEMA,
     COMMON_ERROR_RESPONSES,
@@ -229,6 +235,10 @@ __all__ = [
     "CollectionOut",
     "CollectionPatchIn",
     "CollectionSourceType",
+    "CommentCreateIn",
+    "CommentOut",
+    "CommentPatchIn",
+    "CommentTargetType",
     "ConnectionTestIn",
     "ConnectionTestOut",
     "ContactAddressIn",
