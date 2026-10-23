@@ -59,6 +59,7 @@ def register(server: MCPServer[Any]) -> None:
     )
     async def comment_list(target_type: str, target_ref: str) -> dict[str, Any]:
         """列出指定资源的评论。"""
+
         async def action() -> dict[str, Any]:
             principal = current_principal()
             async with mcp_session() as session:
@@ -75,6 +76,7 @@ def register(server: MCPServer[Any]) -> None:
     )
     async def comment_create(target_type: str, target_ref: str, body: str) -> dict[str, Any]:
         """为指定资源新增一条 Markdown 评论。"""
+
         async def action() -> dict[str, Any]:
             principal = current_principal()
             async with mcp_session() as session:
@@ -93,6 +95,7 @@ def register(server: MCPServer[Any]) -> None:
         target_type: str, target_ref: str, comment_id: int, body: str
     ) -> dict[str, Any]:
         """更新指定资源下的一条评论。"""
+
         async def action() -> dict[str, Any]:
             if comment_id <= 0:
                 raise InvalidPayloadError("非法评论 ID", comment_id=comment_id)
@@ -116,6 +119,7 @@ def register(server: MCPServer[Any]) -> None:
     )
     async def comment_delete(target_type: str, target_ref: str, comment_id: int) -> dict[str, Any]:
         """删除指定资源下的一条评论。"""
+
         async def action() -> dict[str, Any]:
             if comment_id <= 0:
                 raise InvalidPayloadError("非法评论 ID", comment_id=comment_id)
