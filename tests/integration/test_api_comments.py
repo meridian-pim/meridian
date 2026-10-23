@@ -5,7 +5,6 @@ from __future__ import annotations
 from urllib.parse import quote
 
 import pytest
-from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
@@ -91,7 +90,6 @@ def test_comment_crud_order_and_resource_etag(
 
 def test_contact_comments_and_target_mismatch(
     api_client: TestClient,
-    api_app: FastAPI,
     api_account: tuple[str, str],
     other_api_account: tuple[str, str],
 ) -> None:
@@ -113,10 +111,9 @@ def test_contact_comments_and_target_mismatch(
     )
     assert wrong_target.status_code == 404
 
-    with TestClient(api_app) as other_client:
-        other_headers = login(other_client, other_api_account)
-        hidden = other_client.get(target, headers=other_headers)
-        assert hidden.status_code == 404
+    other_headers = login(api_client, other_api_account)
+    hidden = api_client.get(target, headers=other_headers)
+    assert hidden.status_code == 404
 
 
 async def _create_overlay_add(

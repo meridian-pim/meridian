@@ -9,7 +9,6 @@ from typing import Any, Literal, cast
 from mcp.server import MCPServer
 
 from meridian.core.errors import InvalidPayloadError
-from meridian.db.models.resource_comment import ResourceComment
 from meridian.domain.resources.comments import ResourceCommentService
 from meridian.mcp.context import current_principal, current_runtime, mcp_session
 from meridian.mcp.errors import wrap_domain
@@ -17,7 +16,7 @@ from meridian.mcp.errors import wrap_domain
 _TARGET_TYPES = frozenset({"event", "task", "contact"})
 
 
-def _comment_body(row: ResourceComment) -> dict[str, Any]:
+def _comment_body(row: Any) -> dict[str, Any]:
     """按 REST 评论响应格式序列化评论。"""
     return {
         "id": row.id,

@@ -5,13 +5,13 @@ from __future__ import annotations
 import asyncio
 import uuid
 from dataclasses import replace
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from meridian.core.clock import FrozenClock, get_clock, set_clock
+from meridian.core.clock import FrozenClock, set_clock
 from meridian.core.config import Settings
 from meridian.core.errors import (
     ConflictError,
@@ -338,8 +338,8 @@ async def test_occurrences_query(
     created = await service.put(
         db_session, collection_id=calendar.id, href=new_href(), raw_data=SAMPLE
     )
-    start = get_clock().now()
-    end = start + timedelta(days=45)
+    start = datetime(2026, 9, 1, tzinfo=UTC)
+    end = start + timedelta(days=60)
     rows = await service.events.list_occurrences(
         db_session, [calendar.id], start, end, default_tzid="Asia/Shanghai"
     )

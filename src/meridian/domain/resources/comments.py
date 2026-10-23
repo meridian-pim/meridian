@@ -150,6 +150,7 @@ class ResourceCommentService:
             raise NotFoundError("评论不存在", comment_id=comment_id)
         row.body = normalized
         await session.flush()
+        await session.refresh(row, attribute_names=["updated_at"])
         _notify(session, user_id, target.component_type)
         return row
 
