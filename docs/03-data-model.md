@@ -54,6 +54,10 @@
 ┌─ 工时（sidecar，不可从 raw_data 重建） ──────────────────────────────┐
 │  time_records         WebUI 工时；可选目标时长与展示极性             │
 └──────────────────────────────────────────────────────────────────┘
+
+┌─ 资源评论（sidecar，不可从 raw_data 重建） ──────────────────────────┐
+│  resource_comments    事件 / 待办 / 联系人 / overlay-add 的评论       │
+└──────────────────────────────────────────────────────────────────┘
 ```
 
 ### 两条贯穿全局的不变量
@@ -755,6 +759,15 @@ CREATE TABLE time_records (
     CHECK (goal_polarity IS NULL OR goal_polarity IN ('longer', 'shorter'))
 );
 ```
+
+## 12c. 资源评论
+
+评论是 WebUI、REST API、MCP 访问的独立 sidecar，不进 `raw_data`、`resource_versions`、DAV 导出或集合 `sync_seq`。见 [ADR 0017](adr/0017-resource-comments.md)。
+
+- 普通事件、待办和联系人按 `dav_resources.id` 关联；只读日历的 overlay-add 按 `calendar_overlays.id` 关联，两种目标互斥。
+- 领域服务校验资源归属与 VEVENT / VTODO / VCARD 类型；overlay 只允许 `kind=add`。重复事件 occurrence 共用系列资源评论。
+- 正文保存 Markdown 源码；编辑更新时间不改变创建时间，按创建时间和评论 ID 稳定排序。
+- 资源软删除保留评论，硬删除级联清理；overlay-add 清除或所属集合删除时级联清理。
 
 - REST Create/Patch 可传 `target_duration_ms`（便捷字段），服务端换算为 `target_ended_at = started_at + duration`。
 - 浏览器提醒优先级：`target_ended_at` → 否则 `planned_end_at`。用户级提前提醒分钟数在 `users.time_reminder_lead_minutes`。

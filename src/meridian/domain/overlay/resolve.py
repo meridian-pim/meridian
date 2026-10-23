@@ -17,10 +17,13 @@ from meridian.domain.resources.service import ResourceService
 
 @dataclass(frozen=True, slots=True)
 class CalendarTarget:
+    """事件或待办的解析结果；overlay-add 使用可空的 ``overlay_id`` 标识。"""
+
     collection: DavCollection
     resource: DavResource | None
     uid: str
     component_type: str
+    overlay_id: int | None = None
 
     @property
     def collection_id(self) -> int:
@@ -96,6 +99,7 @@ async def resolve_calendar_target(
         resource=None,
         uid=add.uid,
         component_type=component,
+        overlay_id=add.id,
     )
 
 

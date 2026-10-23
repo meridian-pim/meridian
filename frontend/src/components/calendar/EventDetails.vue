@@ -8,6 +8,7 @@ import { isReadonlyCollection, type Collection } from '@/api/collections'
 import { fetchEvent, type EventOccurrenceOut } from '@/api/events'
 import { queryKeys } from '@/api/queryKeys'
 import LinkedText from '@/components/common/LinkedText.vue'
+import ResourceComments from '@/components/common/ResourceComments.vue'
 import ErrorState from '@/components/common/ErrorState.vue'
 import ListSkeleton from '@/components/common/ListSkeleton.vue'
 import { loadMarkdownBody } from '@/components/form/markdown'
@@ -181,6 +182,7 @@ function onClearOverlay(): void {
     <div v-if="event.description" class="bg-surface-sunken text-content rounded-lg p-3 text-sm">
       <MarkdownBody :text="event.description" />
     </div>
+    <ResourceComments target-type="event" :target-ref="occurrence.id" />
     <TrackedTimeSection :resource-id="event.id" :planned-ms="plannedMs" />
     <div class="flex flex-wrap gap-2">
       <StartTimerButton
