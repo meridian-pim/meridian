@@ -10,9 +10,11 @@ import AppShell from '@/components/shell/AppShell.vue'
 import CollectionsSelectAll from '@/components/shell/CollectionsSelectAll.vue'
 import { useLiveInvalidation } from '@/composables/useLiveInvalidation'
 import { useTimeReminders } from '@/composables/useTimeReminders'
+import { useCalendarAlarmReminders } from '@/composables/useCalendarAlarmReminders'
 
 const route = useRoute()
 useTimeReminders()
+useCalendarAlarmReminders()
 useLiveInvalidation()
 const showCalendarCollections = computed(
   () =>

@@ -8,6 +8,7 @@ from typing import Any
 
 from mcp.server import MCPServer
 
+from meridian.api.schemas.events import AlarmIn
 from meridian.core.clock import get_clock
 from meridian.core.errors import InvalidPayloadError, NotFoundError
 from meridian.domain.collections.service import CollectionService
@@ -22,6 +23,7 @@ from meridian.domain.tasks.schemas import PartialTaskFields, TaskFields
 from meridian.domain.tasks.service import TaskService
 from meridian.domain.tasks.write import TaskWriteService
 from meridian.domain.trash.service import TrashService
+from meridian.formats.ical.alarms import parse_alarm_specs
 from meridian.formats.ical.parse import parse as parse_ical
 from meridian.mcp.context import (
     apply_overlay_view,
@@ -160,7 +162,7 @@ def register(server: MCPServer[Any]) -> None:
         description=(
             "按 id 读取一条待办的主组件。id 可以是数字资源 id，或 uid: 前缀的 UID。"
             "默认摘要（标题、状态、due、标签等）。detail=true 才给 description、"
-            "location、分类、categories、rrule、completed。不要用本工具列很多条，请用 todo_search。"
+            "location、categories、rrule、completed 与受支持 DISPLAY alarms。不要用本工具列很多条，请用 todo_search。"
             "覆盖后令牌详情已叠覆盖层；原文令牌返回 raw。"
         ),
     )
@@ -180,6 +182,7 @@ def register(server: MCPServer[Any]) -> None:
             "覆盖后令牌可把只读日历当覆盖层新增目标；原文令牌指定只读日历会失败。"
             "client_token 可选：同一用户同一 token 重试返回原先那条，replayed=true，不会重复创建。"
             "categories 为标签名。detail=true 时返回详情字段。返回待办正文 + replayed。"
+            "alarms 可选：支持的 DISPLAY 提醒数组；relative 使用有符号 offset_minutes 与 related START/END，absolute 使用带时区 ISO 8601 at。其它复杂 VALARM 保留不触发。"
         ),
     )
     async def todo_create(
@@ -197,6 +200,7 @@ def register(server: MCPServer[Any]) -> None:
         categories: list[str] | None = None,
         percent_complete: int | None = None,
         priority: int | None = None,
+        alarms: list[AlarmIn] | None = None,
         client_token: str | None = None,
         detail: bool = False,
     ) -> dict[str, Any]:
@@ -218,6 +222,7 @@ def register(server: MCPServer[Any]) -> None:
                 categories=categories,
                 percent_complete=percent_complete,
                 priority=priority,
+                alarms=alarms,
             )
             async with mcp_session() as session:
                 if calendar_id is None:
@@ -263,6 +268,7 @@ def register(server: MCPServer[Any]) -> None:
             "（默认 all）；this 与 this_and_future 必须带 recurrence_id（来自 todo_search 实例）。"
             "if_match 为 etag，用于避免覆盖他人刚写的版本。"
             "改完成状态请用 todo_complete，不要只 PATCH status。"
+            "alarms 传入时整体替换受支持 DISPLAY 子集；复杂 VALARM 原样保留。"
         ),
     )
     async def todo_update(
@@ -281,9 +287,11 @@ def register(server: MCPServer[Any]) -> None:
         percent_complete: int | None = None,
         completed: str | None = None,
         priority: int | None = None,
+        alarms: list[AlarmIn] | None = None,
         scope: str = "all",
         recurrence_id: str | None = None,
         if_match: str | None = None,
+        detail: bool = False,
     ) -> dict[str, Any]:
         principal = current_principal()
         runtime = current_runtime()
@@ -304,6 +312,7 @@ def register(server: MCPServer[Any]) -> None:
                 percent_complete=percent_complete,
                 completed=completed,
                 priority=priority,
+                alarms=alarms,
             )
             async with mcp_session() as session:
                 write_ref, collection_id, public_id = await _todo_write_ref(session, id)
@@ -316,7 +325,10 @@ def register(server: MCPServer[Any]) -> None:
                     scope=as_recurrence_scope(scope),
                     recurrence_id=recurrence_id,
                 )
-                return write_result_body(result, collection_id, resource_id=public_id)
+                body = write_result_body(result, collection_id, resource_id=public_id)
+                if detail:
+                    body["task"] = await _todo_detail_body(session, public_id, detail=True)
+                return body
         except Exception as exc:
             wrap_domain(exc)
 
@@ -757,6 +769,7 @@ def _task_fields(
     categories: list[str] | None,
     percent_complete: int | None,
     priority: int | None,
+    alarms: list[AlarmIn] | None = None,
 ) -> TaskFields:
     title = summary.strip()
     if not title:
@@ -783,6 +796,9 @@ def _task_fields(
         categories=list(categories or []),
         percent_complete=percent_complete,
         priority=priority,
+        alarms=None
+        if alarms is None
+        else parse_alarm_specs([item.model_dump() for item in alarms]),
     )
 
 
@@ -803,6 +819,7 @@ def _partial_task_fields(
     percent_complete: int | None,
     completed: str | None,
     priority: int | None,
+    alarms: list[AlarmIn] | None = None,
 ) -> PartialTaskFields:
     kwargs: dict[str, Any] = {}
     if summary is not None:
@@ -837,6 +854,8 @@ def _partial_task_fields(
         kwargs["completed"] = parsed_completed
     if priority is not None:
         kwargs["priority"] = priority
+    if alarms is not None:
+        kwargs["alarms"] = parse_alarm_specs([item.model_dump() for item in alarms])
     if "time_type" not in kwargs:
         sample = kwargs.get("dtstart", kwargs.get("due"))
         if isinstance(sample, date):

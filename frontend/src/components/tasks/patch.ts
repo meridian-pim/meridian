@@ -2,6 +2,7 @@ import type { TimeType } from '@/api/events'
 import type { AlarmComplexity, RecurrenceScope, TaskPatchIn } from '@/api/tasks'
 import { taskDateValueForPatch } from '@/components/tasks/dates'
 import { reminderPatchField } from '@/lib/reminder'
+import type { AlarmSpec } from '@/lib/alarms'
 
 export interface TaskPatchDraft {
   summary: string
@@ -31,6 +32,7 @@ export interface TaskPatchDraft {
   originalRrule: string | null
   reminderDirty: boolean
   reminderMinutes: number | null
+  alarms: AlarmSpec[]
   alarmComplexity: AlarmComplexity
   scope: RecurrenceScope
   recurrenceId: string | null
@@ -94,7 +96,8 @@ export function buildTaskPatch(draft: TaskPatchDraft): TaskPatchIn {
   if (draft.calendarId !== draft.originalCalendarId) body.calendar_id = draft.calendarId
   if ((draft.rrule ?? null) !== (draft.originalRrule ?? null)) body.rrule = draft.rrule
 
-  Object.assign(body, reminderPatchField(draft.reminderDirty, draft.reminderMinutes, draft.alarmComplexity))
+  if (draft.reminderDirty) body.alarms = draft.alarms
+  else Object.assign(body, reminderPatchField(false, draft.reminderMinutes, draft.alarmComplexity))
   return body
 }
 

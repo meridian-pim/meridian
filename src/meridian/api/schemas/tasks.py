@@ -7,7 +7,7 @@ from typing import Literal
 from pydantic import BaseModel, Field
 
 from meridian.api.schemas.common import JsonTemporal, RecurrenceScopeIn, TimeTypeIn
-from meridian.api.schemas.events import AlarmComplexityOut, EventOccurrenceOut
+from meridian.api.schemas.events import AlarmComplexityOut, AlarmIn, EventOccurrenceOut
 
 type PriorityBandIn = Literal["high", "medium", "low", "none"]
 
@@ -29,6 +29,7 @@ class TaskCreateIn(BaseModel):
     completed: JsonTemporal | None = None
     priority: int | None = Field(default=None, ge=0, le=9)
     reminder_minutes: int | None = Field(default=None, ge=0)
+    alarms: list[AlarmIn] | None = None
 
 
 class TaskPatchIn(BaseModel):
@@ -47,6 +48,7 @@ class TaskPatchIn(BaseModel):
     completed: JsonTemporal | None = None
     priority: int | None = Field(default=None, ge=0, le=9)
     reminder_minutes: int | None = Field(default=None, ge=0)
+    alarms: list[AlarmIn] | None = None
     calendar_id: int | None = None
     scope: RecurrenceScopeIn = "all"
     recurrence_id: str | None = None
@@ -88,5 +90,7 @@ class TaskOut(BaseModel):
     completed: str | None
     priority: int | None
     reminder_minutes: int | None
+    alarms: list[AlarmIn] = Field(default_factory=list)
+    unsupported_alarm_count: int = 0
     alarm_complexity: AlarmComplexityOut
     raw_data: str

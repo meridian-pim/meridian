@@ -7,7 +7,7 @@ import type { Collection } from '@/api/collections'
 import {
   CollectionPicker,
   RecurrenceEditor,
-  ReminderSelector,
+  AlarmManager,
   SmartTextInput,
   TagInput,
   TimezonePicker,
@@ -27,7 +27,6 @@ import {
 import { Switch } from '@/components/ui/switch'
 import { isPriorityBand, priorityBand, priorityToIcal } from '@/components/tasks/priority'
 import { searchMarkdownMentions } from '@/lib/markdown/searchMentions'
-import type { AlarmComplexity } from '@/lib/reminder'
 import { normalizeTagName } from '@/lib/tags'
 
 import { addDaysYmd, formatCivilDateLabel } from './date'
@@ -47,7 +46,7 @@ const form = defineModel<EventEditorDraft>('form', { required: true })
 const props = withDefaults(
   defineProps<{
     fieldErrors: Record<string, string>
-    alarmComplexity: AlarmComplexity
+    unsupportedAlarmCount?: number
     conflictDraft?: EventEditorDraft | null
     collections: Collection[]
     openNonce?: number
@@ -389,10 +388,11 @@ defineExpose({ isReminderDirty, markReminderPristine })
         </div>
         <TagInput v-model="form.tags" />
         <RecurrenceEditor v-model="form.rrule" />
-        <ReminderSelector
+        <AlarmManager
           ref="reminderRef"
-          v-model="form.reminderMinutes"
-          :alarm-complexity="alarmComplexity"
+          v-model="form.alarms"
+          :timezone="form.tzid"
+          :unsupported-count="unsupportedAlarmCount"
         />
         <div class="flex flex-col gap-1">
           <Label :for="priorityId">{{ t('app.calendar.editor.priority') }}</Label>

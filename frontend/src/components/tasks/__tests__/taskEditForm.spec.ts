@@ -37,6 +37,8 @@ function sampleTask(overrides: Partial<TaskOut> = {}): TaskOut {
     completed: null,
     priority: null,
     reminder_minutes: null,
+    alarms: [],
+    unsupported_alarm_count: 0,
     alarm_complexity: 'none',
     raw_data: 'BEGIN:VTODO',
     ...overrides,
@@ -48,7 +50,7 @@ const stubs = {
   RecurrenceEditor: true,
   TagInput: true,
   TimezonePicker: true,
-  ReminderSelector: true,
+  AlarmManager: true,
   MarkdownEditor: {
     props: ['modelValue', 'placeholder', 'disabled', 'searchMentions'],
     emits: ['update:modelValue'],

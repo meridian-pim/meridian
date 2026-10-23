@@ -10,6 +10,7 @@ export default {
     views: '视图',
   },
   today: '今天',
+  reminderDue: '{kind}提醒',
   prev: '上一页',
   next: '下一页',
   jumpToDate: '跳转到日期',

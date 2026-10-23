@@ -56,6 +56,7 @@ function sampleDraft(): Omit<TaskPatchDraft, 'scope'> {
     originalRrule: null,
     reminderDirty: false,
     reminderMinutes: null,
+    alarms: [],
     alarmComplexity: 'none',
     recurrenceId: null,
   }
@@ -98,6 +99,8 @@ function sampleTask(overrides: Partial<TaskOut> = {}): TaskOut {
     completed: null,
     priority: null,
     reminder_minutes: null,
+    alarms: [],
+    unsupported_alarm_count: 0,
     alarm_complexity: 'none',
     raw_data: 'BEGIN:VTODO',
     ...overrides,

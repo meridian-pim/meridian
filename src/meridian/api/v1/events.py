@@ -38,6 +38,7 @@ from meridian.domain.events.schemas import EventFields
 from meridian.domain.events.service import EventService
 from meridian.domain.events.write import EventWriteService
 from meridian.domain.overlay.resolve import resolve_calendar_target
+from meridian.formats.ical.alarms import AlarmSpec
 
 router = APIRouter(prefix="/events", tags=["events"])
 
@@ -112,6 +113,9 @@ async def create_event(
         rrule=body.rrule,
         categories=list(body.categories),
         reminder_minutes=body.reminder_minutes,
+        alarms=None
+        if body.alarms is None
+        else [AlarmSpec(**alarm.model_dump()) for alarm in body.alarms],
         priority=body.priority,
     )
     result = await EventWriteService(runtime).create(
