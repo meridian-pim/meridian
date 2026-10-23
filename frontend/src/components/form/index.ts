@@ -1,5 +1,6 @@
 export { default as RecurrenceEditor } from './RecurrenceEditor.vue'
 export { default as ReminderSelector } from './ReminderSelector.vue'
+export { default as AlarmManager } from './AlarmManager.vue'
 export { default as TagInput } from './TagInput.vue'
 export { default as CollectionPicker } from './CollectionPicker.vue'
 export { default as TimezonePicker } from './TimezonePicker.vue'

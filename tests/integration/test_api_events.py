@@ -384,7 +384,7 @@ def test_create_and_patch_event_priority(
     assert "PRIORITY:" not in gone["raw_data"]
 
 
-def test_complex_alarm_rejected_and_survives_unrelated_patch(
+def test_complex_alarm_survives_legacy_reminder_and_unrelated_patches(
     api_client: TestClient,
     api_account: tuple[str, str],
     ics_fixture: Callable[[str], bytes],
@@ -410,23 +410,41 @@ def test_complex_alarm_rejected_and_survives_unrelated_patch(
     assert "REPEAT:2" in original_alarm
     assert "X-KDE-KCALCORE-ENABLED" in original_alarm
 
-    rejected = api_client.patch(
+    added = api_client.patch(
         f"/api/v1/events/{resource_id}",
         json={"reminder_minutes": 10},
         headers=headers,
     )
-    assert rejected.status_code == 400, rejected.text
-    error = rejected.json()["error"]
-    assert error["code"] == "invalid_payload"
-    assert "复杂闹钟" in error["message"]
+    assert added.status_code == 200, added.text
+    after_add = api_client.get(f"/api/v1/events/{resource_id}").json()
+    assert after_add["alarm_complexity"] == "complex"
+    assert after_add["unsupported_alarm_count"] == 1
+    assert after_add["alarms"] == [
+        {
+            "trigger_type": "relative",
+            "offset_minutes": -10,
+            "related": "START",
+            "at": None,
+        }
+    ]
+    assert "REPEAT:2" in after_add["raw_data"]
+    assert "DURATION:PT15M" in after_add["raw_data"]
+    assert "X-KDE-KCALCORE-ENABLED:TRUE" in after_add["raw_data"]
 
-    rejected_clear = api_client.patch(
+    cleared = api_client.patch(
         f"/api/v1/events/{resource_id}",
         json={"reminder_minutes": None},
         headers=headers,
     )
-    assert rejected_clear.status_code == 400, rejected_clear.text
-    assert "复杂闹钟" in rejected_clear.json()["error"]["message"]
+    assert cleared.status_code == 200, cleared.text
+    after_clear = api_client.get(f"/api/v1/events/{resource_id}").json()
+    assert after_clear["alarms"] == []
+    assert after_clear["alarm_complexity"] == "complex"
+    assert after_clear["unsupported_alarm_count"] == 1
+    assert after_clear["raw_data"].count("BEGIN:VALARM") == 1
+    assert "REPEAT:2" in after_clear["raw_data"]
+    assert "DURATION:PT15M" in after_clear["raw_data"]
+    assert "X-KDE-KCALCORE-ENABLED:TRUE" in after_clear["raw_data"]
 
     renamed = api_client.patch(
         f"/api/v1/events/{resource_id}",

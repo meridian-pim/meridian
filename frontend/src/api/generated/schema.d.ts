@@ -2567,6 +2567,27 @@ export interface components {
         };
         /** @enum {string} */
         AlarmComplexityOut: "none" | "simple" | "complex";
+        /**
+         * AlarmIn
+         * @description Supported DISPLAY alarm. Relative offsets are signed minutes from start/end.
+         */
+        AlarmIn: {
+            /**
+             * Trigger Type
+             * @enum {string}
+             */
+            trigger_type: "relative" | "absolute";
+            /** Offset Minutes */
+            offset_minutes?: number | null;
+            /**
+             * Related
+             * @default START
+             * @enum {string}
+             */
+            related: "START" | "END";
+            /** At */
+            at?: string | null;
+        };
         /** AuthSessionOut */
         AuthSessionOut: {
             user: components["schemas"]["UserOut"];
@@ -3233,6 +3254,8 @@ export interface components {
             categories?: string[];
             /** Reminder Minutes */
             reminder_minutes?: number | null;
+            /** Alarms */
+            alarms?: components["schemas"]["AlarmIn"][] | null;
             /** Priority */
             priority?: number | null;
         };
@@ -3343,6 +3366,13 @@ export interface components {
             undated: boolean;
             /** Reminder Minutes */
             reminder_minutes: number | null;
+            /** Alarms */
+            alarms?: components["schemas"]["AlarmIn"][];
+            /**
+             * Unsupported Alarm Count
+             * @default 0
+             */
+            unsupported_alarm_count: number;
             /** Priority */
             priority: number | null;
             alarm_complexity: components["schemas"]["AlarmComplexityOut"];
@@ -3372,6 +3402,8 @@ export interface components {
             categories?: string[] | null;
             /** Reminder Minutes */
             reminder_minutes?: number | null;
+            /** Alarms */
+            alarms?: components["schemas"]["AlarmIn"][] | null;
             /** Priority */
             priority?: number | null;
             /** Calendar Id */
@@ -4171,6 +4203,8 @@ export interface components {
             priority?: number | null;
             /** Reminder Minutes */
             reminder_minutes?: number | null;
+            /** Alarms */
+            alarms?: components["schemas"]["AlarmIn"][] | null;
         };
         /**
          * TaskOccurrenceOut
@@ -4289,6 +4323,13 @@ export interface components {
             priority: number | null;
             /** Reminder Minutes */
             reminder_minutes: number | null;
+            /** Alarms */
+            alarms?: components["schemas"]["AlarmIn"][];
+            /**
+             * Unsupported Alarm Count
+             * @default 0
+             */
+            unsupported_alarm_count: number;
             alarm_complexity: components["schemas"]["AlarmComplexityOut"];
             /** Raw Data */
             raw_data: string;
@@ -4321,6 +4362,8 @@ export interface components {
             priority?: number | null;
             /** Reminder Minutes */
             reminder_minutes?: number | null;
+            /** Alarms */
+            alarms?: components["schemas"]["AlarmIn"][] | null;
             /** Calendar Id */
             calendar_id?: number | null;
             /** @default all */

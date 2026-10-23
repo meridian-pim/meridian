@@ -41,6 +41,7 @@ from meridian.domain.overlay.resolve import resolve_calendar_target
 from meridian.domain.tasks.schemas import TaskFields
 from meridian.domain.tasks.service import TaskService
 from meridian.domain.tasks.write import TaskWriteService
+from meridian.formats.ical.alarms import AlarmSpec
 
 router = APIRouter(prefix="/tasks", tags=["tasks"])
 
@@ -239,6 +240,9 @@ async def create_task(
         completed=completed,
         priority=body.priority,
         reminder_minutes=body.reminder_minutes,
+        alarms=None
+        if body.alarms is None
+        else [AlarmSpec(**alarm.model_dump()) for alarm in body.alarms],
     )
     result = await TaskWriteService(runtime).create(
         session,

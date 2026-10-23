@@ -43,6 +43,7 @@ function draft(overrides: Partial<TaskPatchDraft> = {}): TaskPatchDraft {
     originalRrule: null,
     reminderDirty: false,
     reminderMinutes: 15,
+    alarms: [],
     alarmComplexity: 'simple',
     scope: 'all',
     recurrenceId: null,
@@ -77,6 +78,8 @@ function sampleTask(overrides: Partial<TaskOut> = {}): TaskOut {
     completed: null,
     priority: 5,
     reminder_minutes: 15,
+    alarms: [],
+    unsupported_alarm_count: 0,
     alarm_complexity: 'simple',
     raw_data: 'BEGIN:VTODO',
     ...overrides,
@@ -152,14 +155,14 @@ describe('buildTaskPatch dates', () => {
   })
 })
 
-  it('没动过提醒控件时 PATCH 不含 reminder_minutes（改标题也不带）', () => {
+  it('没动过提醒控件时 PATCH 不含 alarms（改标题也不带）', () => {
     const body = buildTaskPatch(draft({ reminderDirty: false, reminderMinutes: 15, alarmComplexity: 'simple' }))
     expect(body.summary).toBe('Rename me')
-    expect(body).not.toHaveProperty('reminder_minutes')
+    expect(body).not.toHaveProperty('alarms')
     expect(patchHasWritableFields(body)).toBe(true)
   })
 
-  it('complex 闹钟即使 dirty 也不带 reminder_minutes', () => {
+  it('混合 complex 闹钟时可提交受支持子集，complex 由服务端保留', () => {
     const body = buildTaskPatch(
       draft({
         reminderDirty: true,
@@ -167,20 +170,21 @@ describe('buildTaskPatch dates', () => {
         alarmComplexity: 'complex',
       }),
     )
-    expect(body).not.toHaveProperty('reminder_minutes')
+    expect(body.alarms).toEqual([])
   })
 
-  it('用户动过 simple 提醒才带 reminder_minutes，0 也要带', () => {
+  it('用户编辑提醒后提交完整支持子集，含准时提醒', () => {
     const body = buildTaskPatch(
       draft({
         reminderDirty: true,
         reminderMinutes: 0,
+        alarms: [{ trigger_type: 'relative', offset_minutes: 0, related: 'START' }],
         alarmComplexity: 'simple',
         summary: 'Old title',
         originalSummary: 'Old title',
       }),
     )
-    expect(body.reminder_minutes).toBe(0)
+    expect(body.alarms).toEqual([{ trigger_type: 'relative', offset_minutes: 0, related: 'START' }])
   })
 })
 

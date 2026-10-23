@@ -8,6 +8,7 @@ import {
   type TimeType,
 } from '@/api/events'
 import { reminderPatchField, type AlarmComplexity } from '@/lib/reminder'
+import type { AlarmSpec } from '@/lib/alarms'
 
 import { addDaysYmd, eventDayKey } from './date'
 import { exclusiveEndToInclusive, inclusiveEndToExclusive, dateTimeLocalToOffsetIso } from './eventTime'
@@ -28,6 +29,7 @@ export interface EventPatchInput {
   priority?: number | null
   reminderDirty: boolean
   reminderMinutes: number | null
+  alarms?: AlarmSpec[]
   alarmComplexity: AlarmComplexity
   scope: RecurrenceScope
   recurrenceId: string | null
@@ -55,14 +57,18 @@ export function buildEventPatch(input: EventPatchInput): EventPatchIn {
   if (input.recurrenceId && input.scope !== 'all') body.recurrence_id = input.recurrenceId
 
   const reminderAllowed = input.scope !== 'this'
-  Object.assign(
-    body,
-    reminderPatchField(
-      reminderAllowed && input.reminderDirty,
-      input.reminderMinutes,
-      input.alarmComplexity,
-    ),
-  )
+  if (reminderAllowed && input.reminderDirty && input.alarms !== undefined) {
+    body.alarms = input.alarms
+  } else {
+    Object.assign(
+      body,
+      reminderPatchField(
+        reminderAllowed && input.reminderDirty,
+        input.reminderMinutes,
+        input.alarmComplexity,
+      ),
+    )
+  }
   return body
 }
 

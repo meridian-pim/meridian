@@ -60,6 +60,7 @@ PATCH_KEYS = (
     "completed",
     "priority",
     "reminder_minutes",
+    "alarms",
 )
 
 
@@ -186,6 +187,11 @@ def partial_from_dump(data: dict[str, Any]) -> PartialFields:
             if value < 0:
                 raise InvalidPayloadError("reminder_minutes 不能为负数")
             kwargs[name] = value
+            continue
+        if name == "alarms":
+            from meridian.formats.ical.alarms import AlarmSpec
+
+            kwargs[name] = [AlarmSpec(**alarm) for alarm in value]
             continue
         kwargs[name] = value
     return PartialFields(**kwargs)
@@ -395,7 +401,17 @@ def _parsed_to_payload(
         "is_recurring": parsed.is_recurring,
         "undated": parsed.undated,
         "reminder_minutes": alarm.reminder_minutes,
+        "alarms": [
+            {
+                "trigger_type": item.trigger_type,
+                "offset_minutes": item.offset_minutes,
+                "related": item.related,
+                "at": item.at,
+            }
+            for item in alarm.alarms
+        ],
         "alarm_complexity": alarm.complexity,
+        "unsupported_alarm_count": alarm.unsupported_count,
         "raw_data": raw_data,
     }
     if parsed.component_type == "VTODO":

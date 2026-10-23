@@ -5,6 +5,7 @@ from __future__ import annotations
 from datetime import UTC, date, datetime
 
 from meridian.core.errors import InvalidPayloadError
+from meridian.formats.ical.alarms import AlarmSpec, parse_alarm_specs
 from meridian.formats.ical.from_fields import (
     UNSET,
     EventFields,
@@ -29,6 +30,7 @@ OVERLAY_PATCH_FIELDS = (
     "categories",
     "completed",
     "classification",
+    "alarms",
 )
 
 
@@ -40,6 +42,16 @@ def json_overlay_value(value: object) -> object:
         return value.isoformat()
     if isinstance(value, date):
         return datetime(value.year, value.month, value.day, tzinfo=UTC).isoformat()
+    if isinstance(value, list) and all(isinstance(item, AlarmSpec) for item in value):
+        return [
+            {
+                "trigger_type": item.trigger_type,
+                "offset_minutes": item.offset_minutes,
+                "related": item.related,
+                "at": item.at.isoformat() if item.at is not None else None,
+            }
+            for item in value
+        ]
     return value
 
 
@@ -73,6 +85,7 @@ def event_fields_to_overlay_patch(fields: EventFields) -> dict[str, object]:
         rrule=fields.rrule,
         categories=fields.categories,
         priority=fields.priority,
+        alarms=fields.alarms,
     )
     return patch
 
@@ -100,6 +113,7 @@ def task_fields_to_overlay_patch(fields: TaskFields) -> dict[str, object]:
         percent_complete=fields.percent_complete,
         completed=fields.completed,
         priority=fields.priority,
+        alarms=fields.alarms,
     )
     return patch
 
@@ -125,6 +139,7 @@ def event_fields_from_patch(patch: dict[str, object]) -> EventFields:
         rrule=_as_str(patch.get("rrule")),
         categories=_as_str_list(patch.get("categories")),
         priority=_as_int(patch.get("priority")),
+        alarms=_parse_alarms(patch.get("alarms")),
     )
 
 
@@ -152,6 +167,7 @@ def task_fields_from_patch(patch: dict[str, object]) -> TaskFields:
         percent_complete=_as_int(patch.get("percent_complete")),
         completed=completed,
         priority=_as_int(patch.get("priority")),
+        alarms=_parse_alarms(patch.get("alarms")),
     )
 
 
@@ -166,6 +182,12 @@ def _put_optional(patch: dict[str, object], **values: object) -> None:
 
 def _as_str(value: object) -> str | None:
     return value if isinstance(value, str) else None
+
+
+def _parse_alarms(value: object) -> list[AlarmSpec] | None:
+    if not isinstance(value, list) or not all(isinstance(item, dict) for item in value):
+        return None
+    return parse_alarm_specs(value)
 
 
 def _as_str_list(value: object) -> list[str]:

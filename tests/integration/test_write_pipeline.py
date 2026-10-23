@@ -12,7 +12,7 @@ import pytest
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from meridian.core.clock import FrozenClock, get_clock, set_clock
+from meridian.core.clock import FrozenClock, set_clock
 from meridian.core.config import Settings
 from meridian.core.errors import (
     ConflictError,
@@ -332,11 +332,11 @@ async def test_seq_strictly_increasing_under_concurrency(
 
 
 async def test_occurrences_query(
-    db_session: AsyncSession, runtime_settings: RuntimeSettings
+    db_session: AsyncSession, runtime_settings: RuntimeSettings, frozen_clock: FrozenClock
 ) -> None:
     _user_id, calendar = await _user_and_calendar(db_session, runtime_settings)
-    service = ResourceService(runtime_settings)
-    start_local = get_clock().now().astimezone(ZoneInfo("Asia/Shanghai")).replace(
+    service = ResourceService(runtime_settings, frozen_clock)
+    start_local = frozen_clock.now().astimezone(ZoneInfo("Asia/Shanghai")).replace(
         hour=9, minute=0, second=0, microsecond=0
     ) + timedelta(days=1)
     sample = SAMPLE.replace(
@@ -348,7 +348,7 @@ async def test_occurrences_query(
     created = await service.put(
         db_session, collection_id=calendar.id, href=new_href(), raw_data=sample
     )
-    start = get_clock().now()
+    start = frozen_clock.now()
     end = start + timedelta(days=45)
     rows = await service.events.list_occurrences(
         db_session, [calendar.id], start, end, default_tzid="Asia/Shanghai"

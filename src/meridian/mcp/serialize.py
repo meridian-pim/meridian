@@ -18,6 +18,7 @@ from meridian.domain.overlay.service import OverlayService
 from meridian.domain.resources.schemas import PutResult
 from meridian.domain.search.schemas import search_hit_public_id
 from meridian.domain.tags.service import TagService
+from meridian.formats.ical.alarms import classify_alarms
 from meridian.formats.ical.from_fields import from_event_fields, from_task_fields
 from meridian.formats.ical.parse import parse as parse_ical
 from meridian.formats.ical.serialize import serialize
@@ -289,11 +290,23 @@ async def event_or_task_body(
         body["percent_complete"] = parsed.percent_complete
         body["priority"] = parsed.priority
     if detail:
+        alarm_view = classify_alarms(parsed.master)
         body["description"] = parsed.description
         body["location"] = parsed.location
         body["classification"] = parsed.classification
         body["categories"] = list(parsed.categories)
         body["rrule"] = parsed.rrule
+        body["alarms"] = [
+            {
+                "trigger_type": item.trigger_type,
+                "offset_minutes": item.offset_minutes,
+                "related": item.related,
+                "at": item.at.isoformat() if item.at is not None else None,
+            }
+            for item in alarm_view.alarms
+        ]
+        body["alarm_complexity"] = alarm_view.complexity
+        body["unsupported_alarm_count"] = alarm_view.unsupported_count
         if parsed.component_type == "VTODO":
             body["completed"] = (
                 format_datetime(parsed.completed_utc, tzid)
