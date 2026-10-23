@@ -1436,6 +1436,8 @@ contact_restore
 contact_history
 ```
 
+事件、待办、联系人和只读日历 overlay-add 项均支持多条独立评论；重复事件的所有 occurrence 共用系列评论。评论按创建时间展示，可在详情新增、编辑和删除。正文是 Markdown 源码，WebUI 使用现有 Markdown 编辑与渲染组件。评论通过 WebUI、REST API、MCP 访问，不写入 iCalendar `DESCRIPTION` / vCard `NOTE`，不通过 CalDAV / CardDAV 暴露。见 [ADR 0017](adr/0017-resource-comments.md)。
+
 ---
 
 ## Highlights
@@ -1537,6 +1539,7 @@ Agenda
 - 提醒
 - 查看历史版本
 - 描述：可视化 Markdown 编辑（可切源码），查看渲染 GFM；存 iCalendar `DESCRIPTION`
+- 评论：多条 Markdown 评论，按创建时间展示；支持新增、编辑、删除
 
 ---
 
@@ -1562,6 +1565,8 @@ Completed
 
 描述与日历事件相同：Web 上可视化 Markdown + 源码模式，查看渲染 GFM；存 `DESCRIPTION`。
 
+详情还显示评论列表；重复事件 occurrence 共用系列评论。
+
 ---
 
 ## Contacts
@@ -1582,6 +1587,7 @@ Completed
 - 邮箱
 - 重要日期
 - 备注（Web 上可视化 Markdown + 源码模式，查看渲染 GFM；存 vCard `NOTE`）
+- 评论：多条 Markdown 评论，按创建时间展示；支持新增、编辑、删除
 - 自定义字段
 - 历史版本
 

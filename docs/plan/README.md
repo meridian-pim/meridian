@@ -22,6 +22,7 @@
 - [富文本详情](rich-text-details/)（GitLab #24）
 - [后台错误日志与任务详情](admin-logs-and-tasks/)（错误日志入库、任务筛选/详情）
 - [日历 / 今日 / 侧栏 UX](calendar-ux/)（GitLab #35 #37 #38 #39）
+- [资源评论](resource-comments/)（GitLab #33）
 
 | 阶段 | 文档 |
 |---|---|
