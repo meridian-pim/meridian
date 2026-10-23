@@ -54,14 +54,19 @@ export const appRoutes: RouteRecordRaw = {
     {
       path: 'settings',
       name: 'app-settings',
-      component: () => import('@/views/app/SettingsView.vue'),
-      meta: { titleKey: 'app.nav.settings' },
+      redirect: { name: 'app-settings-appearance' },
     },
+    ...(['appearance', 'today', 'account'] as const).map((section) => ({
+      path: `settings/${section}`,
+      name: `app-settings-${section}`,
+      component: () => import('@/views/app/SettingsView.vue'),
+      meta: { titleKey: 'app.nav.settings', settingsSection: section },
+    })),
     {
       path: 'settings/plugins',
       name: 'app-plugin-settings',
       component: () => import('@/views/app/PluginsView.vue'),
-      meta: { titleKey: 'app.settings.plugins.title' },
+      meta: { titleKey: 'app.settings.plugins.title', settingsSection: 'plugins' },
     },
     {
       path: 'settings/plugins/:id',

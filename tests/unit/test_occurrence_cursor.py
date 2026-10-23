@@ -9,7 +9,12 @@ from zoneinfo import ZoneInfo
 import pytest
 
 from meridian.api.pagination import encode_cursor
-from meridian.api.v1._serializers import _encode_occ_cursor, _occ_cursor_mark, _occ_key
+from meridian.api.v1._serializers import (
+    _encode_occ_cursor,
+    _is_completed_occurrence,
+    _occ_cursor_mark,
+    _occ_key,
+)
 from meridian.core.errors import InvalidPayloadError
 
 pytestmark = pytest.mark.unit
@@ -80,3 +85,9 @@ def test_occ_cursor_mark_rejects_garbage_payload() -> None:
         _occ_cursor_mark({"u": True})
     with pytest.raises(InvalidPayloadError, match="非法 cursor"):
         _occ_cursor_mark({"r": 1})
+
+
+def test_completed_occurrence_detects_status_and_percent_from_both_views() -> None:
+    assert _is_completed_occurrence(SimpleNamespace(status="COMPLETED"), None)
+    assert _is_completed_occurrence(SimpleNamespace(status=None), {"percent_complete": 100})
+    assert not _is_completed_occurrence(SimpleNamespace(status="NEEDS-ACTION"), None)

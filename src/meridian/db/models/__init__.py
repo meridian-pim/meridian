@@ -2,6 +2,7 @@
 
 from meridian.db.models.app_settings import AppSetting
 from meridian.db.models.audit import AuditLog
+from meridian.db.models.automation import AutomationRule
 from meridian.db.models.calendar_index import CalendarIndex, CalendarOccurrence
 from meridian.db.models.calendar_overlay import CalendarOverlay
 from meridian.db.models.collection import DavCollection
@@ -32,6 +33,7 @@ from meridian.db.models.widget_token import WidgetToken
 __all__ = [
     "AppSetting",
     "AuditLog",
+    "AutomationRule",
     "CalendarIndex",
     "CalendarOccurrence",
     "CalendarOverlay",

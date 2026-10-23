@@ -10,6 +10,7 @@ from meridian.api.v1.admin import router as admin_router
 from meridian.api.v1.admin_error_logs import router as admin_error_logs_router
 from meridian.api.v1.admin_plugins import router as admin_plugins_router
 from meridian.api.v1.auth import router as auth_router
+from meridian.api.v1.automations import router as automations_router
 from meridian.api.v1.calendars import router as calendars_router
 from meridian.api.v1.contacts import router as contacts_router
 from meridian.api.v1.dav_import import router as dav_import_router
@@ -32,6 +33,7 @@ from meridian.api.v1.widget import router as widget_router
 api_v1_router = APIRouter(prefix="/api/v1")
 _routers = (
     setup_router,
+    automations_router,
     auth_router,
     live_router,
     calendars_router,

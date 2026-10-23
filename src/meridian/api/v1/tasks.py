@@ -46,7 +46,7 @@ from meridian.formats.ical.alarms import AlarmSpec
 router = APIRouter(prefix="/tasks", tags=["tasks"])
 
 _VIEWS = frozenset({"today", "upcoming", "all", "completed"})
-_UNDATED_VIEWS = frozenset({"all", "completed", "today"})
+_UNDATED_VIEWS = frozenset({"all", "completed", "today", "upcoming"})
 
 
 def today_window(tzid: str) -> tuple[datetime, datetime]:
@@ -182,6 +182,7 @@ async def list_tasks(
         window_end,
         default_tzid=user.default_tzid,
         include_undated=view in _UNDATED_VIEWS,
+        include_resource_masters=view == "all" and start is None and end is None,
         user_id=user.id,
     )
     status_filter = status if status is not None else view_status
@@ -197,6 +198,7 @@ async def list_tasks(
         limit=limit,
         cursor=cursor,
         exclude_statuses=exclude,
+        exclude_completed=view == "all" and status is None,
         priority=priority,
         item_model=TaskOccurrenceOut,
         keep=(

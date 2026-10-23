@@ -29,6 +29,11 @@ const props = defineProps<{
   hasActiveFilters: boolean
   hasMore: boolean
   loadingMore: boolean
+  completedPending?: boolean
+  completedExpanded?: boolean
+  completedErrorMessage?: string | null
+  completedHasMore?: boolean
+  completedLoadingMore?: boolean
   now?: Date
   heldKeys?: ReadonlySet<string>
   selectedKey?: string | null
@@ -44,24 +49,39 @@ const emit = defineEmits<{
   retry: []
   loadMore: []
   emptyAction: []
+  completedToggled: [open: boolean]
+  completedLoadMore: []
+  completedRetry: []
 }>()
 
 const { t } = useI18n()
 
 const groups = computed(() =>
-  groupTasks(props.items, {
+  withCompletedPlaceholder(groupTasks(props.items, {
     view: props.view,
     now: props.now,
     overdueFilter: props.overdueFilter,
     heldKeys: props.heldKeys,
     sortKeys: props.sortKeys,
-  }),
+  }), props.view),
 )
+
+function withCompletedPlaceholder(
+  groups: ReturnType<typeof groupTasks>,
+  view: TaskView,
+): ReturnType<typeof groupTasks> {
+  if (view !== 'all' || groups.some((group) => group.kind === 'completed')) return groups
+  return [
+    ...groups,
+    { id: 'completed', kind: 'completed', dateKey: null, items: [], defaultCollapsed: true },
+  ]
+}
 
 const emptyDescription = computed(() => {
   if (props.hasActiveFilters) return t('app.tasks.empty.filtered')
   return t(`app.tasks.empty.${props.view}`)
 })
+const hasItems = computed(() => groups.value.some((group) => group.items.length > 0))
 
 const appendMessage = usePoliteAppend(
   () => props.items.length,
@@ -70,7 +90,7 @@ const appendMessage = usePoliteAppend(
 
 watch(
   () =>
-    groups.value.length === 0 &&
+    !hasItems.value &&
     props.hasMore &&
     !props.loadingMore &&
     !props.pending &&
@@ -86,9 +106,9 @@ watch(
   <ListSkeleton v-if="pending && items.length === 0" />
   <ErrorState v-else-if="errorMessage && items.length === 0" :message="errorMessage" @retry="emit('retry')" />
   <RefreshingFrame v-else :refreshing="refreshing && items.length > 0">
-    <ListSkeleton v-if="groups.length === 0 && (hasMore || loadingMore)" :rows="4" />
+    <ListSkeleton v-if="!hasItems && (hasMore || loadingMore)" :rows="4" />
     <EmptyState
-      v-else-if="groups.length === 0"
+      v-else-if="!hasMore && (groups.length === 0 || !hasItems)"
       :description="emptyDescription"
       :action-label="t('app.tasks.empty.action')"
       :icon="SquareCheckBig"
@@ -109,7 +129,27 @@ watch(
       @edit="emit('edit', $event)"
       @delete="emit('delete', $event)"
       @history="emit('history', $event)"
+      @completed-toggled="emit('completedToggled', $event)"
     />
+    <div v-if="completedExpanded && completedPending" class="text-content-muted px-4 py-2 text-sm" role="status">
+      {{ t('common.loading') }}
+    </div>
+    <ErrorState
+      v-if="completedExpanded && completedErrorMessage"
+      :message="completedErrorMessage"
+      @retry="emit('completedRetry')"
+    />
+    <div v-if="completedExpanded && completedHasMore" class="flex justify-center py-3">
+      <Button
+        type="button"
+        variant="outline"
+        :disabled="completedLoadingMore"
+        @click="emit('completedLoadMore')"
+      >
+        <Spinner v-if="completedLoadingMore" class="size-4" />
+        {{ t('common.action.loadMore') }}
+      </Button>
+    </div>
     <div v-if="hasMore" class="flex justify-center py-4">
       <Button type="button" variant="outline" :disabled="loadingMore" :aria-busy="loadingMore" @click="emit('loadMore')">
         <Spinner v-if="loadingMore" class="size-4" />

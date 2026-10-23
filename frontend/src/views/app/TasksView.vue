@@ -186,6 +186,21 @@ const listQuery = useInfiniteQuery({
   ...cursorPagination<TaskOccurrenceOut>(),
 })
 
+const completedRequested = ref(false)
+const completedExpanded = ref(false)
+const completedQuery = useInfiniteQuery({
+  queryKey: computed(() =>
+    queryKeys.tasks.list({
+      view: 'completed',
+      filters: { ...taskListFilters(urlState.value), overlay: visibleTodoIds.value, expanded: true },
+    }),
+  ),
+  enabled: computed(() => completedRequested.value && urlState.value.view === 'all'),
+  queryFn: ({ pageParam, signal }) =>
+    fetchTasks({ ...listQueryInput.value, view: 'completed', cursor: pageParam }, signal),
+  ...cursorPagination<TaskOccurrenceOut>(),
+})
+
 const heldKeys = ref<Set<string>>(new Set())
 const heldSnapshots = ref(new Map<string, TaskOccurrenceOut>())
 const holdTimers = new Map<string, ReturnType<typeof setTimeout>>()
@@ -233,18 +248,21 @@ onUnmounted(() => {
 })
 
 const fetchedItems = computed(() => flattenPages(listQuery.data.value?.pages))
+const completedItems = computed(() => flattenPages(completedQuery.data.value?.pages))
 const items = computed(() => {
   if (overlayConstrains.value && visibleTodoIds.value.length === 0) return []
   const fetched = fetchedItems.value.filter((item) => filter.isVisible(item.collection_id))
-  if (heldKeys.value.size === 0) return fetched
-  const seen = new Set(fetched.map((item) => occurrenceRowKey(item)))
+  const allFetched =
+    urlState.value.view === 'all' ? [...fetched, ...completedItems.value] : fetched
+  if (heldKeys.value.size === 0) return allFetched
+  const seen = new Set(allFetched.map((item) => occurrenceRowKey(item)))
   const extras: TaskOccurrenceOut[] = []
   for (const key of heldKeys.value) {
     if (seen.has(key)) continue
     const snapshot = heldSnapshots.value.get(key)
     if (snapshot && filter.isVisible(snapshot.collection_id)) extras.push(snapshot)
   }
-  return extras.length === 0 ? fetched : [...fetched, ...extras]
+  return extras.length === 0 ? allFetched : [...allFetched, ...extras]
 })
 const listError = computed(() => {
   if (!listQuery.isError.value) return null
@@ -320,6 +338,9 @@ async function onToggle(item: TaskOccurrenceOut, completed: boolean): Promise<vo
     onError: () => {
       releaseHold(key)
     },
+    onSettled: () => {
+      if (completedRequested.value) void completedQuery.refetch()
+    },
   })
 }
 
@@ -393,6 +414,16 @@ const listPending = computed(() => listQuery.isPending.value)
 const listRefreshing = computed(() => isPlaceholderRefreshing(listQuery))
 const listHasMore = computed(() => Boolean(listQuery.hasNextPage.value))
 const listLoadingMore = computed(() => listQuery.isFetchingNextPage.value)
+const completedError = computed(() => {
+  if (!completedQuery.isError.value) return null
+  const err = completedQuery.error.value
+  return err instanceof ApiError ? err.message : t('common.error.generic')
+})
+
+function onCompletedToggled(open: boolean): void {
+  completedExpanded.value = open
+  if (open && urlState.value.view === 'all') completedRequested.value = true
+}
 
 watch(
   () => [urlState.value.taskId, urlState.value.recurrenceId, items.value] as const,
@@ -447,6 +478,11 @@ watch(
           :has-active-filters="hasActiveFilters"
           :has-more="listHasMore"
           :loading-more="listLoadingMore"
+          :completed-pending="completedRequested && completedQuery.isPending.value"
+          :completed-expanded="completedExpanded"
+          :completed-error-message="completedError"
+          :completed-has-more="Boolean(completedQuery.hasNextPage.value)"
+          :completed-loading-more="completedQuery.isFetchingNextPage.value"
           :held-keys="heldKeys"
           :selected-key="selectedOccurrence ? occurrenceRowKey(selectedOccurrence) : null"
           :sort-keys="sortConfig.keys"
@@ -457,6 +493,9 @@ watch(
           @history="onContextHistory"
           @retry="listQuery.refetch()"
           @load-more="listQuery.fetchNextPage()"
+          @completed-toggled="onCompletedToggled"
+          @completed-load-more="completedQuery.fetchNextPage()"
+          @completed-retry="completedQuery.refetch()"
           @empty-action="openCreate"
         />
       </div>

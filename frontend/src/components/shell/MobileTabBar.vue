@@ -20,7 +20,11 @@ function isActive(name: string): boolean {
 }
 
 const moreActive = computed(
-  () => APP_FOOTER_NAV.some((item) => item.name === route.name) || ui.commandPaletteOpen,
+  () =>
+    APP_FOOTER_NAV.some((item) => item.name === route.name) ||
+    route.path === '/app/settings' ||
+    route.path.startsWith('/app/settings/') ||
+    ui.commandPaletteOpen,
 )
 
 const moreLabel = computed(() => t('common.more'))

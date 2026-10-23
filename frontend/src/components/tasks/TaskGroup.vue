@@ -26,6 +26,7 @@ const props = defineProps<{
 }>()
 
 const emit = defineEmits<{
+  completedToggled: [open: boolean]
   toggle: [item: TaskOccurrenceOut, completed: boolean]
   open: [item: TaskOccurrenceOut]
   edit: [item: TaskOccurrenceOut]
@@ -42,6 +43,10 @@ watch(
     open.value = !props.group.defaultCollapsed
   },
 )
+
+watch(open, (isOpen) => {
+  if (props.group.kind === 'completed') emit('completedToggled', isOpen)
+})
 
 const label = computed(() => {
   if (props.group.kind === 'overdue') return t('app.tasks.group.overdue')
