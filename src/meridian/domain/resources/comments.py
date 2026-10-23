@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Literal
+from typing import Literal, cast
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -13,13 +13,14 @@ from meridian.db.models.collection import DavCollection
 from meridian.db.models.resource import DavResource
 from meridian.db.models.resource_comment import ResourceComment
 from meridian.db.types import CollectionType, ComponentType
+from meridian.domain.app_settings.runtime import RuntimeSettings
 from meridian.domain.collections.service import CollectionService
 from meridian.domain.overlay.resolve import resolve_calendar_target
 from meridian.domain.resources.service import ResourceService, queue_live_notify
 
 CommentTargetType = Literal["event", "task", "contact"]
 
-_COMPONENTS: dict[CommentTargetType, str] = {
+_COMPONENTS: dict[CommentTargetType, ComponentType] = {
     "event": ComponentType.VEVENT,
     "task": ComponentType.VTODO,
     "contact": ComponentType.VCARD,
@@ -34,7 +35,7 @@ class ResolvedCommentTarget:
 
     resource_id: int | None
     overlay_id: int | None
-    component_type: str
+    component_type: ComponentType
 
 
 class ResourceCommentRepository:
@@ -70,7 +71,7 @@ class ResourceCommentRepository:
             stmt = stmt.where(ResourceComment.resource_id == resource_id)
         else:
             stmt = stmt.where(ResourceComment.overlay_id == overlay_id)
-        return await session.scalar(stmt)
+        return cast(ResourceComment | None, await session.scalar(stmt))
 
     async def add(self, session: AsyncSession, row: ResourceComment) -> ResourceComment:
         """写入评论并 flush。"""
@@ -87,9 +88,9 @@ class ResourceCommentRepository:
 class ResourceCommentService:
     """校验评论目标，并管理评论 sidecar 生命周期。"""
 
-    def __init__(self) -> None:
+    def __init__(self, runtime: RuntimeSettings) -> None:
         self._repo = ResourceCommentRepository()
-        self._resources = ResourceService()
+        self._resources = ResourceService(runtime)
         self._collections = CollectionService()
 
     async def list_for_target(
@@ -253,7 +254,7 @@ def _validate_body(body: str) -> str:
     return body
 
 
-def _notify(session: AsyncSession, user_id: int, component_type: str) -> None:
+def _notify(session: AsyncSession, user_id: int, component_type: ComponentType) -> None:
     """评论变化后通知对应资源详情订阅者。"""
     kind = {
         ComponentType.VEVENT: "events",

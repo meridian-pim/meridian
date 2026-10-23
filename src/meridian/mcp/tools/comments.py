@@ -11,7 +11,7 @@ from mcp.server import MCPServer
 from meridian.core.errors import InvalidPayloadError
 from meridian.db.models.resource_comment import ResourceComment
 from meridian.domain.resources.comments import ResourceCommentService
-from meridian.mcp.context import current_principal, mcp_session
+from meridian.mcp.context import current_principal, current_runtime, mcp_session
 from meridian.mcp.errors import wrap_domain
 
 _TARGET_TYPES = frozenset({"event", "task", "contact"})
@@ -39,7 +39,7 @@ def _target_type(value: str) -> Literal["event", "task", "contact"]:
     return cast(Literal["event", "task", "contact"], value)
 
 
-async def _invoke(action: Callable[[], Awaitable[Any]]) -> Any:
+async def _invoke[ResultT](action: Callable[[], Awaitable[ResultT]]) -> ResultT:
     """将领域异常转换为 MCP 工具错误。"""
     try:
         return await action()
@@ -63,7 +63,7 @@ def register(server: MCPServer[Any]) -> None:
         async def action() -> dict[str, Any]:
             principal = current_principal()
             async with mcp_session() as session:
-                rows = await ResourceCommentService().list_for_target(
+                rows = await ResourceCommentService(current_runtime()).list_for_target(
                     session, principal.user_id, _target_type(target_type), target_ref
                 )
                 return {"items": [_comment_body(row) for row in rows]}
@@ -80,7 +80,7 @@ def register(server: MCPServer[Any]) -> None:
         async def action() -> dict[str, Any]:
             principal = current_principal()
             async with mcp_session() as session:
-                row = await ResourceCommentService().create(
+                row = await ResourceCommentService(current_runtime()).create(
                     session, principal.user_id, _target_type(target_type), target_ref, body
                 )
                 return _comment_body(row)
@@ -101,7 +101,7 @@ def register(server: MCPServer[Any]) -> None:
                 raise InvalidPayloadError("非法评论 ID", comment_id=comment_id)
             principal = current_principal()
             async with mcp_session() as session:
-                row = await ResourceCommentService().update(
+                row = await ResourceCommentService(current_runtime()).update(
                     session,
                     principal.user_id,
                     _target_type(target_type),
@@ -125,7 +125,7 @@ def register(server: MCPServer[Any]) -> None:
                 raise InvalidPayloadError("非法评论 ID", comment_id=comment_id)
             principal = current_principal()
             async with mcp_session() as session:
-                await ResourceCommentService().delete(
+                await ResourceCommentService(current_runtime()).delete(
                     session,
                     principal.user_id,
                     _target_type(target_type),

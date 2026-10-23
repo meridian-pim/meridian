@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Request
 
 from meridian.api.deps import ApiSession, ApiUser
 from meridian.api.schemas.comments import (
@@ -13,9 +13,16 @@ from meridian.api.schemas.comments import (
 )
 from meridian.core.errors import InvalidPayloadError
 from meridian.db.models.resource_comment import ResourceComment
+from meridian.domain.app_settings.runtime import RuntimeSettings
 from meridian.domain.resources.comments import ResourceCommentService
 
 router = APIRouter(prefix="/comments", tags=["comments"])
+
+
+def _service(request: Request) -> ResourceCommentService:
+    """用当前请求的运行时配置创建评论服务。"""
+    runtime: RuntimeSettings = request.state.runtime
+    return ResourceCommentService(runtime)
 
 
 def _out(row: ResourceComment) -> CommentOut:
@@ -34,9 +41,10 @@ async def list_comments(
     target_ref: str,
     session: ApiSession,
     user: ApiUser,
+    request: Request,
 ) -> list[CommentOut]:
     """按时间列出当前用户指定目标的评论。"""
-    rows = await ResourceCommentService().list_for_target(session, user.id, target_type, target_ref)
+    rows = await _service(request).list_for_target(session, user.id, target_type, target_ref)
     return [_out(row) for row in rows]
 
 
@@ -52,11 +60,10 @@ async def create_comment(
     body: CommentCreateIn,
     session: ApiSession,
     user: ApiUser,
+    request: Request,
 ) -> CommentOut:
     """为当前用户指定目标新增一条评论。"""
-    row = await ResourceCommentService().create(
-        session, user.id, target_type, target_ref, body.body
-    )
+    row = await _service(request).create(session, user.id, target_type, target_ref, body.body)
     return _out(row)
 
 
@@ -72,11 +79,12 @@ async def patch_comment(
     body: CommentPatchIn,
     session: ApiSession,
     user: ApiUser,
+    request: Request,
 ) -> CommentOut:
     """更新当前用户目标下的一条评论。"""
     if comment_id <= 0:
         raise InvalidPayloadError("非法评论 ID", comment_id=comment_id)
-    row = await ResourceCommentService().update(
+    row = await _service(request).update(
         session, user.id, target_type, target_ref, comment_id, body.body
     )
     return _out(row)
@@ -93,8 +101,9 @@ async def delete_comment(
     comment_id: int,
     session: ApiSession,
     user: ApiUser,
+    request: Request,
 ) -> None:
     """删除当前用户目标下的一条评论。"""
     if comment_id <= 0:
         raise InvalidPayloadError("非法评论 ID", comment_id=comment_id)
-    await ResourceCommentService().delete(session, user.id, target_type, target_ref, comment_id)
+    await _service(request).delete(session, user.id, target_type, target_ref, comment_id)
