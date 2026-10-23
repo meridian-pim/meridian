@@ -103,6 +103,10 @@ def test_contact_comments_and_target_mismatch(
     target = f"/api/v1/comments/contact/{contact.json()['id']}"
     created = api_client.post(target, headers=headers, json={"body": "Contact note"})
     assert created.status_code == 201, created.text
+    uid_ref = quote(f"uid:{contact.json()['uid']}", safe="")
+    uid_target = f"/api/v1/comments/contact/{uid_ref}"
+    uid_comment = api_client.post(uid_target, headers=headers, json={"body": "Contact UID comment"})
+    assert uid_comment.status_code == 201, uid_comment.text
 
     wrong_target = api_client.patch(
         f"/api/v1/comments/event/{contact.json()['id']}/{created.json()['id']}",
@@ -166,6 +170,10 @@ async def test_overlay_add_comments(
     assert listed.status_code == 200, listed.text
     assert len(listed.json()) == 1
     assert listed.json()[0]["id"] == created.json()["id"]
+    edited = api_client.patch(
+        f"{target}/{created.json()['id']}", headers=headers, json={"body": "Updated overlay"}
+    )
+    assert edited.status_code == 200, edited.text
     engine = create_engine(integration_settings)
     factory = create_session_factory(engine)
     try:
@@ -176,3 +184,5 @@ async def test_overlay_add_comments(
             assert stored.resource_id is None
     finally:
         await engine.dispose()
+    deleted = api_client.delete(f"{target}/{created.json()['id']}", headers=headers)
+    assert deleted.status_code == 204, deleted.text
