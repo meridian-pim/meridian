@@ -21,6 +21,7 @@ from meridian.db.models.idempotency import IdempotencyKey
 from meridian.db.models.jobs import JobQueueItem, JobRun
 from meridian.db.models.mcp_token import McpToken
 from meridian.db.models.resource import DavResource
+from meridian.db.models.resource_comment import ResourceComment
 from meridian.db.models.sync import CollectionChange
 from meridian.db.models.tag import ResourceTag, Tag
 from meridian.db.models.task_sort_preset import TaskSortPreset
@@ -56,6 +57,7 @@ __all__ = [
     "JobQueueItem",
     "JobRun",
     "McpToken",
+    "ResourceComment",
     "ResourceTag",
     "ResourceVersion",
     "Tag",

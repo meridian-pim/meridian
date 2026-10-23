@@ -47,3 +47,4 @@
 | [0014](0014-readonly-calendar-overlay.md) | 只读日历覆盖层 | 已采纳 |
 | [0015](0015-markdown-details.md) | 详情 Markdown 存在协议字段里 | 已采纳 |
 | [0016](0016-error-log-store.md) | 进程错误日志入库，与任务/审计分渠 | 已采纳 |
+| [0017](0017-resource-comments.md) | 资源评论作为独立 sidecar | 已采纳 |

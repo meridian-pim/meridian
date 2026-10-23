@@ -4,6 +4,7 @@ import { useI18n } from 'vue-i18n'
 
 import type { TaskOccurrenceOut, TaskOut } from '@/api/tasks'
 import LinkedText from '@/components/common/LinkedText.vue'
+import ResourceComments from '@/components/common/ResourceComments.vue'
 import { loadMarkdownBody } from '@/components/form/markdown'
 import StartTimerButton from '@/components/time/StartTimerButton.vue'
 import TrackedTimeSection from '@/components/time/TrackedTimeSection.vue'
@@ -97,6 +98,7 @@ const statusText = computed(() => {
     <div v-if="task.description" class="text-content text-sm">
       <MarkdownBody :text="task.description" />
     </div>
+    <ResourceComments target-type="task" :target-ref="task.id" />
     <TrackedTimeSection :resource-id="task.id" />
     <StartTimerButton :resource-id="task.id" :description="task.summary || ''" />
   </section>

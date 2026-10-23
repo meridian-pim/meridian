@@ -12,6 +12,7 @@ import { queryKeys } from '@/api/queryKeys'
 import { calendarQuery } from '@/components/calendar/date'
 import OtherInfoSection from '@/components/contacts/OtherInfoSection.vue'
 import LinkedText from '@/components/common/LinkedText.vue'
+import ResourceComments from '@/components/common/ResourceComments.vue'
 import { loadMarkdownBody } from '@/components/form/markdown'
 import {
   decodeTypeLabel,
@@ -299,6 +300,7 @@ async function openInCalendar(item: ContactDateIn): Promise<void> {
       <div class="mt-6">
         <OtherInfoSection :properties="contact.unstructured_properties" />
       </div>
+      <ResourceComments class="mt-6" target-type="contact" :target-ref="contact.id" />
     </div>
   </article>
 </template>
