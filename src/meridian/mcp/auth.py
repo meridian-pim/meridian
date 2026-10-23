@@ -48,6 +48,9 @@ WRITE_TOOLS: frozenset[str] = frozenset(
         "contact_update",
         "contact_delete",
         "contact_restore",
+        "comment_create",
+        "comment_update",
+        "comment_delete",
         "overlay_upsert",
         "overlay_clear",
     }

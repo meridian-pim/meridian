@@ -92,6 +92,20 @@ const enUS: typeof zhCN = {
     },
   },
   app: {
+    comments: {
+      title: 'Comments',
+      add: 'Add comment',
+      placeholder: 'Write a comment…',
+      empty: 'No comments yet',
+      edited: '(edited)',
+      created: 'Comment added',
+      updated: 'Comment saved',
+      deleted: 'Comment deleted',
+      error: 'The comment action failed. Try again.',
+      loadError: 'Comments could not be loaded',
+      deleteTitle: 'Delete this comment?',
+      deleteDescription: 'This cannot be undone.',
+    },
     nav: {
       today: 'Today',
       calendar: 'Calendar',

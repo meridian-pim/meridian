@@ -97,6 +97,20 @@ export default {
     },
   },
   app: {
+    comments: {
+      title: '评论',
+      add: '添加评论',
+      placeholder: '写下评论…',
+      empty: '还没有评论',
+      edited: '（已编辑）',
+      created: '评论已添加',
+      updated: '评论已保存',
+      deleted: '评论已删除',
+      error: '评论操作失败，请重试',
+      loadError: '评论加载失败',
+      deleteTitle: '删除这条评论？',
+      deleteDescription: '删除后无法恢复。',
+    },
     nav: {
       today: '今日',
       calendar: '日历',
