@@ -64,6 +64,9 @@ export default {
     rrule: '重复',
     reminder: '提醒',
     timezone: '时区',
+    relatedTitle: '相近日程与待办',
+    relatedEvent: '日程',
+    relatedTask: '待办',
   },
   editor: {
     createTitle: '新建事件',
@@ -202,7 +205,8 @@ export default {
       back: '上一步',
       run: '开始导入',
       importing: '正在导入…',
-      success: '导入完成：新建 {created}，跳过 {skipped}，覆盖 {overwritten}，复制 {duplicated}，失败 {failed}',
+      success:
+        '导入完成：新建 {created}，跳过 {skipped}，覆盖 {overwritten}，复制 {duplicated}，失败 {failed}',
       truncated: '因上限被截断，可用「跳过」策略再次导入以继续。',
     },
   },

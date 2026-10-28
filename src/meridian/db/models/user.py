@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 from sqlalchemy import (
     BigInteger,
     Boolean,
+    CheckConstraint,
     DateTime,
     ForeignKey,
     Index,
@@ -35,6 +36,10 @@ class User(TimestampMixin, SoftDeleteMixin, Base):
             unique=True,
             postgresql_where=text("deleted_at IS NULL"),
         ),
+        CheckConstraint(
+            "calendar_overlap_mode IN ('overlay', 'separate', 'readable')",
+            name="ck_users_calendar_overlap_mode",
+        ),
     )
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
@@ -46,6 +51,12 @@ class User(TimestampMixin, SoftDeleteMixin, Base):
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("true"))
     default_tzid: Mapped[str] = mapped_column(Text, nullable=False, server_default=text("'UTC'"))
     week_start: Mapped[int] = mapped_column(SmallInteger, nullable=False, server_default=text("1"))
+    calendar_overlap_mode: Mapped[str] = mapped_column(
+        Text,
+        nullable=False,
+        default="overlay",
+        server_default=text("'overlay'"),
+    )
     time_reminder_lead_minutes: Mapped[int] = mapped_column(
         SmallInteger, nullable=False, server_default=text("10")
     )

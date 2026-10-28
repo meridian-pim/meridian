@@ -51,6 +51,7 @@ describe('SetupView', () => {
         is_admin: true,
         default_tzid: 'Asia/Shanghai',
         week_start: 1,
+        calendar_overlap_mode: 'overlay',
       },
       csrf_token: 'csrf',
     })

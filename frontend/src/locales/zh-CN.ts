@@ -245,6 +245,14 @@ export default {
       section: { appearance: '外观', today: '今日视图', account: '账户', plugins: '插件' },
       appearance: '外观',
       appearanceHint: '立即生效',
+      calendarOverlapMode: '日程重叠显示',
+      calendarOverlapModeHint: '选择时间重叠时日程的显示方式。修改后立即应用，并同步到你的账号。',
+      calendarOverlapModeOption: {
+        overlay: '直接叠加',
+        separate: '全部分开',
+        readable: '避免文字遮挡',
+      },
+      calendarOverlapModeSaved: '日程显示方式已保存',
       theme: {
         auto: '跟随系统',
         light: '浅色',

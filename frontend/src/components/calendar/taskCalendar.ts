@@ -90,16 +90,26 @@ export function taskToCalendarEvent(
   }
 }
 
-/** 窗口内全部页。上限 200/页，无日期行也会占位，必须翻完才滤。 */
+/** 按时间窗分页查询待办 occurrence；可选择是否保留无日期待办。 */
 export async function fetchTaskOccurrencesInWindow(
   window: { start: string; end: string },
   signal?: AbortSignal,
+  options: { includeUndated?: boolean } = {},
 ): Promise<TaskOccurrenceOut[]> {
   const items: TaskOccurrenceOut[] = []
   let cursor: string | null | undefined
   do {
     const page = await fetchTasks(
-      { view: 'all', start: window.start, end: window.end, limit: 200, cursor },
+      {
+        view: 'all',
+        start: window.start,
+        end: window.end,
+        limit: 200,
+        cursor,
+        ...(options.includeUndated === undefined
+          ? {}
+          : { include_undated: options.includeUndated }),
+      },
       signal,
     )
     items.push(...page.items)

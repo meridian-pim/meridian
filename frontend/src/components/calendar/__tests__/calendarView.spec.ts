@@ -14,15 +14,13 @@ import {
   type EventOccurrenceOut,
 } from '@/api/events'
 import { fetchTasks, type TaskOccurrenceOut } from '@/api/tasks'
-import {
-  recurrenceScopeState,
-  resolveRecurrenceScope,
-} from '@/components/calendar/recurrenceScope'
+import type { CalendarOverlapMode } from '@/api/types'
+import { recurrenceScopeState, resolveRecurrenceScope } from '@/components/calendar/recurrenceScope'
 import { resolveUnsaved, unsavedState } from '@/composables/useConfirm'
 import { createQueryClient } from '@/lib/query'
 import { appRoutes } from '@/router/app.routes'
 import { useAuthStore } from '@/stores/auth'
-import { useCalendarFilterStore } from '@/stores/calendarFilter'
+import { CALENDAR_FILTER_STORAGE_KEY, useCalendarFilterStore } from '@/stores/calendarFilter'
 import { CALENDAR_TASKS_STORAGE_KEY, useUiStore } from '@/stores/ui'
 import CalendarView from '@/views/app/CalendarView.vue'
 
@@ -88,9 +86,7 @@ vi.mock('@/components/calendar/EventEditor.vue', () => ({
                 type: 'button',
                 'data-testid': 'editor-save',
                 onClick: () =>
-                  void (
-                    props.persist as ((payload: unknown) => Promise<boolean>) | undefined
-                  )?.({
+                  void (props.persist as ((payload: unknown) => Promise<boolean>) | undefined)?.({
                     mode: 'edit',
                     resourceId: props.resourceId,
                     etag: '"e1"',
@@ -222,8 +218,11 @@ const TaskEditPanelStub = defineComponent({
 
 const CalendarEngineStub = defineComponent({
   name: 'CalendarEngine',
+  props: {
+    overlapMode: { type: String, default: 'overlay' },
+  },
   emits: ['dates-set', 'select', 'event-click', 'event-drop'],
-  setup(_, { emit, expose }) {
+  setup(props, { emit, expose }) {
     onMounted(() => {
       emit('dates-set', {
         view: 'month',
@@ -243,7 +242,7 @@ const CalendarEngineStub = defineComponent({
       updateSize() {},
     })
     return () =>
-      h('div', [
+      h('div', { 'data-testid': 'calendar-engine', 'data-overlap-mode': props.overlapMode }, [
         h('button', {
           type: 'button',
           'data-testid': 'stub-select',
@@ -303,26 +302,63 @@ const CalendarEngineStub = defineComponent({
 
 const EventDetailsStub = defineComponent({
   name: 'EventDetails',
-  emits: ['edit', 'delete', 'copy', 'history', 'clear-overlay'],
-  setup(_, { emit }) {
+  props: {
+    occurrence: { type: Object, required: true },
+    relatedEvents: { type: Array, default: () => [] },
+    relatedTasks: { type: Array, default: () => [] },
+  },
+  emits: ['edit', 'delete', 'copy', 'history', 'clear-overlay', 'related-event', 'related-task'],
+  setup(props, { emit }) {
     return () =>
-      h('div', { 'data-testid': 'event-details' }, [
-        h('button', {
-          type: 'button',
-          'data-testid': 'details-edit',
-          onClick: () => emit('edit'),
-        }),
-        h('button', {
-          type: 'button',
-          'data-testid': 'details-copy',
-          onClick: () => emit('copy'),
-        }),
-        h('button', {
-          type: 'button',
-          'data-testid': 'clear-overlay',
-          onClick: () => emit('clear-overlay'),
-        }),
-      ])
+      h(
+        'div',
+        {
+          'data-testid': 'stub-event-details',
+          'data-occurrence-id': String((props.occurrence as EventOccurrenceOut).id),
+        },
+        [
+          h('button', {
+            type: 'button',
+            'data-testid': 'details-edit',
+            onClick: () => emit('edit'),
+          }),
+          h('button', {
+            type: 'button',
+            'data-testid': 'details-copy',
+            onClick: () => emit('copy'),
+          }),
+          h('button', {
+            type: 'button',
+            'data-testid': 'clear-overlay',
+            onClick: () => emit('clear-overlay'),
+          }),
+          (props.relatedEvents.length > 0 || props.relatedTasks.length > 0) &&
+            h('div', { 'data-testid': 'details-related-section' }, [
+              ...(props.relatedEvents as EventOccurrenceOut[]).map((item) =>
+                h(
+                  'button',
+                  {
+                    type: 'button',
+                    'data-testid': `details-related-event-${item.id}`,
+                    onClick: () => emit('related-event', item),
+                  },
+                  item.summary ?? '',
+                ),
+              ),
+              ...(props.relatedTasks as TaskOccurrenceOut[]).map((item) =>
+                h(
+                  'button',
+                  {
+                    type: 'button',
+                    'data-testid': `details-related-task-${item.id}`,
+                    onClick: () => emit('related-task', item),
+                  },
+                  item.summary ?? '',
+                ),
+              ),
+            ]),
+        ],
+      )
   },
 })
 
@@ -375,7 +411,7 @@ async function waitPanelGone(): Promise<void> {
   })
 }
 
-async function mountView() {
+async function mountView(overlapMode: CalendarOverlapMode = 'overlay') {
   const pinia = createPinia()
   setActivePinia(pinia)
   useAuthStore().applySession({
@@ -387,6 +423,7 @@ async function mountView() {
       is_admin: false,
       default_tzid: 'Asia/Shanghai',
       week_start: 1,
+      calendar_overlap_mode: overlapMode,
     },
     csrf_token: 'csrf',
   })
@@ -534,6 +571,154 @@ describe('CalendarView 侧栏守卫', () => {
   })
 })
 
+describe('CalendarView 重叠模式', () => {
+  it.each(['overlay', 'separate', 'readable'] as const)(
+    '把账号模式 %s 传给日历引擎',
+    async (overlapMode) => {
+      const wrapper = await mountView(overlapMode)
+      expect(wrapper.get('[data-testid="calendar-engine"]').attributes('data-overlap-mode')).toBe(
+        overlapMode,
+      )
+      wrapper.unmount()
+    },
+  )
+})
+
+describe('CalendarView 详情关联项', () => {
+  beforeEach(() => {
+    editorDirty.value = false
+    localStorage.removeItem(CALENDAR_TASKS_STORAGE_KEY)
+    localStorage.removeItem(CALENDAR_FILTER_STORAGE_KEY)
+    fetchCalendarsMock.mockReset()
+    fetchOccsMock.mockReset()
+    fetchTasksMock.mockReset()
+    fetchCalendarsMock.mockResolvedValue({ items: [calendar()], next_cursor: null })
+    fetchTasksMock.mockResolvedValue({ items: [], next_cursor: null })
+  })
+
+  it('排除当前事件和隐藏日历，并独立加载待办；点关联项打开原有详情', async () => {
+    fetchOccsMock.mockResolvedValue([
+      occ(),
+      occ({ id: 2, uid: 'uid-2', summary: 'Visible overlap' }),
+      occ({ id: 3, uid: 'uid-3', collection_id: 2, summary: 'Hidden overlap' }),
+    ])
+    fetchTasksMock.mockResolvedValue({ items: [taskOcc()], next_cursor: null })
+
+    const wrapper = await mountView()
+    useCalendarFilterStore().setVisible(2, false)
+    await wrapper.get('[data-testid="stub-event-1"]').trigger('click')
+    await flushPromises()
+
+    expect(fetchOccsMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        start: '2026-08-21T00:00:00.000Z',
+        end: '2026-08-21T03:00:00.000Z',
+      }),
+      expect.anything(),
+    )
+    expect(fetchTasksMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        view: 'all',
+        start: '2026-08-21T00:00:00.000Z',
+        end: '2026-08-21T03:00:00.000Z',
+        include_undated: false,
+      }),
+      expect.anything(),
+    )
+    expect(wrapper.find('[data-testid="details-related-event-1"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="details-related-event-2"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="details-related-event-3"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="details-related-task-7"]').exists()).toBe(true)
+
+    await wrapper.get('[data-testid="details-related-event-2"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('[data-testid="stub-event-details"]').attributes('data-occurrence-id')).toBe(
+      '2',
+    )
+
+    await wrapper.get('[data-testid="details-related-task-7"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('[data-testid="task-edit-panel"]').attributes('data-task-id')).toBe('7')
+    wrapper.unmount()
+  })
+
+  it('查询窗口内只有相近但不重叠的事件时不展示关联区', async () => {
+    fetchOccsMock.mockResolvedValue([
+      occ(),
+      occ({
+        id: 2,
+        uid: 'uid-2',
+        summary: 'Nearby, not overlapping',
+        instance_start: '2026-08-21T02:30:00.000Z',
+        instance_end: '2026-08-21T03:00:00.000Z',
+      }),
+    ])
+    fetchTasksMock.mockResolvedValue({ items: [], next_cursor: null })
+
+    const wrapper = await mountView()
+    await wrapper.get('[data-testid="stub-event-1"]').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="details-related-section"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('当前事件只与待办重叠时仍展示关联区', async () => {
+    fetchOccsMock.mockResolvedValue([occ()])
+    fetchTasksMock.mockResolvedValue({ items: [taskOcc()], next_cursor: null })
+
+    const wrapper = await mountView()
+    await wrapper.get('[data-testid="stub-event-1"]').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="details-related-section"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="details-related-task-7"]').exists()).toBe(true)
+    wrapper.unmount()
+  })
+
+  it('全天事件按用户时区中的同一天取候选', async () => {
+    fetchOccsMock.mockResolvedValue([
+      occ({
+        time_type: 'date',
+        is_all_day: true,
+        instance_start: '2026-08-20T16:00:00.000Z',
+        instance_end: '2026-08-21T16:00:00.000Z',
+      }),
+      occ({
+        id: 2,
+        uid: 'uid-2',
+        summary: 'Same Shanghai date',
+        instance_start: '2026-08-21T01:00:00.000Z',
+        instance_end: '2026-08-21T02:00:00.000Z',
+      }),
+      occ({
+        id: 3,
+        uid: 'uid-3',
+        summary: 'Multi-day event started the day before',
+        time_type: 'date',
+        is_all_day: true,
+        instance_start: '2026-08-19T16:00:00.000Z',
+        instance_end: '2026-08-21T16:00:00.000Z',
+      }),
+    ])
+
+    const wrapper = await mountView()
+    await wrapper.get('[data-testid="stub-event-1"]').trigger('click')
+    await flushPromises()
+
+    expect(fetchOccsMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        start: '2026-08-20T16:00:00.000Z',
+        end: '2026-08-21T16:00:00.000Z',
+      }),
+      expect.anything(),
+    )
+    expect(wrapper.find('[data-testid="details-related-event-2"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="details-related-event-3"]').exists()).toBe(true)
+    wrapper.unmount()
+  })
+})
+
 describe('CalendarView 复制', () => {
   beforeEach(() => {
     editorDirty.value = false
@@ -561,7 +746,9 @@ describe('CalendarView 复制', () => {
       ],
       next_cursor: null,
     })
-    fetchOccsMock.mockResolvedValue([occ({ id: 2, uid: 'uid-2', collection_id: 2, collection_name: 'Visible' })])
+    fetchOccsMock.mockResolvedValue([
+      occ({ id: 2, uid: 'uid-2', collection_id: 2, collection_name: 'Visible' }),
+    ])
 
     const wrapper = await mountView()
     useCalendarFilterStore().setVisible(1, false)

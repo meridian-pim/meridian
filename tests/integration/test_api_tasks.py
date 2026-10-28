@@ -386,6 +386,26 @@ def test_undated_task_detail_and_views(
     assert inbox["instance_end"] is None
     assert inbox["due"] is None
 
+    next_day = (date.fromisoformat(today_due) + timedelta(days=1)).isoformat()
+    date_window = {
+        "view": "all",
+        "start": f"{today_due}T00:00:00+08:00",
+        "end": f"{next_day}T00:00:00+08:00",
+    }
+    windowed = api_client.get(
+        "/api/v1/tasks",
+        params={**date_window, "include_undated": False},
+    )
+    assert windowed.status_code == 200, windowed.text
+    windowed_ids = {int(item["id"]) for item in windowed.json()["items"]}
+    assert dated_id in windowed_ids
+    assert open_id not in windowed_ids
+
+    legacy_windowed = api_client.get("/api/v1/tasks", params=date_window)
+    assert legacy_windowed.status_code == 200, legacy_windowed.text
+    legacy_windowed_ids = {int(item["id"]) for item in legacy_windowed.json()["items"]}
+    assert open_id in legacy_windowed_ids
+
     completed_ids = {
         int(item["id"])
         for item in api_client.get("/api/v1/tasks", params={"view": "completed"}).json()["items"]

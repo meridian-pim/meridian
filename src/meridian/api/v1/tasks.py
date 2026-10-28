@@ -150,6 +150,10 @@ async def list_tasks(
     tags_not: list[str] | None = Query(default=None),
     q: str | None = Query(default=None),
     status: str | None = Query(default=None),
+    include_undated: bool | None = Query(
+        default=None,
+        description="显式包含或排除无日期待办；省略时沿用 view 的默认规则。",
+    ),
     priority: list[PriorityBandIn] | None = Query(
         default=None,
         description=(
@@ -181,7 +185,7 @@ async def list_tasks(
         window_start,
         window_end,
         default_tzid=user.default_tzid,
-        include_undated=view in _UNDATED_VIEWS,
+        include_undated=(view in _UNDATED_VIEWS if include_undated is None else include_undated),
         include_resource_masters=view == "all" and start is None and end is None,
         user_id=user.id,
     )

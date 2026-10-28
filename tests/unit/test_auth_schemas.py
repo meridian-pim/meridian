@@ -24,11 +24,21 @@ def test_user_out_json_keeps_nullable_email() -> None:
         is_admin=True,
         default_tzid="Asia/Shanghai",
         week_start=1,
+        calendar_overlap_mode="overlay",
         time_reminder_lead_minutes=10,
     ).model_dump(mode="json")
     assert dumped["email"] is None
     assert dumped["week_start"] == 1
+    assert dumped["calendar_overlap_mode"] == "overlay"
     assert dumped["time_reminder_lead_minutes"] == 10
+
+
+def test_me_update_accepts_only_known_calendar_overlap_modes() -> None:
+    for mode in ("overlay", "separate", "readable"):
+        actual = MeUpdateIn.model_validate({"calendar_overlap_mode": mode}).calendar_overlap_mode
+        assert actual == mode
+    with pytest.raises(ValidationError):
+        MeUpdateIn.model_validate({"calendar_overlap_mode": "unknown"})
 
 
 def test_me_update_and_password_forbid_extra() -> None:

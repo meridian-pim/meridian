@@ -39,22 +39,22 @@ Phase 8 只有一条判据：
 
 ## 2. 技术栈与依赖
 
-| 用途 | 方案 | 备注 |
-|---|---|---|
-| 框架 | Vue 3.5 + TypeScript + Vite | 脚手架已有 |
-| 样式 | Tailwind CSS v4（CSS-first，无配置文件） | token 见第 4 节 |
-| 组件 | shadcn-vue（Reka UI 底层），源码进 `components/ui/` | ADR 0010 |
-| 图标 | `@lucide/vue` | 线性图标，`size-4` 为默认 |
-| 日历 | `@fullcalendar/vue3@7`（插件是它的子路径）+ `temporal-polyfill` peer | 第 9 节，必须动态导入 |
-| 服务端状态 | `@tanstack/vue-query` | 第 11 节 |
-| 客户端状态 | Pinia（仅 UI 偏好与登录身份） | 不缓存业务数据 |
-| 表格 | `@tanstack/vue-table`（经 shadcn Data Table） | 仅 `/admin` |
-| Toast | `vue-sonner` | shadcn 的 Toast 已废弃 |
-| 动效 | `tw-animate-css` + Reka `data-state` | `motion-v` 未采用，见 8.4 |
-| 日期时间 | `@internationalized/date` + 原生 `Intl` | 不引 moment / dayjs |
-| i18n | `vue-i18n` | 第 13 节 |
-| 测试 | Vitest + `@vue/test-utils`；Playwright | |
-| 详情 Markdown | `vditor`（MIT） | 第 10.2a 节；必须动态导入；自托管 `dist`，禁止运行时 CDN |
+| 用途          | 方案                                                                 | 备注                                                     |
+| ------------- | -------------------------------------------------------------------- | -------------------------------------------------------- |
+| 框架          | Vue 3.5 + TypeScript + Vite                                          | 脚手架已有                                               |
+| 样式          | Tailwind CSS v4（CSS-first，无配置文件）                             | token 见第 4 节                                          |
+| 组件          | shadcn-vue（Reka UI 底层），源码进 `components/ui/`                  | ADR 0010                                                 |
+| 图标          | `@lucide/vue`                                                        | 线性图标，`size-4` 为默认                                |
+| 日历          | `@fullcalendar/vue3@7`（插件是它的子路径）+ `temporal-polyfill` peer | 第 9 节，必须动态导入                                    |
+| 服务端状态    | `@tanstack/vue-query`                                                | 第 11 节                                                 |
+| 客户端状态    | Pinia（仅 UI 偏好与登录身份）                                        | 不缓存业务数据                                           |
+| 表格          | `@tanstack/vue-table`（经 shadcn Data Table）                        | 仅 `/admin`                                              |
+| Toast         | `vue-sonner`                                                         | shadcn 的 Toast 已废弃                                   |
+| 动效          | `tw-animate-css` + Reka `data-state`                                 | `motion-v` 未采用，见 8.4                                |
+| 日期时间      | `@internationalized/date` + 原生 `Intl`                              | 不引 moment / dayjs                                      |
+| i18n          | `vue-i18n`                                                           | 第 13 节                                                 |
+| 测试          | Vitest + `@vue/test-utils`；Playwright                               |                                                          |
+| 详情 Markdown | `vditor`（MIT）                                                      | 第 10.2a 节；必须动态导入；自托管 `dist`，禁止运行时 CDN |
 
 **新增依赖需要理由。** 加任何一个包之前先确认：shadcn-vue 没有对应组件、
 Reka UI 没有对应原语、`@vueuse/core` 没有对应 composable。三者都没有才允许加，
@@ -120,20 +120,20 @@ Reka UI 没有对应原语、`@vueuse/core` 没有对应 composable。三者都�
 
 语义清单：
 
-| Meridian token | shadcn 别名 | 用途 |
-|---|---|---|
-| `surface` | `background` | 页面底色 |
-| `surface-sunken` | `secondary` / `muted` / `accent` / `sidebar` | 侧栏、表头、凹陷区 |
-| `surface-raised` | `card` / `popover` | 卡片、浮层、对话框 |
-| `border-subtle` | `border` / `input` | 所有分隔线与输入框边框 |
-| `content` | `foreground` | 主文字 |
-| `content-muted` | `muted-foreground` | 次要文字、占位符、说明 |
-| `brand` | `primary` / `ring` | 主操作、今天、焦点环、选中 |
-| `brand-contrast` | `primary-foreground` | 品牌色上的文字 |
-| `danger` | `destructive` | 破坏性操作、错误 |
-| `success` | — | 成功、已完成 |
-| `warning` | — | 警告、待重启、逾期 |
-| `readonly` | — | 只读集合的标识色 |
+| Meridian token   | shadcn 别名                                  | 用途                       |
+| ---------------- | -------------------------------------------- | -------------------------- |
+| `surface`        | `background`                                 | 页面底色                   |
+| `surface-sunken` | `secondary` / `muted` / `accent` / `sidebar` | 侧栏、表头、凹陷区         |
+| `surface-raised` | `card` / `popover`                           | 卡片、浮层、对话框         |
+| `border-subtle`  | `border` / `input`                           | 所有分隔线与输入框边框     |
+| `content`        | `foreground`                                 | 主文字                     |
+| `content-muted`  | `muted-foreground`                           | 次要文字、占位符、说明     |
+| `brand`          | `primary` / `ring`                           | 主操作、今天、焦点环、选中 |
+| `brand-contrast` | `primary-foreground`                         | 品牌色上的文字             |
+| `danger`         | `destructive`                                | 破坏性操作、错误           |
+| `success`        | —                                            | 成功、已完成               |
+| `warning`        | —                                            | 警告、待重启、逾期         |
+| `readonly`       | —                                            | 只读集合的标识色           |
 
 暗色只在 `.dark` 里覆盖 `--color-*`，别名会自动跟随。
 **不要**在 `.dark` 里再写一遍 shadcn 名。
@@ -167,11 +167,11 @@ Reka UI 没有对应原语、`@vueuse/core` 没有对应 composable。三者都�
 
 只有三级，不许有第四级：
 
-| 级别 | 用法 | 实现 |
-|---|---|---|
-| 平面 | 页面、列表行、日历格 | 无阴影，靠 `border-subtle` 分隔 |
-| 抬升 | 卡片、浮层、下拉、气泡卡片 | `--shadow-raised` + 1px 边框 |
-| 覆盖 | 对话框、抽屉、侧滑面板 | `--shadow-overlay` + 遮罩 |
+| 级别 | 用法                       | 实现                            |
+| ---- | -------------------------- | ------------------------------- |
+| 平面 | 页面、列表行、日历格       | 无阴影，靠 `border-subtle` 分隔 |
+| 抬升 | 卡片、浮层、下拉、气泡卡片 | `--shadow-raised` + 1px 边框    |
+| 覆盖 | 对话框、抽屉、侧滑面板     | `--shadow-overlay` + 遮罩       |
 
 遮罩：`bg-black/40`，**不加背景模糊**（模糊在低端设备上掉帧，且会让下层内容
 变成装饰品，违反"内容优先"）。
@@ -204,13 +204,13 @@ shadcn 的 `SelectContent` / `PopoverContent` / `DropdownMenuContent` 默认已�
 
 界面基准 **14px**（`text-sm`），不是 16px。日历里更小。
 
-| 用途 | 类 | 大小 |
-|---|---|---|
-| 页面标题 | `text-xl font-semibold` | 20px |
-| 区块标题 | `text-base font-medium` | 16px |
-| 正文 / 控件 | `text-sm` | 14px |
-| 次要说明 / 表格单元 | `text-xs` | 12px |
-| 日历事件条 | `text-xs leading-tight` | 12px |
+| 用途                | 类                      | 大小 |
+| ------------------- | ----------------------- | ---- |
+| 页面标题            | `text-xl font-semibold` | 20px |
+| 区块标题            | `text-base font-medium` | 16px |
+| 正文 / 控件         | `text-sm`               | 14px |
+| 次要说明 / 表格单元 | `text-xs`               | 12px |
+| 日历事件条          | `text-xs leading-tight` | 12px |
 
 字重只用 `normal` / `medium` / `semibold` 三档，不用 `bold`。
 
@@ -376,11 +376,11 @@ frontend/src/components/
 
 ### 7.1 查看 → 编辑：Popover 预览，响应式详情面板
 
-| 场景 | 主内容可用宽度 ≥1200px | 其它宽度 |
-|---|---|---|
+| 场景           | 主内容可用宽度 ≥1200px                          | 其它宽度        |
+| -------------- | ----------------------------------------------- | --------------- |
 | 点日历上的事件 | Popover 预览（320px），点「查看详情」开右侧分屏 | 标准右侧 Drawer |
-| 点任务行 | 右侧分屏 | 标准右侧 Drawer |
-| 点联系人 | 右侧分屏 | 标准右侧 Drawer |
+| 点任务行       | 右侧分屏                                        | 标准右侧 Drawer |
+| 点联系人       | 右侧分屏                                        | 标准右侧 Drawer |
 
 Popover 预览里只放**只读信息 + 三个动作**（查看详情、编辑、删除）。
 不要在 Popover 里做表单。
@@ -388,6 +388,10 @@ Popover 预览里只放**只读信息 + 三个动作**（查看详情、编辑�
 事件、待办、联系人详情统一使用 `ResponsiveDetailPanel`：空间足够时作为主内容区内的右侧
 `aside`，真实压缩左侧区域且两侧都保持可操作；空间不足时使用从右侧进入的 Drawer，
 包括手机在内都不改成底部抽屉。关闭详情必须同步清除 URL 中的详情 id。
+
+打开与另一条可见日程或待办时间重叠的事件详情时，在详情末尾列出当前侧栏勾选日历中的相近日程和待办；
+定时事件查询开始前与结束后各一小时，全天事件只取当前用户日历时区的同一民用日。
+待办关联查询不受日历网格「显示待办」开关影响，点击关联项沿用事件详情或待办侧栏入口。
 
 ### 7.2 新建：内联优先
 
@@ -467,15 +471,15 @@ Popover 预览里只放**只读信息 + 三个动作**（查看详情、编辑�
 
 用 4.8 定义的三档。落到组件上：
 
-| 元素 | 时长 | 效果 |
-|---|---|---|
-| 按钮/行悬停、勾选框 | `fast` 120ms | 颜色过渡 |
-| Tooltip | `fast` 120ms | 淡入 |
+| 元素                             | 时长         | 效果                                |
+| -------------------------------- | ------------ | ----------------------------------- |
+| 按钮/行悬停、勾选框              | `fast` 120ms | 颜色过渡                            |
+| Tooltip                          | `fast` 120ms | 淡入                                |
 | Popover / Dropdown / ContextMenu | `base` 180ms | 淡入 + `zoom-95` + 从触发侧位移 2px |
-| Toast | `base` 180ms | 从下淡入 + 上移 8px |
-| Dialog | `slow` 240ms | 遮罩淡入；面板淡入 + `zoom-95` |
-| Sheet / Drawer | `slow` 240ms | 侧滑 / 下滑 |
-| 折叠面板 | `base` 180ms | 高度过渡 |
+| Toast                            | `base` 180ms | 从下淡入 + 上移 8px                 |
+| Dialog                           | `slow` 240ms | 遮罩淡入；面板淡入 + `zoom-95`      |
+| Sheet / Drawer                   | `slow` 240ms | 侧滑 / 下滑                         |
+| 折叠面板                         | `base` 180ms | 高度过渡                            |
 
 进场 `--ease-out`，出场 `--ease-in`。出场可以比进场快一档。
 
@@ -528,6 +532,13 @@ shadcn-vue 生成的 Dialog 默认带 `slide-in-from-left-1/2` +
 
 FullCalendar 负责：网格、时间轴、重叠布局、跨天条、「+N」、拖拽、触摸。
 我们负责：工具栏、事件条内容、颜色、边框、字体、交互后的业务逻辑。
+
+重叠布局模式读取当前用户资料：overlay 保持现状，separate 将重叠日程全部分开，
+readable 检测事件条标题的裁切与遮挡，只分开受影响的重叠组。此排布沿用 CalendarEngine
+事件挂载路径，FullCalendar v7 没有单组定位 API，因此通过事件节点的 TimeGrid 定位包装层
+完成分栏。模式由 /api/v1/auth/me 与 /api/v1/me 同步，不写入浏览器本地偏好。
+
+事件详情关联项仅纳入侧栏当前勾选的日历。当前事件与另一条可见日程或待办实际重叠时才显示关联区；隐藏日历不作为重叠判定或关联结果；显示待办开关只控制网格，不控制详情中的关联待办。
 
 **自建工具栏**（`headerToolbar: false`），因为它的默认按钮组无法做到与
 shadcn 按钮一致。用 `useCalendarController()` 拿导航能力。
@@ -753,11 +764,11 @@ HTML 裸插入 DOM。图片只渲染 URL，不提供上传。
 
 事件与待办的详情返回两个字段：
 
-| 字段 | 取值 | 含义 |
-|---|---|---|
-| `alarm_complexity` | `none` | 没有 VALARM，可自由设置 |
-| | `simple` | 恰好一条我们能表达的提醒，`reminder_minutes` 有值 |
-| | `complex` | 其它客户端设置的复杂闹钟，**只读** |
+| 字段               | 取值          | 含义                                                   |
+| ------------------ | ------------- | ------------------------------------------------------ |
+| `alarm_complexity` | `none`        | 没有 VALARM，可自由设置                                |
+|                    | `simple`      | 恰好一条我们能表达的提醒，`reminder_minutes` 有值      |
+|                    | `complex`     | 其它客户端设置的复杂闹钟，**只读**                     |
 | `reminder_minutes` | `int \| null` | 仅 `simple` 时有值。`0` = 「准时提醒」，不是「无提醒」 |
 
 `simple` 的判定很严：单条 `VALARM`、`ACTION:DISPLAY`、相对 `TRIGGER`、
@@ -792,25 +803,26 @@ UI 规则：
 
 ### 11.1 分工
 
-| 层 | 存什么 | 例子 |
-|---|---|---|
-| vue-query | 一切 `/api/v1` 的数据 | 事件列表、联系人、集合、设置项 |
-| Pinia | UI 偏好 + 登录身份 | 主题、侧栏折叠、当前用户、侧栏勾选了哪些日历/通讯录（`calendarFilter` / `addressbookFilter`，localStorage）、今日页区块偏好（`overviewPrefs`，localStorage） |
-| URL | 可分享的视图状态 | 日历视图与日期、搜索词、筛选条件 |
-| 组件内 | 纯局部状态 | 折叠展开、输入框草稿 |
+| 层        | 存什么                | 例子                                                                                                                                                         |
+| --------- | --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| vue-query | 一切 `/api/v1` 的数据 | 事件列表、联系人、集合、设置项                                                                                                                               |
+| Pinia     | UI 偏好 + 登录身份    | 主题、侧栏折叠、当前用户、侧栏勾选了哪些日历/通讯录（`calendarFilter` / `addressbookFilter`，localStorage）、今日页区块偏好（`overviewPrefs`，localStorage） |
+| URL       | 可分享的视图状态      | 日历视图与日期、搜索词、筛选条件                                                                                                                             |
+| 组件内    | 纯局部状态            | 折叠展开、输入框草稿                                                                                                                                         |
 
 **localStorage 只存 UI 偏好**，永远不缓存业务数据（[02-project-structure.md](02-project-structure.md)）。
+
+日历重叠显示模式是明确要求跨设备同步的用户资料字段，由认证会话中的当前用户承载；
+不要存进 localStorage 或全局 app_settings。
 
 ### 11.2 query key 约定
 
 ```ts
-['events', { calendars, start, end }]
-['event', id]
-['tasks', { view, filters }]
-['contacts', { addressbooks, q }]
-['collections', 'calendar']
-['history', kind, id]
-['admin', 'settings']
+["events", { calendars, start, end }][("event", id)][
+  ("tasks", { view, filters })
+][("contacts", { addressbooks, q })][("collections", "calendar")][
+  ("history", kind, id)
+][("admin", "settings")];
 ```
 
 第一段是资源名，第二段是 id 或参数对象。写操作成功后按第一段失效
@@ -862,7 +874,7 @@ FullCalendar 的 `firstDay` 是 **0 = 周日 … 6 = 周六**。直接传会把
 「周日开始」变成「周一开始」，而且只在用户选了周日时才看得出来。
 
 ```ts
-const firstDay = user.week_start === 7 ? 0 : user.week_start
+const firstDay = user.week_start === 7 ? 0 : user.week_start;
 ```
 
 写一个 `weekStartToFirstDay()` 放在共享工具里，不要在组件里就地转换。
@@ -939,12 +951,12 @@ VTODO 的 DTSTART / DUE 都是可选的。快速添加栏的日期也是可选�
 
 因此 `GET /tasks` 不能只读 occurrence 表：
 
-| `view` | 无日期待办 |
-|---|---|
-| `all` | **包含** |
-| `completed` | **包含**（仍受 `status=COMPLETED` 约束） |
-| `today` | **包含未完成**（列表底部「没有截止日期」组；`include_undated`） |
-| `upcoming` | **不含** |
+| `view`      | 无日期待办                                                      |
+| ----------- | --------------------------------------------------------------- |
+| `all`       | **包含**                                                        |
+| `completed` | **包含**（仍受 `status=COMPLETED` 约束）                        |
+| `today`     | **包含未完成**（列表底部「没有截止日期」组；`include_undated`） |
+| `upcoming`  | **不含**                                                        |
 
 其它筛选（`calendars`、标签、`q`、`status`、`priority`）对无日期行同样生效。
 
@@ -993,16 +1005,16 @@ VTODO 的 DTSTART / DUE 都是可选的。快速添加栏的日期也是可选�
 
 ### 12.1 全局快捷键
 
-| 键 | 行为 |
-|---|---|
+| 键                     | 行为                               |
+| ---------------------- | ---------------------------------- |
 | `/` 或 `⌘K` / `Ctrl+K` | 打开命令面板（搜索 + 导航 + 动作） |
-| `c` | 新建（按当前页决定建什么） |
-| `t` | 跳到今天 |
-| `r` | 刷新当前视图 |
-| `Esc` | 关闭最上层弹层 |
-| `⌘B` / `Ctrl+B` | 折叠/展开侧栏 |
-| `1` `2` `3` `4` | 日历页切换 月/周/日/列表 |
-| `←` `→` | 日历页前后翻页 |
+| `c`                    | 新建（按当前页决定建什么）         |
+| `t`                    | 跳到今天                           |
+| `r`                    | 刷新当前视图                       |
+| `Esc`                  | 关闭最上层弹层                     |
+| `⌘B` / `Ctrl+B`        | 折叠/展开侧栏                      |
+| `1` `2` `3` `4`        | 日历页切换 月/周/日/列表           |
+| `←` `→`                | 日历页前后翻页                     |
 
 输入框、文本域、`contenteditable` 聚焦时**除 `Esc` 外全部不触发**。
 统一在 `composables/useHotkeys.ts` 里处理这个判断，不要每处各写各的。
@@ -1058,10 +1070,10 @@ OKLCH token，按 WCAG 算式核对每个正文色 × 每个背景色。改 `--c
 
 ```ts
 // ✗ prop 名、事件名写错都测不出来，绿得毫无意义
-await wrapper.findComponent(Checkbox).vm.$emit('update:checked', true)
+await wrapper.findComponent(Checkbox).vm.$emit("update:checked", true);
 
 // ✓ 走真实 DOM，绑定错了就红
-await wrapper.get('[role="checkbox"]').trigger('click')
+await wrapper.get('[role="checkbox"]').trigger("click");
 ```
 
 ---

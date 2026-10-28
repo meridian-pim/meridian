@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from meridian.domain.users.service import MIN_PASSWORD_LENGTH
+from meridian.domain.users.service import MIN_PASSWORD_LENGTH, CalendarOverlapMode
 
 
 class UserOut(BaseModel):
@@ -15,6 +15,7 @@ class UserOut(BaseModel):
     is_admin: bool
     default_tzid: str
     week_start: int
+    calendar_overlap_mode: CalendarOverlapMode
     time_reminder_lead_minutes: int
 
 
@@ -39,6 +40,10 @@ class MeUpdateIn(BaseModel):
     week_start: int | None = Field(
         default=None,
         description="ISO 周起始：1=周一 … 7=周日。与 users.week_start 列一致。",
+    )
+    calendar_overlap_mode: CalendarOverlapMode | None = Field(
+        default=None,
+        description="日历重叠显示模式，随当前用户资料跨设备同步。",
     )
     time_reminder_lead_minutes: int | None = Field(
         default=None,

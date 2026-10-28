@@ -22,9 +22,9 @@ export const queryKeys = {
       view?: string
       start?: string
       end?: string
+      include_undated?: boolean
       filters?: Record<string, unknown>
-    }) =>
-      ['tasks', params] as const,
+    }) => ['tasks', params] as const,
     detail: (id: string | number) => ['task', id] as const,
   },
   contacts: {
@@ -33,8 +33,7 @@ export const queryKeys = {
       addressbooks?: readonly (string | number)[]
       q?: string
       tags_any?: readonly string[]
-    }) =>
-      ['contacts', params] as const,
+    }) => ['contacts', params] as const,
     detail: (id: string | number) => ['contact', id] as const,
   },
   collections: {
@@ -59,8 +58,7 @@ export const queryKeys = {
       priorityOp?: string
       priorityBand?: string
       priorityBandTo?: string
-    }) =>
-      ['search', params] as const,
+    }) => ['search', params] as const,
     palette: (q: string) => ['search', 'palette', q] as const,
   },
   tags: {

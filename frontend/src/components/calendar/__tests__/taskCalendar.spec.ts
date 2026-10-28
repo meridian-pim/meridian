@@ -64,9 +64,19 @@ describe('taskCalendarEventId', () => {
 
 describe('taskToCalendarEvent', () => {
   it('无日期或没有起止画不上格子', () => {
-    expect(taskToCalendarEvent(task({ undated: true, instance_start: null, due: null }), undefined, 'UTC')).toBeNull()
     expect(
-      taskToCalendarEvent(task({ undated: false, instance_start: null, due: null }), undefined, 'UTC'),
+      taskToCalendarEvent(
+        task({ undated: true, instance_start: null, due: null }),
+        undefined,
+        'UTC',
+      ),
+    ).toBeNull()
+    expect(
+      taskToCalendarEvent(
+        task({ undated: false, instance_start: null, due: null }),
+        undefined,
+        'UTC',
+      ),
     ).toBeNull()
   })
 
@@ -140,8 +150,12 @@ describe('taskToCalendarEvent', () => {
       kind: 'task',
       completed: false,
     })
-    expect(taskToCalendarEvent(task({ status: 'COMPLETED' }), undefined, 'UTC')?.completed).toBe(true)
-    expect(taskToCalendarEvent(task({ percent_complete: 100 }), undefined, 'UTC')?.completed).toBe(true)
+    expect(taskToCalendarEvent(task({ status: 'COMPLETED' }), undefined, 'UTC')?.completed).toBe(
+      true,
+    )
+    expect(taskToCalendarEvent(task({ percent_complete: 100 }), undefined, 'UTC')?.completed).toBe(
+      true,
+    )
   })
 
   it('仅开始或仅截止画在该日/该时刻，不虚构多余跨天', () => {
@@ -177,9 +191,17 @@ describe('taskToCalendarEvent', () => {
   })
 
   it('带上 overlay / overlay_hidden', () => {
-    const patched = taskToCalendarEvent(task({ overlay: 'patch', overlay_hidden: false }), undefined, 'UTC')
+    const patched = taskToCalendarEvent(
+      task({ overlay: 'patch', overlay_hidden: false }),
+      undefined,
+      'UTC',
+    )
     expect(patched).toMatchObject({ overlay: 'patch', overlayHidden: false })
-    const hidden = taskToCalendarEvent(task({ overlay: 'hide', overlay_hidden: true }), undefined, 'UTC')
+    const hidden = taskToCalendarEvent(
+      task({ overlay: 'hide', overlay_hidden: true }),
+      undefined,
+      'UTC',
+    )
     expect(hidden).toMatchObject({ overlay: 'hide', overlayHidden: true })
   })
 })
@@ -210,5 +232,31 @@ describe('fetchTaskOccurrencesInWindow', () => {
       undefined,
     )
     expect(items.map((item) => item.id)).toEqual([1, 2, 3])
+  })
+
+  it('可显式排除时间窗外的无日期待办', async () => {
+    fetchTasksMock.mockReset().mockResolvedValue({ items: [task()], next_cursor: null })
+
+    const items = await fetchTaskOccurrencesInWindow(
+      {
+        start: '2026-08-01T00:00:00.000Z',
+        end: '2026-09-01T00:00:00.000Z',
+      },
+      undefined,
+      { includeUndated: false },
+    )
+
+    expect(fetchTasksMock).toHaveBeenCalledWith(
+      {
+        view: 'all',
+        start: '2026-08-01T00:00:00.000Z',
+        end: '2026-09-01T00:00:00.000Z',
+        limit: 200,
+        cursor: undefined,
+        include_undated: false,
+      },
+      undefined,
+    )
+    expect(items.map((item) => item.id)).toEqual([7])
   })
 })

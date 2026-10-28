@@ -7,7 +7,9 @@ import SearchResults from '@/components/search/SearchResults.vue'
 import { i18n } from '@/i18n'
 import { useAuthStore } from '@/stores/auth'
 
-function searchHit(overrides: Partial<SearchHitOut> & Pick<SearchHitOut, 'kind' | 'id'>): SearchHitOut {
+function searchHit(
+  overrides: Partial<SearchHitOut> & Pick<SearchHitOut, 'kind' | 'id'>,
+): SearchHitOut {
   return {
     collection_id: 1,
     uid: 'uid',
@@ -44,6 +46,7 @@ describe('SearchResults timezone', () => {
         is_admin: false,
         default_tzid: 'Asia/Shanghai',
         week_start: 1,
+        calendar_overlap_mode: 'overlay',
       },
       csrf_token: 'csrf',
     })

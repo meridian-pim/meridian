@@ -6,6 +6,7 @@ import asyncio
 import secrets
 from dataclasses import dataclass
 from datetime import datetime
+from enum import StrEnum
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError, available_timezones
 
 from sqlalchemy import func, select, update
@@ -23,6 +24,14 @@ _USER_AGENT_MAX_LEN = 512
 MIN_PASSWORD_LENGTH = 8
 _WEEK_START_MIN = 1
 _WEEK_START_MAX = 7
+
+
+class CalendarOverlapMode(StrEnum):
+    """日历事件重叠显示模式。"""
+
+    OVERLAY = "overlay"
+    SEPARATE = "separate"
+    READABLE = "readable"
 
 
 class _Unset:
@@ -219,9 +228,10 @@ class UserService:
         email: str | _Unset | None = UNSET,
         default_tzid: str | _Unset | None = UNSET,
         week_start: int | _Unset | None = UNSET,
+        calendar_overlap_mode: CalendarOverlapMode | str | _Unset | None = UNSET,
         time_reminder_lead_minutes: int | _Unset | None = UNSET,
     ) -> User:
-        """更新当前用户的显示名、邮箱、默认时区、周起始日与工时提醒提前量。
+        """更新当前用户资料与日历重叠显示偏好。
 
         省略的字段保持不变。``email`` 为 ``None`` 或空串时清除邮箱
         （与外部源 PATCH「省略=保持、空串=清除」一致）。
@@ -250,6 +260,11 @@ class UserService:
                     week_start=week_start,
                 )
             user.week_start = _require_week_start(week_start)
+            changed = True
+        if not isinstance(calendar_overlap_mode, _Unset):
+            if calendar_overlap_mode is None:
+                raise InvalidPayloadError("calendar_overlap_mode 不能为空")
+            user.calendar_overlap_mode = _require_calendar_overlap_mode(str(calendar_overlap_mode))
             changed = True
         if not isinstance(time_reminder_lead_minutes, _Unset):
             if time_reminder_lead_minutes is None:
@@ -628,6 +643,17 @@ def _require_week_start(week_start: int) -> int:
             week_start=week_start,
         )
     return week_start
+
+
+def _require_calendar_overlap_mode(value: str) -> str:
+    try:
+        return CalendarOverlapMode(value).value
+    except ValueError as exc:
+        allowed = ", ".join(mode.value for mode in CalendarOverlapMode)
+        raise InvalidPayloadError(
+            f"calendar_overlap_mode 必须是以下值之一：{allowed}",
+            calendar_overlap_mode=value,
+        ) from exc
 
 
 def _require_reminder_lead(minutes: int) -> int:

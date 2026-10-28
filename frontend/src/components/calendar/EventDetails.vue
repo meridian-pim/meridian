@@ -6,6 +6,7 @@ import { useI18n } from 'vue-i18n'
 
 import { isReadonlyCollection, type Collection } from '@/api/collections'
 import { fetchEvent, type EventOccurrenceOut } from '@/api/events'
+import type { TaskOccurrenceOut } from '@/api/tasks'
 import { queryKeys } from '@/api/queryKeys'
 import LinkedText from '@/components/common/LinkedText.vue'
 import ResourceComments from '@/components/common/ResourceComments.vue'
@@ -23,16 +24,34 @@ import TrackedTimeSection from '@/components/time/TrackedTimeSection.vue'
 
 const MarkdownBody = defineAsyncComponent(() => loadMarkdownBody())
 
-import { canOverlayEdit } from './occurrence'
+import { canOverlayEdit, occurrenceEventId } from './occurrence'
 import { formatEventWhen } from './eventTime'
+import { taskCalendarEventId } from './taskCalendar'
 
-const props = defineProps<{
-  occurrence: EventOccurrenceOut
-  collection?: Collection
-  timeZone: string
+type RelatedRow =
+  | { kind: 'event'; occurrence: EventOccurrenceOut }
+  | { kind: 'task'; occurrence: TaskOccurrenceOut }
+
+const props = withDefaults(
+  defineProps<{
+    occurrence: EventOccurrenceOut
+    collection?: Collection
+    timeZone: string
+    relatedEvents?: EventOccurrenceOut[]
+    relatedTasks?: TaskOccurrenceOut[]
+  }>(),
+  { relatedEvents: () => [], relatedTasks: () => [] },
+)
+
+const emit = defineEmits<{
+  edit: []
+  delete: []
+  copy: []
+  history: []
+  'clear-overlay': []
+  'related-event': [occurrence: EventOccurrenceOut]
+  'related-task': [occurrence: TaskOccurrenceOut]
 }>()
-
-const emit = defineEmits<{ edit: []; delete: []; copy: []; history: []; 'clear-overlay': [] }>()
 const { t, locale } = useI18n()
 const { colorFor } = useTagColors()
 
@@ -68,6 +87,47 @@ const when = computed(() =>
     locale.value,
   ),
 )
+const relatedRows = computed<RelatedRow[]>(() => [
+  ...props.relatedEvents.map((occurrence) => ({ kind: 'event' as const, occurrence })),
+  ...props.relatedTasks.map((occurrence) => ({ kind: 'task' as const, occurrence })),
+])
+
+function relatedRowId(row: RelatedRow): string {
+  return row.kind === 'event'
+    ? occurrenceEventId(row.occurrence)
+    : taskCalendarEventId(row.occurrence)
+}
+
+function relatedRowWhen(row: RelatedRow): string {
+  if (row.kind === 'event') {
+    return formatEventWhen(
+      row.occurrence.instance_start,
+      row.occurrence.instance_end,
+      row.occurrence.is_all_day,
+      props.timeZone,
+      locale.value,
+    )
+  }
+  const start = row.occurrence.instance_start ?? row.occurrence.due
+  if (!start) return ''
+  const allDay =
+    row.occurrence.is_all_day ||
+    row.occurrence.time_type === 'date' ||
+    row.occurrence.instance_start === null
+  return formatEventWhen(
+    start,
+    row.occurrence.instance_end ?? row.occurrence.due,
+    allDay,
+    props.timeZone,
+    locale.value,
+  )
+}
+
+function relatedRowKind(row: RelatedRow): string {
+  return t(
+    row.kind === 'event' ? 'app.calendar.details.relatedEvent' : 'app.calendar.details.relatedTask',
+  )
+}
 
 function statusLabel(status: string): string {
   const key = status.toUpperCase()
@@ -203,5 +263,39 @@ function onClearOverlay(): void {
         {{ t('app.calendar.preview.copy') }}
       </Button>
     </div>
+    <section
+      v-if="relatedRows.length"
+      class="flex flex-col gap-3 border-t border-border pt-4"
+      data-testid="related-calendar-items"
+    >
+      <h4 class="text-content text-sm font-semibold">
+        {{ t('app.calendar.details.relatedTitle') }}
+      </h4>
+      <ul class="flex flex-col gap-2">
+        <li v-for="row in relatedRows" :key="`${row.kind}:${relatedRowId(row)}`">
+          <button
+            type="button"
+            class="border-border hover:bg-surface-sunken flex w-full flex-col items-start gap-1 rounded-lg border p-3 text-left transition-colors"
+            :data-testid="`related-${row.kind}-${relatedRowId(row)}`"
+            @click="
+              row.kind === 'event'
+                ? emit('related-event', row.occurrence)
+                : emit('related-task', row.occurrence)
+            "
+          >
+            <span class="text-content flex w-full items-center gap-2 text-sm font-medium">
+              <Badge variant="outline">{{ relatedRowKind(row) }}</Badge>
+              <span class="min-w-0 truncate">
+                {{ row.occurrence.summary || t('app.calendar.untitled') }}
+              </span>
+            </span>
+            <span class="text-content-muted text-xs">{{ relatedRowWhen(row) }}</span>
+            <span v-if="row.occurrence.collection_name" class="text-content-muted text-xs">
+              {{ row.occurrence.collection_name }}
+            </span>
+          </button>
+        </li>
+      </ul>
+    </section>
   </div>
 </template>

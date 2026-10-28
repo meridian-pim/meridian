@@ -27,6 +27,7 @@ describe('NaturalDateInput timezone presets', () => {
         is_admin: false,
         default_tzid: 'Asia/Tokyo',
         week_start: 1,
+        calendar_overlap_mode: 'overlay',
       },
       csrf_token: 'csrf',
     })
@@ -41,14 +42,20 @@ describe('NaturalDateInput timezone presets', () => {
       global: { plugins: [pinia] },
     })
 
-    await wrapper.findAll('button').find((btn) => btn.text() === '今天')!.trigger('click')
+    await wrapper
+      .findAll('button')
+      .find((btn) => btn.text() === '今天')!
+      .trigger('click')
     expect(wrapper.emitted('update:modelValue')?.at(-1)?.[0]).toBe(tokyoToday)
     const browserToday = localYmd(now)
     if (browserToday !== tokyoToday) {
       expect(wrapper.emitted('update:modelValue')?.at(-1)?.[0]).not.toBe(browserToday)
     }
 
-    await wrapper.findAll('button').find((btn) => btn.text() === '明天')!.trigger('click')
+    await wrapper
+      .findAll('button')
+      .find((btn) => btn.text() === '明天')!
+      .trigger('click')
     expect(wrapper.emitted('update:modelValue')?.at(-1)?.[0]).toBe(addDaysYmd(tokyoToday, 1))
 
     wrapper.unmount()
