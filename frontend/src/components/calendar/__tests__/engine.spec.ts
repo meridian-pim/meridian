@@ -1,7 +1,6 @@
 import { VueQueryPlugin } from '@tanstack/vue-query'
 import { mount } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { defineComponent, h } from 'vue'
 import { createI18n } from 'vue-i18n'
 
 import CalendarEngine from '@/components/calendar/CalendarEngine.vue'
@@ -14,19 +13,36 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-let mountedFullCalendarOptions: Record<string, unknown> | null = null
-
-const FullCalendarStub = defineComponent({
-  name: 'FullCalendar',
-  props: { options: { type: Object, required: true } },
-  setup(props) {
-    mountedFullCalendarOptions = props.options as Record<string, unknown>
-    return () => h('div', { 'data-testid': 'fullcalendar-stub' })
+const { mountedFullCalendarOptions, controllerMock } = vi.hoisted(() => ({
+  mountedFullCalendarOptions: { value: null as Record<string, unknown> | null },
+  controllerMock: {
+    view: null as { type: string } | null,
+    getDate: vi.fn(() => null),
+    changeView: vi.fn(),
+    gotoDate: vi.fn(),
+    today: vi.fn(),
+    prev: vi.fn(),
+    next: vi.fn(),
   },
+}))
+
+vi.mock('@fullcalendar/vue3', async () => {
+  const { defineComponent, h } = await import('vue')
+  return {
+    default: defineComponent({
+      name: 'FullCalendarMock',
+      props: { options: { type: Object, required: true } },
+      setup(props) {
+        mountedFullCalendarOptions.value = props.options as Record<string, unknown>
+        return () => h('div', { 'data-testid': 'fullcalendar-stub' })
+      },
+    }),
+    useCalendarController: () => controllerMock,
+  }
 })
 
 function mountCalendarEngine(overlapMode: 'overlay' | 'separate' | 'readable') {
-  mountedFullCalendarOptions = null
+  mountedFullCalendarOptions.value = null
   const queryClient = createQueryClient()
   queryClient.setDefaultOptions({ queries: { enabled: false } })
   const i18n = createI18n({ legacy: false, locale: 'zh-CN', messages: { 'zh-CN': {} } })
@@ -34,14 +50,13 @@ function mountCalendarEngine(overlapMode: 'overlay' | 'separate' | 'readable') {
     props: { timeZone: 'UTC', overlapMode },
     global: {
       plugins: [i18n, [VueQueryPlugin, { queryClient }]],
-      stubs: { FullCalendar: FullCalendarStub },
     },
   })
 }
 
 function fullCalendarOptions(): Record<string, unknown> {
-  if (!mountedFullCalendarOptions) throw new Error('FullCalendar stub 未挂载')
-  return mountedFullCalendarOptions
+  if (!mountedFullCalendarOptions.value) throw new Error('FullCalendar stub 未挂载')
+  return mountedFullCalendarOptions.value
 }
 
 function appendTimedEvent(
