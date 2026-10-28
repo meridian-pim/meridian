@@ -165,7 +165,7 @@ describe('formatYmdInZone', () => {
 describe('CalendarEngine overlap mode options', () => {
   it('overlay explicitly enables native event overlap', () => {
     const wrapper = mountCalendarEngine('overlay')
-    const options = wrapper.findComponent(FullCalendarStub).props('options') as {
+    const options = wrapper.findComponent({ name: 'FullCalendar' }).props('options') as {
       slotEventOverlap?: boolean
     }
     expect(options.slotEventOverlap).toBe(true)
@@ -174,7 +174,7 @@ describe('CalendarEngine overlap mode options', () => {
 
   it('separate explicitly disables native event overlap', () => {
     const wrapper = mountCalendarEngine('separate')
-    const options = wrapper.findComponent(FullCalendarStub).props('options') as {
+    const options = wrapper.findComponent({ name: 'FullCalendar' }).props('options') as {
       slotEventOverlap?: boolean
     }
     expect(options.slotEventOverlap).toBe(false)
@@ -183,7 +183,7 @@ describe('CalendarEngine overlap mode options', () => {
 
   it('keeps native overlap enabled so readable mode can selectively reflow clipped groups', () => {
     const wrapper = mountCalendarEngine('readable')
-    const options = wrapper.findComponent(FullCalendarStub).props('options') as {
+    const options = wrapper.findComponent({ name: 'FullCalendar' }).props('options') as {
       slotEventOverlap?: boolean
     }
     expect(options.slotEventOverlap).toBe(true)
@@ -193,7 +193,7 @@ describe('CalendarEngine overlap mode options', () => {
   it('reflows only overlapping groups whose text is clipped or covered', async () => {
     const callbacks = stubAnimationFrames()
     const wrapper = mountCalendarEngine('readable')
-    const options = wrapper.findComponent(FullCalendarStub).props('options') as {
+    const options = wrapper.findComponent({ name: 'FullCalendar' }).props('options') as {
       eventDidMount: (info: never) => void
     }
     const calendar = wrapper.get('[data-testid="fullcalendar-stub"]').element as HTMLElement

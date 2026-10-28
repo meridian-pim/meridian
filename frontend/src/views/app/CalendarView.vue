@@ -1350,9 +1350,19 @@ function viewSource(): void {
   openInDay()
 }
 
+function viewSourceAndCloseContext(): void {
+  viewSource()
+  contextOpen.value = false
+}
+
 function openCopy(): void {
   copyTarget.value = defaultWritableCalendarId()
   copyOpen.value = true
+}
+
+function openCopyAndCloseContext(): void {
+  openCopy()
+  contextOpen.value = false
 }
 
 async function confirmCopy(): Promise<void> {
@@ -1656,20 +1666,14 @@ const showEmpty = computed(
           v-if="isOccReadonly(previewOcc)"
           type="button"
           class="hover:bg-accent flex w-full rounded-sm px-2 py-1.5 text-left text-sm"
-          @click="
-            viewSource()
-            contextOpen = false
-          "
+          @click="viewSourceAndCloseContext"
         >
           {{ t('app.calendar.preview.viewSource') }}
         </button>
         <button
           type="button"
           class="hover:bg-accent flex w-full rounded-sm px-2 py-1.5 text-left text-sm"
-          @click="
-            openCopy()
-            contextOpen = false
-          "
+          @click="openCopyAndCloseContext"
         >
           {{ t('app.calendar.preview.copy') }}
         </button>
