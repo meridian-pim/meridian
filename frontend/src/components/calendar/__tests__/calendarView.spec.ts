@@ -313,7 +313,7 @@ const EventDetailsStub = defineComponent({
       h(
         'div',
         {
-          'data-testid': 'event-details',
+          'data-testid': 'stub-event-details',
           'data-occurrence-id': String((props.occurrence as EventOccurrenceOut).id),
         },
         [
@@ -631,7 +631,9 @@ describe('CalendarView 详情关联项', () => {
 
     await wrapper.get('[data-testid="details-related-event-2"]').trigger('click')
     await flushPromises()
-    expect(wrapper.get('[data-testid="event-details"]').attributes('data-occurrence-id')).toBe('2')
+    expect(wrapper.get('[data-testid="stub-event-details"]').attributes('data-occurrence-id')).toBe(
+      '2',
+    )
 
     await wrapper.get('[data-testid="details-related-task-7"]').trigger('click')
     await flushPromises()

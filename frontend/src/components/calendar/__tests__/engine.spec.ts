@@ -14,15 +14,19 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
+let mountedFullCalendarOptions: Record<string, unknown> | null = null
+
 const FullCalendarStub = defineComponent({
   name: 'FullCalendar',
   props: { options: { type: Object, required: true } },
-  setup() {
+  setup(props) {
+    mountedFullCalendarOptions = props.options as Record<string, unknown>
     return () => h('div', { 'data-testid': 'fullcalendar-stub' })
   },
 })
 
 function mountCalendarEngine(overlapMode: 'overlay' | 'separate' | 'readable') {
+  mountedFullCalendarOptions = null
   const queryClient = createQueryClient()
   queryClient.setDefaultOptions({ queries: { enabled: false } })
   const i18n = createI18n({ legacy: false, locale: 'zh-CN', messages: { 'zh-CN': {} } })
@@ -33,6 +37,11 @@ function mountCalendarEngine(overlapMode: 'overlay' | 'separate' | 'readable') {
       stubs: { FullCalendar: FullCalendarStub },
     },
   })
+}
+
+function fullCalendarOptions(): Record<string, unknown> {
+  if (!mountedFullCalendarOptions) throw new Error('FullCalendar stub 未挂载')
+  return mountedFullCalendarOptions
 }
 
 function appendTimedEvent(
@@ -165,7 +174,7 @@ describe('formatYmdInZone', () => {
 describe('CalendarEngine overlap mode options', () => {
   it('overlay explicitly enables native event overlap', () => {
     const wrapper = mountCalendarEngine('overlay')
-    const options = wrapper.findComponent({ name: 'FullCalendar' }).props('options') as {
+    const options = fullCalendarOptions() as {
       slotEventOverlap?: boolean
     }
     expect(options.slotEventOverlap).toBe(true)
@@ -174,7 +183,7 @@ describe('CalendarEngine overlap mode options', () => {
 
   it('separate explicitly disables native event overlap', () => {
     const wrapper = mountCalendarEngine('separate')
-    const options = wrapper.findComponent({ name: 'FullCalendar' }).props('options') as {
+    const options = fullCalendarOptions() as {
       slotEventOverlap?: boolean
     }
     expect(options.slotEventOverlap).toBe(false)
@@ -183,7 +192,7 @@ describe('CalendarEngine overlap mode options', () => {
 
   it('keeps native overlap enabled so readable mode can selectively reflow clipped groups', () => {
     const wrapper = mountCalendarEngine('readable')
-    const options = wrapper.findComponent({ name: 'FullCalendar' }).props('options') as {
+    const options = fullCalendarOptions() as {
       slotEventOverlap?: boolean
     }
     expect(options.slotEventOverlap).toBe(true)
@@ -193,7 +202,7 @@ describe('CalendarEngine overlap mode options', () => {
   it('reflows only overlapping groups whose text is clipped or covered', async () => {
     const callbacks = stubAnimationFrames()
     const wrapper = mountCalendarEngine('readable')
-    const options = wrapper.findComponent({ name: 'FullCalendar' }).props('options') as {
+    const options = fullCalendarOptions() as {
       eventDidMount: (info: never) => void
     }
     const calendar = wrapper.get('[data-testid="fullcalendar-stub"]').element as HTMLElement
