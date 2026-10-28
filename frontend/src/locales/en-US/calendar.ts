@@ -64,6 +64,9 @@ export default {
     rrule: 'Repeats',
     reminder: 'Reminder',
     timezone: 'Time zone',
+    relatedTitle: 'Nearby events and tasks',
+    relatedEvent: 'Event',
+    relatedTask: 'Task',
   },
   editor: {
     createTitle: 'New event',
@@ -148,7 +151,8 @@ export default {
   clearOverlay: 'Clear overlay',
   overlayCleared: 'Overlay cleared',
   overlayHidden: 'Hidden by overlay; source unchanged',
-  overlayCreateHint: 'A read-only calendar stores this as an overlay add, not on the remote source.',
+  overlayCreateHint:
+    'A read-only calendar stores this as an overlay add, not on the remote source.',
   overlayEditHint: 'Editing a read-only item; changes will be saved to the overlay.',
   newCalendar: 'New calendar',
   newCalendarName: 'Name',
@@ -199,7 +203,8 @@ export default {
       conflictSkip: 'Skip',
       conflictOverwrite: 'Overwrite',
       conflictDuplicate: 'Duplicate',
-      conflictHint: 'Skip existing UIDs by default; re-import with skip to continue after a truncate.',
+      conflictHint:
+        'Skip existing UIDs by default; re-import with skip to continue after a truncate.',
       next: 'Next',
       back: 'Back',
       run: 'Start import',

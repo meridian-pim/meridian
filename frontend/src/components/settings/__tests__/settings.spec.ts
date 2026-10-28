@@ -23,11 +23,13 @@ vi.mock('@/api/plugins', () => ({
 }))
 
 const toastConflict = vi.hoisted(() => vi.fn())
+const toastError = vi.hoisted(() => vi.fn())
+const toastSuccess = vi.hoisted(() => vi.fn())
 
 vi.mock('@/composables/useToast', () => ({
   useToast: () => ({
-    success: vi.fn(),
-    error: vi.fn(),
+    success: toastSuccess,
+    error: toastError,
     warning: vi.fn(),
     info: vi.fn(),
     conflict: toastConflict,
@@ -47,6 +49,7 @@ const user = {
   is_admin: false,
   default_tzid: 'Asia/Shanghai',
   week_start: 1,
+  calendar_overlap_mode: 'overlay' as const,
   time_reminder_lead_minutes: 10,
 }
 
@@ -129,9 +132,11 @@ describe('settings profile chrome', () => {
   beforeEach(() => {
     updateMeMock.mockReset()
     toastConflict.mockReset()
+    toastError.mockReset()
+    toastSuccess.mockReset()
   })
 
-  it('用户名旁说明不可改，外观标明立即生效', async () => {
+  it('用户名旁说明不可改，外观可选择并同步日程显示模式', async () => {
     const pinia = createPinia()
     setActivePinia(pinia)
     const auth = useAuthStore()
@@ -184,6 +189,33 @@ describe('settings profile chrome', () => {
     await router.push({ name: 'app-settings-appearance' })
     await flushPromises()
     expect(wrapper.text()).toContain('立即生效')
+
+    updateMeMock.mockResolvedValueOnce({
+      user: { ...user, calendar_overlap_mode: 'separate' },
+      csrf_token: 'csrf',
+    })
+    const overlapOptions = wrapper
+      .get('[data-testid="settings-calendar-overlap-mode"]')
+      .findAll('[data-slot="toggle-group-item"]')
+    expect(overlapOptions).toHaveLength(3)
+    await overlapOptions[1]!.trigger('click')
+    await flushPromises()
+
+    expect(updateMeMock).toHaveBeenCalledWith({ calendar_overlap_mode: 'separate' })
+    expect(
+      auth.user && 'calendar_overlap_mode' in auth.user && auth.user.calendar_overlap_mode,
+    ).toBe('separate')
+    expect(toastSuccess).toHaveBeenCalledWith('日程显示方式已保存')
+
+    updateMeMock.mockRejectedValueOnce(new ApiError(500, 'internal_error', '保存失败'))
+    await overlapOptions[2]!.trigger('click')
+    await flushPromises()
+
+    expect(updateMeMock).toHaveBeenLastCalledWith({ calendar_overlap_mode: 'readable' })
+    expect(
+      auth.user && 'calendar_overlap_mode' in auth.user && auth.user.calendar_overlap_mode,
+    ).toBe('separate')
+    expect(toastError).toHaveBeenCalledWith('保存失败')
     wrapper.unmount()
   })
 

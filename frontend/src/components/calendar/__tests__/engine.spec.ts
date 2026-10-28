@@ -1,8 +1,114 @@
-import { describe, expect, it } from 'vitest'
+import { VueQueryPlugin } from '@tanstack/vue-query'
+import { mount } from '@vue/test-utils'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { defineComponent, h } from 'vue'
+import { createI18n } from 'vue-i18n'
 
+import CalendarEngine from '@/components/calendar/CalendarEngine.vue'
+import { createQueryClient } from '@/lib/query'
 import { clampEventColor, clampOklch, fallbackEventColor, srgbToOklch } from '../eventColor'
 import { formatYmdInZone } from '../date'
 import { fromFcView, toFcView } from '../views'
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+})
+
+const FullCalendarStub = defineComponent({
+  name: 'FullCalendar',
+  props: { options: { type: Object, required: true } },
+  setup() {
+    return () => h('div', { 'data-testid': 'fullcalendar-stub' })
+  },
+})
+
+function mountCalendarEngine(overlapMode: 'overlay' | 'separate' | 'readable') {
+  const queryClient = createQueryClient()
+  queryClient.setDefaultOptions({ queries: { enabled: false } })
+  const i18n = createI18n({ legacy: false, locale: 'zh-CN', messages: { 'zh-CN': {} } })
+  return mount(CalendarEngine, {
+    props: { timeZone: 'UTC', overlapMode },
+    global: {
+      plugins: [i18n, [VueQueryPlugin, { queryClient }]],
+      stubs: { FullCalendar: FullCalendarStub },
+    },
+  })
+}
+
+function appendTimedEvent(
+  calendar: HTMLElement,
+  eventDidMount: (info: never) => void,
+  options: {
+    id: string
+    start: string
+    end: string
+    level: number
+    titleWidth: number
+    availableWidth: number
+    titleRect: DOMRect
+    eventRect: DOMRect
+  },
+): HTMLElement {
+  let column = calendar.querySelector<HTMLElement>('[data-date="2026-10-28"]')
+  if (!column) {
+    column = document.createElement('div')
+    column.dataset.date = '2026-10-28'
+    calendar.append(column)
+  }
+
+  const wrapper = document.createElement('div')
+  wrapper.style.insetInlineStart = '0%'
+  wrapper.style.insetInlineEnd = '50%'
+  wrapper.style.marginInlineEnd = '20px'
+  const eventEl = document.createElement('a')
+  eventEl.className = 'meridian-event'
+  const title = document.createElement('span')
+  title.dataset.calendarEventTitle = ''
+  Object.defineProperties(title, {
+    scrollWidth: { configurable: true, get: () => options.titleWidth },
+    clientWidth: { configurable: true, get: () => options.availableWidth },
+    getBoundingClientRect: { configurable: true, value: () => options.titleRect },
+  })
+  Object.defineProperty(eventEl, 'getBoundingClientRect', {
+    configurable: true,
+    value: () => options.eventRect,
+  })
+  eventEl.append(title)
+  wrapper.append(eventEl)
+  column.append(wrapper)
+
+  eventDidMount({
+    el: eventEl,
+    event: {
+      id: options.id,
+      title: options.id,
+      start: new Date(options.start),
+      end: new Date(options.end),
+      allDay: false,
+      extendedProps: {},
+    },
+    view: { type: 'timeGridWeek' },
+    isMirror: false,
+    level: options.level,
+    color: '',
+  } as never)
+
+  return wrapper
+}
+
+function rect(left: number, top: number, right: number, bottom: number): DOMRect {
+  return { left, top, right, bottom, width: right - left, height: bottom - top } as DOMRect
+}
+
+function stubAnimationFrames(): FrameRequestCallback[] {
+  const callbacks: FrameRequestCallback[] = []
+  vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => {
+    callbacks.push(callback)
+    return callbacks.length
+  })
+  vi.stubGlobal('cancelAnimationFrame', () => undefined)
+  return callbacks
+}
 
 describe('toFcView / fromFcView', () => {
   it('maps product views onto FullCalendar view types', () => {
@@ -53,5 +159,121 @@ describe('formatYmdInZone', () => {
     expect(formatYmdInZone(new Date('2026-08-19T01:00:00.000Z'), 'Asia/Shanghai')).toBe(
       '2026-08-19',
     )
+  })
+})
+
+describe('CalendarEngine overlap mode options', () => {
+  it('overlay explicitly enables native event overlap', () => {
+    const wrapper = mountCalendarEngine('overlay')
+    const options = wrapper.findComponent(FullCalendarStub).props('options') as {
+      slotEventOverlap?: boolean
+    }
+    expect(options.slotEventOverlap).toBe(true)
+    wrapper.unmount()
+  })
+
+  it('separate explicitly disables native event overlap', () => {
+    const wrapper = mountCalendarEngine('separate')
+    const options = wrapper.findComponent(FullCalendarStub).props('options') as {
+      slotEventOverlap?: boolean
+    }
+    expect(options.slotEventOverlap).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('keeps native overlap enabled so readable mode can selectively reflow clipped groups', () => {
+    const wrapper = mountCalendarEngine('readable')
+    const options = wrapper.findComponent(FullCalendarStub).props('options') as {
+      slotEventOverlap?: boolean
+    }
+    expect(options.slotEventOverlap).toBe(true)
+    wrapper.unmount()
+  })
+
+  it('reflows only overlapping groups whose text is clipped or covered', async () => {
+    const callbacks = stubAnimationFrames()
+    const wrapper = mountCalendarEngine('readable')
+    const options = wrapper.findComponent(FullCalendarStub).props('options') as {
+      eventDidMount: (info: never) => void
+    }
+    const calendar = wrapper.get('[data-testid="fullcalendar-stub"]').element as HTMLElement
+
+    const clippedStart = appendTimedEvent(calendar, options.eventDidMount, {
+      id: 'clipped-start',
+      start: '2026-10-28T09:00:00Z',
+      end: '2026-10-28T10:00:00Z',
+      level: 0,
+      titleWidth: 90,
+      availableWidth: 40,
+      titleRect: rect(0, 0, 40, 10),
+      eventRect: rect(0, 0, 50, 30),
+    })
+    const clippedEnd = appendTimedEvent(calendar, options.eventDidMount, {
+      id: 'clipped-end',
+      start: '2026-10-28T09:30:00Z',
+      end: '2026-10-28T10:30:00Z',
+      level: 1,
+      titleWidth: 30,
+      availableWidth: 40,
+      titleRect: rect(20, 0, 40, 10),
+      eventRect: rect(25, 0, 70, 30),
+    })
+    const coveredStart = appendTimedEvent(calendar, options.eventDidMount, {
+      id: 'covered-start',
+      start: '2026-10-28T12:00:00Z',
+      end: '2026-10-28T13:00:00Z',
+      level: 0,
+      titleWidth: 35,
+      availableWidth: 40,
+      titleRect: rect(0, 40, 35, 50),
+      eventRect: rect(0, 40, 45, 70),
+    })
+    const coveredEnd = appendTimedEvent(calendar, options.eventDidMount, {
+      id: 'covered-end',
+      start: '2026-10-28T12:30:00Z',
+      end: '2026-10-28T13:30:00Z',
+      level: 1,
+      titleWidth: 30,
+      availableWidth: 40,
+      titleRect: rect(10, 40, 40, 50),
+      eventRect: rect(25, 40, 65, 70),
+    })
+    const clearStart = appendTimedEvent(calendar, options.eventDidMount, {
+      id: 'clear-start',
+      start: '2026-10-28T15:00:00Z',
+      end: '2026-10-28T16:00:00Z',
+      level: 0,
+      titleWidth: 20,
+      availableWidth: 40,
+      titleRect: rect(0, 80, 20, 90),
+      eventRect: rect(0, 80, 45, 110),
+    })
+    const clearEnd = appendTimedEvent(calendar, options.eventDidMount, {
+      id: 'clear-end',
+      start: '2026-10-28T15:30:00Z',
+      end: '2026-10-28T16:30:00Z',
+      level: 1,
+      titleWidth: 30,
+      availableWidth: 40,
+      titleRect: rect(5, 80, 35, 90),
+      eventRect: rect(25, 80, 65, 110),
+    })
+
+    callbacks.at(-1)?.(0)
+
+    expect(clippedStart.style.insetInlineEnd).toBe('50%')
+    expect(clippedEnd.style.insetInlineStart).toBe('50%')
+    expect(coveredStart.style.insetInlineEnd).toBe('50%')
+    expect(coveredEnd.style.insetInlineStart).toBe('50%')
+    expect(clearStart.style.insetInlineStart).toBe('0%')
+    expect(clearEnd.style.insetInlineStart).toBe('0%')
+    expect(clearStart.style.marginInlineEnd).toBe('20px')
+
+    await wrapper.setProps({ overlapMode: 'overlay' })
+    callbacks.at(-1)?.(0)
+    expect(clippedStart.style.insetInlineStart).toBe('0%')
+    expect(clippedEnd.style.insetInlineStart).toBe('0%')
+    expect(clippedStart.style.marginInlineEnd).toBe('20px')
+    wrapper.unmount()
   })
 })

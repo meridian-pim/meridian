@@ -238,9 +238,23 @@ const enUS: typeof zhCN = {
     },
     settings: {
       title: 'Settings',
-      section: { appearance: 'Appearance', today: 'Today view', account: 'Account', plugins: 'Plugins' },
+      section: {
+        appearance: 'Appearance',
+        today: 'Today view',
+        account: 'Account',
+        plugins: 'Plugins',
+      },
       appearance: 'Appearance',
       appearanceHint: 'Applies immediately',
+      calendarOverlapMode: 'Overlapping events',
+      calendarOverlapModeHint:
+        'Choose how events appear when their times overlap. Changes apply immediately and sync to your account.',
+      calendarOverlapModeOption: {
+        overlay: 'Overlay',
+        separate: 'Separate all',
+        readable: 'Keep text readable',
+      },
+      calendarOverlapModeSaved: 'Event display mode saved',
       theme: {
         auto: 'System',
         light: 'Light',
@@ -433,7 +447,8 @@ const enUS: typeof zhCN = {
       complexHint: 'This alarm was set by another client. Meridian will not change it.',
       count: '{n} reminders',
       manage: 'Manage reminders',
-      manageHint: 'Supported DISPLAY alarms can notify while this page is open. Complex alarms are preserved.',
+      manageHint:
+        'Supported DISPLAY alarms can notify while this page is open. Complex alarms are preserved.',
       add: 'Add reminder',
       delete: 'Delete reminder',
       empty: 'Select or add a reminder.',

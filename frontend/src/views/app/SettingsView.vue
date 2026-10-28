@@ -1,19 +1,28 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { RouterLink } from 'vue-router'
-import { useRoute } from 'vue-router'
+import { RouterLink, useRoute } from 'vue-router'
 
+import { ApiError } from '@/api/client'
+import { updateMe, type AuthSessionOut } from '@/api/me'
+import type { CalendarOverlapMode } from '@/api/types'
 import SettingsPasswordForm from '@/components/settings/SettingsPasswordForm.vue'
-import SettingsProfileForm from '@/components/settings/SettingsProfileForm.vue'
 import OverviewPrefsForm from '@/components/settings/OverviewPrefsForm.vue'
-import { useUiStore } from '@/stores/ui'
-import type { Theme } from '@/stores/ui'
+import SettingsProfileForm from '@/components/settings/SettingsProfileForm.vue'
+import { errorMessage, validationFields } from '@/components/settings/formErrors'
+import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
+import { useToast } from '@/composables/useToast'
+import { useAuthStore } from '@/stores/auth'
+import { useUiStore, type Theme } from '@/stores/ui'
 
 const { t } = useI18n()
+const auth = useAuthStore()
 const ui = useUiStore()
+const toasts = useToast()
 const route = useRoute()
 const section = computed(() => String(route.meta.settingsSection ?? 'appearance'))
+const overlapModePending = ref(false)
+const overlapModeErrors = ref<Record<string, string>>({})
 
 const themes: { value: Theme; labelKey: string }[] = [
   { value: 'auto', labelKey: 'app.settings.theme.auto' },
@@ -21,10 +30,50 @@ const themes: { value: Theme; labelKey: string }[] = [
   { value: 'dark', labelKey: 'app.settings.theme.dark' },
 ]
 
+const overlapModes: { value: CalendarOverlapMode; labelKey: string }[] = [
+  { value: 'overlay', labelKey: 'app.settings.calendarOverlapModeOption.overlay' },
+  { value: 'separate', labelKey: 'app.settings.calendarOverlapModeOption.separate' },
+  { value: 'readable', labelKey: 'app.settings.calendarOverlapModeOption.readable' },
+]
+
+const selectedOverlapMode = computed<CalendarOverlapMode>(() => {
+  return auth.user?.calendar_overlap_mode ?? 'overlay'
+})
+
 const sections = ['appearance', 'today', 'account', 'plugins'] as const
 
 function sectionRoute(sectionName: (typeof sections)[number]): string {
   return sectionName === 'plugins' ? 'app-plugin-settings' : `app-settings-${sectionName}`
+}
+
+async function saveOverlapMode(value: unknown): Promise<void> {
+  const mode = overlapModes.find((item) => item.value === value)?.value
+  if (!mode || mode === selectedOverlapMode.value || overlapModePending.value) return
+
+  overlapModeErrors.value = {}
+  overlapModePending.value = true
+  try {
+    const session: AuthSessionOut = await updateMe({ calendar_overlap_mode: mode })
+    auth.applySession(session)
+    toasts.success(t('app.settings.calendarOverlapModeSaved'))
+  } catch (error) {
+    const fieldError = validationFields(error).calendar_overlap_mode
+    overlapModeErrors.value = fieldError ? { calendar_overlap_mode: fieldError } : {}
+    if (error instanceof ApiError && error.isConflict) {
+      toasts.conflict(t('common.error.conflict'), {
+        label: t('common.action.reload'),
+        onClick: () => {
+          void auth.fetchMe()
+        },
+      })
+      return
+    }
+    if (!fieldError) {
+      toasts.error(errorMessage(error, t('common.error.generic')))
+    }
+  } finally {
+    overlapModePending.value = false
+  }
 }
 </script>
 
@@ -39,7 +88,8 @@ function sectionRoute(sectionName: (typeof sections)[number]): string {
         :to="{ name: sectionRoute(item) }"
         class="rounded-md px-3 py-1.5 text-sm"
         :class="section === item ? 'bg-brand text-brand-contrast' : 'text-content-muted'"
-      >{{ t(`app.settings.section.${item}`) }}</RouterLink>
+        >{{ t(`app.settings.section.${item}`) }}</RouterLink
+      >
     </nav>
 
     <div v-if="section === 'appearance'">
@@ -63,6 +113,38 @@ function sectionRoute(sectionName: (typeof sections)[number]): string {
       <p class="text-content-muted mt-2 text-xs">{{ t('app.settings.appearanceHint') }}</p>
     </div>
 
+    <fieldset v-if="section === 'appearance'" class="flex flex-col gap-3">
+      <legend class="text-content text-base font-medium">
+        {{ t('app.settings.calendarOverlapMode') }}
+      </legend>
+      <p id="settings-calendar-overlap-mode-hint" class="text-content-muted text-xs">
+        {{ t('app.settings.calendarOverlapModeHint') }}
+      </p>
+      <ToggleGroup
+        type="single"
+        variant="outline"
+        size="sm"
+        :model-value="selectedOverlapMode"
+        :disabled="overlapModePending"
+        :aria-label="t('app.settings.calendarOverlapMode')"
+        aria-describedby="settings-calendar-overlap-mode-hint"
+        data-testid="settings-calendar-overlap-mode"
+        @update:model-value="saveOverlapMode"
+      >
+        <ToggleGroupItem v-for="item in overlapModes" :key="item.value" :value="item.value">
+          {{ t(item.labelKey) }}
+        </ToggleGroupItem>
+      </ToggleGroup>
+      <p
+        v-if="overlapModeErrors.calendar_overlap_mode"
+        id="settings-calendar-overlap-mode-error"
+        class="text-danger text-xs"
+        role="alert"
+      >
+        {{ overlapModeErrors.calendar_overlap_mode }}
+      </p>
+    </fieldset>
+
     <OverviewPrefsForm v-if="section === 'today'" />
 
     <div v-if="section === 'appearance'">
@@ -78,7 +160,9 @@ function sectionRoute(sectionName: (typeof sections)[number]): string {
       <h2 class="text-content text-base font-medium">{{ t('app.settings.plugins.title') }}</h2>
       <p class="text-content-muted mt-2 text-xs">{{ t('app.settings.plugins.hint') }}</p>
       <div class="mt-3 flex flex-wrap gap-2">
-        <RouterLink :to="{ name: 'app-plugin-settings' }">{{ t('app.settings.plugins.manage') }}</RouterLink>
+        <RouterLink :to="{ name: 'app-plugin-settings' }">{{
+          t('app.settings.plugins.manage')
+        }}</RouterLink>
       </div>
     </div>
 

@@ -20,10 +20,11 @@ import listPlugin from '@fullcalendar/vue3/list'
 import zhCnLocale from '@fullcalendar/vue3/locales/zh-cn'
 import classicTheme from '@fullcalendar/vue3/themes/classic'
 import timeGridPlugin from '@fullcalendar/vue3/timegrid'
-import { useMutationObserver, useMediaQuery } from '@vueuse/core'
+import { useMutationObserver, useMediaQuery, useResizeObserver } from '@vueuse/core'
 import { computed, nextTick, onMounted, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
+import type { CalendarOverlapMode } from '@/api/types'
 import { useTagColors } from '@/composables/useTagColors'
 import { weekStartToFirstDay } from '@/lib/datetime'
 import { normalizeTagName, visibleTagColors } from '@/lib/tags'
@@ -64,6 +65,7 @@ const props = withDefaults(
     view?: CalendarViewName
     date?: string
     weekStart?: number
+    overlapMode?: CalendarOverlapMode
     editable?: boolean
     selectable?: boolean
     locale?: string
@@ -72,6 +74,7 @@ const props = withDefaults(
     events: () => [],
     view: 'week',
     weekStart: 1,
+    overlapMode: 'overlay',
     editable: true,
     selectable: true,
     locale: 'zh-cn',
@@ -193,18 +196,22 @@ function onEventDrop(info: EventDropInfo): void {
   const kind = info.event.extendedProps.kind
   if (kind === 'task' || kind === 'time') {
     info.revert()
+    scheduleReadableOverlapLayout()
     return
   }
   emit('event-drop', toChange(info))
+  scheduleReadableOverlapLayout()
 }
 
 function onEventResize(info: EventResizeDoneInfo): void {
   const kind = info.event.extendedProps.kind
   if (kind === 'task' || kind === 'time') {
     info.revert()
+    scheduleReadableOverlapLayout()
     return
   }
   emit('event-resize', toChange(info))
+  scheduleReadableOverlapLayout()
 }
 
 function onEventClick(info: EventClickInfo): void {
@@ -283,6 +290,184 @@ function onEventKeydown(event: KeyboardEvent): void {
 }
 
 const contextListeners = new WeakMap<HTMLElement, (event: MouseEvent) => void>()
+const mountedTimeGridEvents = new Map<HTMLElement, MountInfo<EventDisplayInfo>>()
+const overlapPositions = new WeakMap<HTMLElement, OverlapPositionRecord>()
+let overlapLayoutFrame: number | null = null
+let overlapLayoutUnmounting = false
+
+interface HorizontalPosition {
+  start: string
+  end: string
+  marginEnd: string
+}
+
+interface OverlapPositionRecord {
+  original: HorizontalPosition
+  applied: HorizontalPosition | null
+}
+
+interface MountedOverlapEvent {
+  info: MountInfo<EventDisplayInfo>
+  wrapper: HTMLElement
+  title: HTMLElement
+  start: number
+  end: number
+}
+
+/** FullCalendar v7 没有单个重叠组的排布选项；在渲染后测量文字，再按时间组重排其定位包装层。 */
+function readHorizontalPosition(element: HTMLElement): HorizontalPosition {
+  return {
+    start: element.style.insetInlineStart,
+    end: element.style.insetInlineEnd,
+    marginEnd: element.style.marginInlineEnd,
+  }
+}
+
+function writeHorizontalPosition(element: HTMLElement, position: HorizontalPosition): void {
+  element.style.insetInlineStart = position.start
+  element.style.insetInlineEnd = position.end
+  element.style.marginInlineEnd = position.marginEnd
+}
+
+function sameHorizontalPosition(left: HorizontalPosition, right: HorizontalPosition): boolean {
+  return left.start === right.start && left.end === right.end && left.marginEnd === right.marginEnd
+}
+
+function restoreHorizontalPosition(element: HTMLElement): void {
+  const current = readHorizontalPosition(element)
+  const record = overlapPositions.get(element)
+  if (!record) {
+    overlapPositions.set(element, { original: current, applied: null })
+    return
+  }
+
+  // FullCalendar may replace its native coordinates after a resize or event update.
+  if (!record.applied || !sameHorizontalPosition(current, record.applied)) {
+    record.original = current
+  }
+  writeHorizontalPosition(element, record.original)
+  record.applied = null
+}
+
+function applyHorizontalPosition(element: HTMLElement, lane: number, laneCount: number): void {
+  const record = overlapPositions.get(element)
+  if (!record) return
+
+  const position = {
+    start: `${(lane / laneCount) * 100}%`,
+    end: `${((laneCount - lane - 1) / laneCount) * 100}%`,
+    marginEnd: '0px',
+  }
+  writeHorizontalPosition(element, position)
+  record.applied = position
+}
+
+function stackingOrder(event: MountedOverlapEvent): number {
+  return event.info.level + (event.info.isSelected ? 1000 : 0)
+}
+
+function hasVisibleTextOverlap(event: MountedOverlapEvent, group: MountedOverlapEvent[]): boolean {
+  if (event.title.scrollWidth > event.title.clientWidth + 1) return true
+
+  const titleRect = event.title.getBoundingClientRect()
+
+  return group.some((other) => {
+    if (other === event || stackingOrder(other) <= stackingOrder(event)) return false
+    const otherRect = other.info.el.getBoundingClientRect()
+    return (
+      titleRect.left < otherRect.right &&
+      titleRect.right > otherRect.left &&
+      titleRect.top < otherRect.bottom &&
+      titleRect.bottom > otherRect.top
+    )
+  })
+}
+
+function reflowReadableGroup(group: MountedOverlapEvent[]): void {
+  if (group.length < 2 || !group.some((event) => hasVisibleTextOverlap(event, group))) return
+
+  const laneEnds: number[] = []
+  const assignments: Array<{ event: MountedOverlapEvent; lane: number }> = []
+  for (const event of group) {
+    let lane = laneEnds.findIndex((end) => end <= event.start)
+    if (lane === -1) {
+      lane = laneEnds.length
+      laneEnds.push(event.end)
+    } else {
+      laneEnds[lane] = event.end
+    }
+    assignments.push({ event, lane })
+  }
+
+  for (const assignment of assignments) {
+    applyHorizontalPosition(assignment.event.wrapper, assignment.lane, laneEnds.length)
+  }
+}
+
+function reflowReadableOverlapGroups(): void {
+  const byColumn = new Map<HTMLElement, MountedOverlapEvent[]>()
+  for (const info of mountedTimeGridEvents.values()) {
+    const wrapper = info.el.parentElement
+    restoreHorizontalPosition(wrapper ?? info.el)
+    const start = info.event.start
+    const end = info.event.end
+    if (
+      props.overlapMode !== 'readable' ||
+      info.isMirror ||
+      info.event.allDay ||
+      !info.view.type.startsWith('timeGrid') ||
+      !start ||
+      !end ||
+      end.getTime() <= start.getTime() ||
+      !wrapper
+    ) {
+      continue
+    }
+
+    const column = info.el.closest<HTMLElement>('[data-date]')
+    const title = info.el.querySelector<HTMLElement>('[data-calendar-event-title]')
+    if (!column || !title) continue
+
+    const events = byColumn.get(column) ?? []
+    events.push({
+      info,
+      wrapper,
+      title,
+      start: start.getTime(),
+      end: end.getTime(),
+    })
+    byColumn.set(column, events)
+  }
+
+  for (const events of byColumn.values()) {
+    events.sort((left, right) => left.start - right.start || left.end - right.end)
+    let group: MountedOverlapEvent[] = []
+    let groupEnd = Number.NEGATIVE_INFINITY
+
+    for (const event of events) {
+      if (group.length && event.start >= groupEnd) {
+        reflowReadableGroup(group)
+        group = []
+        groupEnd = Number.NEGATIVE_INFINITY
+      }
+      group.push(event)
+      groupEnd = Math.max(groupEnd, event.end)
+    }
+    reflowReadableGroup(group)
+  }
+}
+
+function scheduleReadableOverlapLayout(): void {
+  if (overlapLayoutUnmounting) return
+  if (overlapLayoutFrame !== null) cancelAnimationFrame(overlapLayoutFrame)
+  overlapLayoutFrame = requestAnimationFrame(() => {
+    overlapLayoutFrame = null
+    reflowReadableOverlapGroups()
+  })
+}
+
+// FullCalendar 把横向定位放在 eventDidMount 暴露节点的父包装层，v7 没有对应的公开单组定位 API。
+useResizeObserver(rootEl, scheduleReadableOverlapLayout)
 
 function onEventContextMenu(info: MountInfo<EventDisplayInfo>, event: MouseEvent): void {
   event.preventDefault()
@@ -312,17 +497,31 @@ function eventDidMount(info: MountInfo<EventDisplayInfo>): void {
   const onContext = (event: MouseEvent) => onEventContextMenu(info, event)
   contextListeners.set(info.el, onContext)
   info.el.addEventListener('contextmenu', onContext)
+  mountedTimeGridEvents.set(info.el, info)
+  scheduleReadableOverlapLayout()
 }
 
 function eventWillUnmount(info: MountInfo<EventDisplayInfo>): void {
   info.el.removeEventListener('keydown', onEventKeydown)
   const onContext = contextListeners.get(info.el)
   if (onContext) info.el.removeEventListener('contextmenu', onContext)
+  mountedTimeGridEvents.delete(info.el)
+  scheduleReadableOverlapLayout()
 }
 
 function weekendClass(info: { dow: number }): string {
   return info.dow === 0 || info.dow === 6 ? 'meridian-weekend' : ''
 }
+
+const overlapOptions = computed<Partial<Pick<CalendarOptions, 'slotEventOverlap'>>>(() => {
+  if (props.overlapMode === 'separate') return { slotEventOverlap: false }
+  // readable 保持原生叠加，再通过既有事件挂载路径只拆开文字受遮挡的重叠组。
+  return { slotEventOverlap: true }
+})
+
+watch(() => props.overlapMode, scheduleReadableOverlapLayout, { flush: 'post' })
+watch(fcEvents, scheduleReadableOverlapLayout, { flush: 'post' })
+watch(zoomIndex, scheduleReadableOverlapLayout, { flush: 'post' })
 
 function applyView(view: CalendarViewName): void {
   holdDateEmit()
@@ -442,6 +641,10 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  overlapLayoutUnmounting = true
+  if (overlapLayoutFrame !== null) cancelAnimationFrame(overlapLayoutFrame)
+  overlapLayoutFrame = null
+  mountedTimeGridEvents.clear()
   rootEl.value?.removeEventListener('wheel', onTimeZoomWheel)
 })
 
@@ -507,6 +710,7 @@ const calendarOptions = computed<CalendarOptions>(() => ({
   slotMinHeight: zoomLevel.value.slotMinHeight,
   snapDuration: '00:15:00',
   eventMinHeight: isNarrow.value ? 32 : 22,
+  ...overlapOptions.value,
   longPressDelay: 400,
   eventLongPressDelay: 400,
   selectLongPressDelay: 400,
