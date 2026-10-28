@@ -201,6 +201,58 @@ describe('详情关联项时间窗口', () => {
     })
   })
 
+  it('跨日全天候选按完整排他结束日判断重叠，查询窗口仍只取开始日', () => {
+    const multiDay = eventToOccurrence(
+      event({
+        time_type: 'date',
+        dtstart: '2026-08-20',
+        dtend: '2026-08-24',
+        tzid: null,
+      }),
+    )
+    const selectedDay = eventToOccurrence(
+      event({
+        time_type: 'date',
+        dtstart: '2026-08-22',
+        dtend: '2026-08-23',
+        tzid: null,
+      }),
+    )
+    const multiDayRange = calendarOccurrenceRange(multiDay, 'UTC')
+    const selectedRange = calendarOccurrenceRange(selectedDay, 'UTC')
+
+    expect(multiDayRange).toEqual({
+      start: Date.parse('2026-08-20T00:00:00.000Z'),
+      end: Date.parse('2026-08-24T00:00:00.000Z'),
+      allDay: true,
+    })
+    expect(occurrenceRangesOverlap(multiDayRange, selectedRange)).toBe(true)
+    expect(relatedOccurrenceWindow(multiDay, 'UTC')).toEqual({
+      start: '2026-08-20T00:00:00.000Z',
+      end: '2026-08-21T00:00:00.000Z',
+    })
+  })
+
+  it('非重复全天待办按截止日包含在实际区间内', () => {
+    const range = calendarOccurrenceRange(
+      {
+        instance_start: '2026-08-20',
+        instance_end: '2026-08-21',
+        due: '2026-08-22',
+        is_all_day: true,
+        time_type: 'date',
+        recurrence_id: null,
+      },
+      'UTC',
+    )
+
+    expect(range).toEqual({
+      start: Date.parse('2026-08-20T00:00:00.000Z'),
+      end: Date.parse('2026-08-23T00:00:00.000Z'),
+      allDay: true,
+    })
+  })
+
   it('重叠按左闭右开区间判断', () => {
     const first = calendarOccurrenceRange(
       eventToOccurrence(

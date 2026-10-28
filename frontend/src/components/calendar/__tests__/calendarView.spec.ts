@@ -621,6 +621,7 @@ describe('CalendarView 详情关联项', () => {
         view: 'all',
         start: '2026-08-21T00:00:00.000Z',
         end: '2026-08-21T03:00:00.000Z',
+        include_undated: false,
       }),
       expect.anything(),
     )
@@ -690,6 +691,15 @@ describe('CalendarView 详情关联项', () => {
         instance_start: '2026-08-21T01:00:00.000Z',
         instance_end: '2026-08-21T02:00:00.000Z',
       }),
+      occ({
+        id: 3,
+        uid: 'uid-3',
+        summary: 'Multi-day event started the day before',
+        time_type: 'date',
+        is_all_day: true,
+        instance_start: '2026-08-19T16:00:00.000Z',
+        instance_end: '2026-08-21T16:00:00.000Z',
+      }),
     ])
 
     const wrapper = await mountView()
@@ -704,6 +714,7 @@ describe('CalendarView 详情关联项', () => {
       expect.anything(),
     )
     expect(wrapper.find('[data-testid="details-related-event-2"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="details-related-event-3"]').exists()).toBe(true)
     wrapper.unmount()
   })
 })

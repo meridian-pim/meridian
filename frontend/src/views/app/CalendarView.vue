@@ -374,10 +374,18 @@ const visibleRelatedEvents = computed(() => {
 })
 
 const relatedTasksQuery = useQuery({
-  queryKey: computed(() => queryKeys.tasks.list({ view: 'all', ...(relatedWindow.value ?? {}) })),
+  queryKey: computed(() =>
+    queryKeys.tasks.list({
+      view: 'all',
+      include_undated: false,
+      ...(relatedWindow.value ?? {}),
+    }),
+  ),
   queryFn: ({ signal }) => {
     const window = relatedWindow.value
-    return window ? fetchTaskOccurrencesInWindow(window, signal) : Promise.resolve([])
+    return window
+      ? fetchTaskOccurrencesInWindow(window, signal, { includeUndated: false })
+      : Promise.resolve([])
   },
   enabled: computed(() => relatedWindow.value !== null),
 })

@@ -132,6 +132,9 @@ URL 布局必须在 Phase 0 一次定好。DAV 客户端会把发现到的 URL �
 /api/v1/tasks/{id}/complete     POST
 /api/v1/tasks/{id}/overlay/clear POST  清除该资源上的覆盖层（含取消隐藏）
 
+`GET /api/v1/tasks` 支持 `view`、`start`、`end` 等筛选；可传 `include_undated=false`
+只查询有日期且落在时间窗内的待办 occurrence。省略该参数时沿用对应 `view` 的既有无日期待办规则。
+
 只读集合（`source_type != local`）上的 `POST/PATCH/DELETE /events`、`PATCH /tasks`、
 `POST /tasks/{id}/complete` 写 sidecar 覆盖层，不改 `raw_data`。列表/详情默认已叠覆盖层。
 管理端资源 GET 仍返回原文。见 [ADR 0014](adr/0014-readonly-calendar-overlay.md)。

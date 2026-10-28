@@ -1,7 +1,7 @@
 import { isReadonlyCollection, type Collection } from '@/api/collections'
 import type { EventOccurrenceOut, EventOut } from '@/api/events'
 import type { TaskOccurrenceOut } from '@/api/tasks'
-import { dayBoundsIso, eventDayKey } from '@/lib/datetime'
+import { addDaysYmd, dayBoundsIso, eventDayKey } from '@/lib/datetime'
 
 import type { CalendarEvent } from './types'
 
@@ -26,7 +26,7 @@ export interface CalendarOccurrenceRange {
 export function calendarOccurrenceRange(
   occurrence: Pick<
     EventOccurrenceOut | TaskOccurrenceOut,
-    'instance_start' | 'instance_end' | 'due' | 'is_all_day' | 'time_type'
+    'instance_start' | 'instance_end' | 'due' | 'is_all_day' | 'time_type' | 'recurrence_id'
   >,
   timeZone: string,
 ): CalendarOccurrenceRange | null {
@@ -36,11 +36,23 @@ export function calendarOccurrenceRange(
 
   const allDay = timing.is_all_day || timing.time_type === 'date' || timing.instance_start === null
   if (allDay) {
-    const day = eventDayKey(startValue, true, timeZone)
-    const bounds = dayBoundsIso(day, timeZone)
+    const startDay = eventDayKey(startValue, true, timeZone)
+    const startBounds = dayBoundsIso(startDay, timeZone)
+    const start = Date.parse(startBounds.start)
+    const inclusiveTaskDue = occurrence.recurrence_id === null ? timing.due : null
+    const endDay = inclusiveTaskDue
+      ? addDaysYmd(eventDayKey(inclusiveTaskDue, true, timeZone), 1)
+      : timing.instance_end
+        ? eventDayKey(timing.instance_end, true, timeZone)
+        : addDaysYmd(startDay, 1)
+    const endBounds = dayBoundsIso(endDay, timeZone)
+    const resolvedEnd = Date.parse(endBounds.start)
     return {
-      start: Date.parse(bounds.start),
-      end: Date.parse(bounds.end),
+      start,
+      end:
+        Number.isFinite(resolvedEnd) && resolvedEnd > start
+          ? resolvedEnd
+          : Date.parse(startBounds.end),
       allDay: true,
     }
   }
@@ -51,17 +63,23 @@ export function calendarOccurrenceRange(
   return { start, end, allDay: false }
 }
 
-/** 为详情关联项取数：定时 occurrence 前后各扩一小时，全天 occurrence 限同一民用日。 */
+/** 为详情关联项取数：定时 occurrence 前后各扩一小时，全天 occurrence 只取开始日。 */
 export function relatedOccurrenceWindow(
   occurrence: Pick<
     EventOccurrenceOut | TaskOccurrenceOut,
-    'instance_start' | 'instance_end' | 'due' | 'is_all_day' | 'time_type'
+    'instance_start' | 'instance_end' | 'due' | 'is_all_day' | 'time_type' | 'recurrence_id'
   >,
   timeZone: string,
 ): { start: string; end: string } | null {
   const range = calendarOccurrenceRange(occurrence, timeZone)
   if (!range) return null
-  const extension = range.allDay ? 0 : 60 * 60 * 1000
+  if (range.allDay) {
+    const startValue = occurrence.instance_start ?? occurrence.due
+    if (!startValue) return null
+    const day = eventDayKey(startValue, true, timeZone)
+    return dayBoundsIso(day, timeZone)
+  }
+  const extension = 60 * 60 * 1000
   return {
     start: new Date(range.start - extension).toISOString(),
     end: new Date(range.end + extension).toISOString(),

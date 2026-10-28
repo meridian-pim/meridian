@@ -9338,6 +9338,8 @@ export interface operations {
                 tags_not?: string[] | null;
                 q?: string | null;
                 status?: string | null;
+                /** @description 显式包含或排除无日期待办；省略时沿用 view 的默认规则。 */
+                include_undated?: boolean | null;
                 /** @description 按优先级档位过滤，可重复。取值 high / medium / low / none。对应 iCalendar PRIORITY：high=1–4，medium=5，low=6–9；none 匹配未写入（NULL）以及 0（RFC 5545 未定义）。多值为 OR。省略本参数表示不过滤优先级。 */
                 priority?: components["schemas"]["PriorityBandIn"][] | null;
                 limit?: number | null;
