@@ -211,6 +211,7 @@ describe('api client', () => {
             is_admin: false,
             default_tzid: 'Asia/Shanghai',
             week_start: 1,
+            calendar_overlap_mode: 'overlay',
           },
           csrf_token: 'fresh-csrf',
         }),

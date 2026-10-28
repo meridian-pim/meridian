@@ -58,6 +58,7 @@ describe('TimeRecordEditor maybeClose', () => {
       is_admin: false,
       default_tzid: 'UTC',
       week_start: 1,
+      calendar_overlap_mode: 'overlay',
     }
   })
 

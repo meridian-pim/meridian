@@ -21,7 +21,9 @@
 | Tier 2 | `app_settings` + 描述符默认值 | 同上 | 下一个 HTTP 请求 / 下一个 job tick；部分键要 `--apply` 才跑 `on_change` |
 
 多账号下注册表仍全局一份，表上**没有** `user_id`，不为每个用户复制。
-`users` 行上已有的时区、周起始日仍读那一行；不要再做 `user_settings`。
+users 行上的时区、周起始日仍读那一行。日历重叠显示模式因明确要求随账号跨设备同步，
+以 users.calendar_overlap_mode 类型化字段保存；不要因此另做通用 user_settings，
+其它产品旋钮仍进全局注册表。
 
 `app_settings` 只存**被显式改过**的键。未出现的键回落到描述符的 `default`。
 升级新增配置项不需要数据迁移。

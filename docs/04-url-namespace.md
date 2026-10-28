@@ -117,7 +117,7 @@ URL 布局必须在 Phase 0 一次定好。DAV 客户端会把发现到的 URL �
 /api/v1/auth/logout             POST
 /api/v1/auth/me                 GET     当前用户 + csrf_token，并刷新两个 cookie
 
-/api/v1/me                      PATCH   改 display_name / email / default_tzid / week_start
+/api/v1/me                      PATCH   改 display_name / email / default_tzid / week_start / calendar_overlap_mode
 /api/v1/me/password             POST    改密码，作废其它会话并重签当前 cookie
 
 /api/v1/calendars               GET POST

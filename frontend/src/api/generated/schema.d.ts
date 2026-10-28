@@ -2769,6 +2769,12 @@ export interface components {
             /** File */
             file: string;
         };
+        /**
+         * CalendarOverlapMode
+         * @description 日历事件重叠显示模式。
+         * @enum {string}
+         */
+        CalendarOverlapMode: "overlay" | "separate" | "readable";
         CalendarWriteOut: components["schemas"]["ResourceWriteOut"] | components["schemas"]["RecurrenceSplitOut"];
         /** ChangePasswordIn */
         ChangePasswordIn: {
@@ -3759,6 +3765,8 @@ export interface components {
              * @description ISO 周起始：1=周一 … 7=周日。与 users.week_start 列一致。
              */
             week_start?: number | null;
+            /** @description 日历重叠显示模式，随当前用户资料跨设备同步。 */
+            calendar_overlap_mode?: components["schemas"]["CalendarOverlapMode"] | null;
             /**
              * Time Reminder Lead Minutes
              * @description 关联事件计划结束前提醒的分钟数。0=只在超时后提醒。
@@ -4687,6 +4695,7 @@ export interface components {
             default_tzid: string;
             /** Week Start */
             week_start: number;
+            calendar_overlap_mode: components["schemas"]["CalendarOverlapMode"];
             /** Time Reminder Lead Minutes */
             time_reminder_lead_minutes: number;
         };

@@ -66,6 +66,46 @@ def test_mutating_without_csrf_is_403(api_client: TestClient, api_account: tuple
     assert response.json()["error"]["code"] == "permission_denied"
 
 
+async def test_patch_me_persists_calendar_overlap_mode_and_audits_field(
+    api_client: TestClient,
+    api_account: tuple[str, str],
+    integration_settings: Settings,
+) -> None:
+    username, password = api_account
+    login = api_client.post("/api/v1/auth/login", json={"username": username, "password": password})
+    assert login.status_code == 200, login.text
+    user_id = login.json()["user"]["id"]
+    assert login.json()["user"]["calendar_overlap_mode"] == "overlay"
+
+    updated = api_client.patch(
+        "/api/v1/me",
+        json={"calendar_overlap_mode": "separate"},
+        headers=csrf_headers(api_client),
+    )
+    assert updated.status_code == 200, updated.text
+    assert updated.json()["user"]["calendar_overlap_mode"] == "separate"
+    current = api_client.get("/api/v1/auth/me")
+    assert current.json()["user"]["calendar_overlap_mode"] == "separate"
+
+    engine = create_engine(integration_settings)
+    factory = create_session_factory(engine)
+    try:
+        async with session_scope(factory) as session:
+            audit = await session.scalar(
+                select(AuditLog)
+                .where(
+                    AuditLog.action == "profile.updated",
+                    AuditLog.user_id == user_id,
+                )
+                .order_by(AuditLog.id.desc())
+                .limit(1)
+            )
+        assert audit is not None
+        assert audit.detail["fields"] == ["calendar_overlap_mode"]
+    finally:
+        await engine.dispose()
+
+
 async def test_failed_login_writes_audit(
     api_client: TestClient,
     api_account: tuple[str, str],

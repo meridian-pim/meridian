@@ -83,6 +83,7 @@ CREATE TABLE users (
     -- floating time 与"今天"的解释基准，也是 Highlights 的生成时区
     default_tzid    TEXT        NOT NULL DEFAULT 'UTC',
     week_start      SMALLINT    NOT NULL DEFAULT 1,  -- ISO：1 = 周一
+    calendar_overlap_mode TEXT        NOT NULL DEFAULT 'overlay',
 
     created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
@@ -92,8 +93,10 @@ CREATE UNIQUE INDEX uq_users_username ON users (lower(username)) WHERE deleted_a
 ```
 
 第一版只有一个使用者，通常也是管理员。`user_id` / `is_admin` 留在行上，
-适配层按用户隔离数据；**不要**据此再做 `user_settings` 或把产品旋钮按人拆开。
-时区、周起始日属于这一行；其余产品行为进全局 `app_settings`（见第 11 节）。
+适配层按用户隔离数据；**不要**据此再做通用 `user_settings` 或把产品旋钮按人拆开。
+时区、周起始日属于这一行。日历重叠显示模式因明确要求随账号跨设备同步，作为
+users.calendar_overlap_mode 类型化资料字段；除此类明确的逐用户需求外，其余产品行为
+进全局 app_settings（见第 11 节）。
 
 DAV 客户端（尤其 Apple）会长期保存明文凭证，因此 DAV 认证使用独立的应用密码，
 被泄露时可以单独吊销，不影响 Web 登录：
