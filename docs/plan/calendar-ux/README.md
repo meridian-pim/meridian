@@ -1,8 +1,8 @@
-# 日历 / 今日 / 侧栏 UX（GitLab #35 #37 #38 #39）
+# 日历显示与详情关联 UX
 
-拖选创建可改时间并可选事件或待办；待办列表默认「全部」且深色着色行复选框可读；今日页可在设置里配置范围与区块；侧栏「我的日历 / 通讯录」可全选并把可见性存本地。
+本目录当前计划增加可跨设备同步的日程重叠显示模式，以及事件详情底部的相近日程和待办。原 #35、#37、#38、#39 的 01–04 批已于 2026-10-28 归档。
 
-对照：[GitLab #35](https://code.everpast.cn/hexianglong/Meridian/-/work_items/35)、[#37](https://code.everpast.cn/hexianglong/Meridian/-/work_items/37)、[#38](https://code.everpast.cn/hexianglong/Meridian/-/work_items/38)、[#39](https://code.everpast.cn/hexianglong/Meridian/-/work_items/39)、[11-ui-design](../../11-ui-design.md) §11、[00-product](../../00-product.md)、现有 `frontend/src/stores/calendarFilter.ts` / `addressbookFilter.ts` / `ui.ts`、`OverviewView.vue`、`CalendarView.vue`、`SettingsView.vue`。
+对照：[00-product](../../00-product.md) §六、[03-data-model](../../03-data-model.md)、[04-url-namespace](../../04-url-namespace.md)、[09-settings](../../09-settings.md)、[11-ui-design](../../11-ui-design.md) §7.1 / §9 / §11、[ADR 0010](../../adr/0010-frontend-component-library.md)、现有 CalendarEngine.vue、CalendarView.vue、EventDetails.vue、SettingsView.vue、/api/v1/auth/me 与 /api/v1/me。
 
 ## 怎么做
 
@@ -18,44 +18,18 @@
 
 ## 批次
 
-| 批 | 范围 | 条数 | 为什么现在做 |
-|---|---|---|---|
-| [01](01-task-list-contrast-default.md) | 小 | 2 | 对比度与默认视图独立、改动面小，先清掉 #37 |
-| [02](02-sidebar-select-all-persist.md) | 中 | 3 | 侧栏全选 + localStorage；并改 docs/11「不持久」表述，供 #38 沿用同一套 UI 偏好写法 |
-| [03](03-overview-home-settings.md) | 大 | 3 | 今日页可配置；接 02 的「UI 偏好可持久」约定 |
-| [04](04-create-event-ux.md) | 大 | 4 | 创建事件/待办交互；与今日设置文件不重叠，但自身复杂，单独一批 |
-
-默认一次只做一批。文件不重叠时：
-
-- **01 与 02 可同一轮**（待办列表 vs 侧栏 filter / AppSidebar）。
-- **03 须等 02**：都动 `docs/11-ui-design.md`；03 的 overview 偏好写法对齐 02 改完的「可持久 UI 偏好」。
-- **04 可与 03 同一轮**（`CalendarView` / `EventEditor*` vs `OverviewView` / `SettingsView`，文件不重叠）。若同一轮：先开 03 最多 4 路等齐，再开 04；不要和 03 同时改 `docs/11`（04 若需补一句创建交互，等 03 的 docs 段落地后再改，或并进 04 串行 docs 步）。
-- 不要和任意批同时改 `frontend/src/components/ui/checkbox/Checkbox.vue` 全局样式时又改 TaskRow 专用 class 而不约定优先级——对比度优先在行级 / 语义 token，避免全局 Checkbox 破坏其它页。
-
-没写「并行」的项，执行时当串行或主会话做。
+| 批                                       | 范围 | 条数 | 状态   | 为什么现在做                                                             |
+| ---------------------------------------- | ---- | ---- | ------ | ------------------------------------------------------------------------ |
+| [05](05-synced-display-mode-contract.md) | 中   | 2    | 已完成 | 先扩展类型化用户资料和 /me 契约，前端设置与日历布局依赖该字段            |
+| [06](06-overlap-layout-modes.md)         | 大   | 2    | 已完成 | 契约就绪后接设置与三种布局；其中设置和日历渲染可在文档契约落定后分路并行 |
+| [07](07-related-calendar-items.md)       | 中   | 1    | 已完成 | 布局接线完成后再改同一 CalendarView 的详情状态，避免文件冲突             |
 
 ## 需求 / 决策落在哪一批
 
-| 原句 / 决策 | 批 |
-|---|---|
-| #37 深色着色行完成复选框对比度 | 01 |
-| #37 待办列表默认「全部」视图 | 01 |
-| #39 侧栏标题旁全选 / 全不选 | 02 |
-| #39 可见范围持久化（localStorage + Pinia） | 02 |
-| #39 通讯录与日历同款 | 02 |
-| #38 今日页设置：范围 / 日历多选 / 区块显隐 | 03 |
-| #38 「近 x 天」数字 1–30，默认 7 | 03 |
-| #38 默认：日程·待办=今天、重要日期=近 7 天；不含已完成；日历全选；三块都显示 | 03 |
-| #35 拖选后编辑器可改时间，日历实时更新 | 04 |
-| #35 点新建时日历上显示可拖待建选区 | 04 |
-| #35 拖完短菜单选事件或待办 | 04 |
-| #35 切全天保留日期部分 | 04 |
-| 偏好存 localStorage + Pinia，不走云端设置注册表 | 02、03 |
-
-## 本轮明确不做
-
-- 云端用户 prefs / 设置注册表存侧栏或今日配置。
-- 改 Widget `/widget/today` 的服务端契约（今日 Web 页用现有 events/tasks/highlights 查询即可）。
-- 重写 FullCalendar 引擎或新建第二套日历。
-- 重写 `docs/plan/phase-*.md`；重写已采纳 ADR 正文。
-- 为对比度引入新组件库或换掉 shadcn Checkbox 根组件（除非行级 token 不够再评估）。
+| 原句 / 决策                                                                                                             | 批     |
+| ----------------------------------------------------------------------------------------------------------------------- | ------ |
+| 模式 1「直接叠加」作为默认，保留当前布局                                                                                | 05、06 |
+| 模式 2「全部分开」与模式 3「避免文字遮挡」作为可选布局                                                                  | 05、06 |
+| 显示模式随账号跨设备同步；用 users 上的类型化字段和现有 /auth/me、/me，不建通用 user_settings 表                        | 05、06 |
+| 模式 4 合并悬停及侧栏两级详情：当前 FullCalendar 集成没有重叠事件组和组详情状态；该自定义交互不属于简单复用，本轮不纳入 | —      |
+| 仅在打开与日程或待办重叠的事件详情时显示关联项；定时事件前后各 1 小时、全天事件按同一日；按侧栏当前勾选的日历筛选       | 07     |

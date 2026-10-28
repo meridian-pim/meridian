@@ -1,10 +1,80 @@
 import { isReadonlyCollection, type Collection } from '@/api/collections'
 import type { EventOccurrenceOut, EventOut } from '@/api/events'
-import { eventDayKey } from '@/lib/datetime'
+import type { TaskOccurrenceOut } from '@/api/tasks'
+import { dayBoundsIso, eventDayKey } from '@/lib/datetime'
 
 import type { CalendarEvent } from './types'
 
 const OCCURRENCE_ID_SEP = '::'
+
+interface OccurrenceTiming {
+  instance_start: string | null
+  instance_end: string | null
+  due: string | null
+  is_all_day: boolean
+  time_type: string | null
+}
+
+/** occurrence 的有效瞬间区间；全天项的区间按用户本地日期计算。 */
+export interface CalendarOccurrenceRange {
+  start: number
+  end: number
+  allDay: boolean
+}
+
+/** 按用户日历时区把事件或待办 occurrence 转成可比较的瞬间区间。 */
+export function calendarOccurrenceRange(
+  occurrence: Pick<
+    EventOccurrenceOut | TaskOccurrenceOut,
+    'instance_start' | 'instance_end' | 'due' | 'is_all_day' | 'time_type'
+  >,
+  timeZone: string,
+): CalendarOccurrenceRange | null {
+  const timing: OccurrenceTiming = occurrence
+  const startValue = timing.instance_start ?? timing.due
+  if (!startValue) return null
+
+  const allDay = timing.is_all_day || timing.time_type === 'date' || timing.instance_start === null
+  if (allDay) {
+    const day = eventDayKey(startValue, true, timeZone)
+    const bounds = dayBoundsIso(day, timeZone)
+    return {
+      start: Date.parse(bounds.start),
+      end: Date.parse(bounds.end),
+      allDay: true,
+    }
+  }
+
+  const start = Date.parse(startValue)
+  const end = Date.parse(timing.instance_end ?? timing.due ?? startValue)
+  if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) return null
+  return { start, end, allDay: false }
+}
+
+/** 为详情关联项取数：定时 occurrence 前后各扩一小时，全天 occurrence 限同一民用日。 */
+export function relatedOccurrenceWindow(
+  occurrence: Pick<
+    EventOccurrenceOut | TaskOccurrenceOut,
+    'instance_start' | 'instance_end' | 'due' | 'is_all_day' | 'time_type'
+  >,
+  timeZone: string,
+): { start: string; end: string } | null {
+  const range = calendarOccurrenceRange(occurrence, timeZone)
+  if (!range) return null
+  const extension = range.allDay ? 0 : 60 * 60 * 1000
+  return {
+    start: new Date(range.start - extension).toISOString(),
+    end: new Date(range.end + extension).toISOString(),
+  }
+}
+
+/** 判断两个事件区间是否相交；结束时刻与下一项开始时刻相等时不算重叠。 */
+export function occurrenceRangesOverlap(
+  left: Pick<CalendarOccurrenceRange, 'start' | 'end'> | null,
+  right: Pick<CalendarOccurrenceRange, 'start' | 'end'> | null,
+): boolean {
+  return left != null && right != null && left.start < right.end && right.start < left.end
+}
 
 export function occurrenceEventId(occ: Pick<EventOccurrenceOut, 'id' | 'recurrence_id'>): string {
   return occ.recurrence_id ? `${occ.id}${OCCURRENCE_ID_SEP}${occ.recurrence_id}` : String(occ.id)

@@ -21,11 +21,7 @@ import {
   type EventOccurrenceOut,
 } from '@/api/events'
 import { queryKeys } from '@/api/queryKeys'
-import {
-  completeTask,
-  patchTask,
-  type TaskOccurrenceOut,
-} from '@/api/tasks'
+import { completeTask, patchTask, type TaskOccurrenceOut } from '@/api/tasks'
 import CalendarToolbar from '@/components/calendar/CalendarToolbar.vue'
 import EventQuickFilters from '@/components/calendar/EventQuickFilters.vue'
 import EventEditor from '@/components/calendar/EventEditor.vue'
@@ -71,10 +67,13 @@ import { isoToDateInput, snappedCreateTimes } from '@/components/calendar/eventT
 import CreateKindMenu from '@/components/calendar/CreateKindMenu.vue'
 import {
   canOverlayEdit,
+  calendarOccurrenceRange,
+  eventToOccurrence,
   occurrenceEventId,
+  occurrenceRangesOverlap,
   occurrenceToCalendarEvent,
   parseOccurrenceEventId,
-  eventToOccurrence,
+  relatedOccurrenceWindow,
 } from '@/components/calendar/occurrence'
 import { promptRecurrenceScopeIfNeeded } from '@/components/calendar/recurrenceScope'
 import {
@@ -132,6 +131,7 @@ const useSplitDetail = computed(() => layoutWidth.value >= 1200)
 
 const timeZone = computed(() => auth.user?.default_tzid ?? 'UTC')
 const weekStart = computed(() => auth.user?.week_start ?? 1)
+const calendarOverlapMode = computed(() => auth.user?.calendar_overlap_mode ?? 'overlay')
 
 const parsed = parseCalendarQuery(route.query, timeZone.value)
 const view = ref<CalendarViewName>(parsed.view)
@@ -144,7 +144,10 @@ const agendaFilters = parseAgendaFilters(route.query)
 const selectedCalendars = ref(agendaFilters.calendarIds)
 const selectedTags = ref(agendaFilters.tags)
 
-function arraysEqual(a: readonly number[] | readonly string[], b: readonly number[] | readonly string[]): boolean {
+function arraysEqual(
+  a: readonly number[] | readonly string[],
+  b: readonly number[] | readonly string[],
+): boolean {
   if (a.length !== b.length) return false
   for (let i = 0; i < a.length; i += 1) {
     if (a[i] !== b[i]) return false
@@ -296,9 +299,7 @@ const eventsQuery = useQuery({
     const filters =
       view.value === 'agenda'
         ? {
-            ...(selectedCalendars.value.length > 0
-              ? { calendars: selectedCalendars.value }
-              : {}),
+            ...(selectedCalendars.value.length > 0 ? { calendars: selectedCalendars.value } : {}),
             ...(selectedTags.value.length > 0 ? { tags_any: selectedTags.value } : {}),
           }
         : {}
@@ -348,9 +349,62 @@ const tasksQuery = useQuery({
   placeholderData: keepPreviousData,
 })
 
-const taskOccurrences = computed(() =>
-  ui.calendarShowTasks ? (tasksQuery.data.value ?? []) : [],
+const relatedWindow = computed(() => {
+  const occurrence = detailOpen.value ? detailOcc.value : null
+  return occurrence ? relatedOccurrenceWindow(occurrence, timeZone.value) : null
+})
+
+const relatedEventsQuery = useQuery({
+  queryKey: computed(() => queryKeys.events.list(relatedWindow.value ?? {})),
+  queryFn: ({ signal }) => {
+    const window = relatedWindow.value
+    return window ? fetchEventOccurrences(window, signal) : Promise.resolve([])
+  },
+  enabled: computed(() => relatedWindow.value !== null),
+})
+
+const visibleRelatedEvents = computed(() => {
+  const occurrence = detailOcc.value
+  if (!detailOpen.value || !occurrence) return []
+
+  const currentId = occurrenceEventId(occurrence)
+  return (relatedEventsQuery.data.value ?? []).filter(
+    (item) => filter.isVisible(item.collection_id) && occurrenceEventId(item) !== currentId,
+  )
+})
+
+const relatedTasksQuery = useQuery({
+  queryKey: computed(() => queryKeys.tasks.list({ view: 'all', ...(relatedWindow.value ?? {}) })),
+  queryFn: ({ signal }) => {
+    const window = relatedWindow.value
+    return window ? fetchTaskOccurrencesInWindow(window, signal) : Promise.resolve([])
+  },
+  enabled: computed(() => relatedWindow.value !== null),
+})
+
+const visibleRelatedTasks = computed(() =>
+  (relatedTasksQuery.data.value ?? []).filter((item) => filter.isVisible(item.collection_id)),
 )
+
+const hasRelatedItemOverlap = computed(() => {
+  const occurrence = detailOcc.value
+  if (!detailOpen.value || !occurrence) return false
+  const currentRange = calendarOccurrenceRange(occurrence, timeZone.value)
+  const overlaps = (item: EventOccurrenceOut | TaskOccurrenceOut) =>
+    occurrenceRangesOverlap(currentRange, calendarOccurrenceRange(item, timeZone.value))
+  return visibleRelatedEvents.value.some(overlaps) || visibleRelatedTasks.value.some(overlaps)
+})
+
+const relatedCalendarItems = computed(() => {
+  if (!hasRelatedItemOverlap.value) return { events: [], tasks: [] }
+
+  return {
+    events: visibleRelatedEvents.value,
+    tasks: visibleRelatedTasks.value,
+  }
+})
+
+const taskOccurrences = computed(() => (ui.calendarShowTasks ? (tasksQuery.data.value ?? []) : []))
 
 const recordsQuery = useQuery({
   queryKey: computed(() =>
@@ -408,7 +462,11 @@ const calendarEvents = computed(() => {
   const tasks = taskOccurrences.value
     .filter((task) => filter.isVisible(task.collection_id))
     .map((task) => {
-      const mapped = taskToCalendarEvent(task, collectionsById.value.get(task.collection_id), timeZone.value)
+      const mapped = taskToCalendarEvent(
+        task,
+        collectionsById.value.get(task.collection_id),
+        timeZone.value,
+      )
       if (!mapped) return null
       return { ...mapped, selected: activeId === mapped.id }
     })
@@ -656,8 +714,15 @@ useHotkeys({
   },
 })
 
-function syncEngineSelectFromDraft(draft: Pick<EventEditorDraft, 'start' | 'end' | 'allDay' | 'tzid'>): void {
-  const mapped = formTimesToFcSelect(draft.start, draft.end, draft.allDay, draft.tzid || timeZone.value)
+function syncEngineSelectFromDraft(
+  draft: Pick<EventEditorDraft, 'start' | 'end' | 'allDay' | 'tzid'>,
+): void {
+  const mapped = formTimesToFcSelect(
+    draft.start,
+    draft.end,
+    draft.allDay,
+    draft.tzid || timeZone.value,
+  )
   if (!mapped) return
   syncingSelectFromForm.value = true
   try {
@@ -728,12 +793,7 @@ function onSelect(rangeInfo: CalendarSelectRange): void {
 }
 
 function rangeToCreateDefaults(rangeInfo: CalendarSelectRange): Partial<EventEditorDraft> {
-  const times = fcRangeToFormTimes(
-    rangeInfo.start,
-    rangeInfo.end,
-    rangeInfo.allDay,
-    timeZone.value,
-  )
+  const times = fcRangeToFormTimes(rangeInfo.start, rangeInfo.end, rangeInfo.allDay, timeZone.value)
   return {
     allDay: rangeInfo.allDay,
     start: times.start,
@@ -919,6 +979,14 @@ function onEventClick(click: CalendarEventClick): void {
   lastEventEl.value = click.el
   if (detailOpen.value && detailOcc.value && occurrenceEventId(detailOcc.value) === click.id) return
   void openOccurrenceDetails(occ)
+}
+
+function onRelatedEventClick(occurrence: EventOccurrenceOut): void {
+  void openOccurrenceDetails(occurrence)
+}
+
+function onRelatedTaskClick(task: TaskOccurrenceOut): void {
+  void openTaskPanel(task)
 }
 
 function onEventContextMenu(click: CalendarEventClick): void {
@@ -1353,7 +1421,11 @@ const showEmpty = computed(
     !eventsQuery.isPending.value &&
     !eventsQuery.isError.value &&
     !(ui.calendarShowTasks && tasksQuery.isPending.value && tasksQuery.data.value == null) &&
-    !(ui.calendarShowTimeRecords && recordsQuery.isPending.value && recordsQuery.data.value == null) &&
+    !(
+      ui.calendarShowTimeRecords &&
+      recordsQuery.isPending.value &&
+      recordsQuery.data.value == null
+    ) &&
     calendarEvents.value.length === 0,
 )
 </script>
@@ -1432,6 +1504,7 @@ const showEmpty = computed(
             :events="calendarEvents"
             :time-zone="timeZone"
             :week-start="weekStart"
+            :overlap-mode="calendarOverlapMode"
             :editable="collections.length > 0"
             :selectable="true"
             :locale="fcLocale"
@@ -1514,7 +1587,13 @@ const showEmpty = computed(
           <div class="flex h-full min-h-0 flex-col" data-testid="event-details">
             <DrawerHeader class="flex-row items-center">
               <h2 class="text-foreground font-semibold">{{ t('app.calendar.details.title') }}</h2>
-              <Button type="button" variant="ghost" size="sm" class="ml-auto" @click="closeEntirePanel">
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                class="ml-auto"
+                @click="closeEntirePanel"
+              >
                 {{ t('common.action.close') }}
               </Button>
             </DrawerHeader>
@@ -1523,11 +1602,15 @@ const showEmpty = computed(
                 :occurrence="detailOcc"
                 :collection="collectionOf(detailOcc)"
                 :time-zone="timeZone"
+                :related-events="relatedCalendarItems.events"
+                :related-tasks="relatedCalendarItems.tasks"
                 @edit="editFromDetails"
                 @delete="onDelete"
                 @copy="openCopy"
                 @history="openHistory"
                 @clear-overlay="onClearOverlay"
+                @related-event="onRelatedEventClick"
+                @related-task="onRelatedTaskClick"
               />
             </div>
           </div>
@@ -1573,14 +1656,20 @@ const showEmpty = computed(
           v-if="isOccReadonly(previewOcc)"
           type="button"
           class="hover:bg-accent flex w-full rounded-sm px-2 py-1.5 text-left text-sm"
-          @click="viewSource(); contextOpen = false"
+          @click="
+            viewSource()
+            contextOpen = false
+          "
         >
           {{ t('app.calendar.preview.viewSource') }}
         </button>
         <button
           type="button"
           class="hover:bg-accent flex w-full rounded-sm px-2 py-1.5 text-left text-sm"
-          @click="openCopy(); contextOpen = false"
+          @click="
+            openCopy()
+            contextOpen = false
+          "
         >
           {{ t('app.calendar.preview.copy') }}
         </button>

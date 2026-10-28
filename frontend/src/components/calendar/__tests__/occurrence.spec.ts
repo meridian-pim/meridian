@@ -4,9 +4,12 @@ import type { EventOut } from '@/api/events'
 
 import {
   canOverlayEdit,
+  calendarOccurrenceRange,
   eventToOccurrence,
   isOccurrenceCompleted,
   isTimedEventLive,
+  occurrenceRangesOverlap,
+  relatedOccurrenceWindow,
   occurrenceToCalendarEvent,
   parseOccurrenceEventId,
 } from '../occurrence'
@@ -164,5 +167,70 @@ describe('isTimedEventLive', () => {
     expect(isTimedEventLive(false, start, end, new Date('2026-08-21T02:00:00.000Z'))).toBe(false)
     expect(isTimedEventLive(true, start, end, new Date('2026-08-21T01:30:00.000Z'))).toBe(false)
     expect(isTimedEventLive(false, start, null, new Date('2026-08-21T01:30:00.000Z'))).toBe(false)
+  })
+})
+
+describe('详情关联项时间窗口', () => {
+  it('定时事件查询窗口覆盖开始前和结束后一小时', () => {
+    const occurrence = eventToOccurrence(
+      event({
+        dtstart: '2026-08-21T01:00:00.000Z',
+        dtend: '2026-08-21T02:00:00.000Z',
+      }),
+    )
+
+    expect(relatedOccurrenceWindow(occurrence, 'UTC')).toEqual({
+      start: '2026-08-21T00:00:00.000Z',
+      end: '2026-08-21T03:00:00.000Z',
+    })
+  })
+
+  it('全天事件按当前日历时区只查询同一民用日', () => {
+    const occurrence = eventToOccurrence(
+      event({
+        time_type: 'date',
+        dtstart: '2026-08-20T16:00:00.000Z',
+        dtend: '2026-08-21T16:00:00.000Z',
+        tzid: null,
+      }),
+    )
+
+    expect(relatedOccurrenceWindow(occurrence, 'Asia/Shanghai')).toEqual({
+      start: '2026-08-20T16:00:00.000Z',
+      end: '2026-08-21T16:00:00.000Z',
+    })
+  })
+
+  it('重叠按左闭右开区间判断', () => {
+    const first = calendarOccurrenceRange(
+      eventToOccurrence(
+        event({
+          dtstart: '2026-08-21T01:00:00.000Z',
+          dtend: '2026-08-21T02:00:00.000Z',
+        }),
+      ),
+      'UTC',
+    )
+    const touching = calendarOccurrenceRange(
+      eventToOccurrence(
+        event({
+          dtstart: '2026-08-21T02:00:00.000Z',
+          dtend: '2026-08-21T03:00:00.000Z',
+        }),
+      ),
+      'UTC',
+    )
+    const overlapping = calendarOccurrenceRange(
+      eventToOccurrence(
+        event({
+          dtstart: '2026-08-21T01:59:59.000Z',
+          dtend: '2026-08-21T03:00:00.000Z',
+        }),
+      ),
+      'UTC',
+    )
+
+    expect(occurrenceRangesOverlap(first, touching)).toBe(false)
+    expect(occurrenceRangesOverlap(first, overlapping)).toBe(true)
   })
 })
