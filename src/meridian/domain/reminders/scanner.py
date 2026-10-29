@@ -293,8 +293,8 @@ def _component_for_occurrence(
             item
             for item in parsed.overrides
             if recurrence_id is not None
-            and item.get("RECURRENCE-ID") is not None
-            and item.get("RECURRENCE-ID").value == recurrence_id
+            and (recurrence_prop := item.get("RECURRENCE-ID")) is not None
+            and recurrence_prop.value == recurrence_id
         ),
         None,
     )

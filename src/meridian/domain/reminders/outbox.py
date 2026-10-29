@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
-import asyncio
+from asyncio import Semaphore, gather, timeout
 from datetime import datetime, timedelta
+from typing import Any, cast
 
 from sqlalchemy import delete, or_, select, update
+from sqlalchemy.engine import CursorResult
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from meridian.core.clock import get_clock
@@ -62,7 +64,7 @@ async def purge_expired_notifications(
             ~has_pending_delivery,
         )
     )
-    return int(result.rowcount or 0)
+    return int(cast(CursorResult[Any], result).rowcount or 0)
 
 
 async def dispatch_pending(
@@ -79,7 +81,7 @@ async def dispatch_pending(
     now = get_clock().now()
     providers = registered_reminder_providers()
     claims = await _claim_deliveries(factory, frozenset(providers), now, limit=limit)
-    semaphore = asyncio.Semaphore(_MAX_CONCURRENCY)
+    semaphore = Semaphore(_MAX_CONCURRENCY)
 
     async def _send(claim: tuple[int, str]) -> None:
         async with semaphore:
@@ -88,7 +90,7 @@ async def dispatch_pending(
                 return
             await _deliver_one(factory, runtime, claim[0], provider)
 
-    await asyncio.gather(*(_send(claim) for claim in claims))
+    await gather(*(_send(claim) for claim in claims))
     return len(claims)
 
 
@@ -145,47 +147,44 @@ async def _deliver_one(
 ) -> None:
     """单独处理一个 provider；异常只更新本 provider 的重试状态。"""
     try:
-        async with asyncio.timeout(_SEND_TIMEOUT_SECONDS):
-            async with session_scope(factory) as session:
-                delivery = await session.scalar(
-                    select(ReminderProviderDelivery)
-                    .where(ReminderProviderDelivery.id == delivery_id)
-                    .with_for_update()
-                )
-                if delivery is None or delivery.status != "pending":
-                    return
-                notification = await session.get(ReminderNotification, delivery.notification_id)
-                if notification is None:
-                    delivery.status = "skipped"
-                    delivery.locked_at = None
-                    return
-                delivery_allowed = await _delivery_is_enabled(
-                    session, delivery, notification, provider
-                )
-                if not delivery_allowed:
-                    delivery.status = "skipped"
-                    delivery.locked_at = None
-                    return
-                message = ReminderMessage(
-                    id=str(notification.id),
-                    type=notification.type,
-                    title=notification.title,
-                    body=notification.body,
-                    tag=notification.tag,
-                )
-                await provider.sender(
-                    ReminderProviderContext(
-                        session=session,
-                        user_id=notification.user_id,
-                        message=message,
-                        runtime=runtime,
-                        notification=notification,
-                    )
-                )
-                delivery.status = "sent"
-                delivery.sent_at = get_clock().now()
+        async with timeout(_SEND_TIMEOUT_SECONDS), session_scope(factory) as session:
+            delivery = await session.scalar(
+                select(ReminderProviderDelivery)
+                .where(ReminderProviderDelivery.id == delivery_id)
+                .with_for_update()
+            )
+            if delivery is None or delivery.status != "pending":
+                return
+            notification = await session.get(ReminderNotification, delivery.notification_id)
+            if notification is None:
+                delivery.status = "skipped"
                 delivery.locked_at = None
-                delivery.last_error = None
+                return
+            delivery_allowed = await _delivery_is_enabled(session, delivery, notification, provider)
+            if not delivery_allowed:
+                delivery.status = "skipped"
+                delivery.locked_at = None
+                return
+            message = ReminderMessage(
+                id=str(notification.id),
+                type=notification.type,
+                title=notification.title,
+                body=notification.body,
+                tag=notification.tag,
+            )
+            await provider.sender(
+                ReminderProviderContext(
+                    session=session,
+                    user_id=notification.user_id,
+                    message=message,
+                    runtime=runtime,
+                    notification=notification,
+                )
+            )
+            delivery.status = "sent"
+            delivery.sent_at = get_clock().now()
+            delivery.locked_at = None
+            delivery.last_error = None
     except Exception as exc:
         await _record_failure(factory, delivery_id, provider.id, exc)
 
