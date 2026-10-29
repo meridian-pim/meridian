@@ -6,6 +6,9 @@ import { RouterLink, useRoute } from 'vue-router'
 import { ApiError } from '@/api/client'
 import { updateMe, type AuthSessionOut } from '@/api/me'
 import type { CalendarOverlapMode } from '@/api/types'
+import { Checkbox } from '@/components/ui/checkbox'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
 import SettingsPasswordForm from '@/components/settings/SettingsPasswordForm.vue'
 import OverviewPrefsForm from '@/components/settings/OverviewPrefsForm.vue'
 import SettingsProfileForm from '@/components/settings/SettingsProfileForm.vue'
@@ -75,6 +78,13 @@ async function saveOverlapMode(value: unknown): Promise<void> {
     overlapModePending.value = false
   }
 }
+
+function updateTagCount(view: 'calendar' | 'list', value: string | number): void {
+  const count = Number(value)
+  if (!Number.isSafeInteger(count) || count < 1) return
+  if (view === 'calendar') ui.setCalendarTagCount(count)
+  else ui.setListTagCount(count)
+}
 </script>
 
 <template>
@@ -143,6 +153,69 @@ async function saveOverlapMode(value: unknown): Promise<void> {
       >
         {{ overlapModeErrors.calendar_overlap_mode }}
       </p>
+    </fieldset>
+
+    <fieldset
+      v-if="section === 'appearance'"
+      class="flex flex-col gap-3"
+      aria-describedby="settings-tag-display-hint"
+    >
+      <legend class="text-content text-base font-medium">
+        {{ t('app.settings.tagDisplay.title') }}
+      </legend>
+      <p id="settings-tag-display-hint" class="text-content-muted text-xs">
+        {{ t('app.settings.tagDisplay.hint') }}
+      </p>
+      <div class="flex flex-col gap-3">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <Label for="settings-calendar-tag-count" class="text-sm">
+            {{ t('app.settings.tagDisplay.calendar') }}
+          </Label>
+          <div class="flex items-center gap-3">
+            <Input
+              id="settings-calendar-tag-count"
+              type="number"
+              min="1"
+              step="1"
+              class="w-24"
+              :model-value="ui.calendarTagCount"
+              :disabled="ui.calendarTagsUnlimited"
+              @update:model-value="updateTagCount('calendar', $event)"
+            />
+            <label class="flex cursor-pointer items-center gap-2 text-sm">
+              <Checkbox
+                :model-value="ui.calendarTagsUnlimited"
+                @update:model-value="ui.setCalendarTagsUnlimited($event === true)"
+              />
+              <span>{{ t('app.settings.tagDisplay.unlimited') }}</span>
+            </label>
+          </div>
+        </div>
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <Label for="settings-list-tag-count" class="text-sm">
+            {{ t('app.settings.tagDisplay.list') }}
+          </Label>
+          <div class="flex items-center gap-3">
+            <Input
+              id="settings-list-tag-count"
+              type="number"
+              min="1"
+              step="1"
+              class="w-24"
+              :model-value="ui.listTagCount"
+              :disabled="ui.listTagsUnlimited"
+              @update:model-value="updateTagCount('list', $event)"
+            />
+            <label class="flex cursor-pointer items-center gap-2 text-sm">
+              <Checkbox
+                :model-value="ui.listTagsUnlimited"
+                @update:model-value="ui.setListTagsUnlimited($event === true)"
+              />
+              <span>{{ t('app.settings.tagDisplay.unlimited') }}</span>
+            </label>
+          </div>
+        </div>
+      </div>
     </fieldset>
 
     <OverviewPrefsForm v-if="section === 'today'" />

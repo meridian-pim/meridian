@@ -66,6 +66,7 @@ const props = withDefaults(
     date?: string
     weekStart?: number
     overlapMode?: CalendarOverlapMode
+    tagLimit?: number | null
     editable?: boolean
     selectable?: boolean
     locale?: string
@@ -75,6 +76,7 @@ const props = withDefaults(
     view: 'week',
     weekStart: 1,
     overlapMode: 'overlay',
+    tagLimit: 2,
     editable: true,
     selectable: true,
     locale: 'zh-cn',
@@ -769,7 +771,7 @@ defineExpose({
     <div class="min-h-0 flex-1">
       <FullCalendar ref="fcRef" :options="calendarOptions">
         <template #eventContent="arg">
-          <CalendarEventBar :arg="arg" :time-zone="timeZone" />
+          <CalendarEventBar :arg="arg" :time-zone="timeZone" :tag-limit="tagLimit" />
         </template>
         <template #dayHeaderContent="arg">
           <div class="flex flex-col items-center gap-1">

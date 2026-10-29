@@ -17,13 +17,17 @@ import { occurrenceRowKey } from '@/components/tasks/complete'
 import { todayKey } from '@/components/tasks/dates'
 import { toIsoDate } from '@/lib/naturalDate'
 
-const props = defineProps<{
-  group: TaskGroup
-  readonlyIds: Set<number>
-  collectionsById: Map<number, Collection>
-  now?: Date
-  selectedKey?: string | null
-}>()
+const props = withDefaults(
+  defineProps<{
+    group: TaskGroup
+    readonlyIds: Set<number>
+    collectionsById: Map<number, Collection>
+    now?: Date
+    selectedKey?: string | null
+    tagLimit?: number | null
+  }>(),
+  { tagLimit: 2 },
+)
 
 const emit = defineEmits<{
   completedToggled: [open: boolean]
@@ -97,6 +101,7 @@ function addOneDay(now: Date): Date {
           :can-overlay-edit="canOverlayEdit(item, collectionsById.get(item.collection_id))"
           :now="now"
           :selected="selectedKey === occurrenceRowKey(item)"
+          :tag-limit="tagLimit"
           @toggle="emit('toggle', item, $event)"
           @open="emit('open', item)"
           @edit="emit('edit', item)"

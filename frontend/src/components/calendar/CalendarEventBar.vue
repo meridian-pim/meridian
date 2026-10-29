@@ -2,7 +2,7 @@
 import type { EventDisplayInfo } from '@fullcalendar/vue3'
 import { Bell, Lock, LockOpen, SquareCheck, Timer } from '@lucide/vue'
 import { useResizeObserver } from '@vueuse/core'
-import { computed, ref } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import FollowCursorInfo from '@/components/common/FollowCursorInfo.vue'
@@ -14,15 +14,21 @@ import { isTimedEventLive } from './occurrence'
 
 const TITLE_ONLY_WIDTH = 112
 
-const props = defineProps<{
-  arg: EventDisplayInfo
-  timeZone: string
-}>()
+const props = withDefaults(
+  defineProps<{
+    arg: EventDisplayInfo
+    timeZone: string
+    tagLimit?: number | null
+  }>(),
+  { tagLimit: 2 },
+)
 
 const { t, locale } = useI18n()
 const barElement = ref<HTMLElement | null>(null)
+const detailsRow = ref<HTMLElement | null>(null)
 const barHeight = ref(0)
 const barWidth = ref(0)
+const tagBadgesOverflow = ref(false)
 const readOnly = computed(() => props.arg.event.extendedProps.readOnly === true)
 const overlay = computed(() => {
   const value = props.arg.event.extendedProps.overlay
@@ -98,12 +104,20 @@ const tags = computed(() => {
   const raw = props.arg.event.extendedProps.tags
   return Array.isArray(raw) ? (raw as string[]) : []
 })
-const visibleTags = computed(() => tags.value.slice(0, 2))
+const visibleTags = computed(() =>
+  props.tagLimit === null ? tags.value : tags.value.slice(0, props.tagLimit),
+)
 const showTags = computed(() => visibleTags.value.length > 0)
+const showTagBadges = computed(
+  () => showFullDetails.value && showTags.value && !tagBadgesOverflow.value,
+)
+const showTagDotsInTitle = computed(() => !showFullDetails.value && showTags.value)
+const showTagDotsInDetails = computed(
+  () => showFullDetails.value && showTags.value && tagBadgesOverflow.value,
+)
 const showDetailRow = computed(
   () => showTime.value || (showFullDetails.value && (showTags.value || hasReminder.value)),
 )
-const showTagDots = computed(() => !showFullDetails.value && !showTitleOnly.value)
 const showIcons = computed(() => showFullDetails.value && hasReminder.value)
 const calendarName = computed(() => {
   const name = props.arg.event.extendedProps.calendarName
@@ -152,14 +166,49 @@ function colorForTag(name: string): string | null {
   return tagColorMap.value[name] ?? null
 }
 
+function tagDotStyle(name: string): Record<string, string> | undefined {
+  const color = colorForTag(name)
+  return color ? { backgroundColor: color } : undefined
+}
+
 useResizeObserver(barElement, (entries) => {
   const { height, width } = entries[0]?.contentRect ?? {}
+  let sizeChanged = false
   if (height !== undefined && Math.abs(height - barHeight.value) > 0.5) {
     barHeight.value = height
+    sizeChanged = true
   }
   if (width !== undefined && Math.abs(width - barWidth.value) > 0.5) {
     barWidth.value = width
+    sizeChanged = true
   }
+  if (sizeChanged) {
+    tagBadgesOverflow.value = false
+    void nextTick(updateTagBadgeOverflow)
+  }
+})
+
+function updateTagBadgeOverflow(): void {
+  if (!showFullDetails.value || !showTags.value) {
+    tagBadgesOverflow.value = false
+    return
+  }
+  const bar = barElement.value
+  const row = detailsRow.value
+  if (!bar || !row) return
+  const barBounds = bar.getBoundingClientRect()
+  const rowBounds = row.getBoundingClientRect()
+  tagBadgesOverflow.value =
+    rowBounds.bottom > barBounds.bottom + 0.5 || rowBounds.right > barBounds.right + 0.5
+}
+
+useResizeObserver(detailsRow, () => {
+  if (!tagBadgesOverflow.value) void nextTick(updateTagBadgeOverflow)
+})
+
+watch([visibleTags, showFullDetails], () => {
+  tagBadgesOverflow.value = false
+  void nextTick(updateTagBadgeOverflow)
 })
 </script>
 
@@ -219,13 +268,13 @@ useResizeObserver(barElement, (entries) => {
           <SquareCheck v-if="isTask && !showTitleOnly" class="size-3 shrink-0" aria-hidden="true" />
           <Timer v-if="isTime && !showTitleOnly" class="size-3 shrink-0" aria-hidden="true" />
           <span class="truncate font-medium" data-calendar-event-title>{{ titleText }}</span>
-          <span v-if="showTagDots" class="flex min-w-0 shrink items-center gap-1">
+          <span v-if="showTagDotsInTitle" class="flex min-w-0 shrink items-center gap-1">
             <span
               v-for="name in visibleTags"
               :key="name"
               class="size-1.5 shrink-0 rounded-full"
               :class="{ 'bg-content-muted': !colorForTag(name) }"
-              :style="colorForTag(name) ? { backgroundColor: colorForTag(name)! } : undefined"
+              :style="tagDotStyle(name)"
               :title="name"
               aria-hidden="true"
             />
@@ -233,10 +282,14 @@ useResizeObserver(barElement, (entries) => {
         </span>
         <span
           v-if="showDetailRow"
-          class="flex min-w-0 shrink items-center gap-1 overflow-hidden text-xs"
+          ref="detailsRow"
+          class="flex min-w-0 shrink flex-wrap items-center gap-1 overflow-hidden text-xs"
         >
-          <time v-if="showTime" class="shrink-0 tabular-nums">{{ barTimeText }}</time>
-          <span v-if="showFullDetails && showTags" class="flex min-w-0 shrink items-center gap-1">
+          <span v-if="showTime || showIcons" class="flex shrink-0 items-center gap-1">
+            <time v-if="showTime" class="tabular-nums">{{ barTimeText }}</time>
+            <Bell v-if="showIcons" class="size-3 shrink-0" aria-hidden="true" />
+          </span>
+          <span v-if="showTagBadges" class="flex min-w-0 max-w-full flex-wrap items-center gap-1">
             <Badge
               v-for="name in visibleTags"
               :key="name"
@@ -247,7 +300,20 @@ useResizeObserver(barElement, (entries) => {
               #{{ name }}
             </Badge>
           </span>
-          <Bell v-if="showIcons" class="size-3 shrink-0" aria-hidden="true" />
+          <span
+            v-if="showTagDotsInDetails"
+            class="flex basis-full items-center gap-1"
+            data-testid="calendar-tag-dots"
+            aria-hidden="true"
+          >
+            <span
+              v-for="name in visibleTags"
+              :key="name"
+              class="size-1.5 shrink-0 rounded-full"
+              :class="{ 'bg-content-muted': !colorForTag(name) }"
+              :style="tagDotStyle(name)"
+            />
+          </span>
         </span>
       </span>
       <div

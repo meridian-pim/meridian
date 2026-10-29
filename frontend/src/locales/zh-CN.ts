@@ -274,6 +274,13 @@ export default {
         readable: '避免文字遮挡',
       },
       calendarOverlapModeSaved: '日程显示方式已保存',
+      tagDisplay: {
+        title: '标签显示数量',
+        hint: '分别设置日历和列表中显示的标签数量。日历空间不足时优先换行，仍放不下则以标签颜色显示圆点。立即生效并保存在本机。',
+        calendar: '日历视图',
+        list: '列表视图',
+        unlimited: '不限制',
+      },
       theme: {
         auto: '跟随系统',
         light: '浅色',

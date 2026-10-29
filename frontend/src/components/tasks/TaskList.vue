@@ -17,28 +17,32 @@ import type { TaskSortKey } from '@/components/tasks/sort'
 import type { TaskView } from '@/components/tasks/urlState'
 import { usePoliteAppend } from '@/composables/usePoliteAppend'
 
-const props = defineProps<{
-  items: TaskOccurrenceOut[]
-  view: TaskView
-  pending: boolean
-  refreshing: boolean
-  errorMessage: string | null
-  readonlyIds: Set<number>
-  collectionsById: Map<number, Collection>
-  overdueFilter: boolean
-  hasActiveFilters: boolean
-  hasMore: boolean
-  loadingMore: boolean
-  completedPending?: boolean
-  completedExpanded?: boolean
-  completedErrorMessage?: string | null
-  completedHasMore?: boolean
-  completedLoadingMore?: boolean
-  now?: Date
-  heldKeys?: ReadonlySet<string>
-  selectedKey?: string | null
-  sortKeys?: readonly TaskSortKey[]
-}>()
+const props = withDefaults(
+  defineProps<{
+    items: TaskOccurrenceOut[]
+    view: TaskView
+    pending: boolean
+    refreshing: boolean
+    errorMessage: string | null
+    readonlyIds: Set<number>
+    collectionsById: Map<number, Collection>
+    overdueFilter: boolean
+    hasActiveFilters: boolean
+    hasMore: boolean
+    loadingMore: boolean
+    completedPending?: boolean
+    completedExpanded?: boolean
+    completedErrorMessage?: string | null
+    completedHasMore?: boolean
+    completedLoadingMore?: boolean
+    now?: Date
+    heldKeys?: ReadonlySet<string>
+    selectedKey?: string | null
+    sortKeys?: readonly TaskSortKey[]
+    tagLimit?: number | null
+  }>(),
+  { tagLimit: 2 },
+)
 
 const emit = defineEmits<{
   toggle: [item: TaskOccurrenceOut, completed: boolean]
@@ -124,6 +128,7 @@ watch(
       :collections-by-id="collectionsById"
       :now="now"
       :selected-key="selectedKey"
+      :tag-limit="tagLimit"
       @toggle="(item, completed) => emit('toggle', item, completed)"
       @open="emit('open', $event)"
       @edit="emit('edit', $event)"

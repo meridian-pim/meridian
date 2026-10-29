@@ -1520,6 +1520,7 @@ const showEmpty = computed(
             :time-zone="timeZone"
             :week-start="weekStart"
             :overlap-mode="calendarOverlapMode"
+            :tag-limit="ui.calendarTagLimit"
             :editable="collections.length > 0"
             :selectable="true"
             :locale="fcLocale"

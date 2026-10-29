@@ -46,11 +46,13 @@ import { useOptimisticMutation } from '@/composables/useOptimisticMutation'
 import { useToast } from '@/composables/useToast'
 import { isPlaceholderRefreshing, keepPreviousDataWhen } from '@/lib/query'
 import { useCalendarFilterStore } from '@/stores/calendarFilter'
+import { useUiStore } from '@/stores/ui'
 
 const { t } = useI18n()
 const route = useRoute()
 const router = useRouter()
 const filter = useCalendarFilterStore()
+const ui = useUiStore()
 const toasts = useToast()
 const panelRef = ref<{
   maybeClose: () => Promise<void>
@@ -486,6 +488,7 @@ watch(
           :held-keys="heldKeys"
           :selected-key="selectedOccurrence ? occurrenceRowKey(selectedOccurrence) : null"
           :sort-keys="sortConfig.keys"
+          :tag-limit="ui.listTagLimit"
           @toggle="onToggle"
           @open="onOpen"
           @edit="onContextEdit"

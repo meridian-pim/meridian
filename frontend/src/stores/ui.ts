@@ -1,5 +1,5 @@
 import { defineStore } from 'pinia'
-import { onScopeDispose, ref } from 'vue'
+import { computed, onScopeDispose, ref } from 'vue'
 
 export type Theme = 'light' | 'dark' | 'auto'
 
@@ -7,6 +7,60 @@ export const THEME_STORAGE_KEY = 'meridian.theme'
 export const SIDEBAR_STORAGE_KEY = 'meridian.sidebarCollapsed'
 export const CALENDAR_TASKS_STORAGE_KEY = 'meridian.calendarShowTasks'
 export const CALENDAR_TIME_RECORDS_STORAGE_KEY = 'meridian.calendarShowTimeRecords'
+export const TAG_DISPLAY_PREFS_STORAGE_KEY = 'meridian.tagDisplayPrefs'
+
+type TagDisplayPreference = {
+  count: number
+  unlimited: boolean
+}
+
+type TagDisplayPreferences = {
+  calendar: TagDisplayPreference
+  list: TagDisplayPreference
+}
+
+const DEFAULT_TAG_DISPLAY_PREFERENCE: TagDisplayPreference = { count: 2, unlimited: false }
+
+function readTagDisplayPreference(value: unknown): TagDisplayPreference {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    return { ...DEFAULT_TAG_DISPLAY_PREFERENCE }
+  }
+  const preference = value as Record<string, unknown>
+  const count = preference.count
+  return {
+    count:
+      typeof count === 'number' && Number.isSafeInteger(count) && count > 0
+        ? count
+        : DEFAULT_TAG_DISPLAY_PREFERENCE.count,
+    unlimited: preference.unlimited === true,
+  }
+}
+
+function readTagDisplayPreferences(): TagDisplayPreferences {
+  const stored = localStorage.getItem(TAG_DISPLAY_PREFS_STORAGE_KEY)
+  if (stored === null) {
+    return {
+      calendar: { ...DEFAULT_TAG_DISPLAY_PREFERENCE },
+      list: { ...DEFAULT_TAG_DISPLAY_PREFERENCE },
+    }
+  }
+  try {
+    const parsed: unknown = JSON.parse(stored)
+    if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+      throw new TypeError('标签显示偏好必须是对象。')
+    }
+    const preferences = parsed as Record<string, unknown>
+    return {
+      calendar: readTagDisplayPreference(preferences.calendar),
+      list: readTagDisplayPreference(preferences.list),
+    }
+  } catch {
+    return {
+      calendar: { ...DEFAULT_TAG_DISPLAY_PREFERENCE },
+      list: { ...DEFAULT_TAG_DISPLAY_PREFERENCE },
+    }
+  }
+}
 
 function readStoredTheme(): Theme {
   const stored = localStorage.getItem(THEME_STORAGE_KEY)
@@ -36,6 +90,17 @@ export const useUiStore = defineStore('ui', () => {
   const sidebarCollapsed = ref(readSidebarCollapsed())
   const calendarShowTasks = ref(readCalendarShowTasks())
   const calendarShowTimeRecords = ref(readCalendarShowTimeRecords())
+  const tagDisplayPreferences = ref(readTagDisplayPreferences())
+  const calendarTagCount = computed(() => tagDisplayPreferences.value.calendar.count)
+  const calendarTagsUnlimited = computed(() => tagDisplayPreferences.value.calendar.unlimited)
+  const calendarTagLimit = computed<number | null>(() =>
+    calendarTagsUnlimited.value ? null : calendarTagCount.value,
+  )
+  const listTagCount = computed(() => tagDisplayPreferences.value.list.count)
+  const listTagsUnlimited = computed(() => tagDisplayPreferences.value.list.unlimited)
+  const listTagLimit = computed<number | null>(() =>
+    listTagsUnlimited.value ? null : listTagCount.value,
+  )
   const commandPaletteOpen = ref(false)
   const commandQuery = ref('')
   const createMenuOpen = ref(false)
@@ -119,6 +184,52 @@ export const useUiStore = defineStore('ui', () => {
     localStorage.setItem(CALENDAR_TIME_RECORDS_STORAGE_KEY, String(show))
   }
 
+  function persistTagDisplayPreferences(): void {
+    localStorage.setItem(
+      TAG_DISPLAY_PREFS_STORAGE_KEY,
+      JSON.stringify(tagDisplayPreferences.value),
+    )
+  }
+
+  function setTagCount(view: keyof TagDisplayPreferences, count: number): void {
+    if (!Number.isSafeInteger(count) || count < 1) {
+      throw new RangeError('标签显示数量必须是大于等于 1 的整数。')
+    }
+    tagDisplayPreferences.value = {
+      ...tagDisplayPreferences.value,
+      [view]: { ...tagDisplayPreferences.value[view], count },
+    }
+    persistTagDisplayPreferences()
+  }
+
+  function setTagUnlimited(view: keyof TagDisplayPreferences, unlimited: boolean): void {
+    tagDisplayPreferences.value = {
+      ...tagDisplayPreferences.value,
+      [view]: { ...tagDisplayPreferences.value[view], unlimited },
+    }
+    persistTagDisplayPreferences()
+  }
+
+  /** 设置日历视图的标签数量上限。 */
+  function setCalendarTagCount(count: number): void {
+    setTagCount('calendar', count)
+  }
+
+  /** 设置日历视图是否显示全部标签。 */
+  function setCalendarTagsUnlimited(unlimited: boolean): void {
+    setTagUnlimited('calendar', unlimited)
+  }
+
+  /** 设置列表视图的标签数量上限。 */
+  function setListTagCount(count: number): void {
+    setTagCount('list', count)
+  }
+
+  /** 设置列表视图是否显示全部标签。 */
+  function setListTagsUnlimited(unlimited: boolean): void {
+    setTagUnlimited('list', unlimited)
+  }
+
   function openCommandPalette(query?: string): void {
     if (query != null) commandQuery.value = query
     commandPaletteOpen.value = true
@@ -146,6 +257,12 @@ export const useUiStore = defineStore('ui', () => {
     sidebarCollapsed,
     calendarShowTasks,
     calendarShowTimeRecords,
+    calendarTagCount,
+    calendarTagsUnlimited,
+    calendarTagLimit,
+    listTagCount,
+    listTagsUnlimited,
+    listTagLimit,
     commandPaletteOpen,
     commandQuery,
     createMenuOpen,
@@ -160,6 +277,10 @@ export const useUiStore = defineStore('ui', () => {
     toggleSidebarCollapsed,
     setCalendarShowTasks,
     setCalendarShowTimeRecords,
+    setCalendarTagCount,
+    setCalendarTagsUnlimited,
+    setListTagCount,
+    setListTagsUnlimited,
     openCommandPalette,
     closeCommandPalette,
     toggleCommandPalette,
