@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Iterable
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
@@ -33,6 +33,7 @@ if TYPE_CHECKING:
 
 JobHandler = Callable[..., Awaitable[Any]]
 SearchQuery = Callable[..., Awaitable[Any]] | Callable[..., Any]
+UserSettingsFactory = Callable[[], Iterable[SettingDescriptor]]
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -62,6 +63,7 @@ class PluginContext:
         self.info = info
         self.admin_settings: list[SettingDescriptor] = []
         self.user_settings: list[SettingDescriptor] = []
+        self.user_settings_factories: list[UserSettingsFactory] = []
         self.jobs: list[JobRegistration] = []
         self.routers: list[APIRouter] = []
         self.mcp_tools: list[McpToolRegistration] = []
@@ -79,6 +81,44 @@ class PluginContext:
         _validate_plugin_setting_key(descriptor.key, reserved_enabled=False)
         _validate_plugin_setting_descriptor(descriptor, self.info.id)
         self.user_settings.append(descriptor)
+
+    def register_user_settings_factory(self, factory: UserSettingsFactory) -> None:
+        """登记在所有插件完成注册后生成用户设置的工厂。"""
+        if not callable(factory):
+            raise PluginLoadError("用户设置工厂必须可调用", plugin_id=self.info.id)
+        self.user_settings_factories.append(factory)
+
+    def resolve_user_settings(self) -> None:
+        """在插件加载完成后生成并校验动态用户设置。"""
+        setting_keys = {descriptor.key for descriptor in self.user_settings}
+        factories = tuple(self.user_settings_factories)
+        self.user_settings_factories.clear()
+        for factory in factories:
+            try:
+                descriptors = factory()
+                for descriptor in descriptors:
+                    if not isinstance(descriptor, SettingDescriptor):
+                        raise PluginLoadError(
+                            "用户设置工厂只能返回 SettingDescriptor",
+                            plugin_id=self.info.id,
+                        )
+                    _validate_plugin_setting_key(descriptor.key, reserved_enabled=False)
+                    _validate_plugin_setting_descriptor(descriptor, self.info.id)
+                    if descriptor.key in setting_keys:
+                        raise PluginLoadError(
+                            f"插件用户设置键重复：{descriptor.key}",
+                            plugin_id=self.info.id,
+                        )
+                    setting_keys.add(descriptor.key)
+                    self.user_settings.append(descriptor)
+            except PluginLoadError:
+                raise
+            except Exception as exc:
+                raise PluginLoadError(
+                    f"插件 {self.info.id} 的用户设置工厂执行失败：{exc}",
+                    plugin_id=self.info.id,
+                ) from exc
+        validate_visible_when_references(self.user_settings, self.info.id)
 
     def register_job(self, descriptor: JobDescriptor, handler: JobHandler) -> None:
         self.jobs.append(JobRegistration(descriptor=descriptor, handler=handler))

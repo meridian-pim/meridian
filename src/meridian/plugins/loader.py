@@ -56,6 +56,12 @@ def load_plugins(
     if extra_dir is not None:
         _load_source(registry, extra_dir, origin="dir")
     _LOADED = registry
+    try:
+        for loaded in registry.plugins.values():
+            loaded.context.resolve_user_settings()
+    except Exception:
+        _LOADED = None
+        raise
     return registry
 
 
