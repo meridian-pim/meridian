@@ -275,6 +275,9 @@ function eventClass(info: EventDisplayInfo): string {
       'meridian-event-overlay',
     info.event.extendedProps.overlayHidden === true && 'meridian-event-overlay-hidden',
     info.event.extendedProps.kind === 'task' && 'meridian-event-task',
+    (info.event.extendedProps.taskTimeRole === 'start' ||
+      info.event.extendedProps.taskTimeRole === 'end') &&
+      'meridian-event-point-task',
     info.event.extendedProps.kind === 'time' && 'meridian-event-time-record',
     info.event.extendedProps.highlighted === true && 'meridian-event-highlighted',
     info.event.extendedProps.selected === true && 'meridian-event-current',
