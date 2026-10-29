@@ -15,6 +15,14 @@ from meridian.core.settings_registry import (
     SettingType,
     validate_setting_descriptor,
 )
+from meridian.domain.reminders.registry import (
+    ReminderProvider,
+    ReminderProviderSender,
+    ReminderType,
+    ReminderVariable,
+    validate_reminder_provider,
+    validate_reminder_type,
+)
 from meridian.plugins.errors import PluginLoadError
 from meridian.plugins.manifest import PLUGIN_ID_RE, PluginInfo
 from meridian.plugins.names import is_plugin_kind_for, plugin_kind_prefix
@@ -59,6 +67,8 @@ class PluginContext:
         self.mcp_tools: list[McpToolRegistration] = []
         self.search_kinds: list[SearchKindRegistration] = []
         self.live_kinds: list[str] = []
+        self.reminder_types: list[ReminderType] = []
+        self.reminder_providers: list[ReminderProvider] = []
 
     def register_admin_setting(self, descriptor: SettingDescriptor) -> None:
         _validate_plugin_setting_key(descriptor.key, reserved_enabled=True)
@@ -99,6 +109,78 @@ class PluginContext:
         if kind in self.live_kinds:
             raise PluginLoadError(f"重复 live kind {kind}", plugin_id=self.info.id)
         self.live_kinds.append(kind)
+
+    def register_reminder_type(
+        self,
+        name: str,
+        *,
+        title: str,
+        description: str,
+        variables: tuple[ReminderVariable, ...],
+        title_template: str,
+        body_template: str,
+        enabled_by_default: bool = True,
+        provider_ids_by_default: tuple[str, ...] = ("browser",),
+    ) -> ReminderType:
+        """登记插件提醒类型；最终 id 自动带有插件命名空间。"""
+        if PLUGIN_ID_RE.fullmatch(name) is None:
+            raise PluginLoadError(
+                "提醒类型名称必须匹配 ^[a-z][a-z0-9_]*$",
+                plugin_id=self.info.id,
+            )
+        definition = ReminderType(
+            id=f"plugin_{self.info.id}_{name}",
+            name=title,
+            description=description,
+            variables=variables,
+            title_template=title_template,
+            body_template=body_template,
+            owner_plugin_id=self.info.id,
+            enabled_by_default=enabled_by_default,
+            provider_ids_by_default=provider_ids_by_default,
+        )
+        try:
+            validate_reminder_type(definition)
+        except ValueError as exc:
+            raise PluginLoadError(str(exc), plugin_id=self.info.id) from exc
+        if any(item.id == definition.id for item in self.reminder_types):
+            raise PluginLoadError(f"重复 reminder type {definition.id}", plugin_id=self.info.id)
+        self.reminder_types.append(definition)
+        return definition
+
+    def register_reminder_provider(
+        self,
+        name: str,
+        *,
+        title: str,
+        description: str,
+        sender: ReminderProviderSender,
+        enabled_by_default: bool = False,
+    ) -> ReminderProvider:
+        """登记插件提醒提供商；最终 id 自动带有插件命名空间。"""
+        if PLUGIN_ID_RE.fullmatch(name) is None:
+            raise PluginLoadError(
+                "提醒提供商名称必须匹配 ^[a-z][a-z0-9_]*$",
+                plugin_id=self.info.id,
+            )
+        definition = ReminderProvider(
+            id=f"plugin_{self.info.id}_{name}",
+            name=title,
+            description=description,
+            sender=sender,
+            owner_plugin_id=self.info.id,
+            enabled_by_default=enabled_by_default,
+        )
+        try:
+            validate_reminder_provider(definition)
+        except ValueError as exc:
+            raise PluginLoadError(str(exc), plugin_id=self.info.id) from exc
+        if any(item.id == definition.id for item in self.reminder_providers):
+            raise PluginLoadError(
+                f"重复 reminder provider {definition.id}", plugin_id=self.info.id
+            )
+        self.reminder_providers.append(definition)
+        return definition
 
     def is_enabled(self) -> bool:
         return plugin_is_enabled(self.info.id)

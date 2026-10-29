@@ -30,6 +30,11 @@ def get_loaded_plugins() -> PluginRegistry:
     return _LOADED if _LOADED is not None else PluginRegistry()
 
 
+def plugins_are_loaded() -> bool:
+    """判断完整的插件登记流程是否已经结束。"""
+    return _LOADED is not None
+
+
 def reset_loaded_plugins() -> None:
     global _LOADED
     from meridian.plugins.mount import drop_plugin_jobs

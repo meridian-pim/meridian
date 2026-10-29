@@ -65,7 +65,7 @@ async def _sse(factory: Any, user_id: int, session_epoch: int) -> AsyncIterator[
     try:
         while True:
             try:
-                kinds = await asyncio.wait_for(queue.get(), timeout=_HEARTBEAT_SECONDS)
+                message = await asyncio.wait_for(queue.get(), timeout=_HEARTBEAT_SECONDS)
             except TimeoutError:
                 if not await _session_current(factory, user_id, session_epoch):
                     break
@@ -73,7 +73,11 @@ async def _sse(factory: Any, user_id: int, session_epoch: int) -> AsyncIterator[
                 continue
             if not await _session_current(factory, user_id, session_epoch):
                 break
-            yield f"data: {json.dumps({'kinds': list(kinds)})}\n\n"
+            payload = {
+                "kinds": list(message.kinds),
+                "notifications": list(message.notifications),
+            }
+            yield f"data: {json.dumps(payload)}\n\n"
     finally:
         unsubscribe(user_id, queue)
 
