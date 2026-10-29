@@ -160,6 +160,7 @@ const fcEvents = computed<EventInput[]>(() =>
       extendedProps: {
         readOnly,
         kind: event.kind ?? 'event',
+        taskTimeRole: event.taskTimeRole,
         overlay,
         overlayHidden,
         cancelled: event.cancelled === true,

@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import type { EventDisplayInfo } from '@fullcalendar/vue3'
 import { Bell, Lock, LockOpen, SquareCheck, Timer } from '@lucide/vue'
-import { computed } from 'vue'
+import { useResizeObserver } from '@vueuse/core'
+import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import FollowCursorInfo from '@/components/common/FollowCursorInfo.vue'
@@ -17,6 +18,8 @@ const props = defineProps<{
 }>()
 
 const { t, locale } = useI18n()
+const barElement = ref<HTMLElement | null>(null)
+const barHeight = ref(0)
 const readOnly = computed(() => props.arg.event.extendedProps.readOnly === true)
 const overlay = computed(() => {
   const value = props.arg.event.extendedProps.overlay
@@ -34,13 +37,25 @@ const overlayHasCoverage = computed(
     overlayHidden.value,
 )
 const isTask = computed(() => props.arg.event.extendedProps.kind === 'task')
+const taskTimeRole = computed(() => {
+  const value = props.arg.event.extendedProps.taskTimeRole
+  return value === 'start' || value === 'end' ? value : null
+})
 const isTime = computed(() => props.arg.event.extendedProps.kind === 'time')
 const running = computed(() => props.arg.event.extendedProps.running === true)
 const cancelled = computed(() => props.arg.event.extendedProps.cancelled === true)
 const completed = computed(() => props.arg.event.extendedProps.completed === true)
 const hasReminder = computed(() => props.arg.event.extendedProps.hasReminder === true)
 const isMonth = computed(() => props.arg.view.type.startsWith('dayGrid'))
-const showMeta = computed(() => !isMonth.value && !props.arg.isShort)
+const detailLevel = computed(() => {
+  if (isMonth.value || taskTimeRole.value) return 'compact'
+  if (barHeight.value === 0) return props.arg.isShort ? 'compact' : 'full'
+  if (barHeight.value >= 45) return 'full'
+  if (barHeight.value >= 30) return 'time'
+  return 'compact'
+})
+const showMeta = computed(() => detailLevel.value !== 'compact')
+const showFullDetails = computed(() => detailLevel.value === 'full')
 const eventStartIso = computed(
   () => props.arg.event.startStr || props.arg.event.start?.toISOString() || '',
 )
@@ -60,7 +75,7 @@ const rangeText = computed(() =>
   ),
 )
 const barTimeText = computed(() => {
-  if (!showMeta.value || !rangeText.value) return ''
+  if (!showMeta.value || taskTimeRole.value || !rangeText.value) return ''
   if (props.arg.event.allDay) {
     return isAllDayMultiDay(eventStartIso.value, eventEndIso.value, props.timeZone)
       ? rangeText.value
@@ -81,8 +96,11 @@ const tags = computed(() => {
 })
 const visibleTags = computed(() => tags.value.slice(0, 2))
 const showTags = computed(() => visibleTags.value.length > 0)
-const showTagDots = computed(() => !showMeta.value)
-const showIcons = computed(() => showMeta.value && hasReminder.value)
+const showDetailRow = computed(
+  () => showTime.value || (showFullDetails.value && (showTags.value || hasReminder.value)),
+)
+const showTagDots = computed(() => !showFullDetails.value)
+const showIcons = computed(() => showFullDetails.value && hasReminder.value)
 const calendarName = computed(() => {
   const name = props.arg.event.extendedProps.calendarName
   return typeof name === 'string' && name ? name : ''
@@ -129,11 +147,19 @@ const dragEnd = computed(() => {
 function colorForTag(name: string): string | null {
   return tagColorMap.value[name] ?? null
 }
+
+useResizeObserver(barElement, (entries) => {
+  const height = entries[0]?.contentRect.height
+  if (height !== undefined && Math.abs(height - barHeight.value) > 0.5) {
+    barHeight.value = height
+  }
+})
 </script>
 
 <template>
   <FollowCursorInfo :disabled="showDragTimes">
     <div
+      ref="barElement"
       class="relative flex h-full min-h-0 w-full min-w-0 items-stretch"
       :class="{
         'overflow-hidden': !showDragTimes,
@@ -153,8 +179,16 @@ function colorForTag(name: string): string | null {
         aria-hidden="true"
       />
       <span
+        v-if="taskTimeRole"
+        class="pointer-events-none absolute inset-x-0 z-10 h-px"
+        :class="taskTimeRole === 'start' ? 'top-0' : 'bottom-0'"
+        :style="{ backgroundColor: 'var(--meridian-event-color)' }"
+        :data-testid="`task-time-edge-${taskTimeRole}`"
+        aria-hidden="true"
+      />
+      <span
         class="flex min-w-0 flex-1 px-1"
-        :class="showMeta ? 'flex-col justify-center gap-0' : 'items-center gap-1'"
+        :class="showDetailRow ? 'flex-col items-stretch justify-start gap-0' : 'items-start gap-1'"
       >
         <span class="flex min-w-0 items-center gap-1">
           <span
@@ -178,10 +212,7 @@ function colorForTag(name: string): string | null {
           <SquareCheck v-if="isTask" class="size-3 shrink-0" aria-hidden="true" />
           <Timer v-if="isTime" class="size-3 shrink-0" aria-hidden="true" />
           <span class="truncate font-medium" data-calendar-event-title>{{ titleText }}</span>
-        </span>
-        <time v-if="showTime" class="text-xs tabular-nums shrink-0">{{ barTimeText }}</time>
-        <span v-if="showTags" class="flex min-w-0 shrink items-center gap-1">
-          <template v-if="showTagDots">
+          <span v-if="showTagDots" class="flex min-w-0 shrink items-center gap-1">
             <span
               v-for="name in visibleTags"
               :key="name"
@@ -191,8 +222,14 @@ function colorForTag(name: string): string | null {
               :title="name"
               aria-hidden="true"
             />
-          </template>
-          <template v-else>
+          </span>
+        </span>
+        <span
+          v-if="showDetailRow"
+          class="flex min-w-0 shrink items-center gap-1 overflow-hidden text-xs"
+        >
+          <time v-if="showTime" class="shrink-0 tabular-nums">{{ barTimeText }}</time>
+          <span v-if="showFullDetails && showTags" class="flex min-w-0 shrink items-center gap-1">
             <Badge
               v-for="name in visibleTags"
               :key="name"
@@ -202,10 +239,8 @@ function colorForTag(name: string): string | null {
             >
               #{{ name }}
             </Badge>
-          </template>
-        </span>
-        <span v-if="showIcons" class="flex items-center gap-1">
-          <Bell v-if="hasReminder" class="size-3 shrink-0" aria-hidden="true" />
+          </span>
+          <Bell v-if="showIcons" class="size-3 shrink-0" aria-hidden="true" />
         </span>
       </span>
       <div
