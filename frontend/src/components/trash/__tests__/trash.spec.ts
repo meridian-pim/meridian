@@ -119,13 +119,17 @@ describe('TrashList timezone', () => {
     })
 
     const shanghai = new Intl.DateTimeFormat(i18n.global.locale.value, {
-      dateStyle: 'medium',
-      timeStyle: 'short',
+      month: 'short',
+      day: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
       timeZone: 'Asia/Shanghai',
     }).format(new Date(deletedAt))
     const withoutTz = new Intl.DateTimeFormat(i18n.global.locale.value, {
-      dateStyle: 'medium',
-      timeStyle: 'short',
+      month: 'short',
+      day: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
     }).format(new Date(deletedAt))
     const text = wrapper.text()
 

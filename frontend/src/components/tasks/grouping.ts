@@ -140,6 +140,27 @@ function sortItems(items: TaskOccurrenceOut[]): TaskOccurrenceOut[] {
   })
 }
 
+function completedSortValue(item: TaskOccurrenceOut): number {
+  if (item.undated) return Number.NEGATIVE_INFINITY
+  const value = item.instance_start ?? item.instance_end ?? item.due
+  if (!value) return Number.NEGATIVE_INFINITY
+  const timestamp = Date.parse(value)
+  return Number.isNaN(timestamp) ? Number.NEGATIVE_INFINITY : timestamp
+}
+
+function sortCompletedItems(items: TaskOccurrenceOut[]): TaskOccurrenceOut[] {
+  return [...items].sort((a, b) => {
+    const dateA = completedSortValue(a)
+    const dateB = completedSortValue(b)
+    if (dateA !== dateB) {
+      if (dateA === Number.NEGATIVE_INFINITY) return 1
+      if (dateB === Number.NEGATIVE_INFINITY) return -1
+      return dateB - dateA
+    }
+    return (a.summary ?? '').localeCompare(b.summary ?? '', 'zh')
+  })
+}
+
 function isPastDue(
   item: Pick<
     TaskOccurrenceOut,
@@ -172,7 +193,9 @@ export function groupTasks(items: TaskOccurrenceOut[], options: GroupTasksOption
 
   const sorted = options.sortKeys?.length
     ? sortTaskItems(filtered, options.sortKeys)
-    : sortItems(filtered)
+    : options.view === 'completed'
+      ? sortCompletedItems(filtered)
+      : sortItems(filtered)
 
   if (options.view === 'completed') {
     const byDate = new Map<string, TaskOccurrenceOut[]>()
@@ -188,7 +211,9 @@ export function groupTasks(items: TaskOccurrenceOut[], options: GroupTasksOption
       byDate.set(key, list)
     }
     const groups: TaskGroup[] = [...byDate.entries()]
-      .sort(([a], [b]) => a.localeCompare(b))
+      .sort(([a], [b]) =>
+        options.sortKeys?.length ? a.localeCompare(b) : b.localeCompare(a),
+      )
       .map(([dateKey, groupItems]) => ({
         id: `dated:${dateKey}`,
         kind: 'dated' as const,
@@ -261,11 +286,12 @@ export function groupTasks(items: TaskOccurrenceOut[], options: GroupTasksOption
     })
   }
   if (completed.length > 0 && options.view !== 'upcoming') {
+    const completedItems = options.sortKeys?.length ? completed : sortCompletedItems(completed)
     groups.push({
       id: 'completed',
       kind: 'completed',
       dateKey: null,
-      items: completed,
+      items: completedItems,
       defaultCollapsed: true,
     })
   }

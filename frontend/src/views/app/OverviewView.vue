@@ -21,6 +21,7 @@ import { isTaskCompleted, isTaskOverdue } from '@/components/tasks/grouping'
 import { Button } from '@/components/ui/button'
 import { Spinner } from '@/components/ui/spinner'
 import { useAuthStore } from '@/stores/auth'
+import { formatCivilDateLabel, formatDateTimeLabel } from '@/lib/datetime'
 import {
   calendarIdAllowed,
   rangeDayCount,
@@ -194,15 +195,7 @@ function relativeDayLabel(offset: number): string {
   if (offset === 2) return t('app.overview.dayAfterTomorrow')
   if (offset <= 0) return t('app.overview.today')
   const date = addDaysYmd(todayYmd.value, offset)
-  return formatCivilDayLabel(date, locale.value)
-}
-
-function formatCivilDayLabel(ymd: string, loc: string): string {
-  const [y, m, d] = ymd.split('-').map(Number)
-  if (!y || !m || !d) return ymd
-  return new Intl.DateTimeFormat(loc, { month: 'short', day: 'numeric' }).format(
-    new Date(y, m - 1, d),
-  )
+  return formatCivilDateLabel(date, locale.value, timeZone.value)
 }
 
 const eventsTitle = computed(() =>
@@ -261,13 +254,7 @@ function formatTaskWhen(item: TaskOccurrenceOut): string {
 }
 
 function formatHighlightWhen(item: HighlightOccurrenceOut): string {
-  const date = new Date(item.instance_start)
-  if (Number.isNaN(date.getTime())) return item.instance_start
-  return new Intl.DateTimeFormat(locale.value, {
-    timeZone: timeZone.value,
-    month: 'short',
-    day: 'numeric',
-  }).format(date)
+  return formatDateTimeLabel(item.instance_start, locale.value, timeZone.value, false)
 }
 
 function eventTitle(item: EventOccurrenceOut): string {

@@ -214,6 +214,7 @@ const editorRef = ref<{
 } | null>(null)
 const taskPanelOpen = ref(false)
 const selectedTask = ref<TaskOccurrenceOut | null>(null)
+const createdTaskId = ref<number | string | null>(null)
 const taskCreateDefaults = ref<{
   allDay: boolean
   dtstart: string | null
@@ -871,6 +872,13 @@ function taskByCalendarId(eventId: string): TaskOccurrenceOut | undefined {
 function closeTaskPanel(): void {
   taskPanelOpen.value = false
   selectedTask.value = null
+  createdTaskId.value = null
+  taskCreateDefaults.value = null
+}
+
+function onTaskCreated(payload: { id: number | string; due: string | null }): void {
+  selectedTask.value = null
+  createdTaskId.value = payload.id
   taskCreateDefaults.value = null
 }
 
@@ -897,6 +905,7 @@ async function openTaskPanel(task: TaskOccurrenceOut): Promise<void> {
   }
   if (!(await confirmLeave())) return
   closeEntirePanel()
+  createdTaskId.value = null
   selectedTask.value = task
   taskPanelOpen.value = true
 }
@@ -1635,13 +1644,14 @@ const showEmpty = computed(
       <TaskEditPanel
         ref="taskPanelRef"
         v-model:open="taskPanelOpen"
-        :task-id="selectedTask?.id ?? null"
+        :task-id="selectedTask?.id ?? createdTaskId"
         :occurrence="selectedTask"
         :recurrence-id="selectedTask?.recurrence_id ?? null"
         :writable="selectedTaskWritable"
         :create-defaults="taskCreateDefaults"
         intent="detail"
         :split="useSplitDetail"
+        @created="onTaskCreated"
         @toggle-complete="onTaskToggle"
       />
     </div>

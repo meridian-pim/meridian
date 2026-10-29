@@ -17,10 +17,10 @@ async def test_publish_delivers_kinds_to_subscriber() -> None:
     other = subscribe(8)
     try:
         publish(7, ("events", "tasks"))
-        assert await queue.get() == ("events", "tasks")
+        assert (await queue.get()).kinds == ("events", "tasks")
         assert other.empty()
         publish(7, ("plugin_example_ping",))
-        assert await queue.get() == ("plugin_example_ping",)
+        assert (await queue.get()).kinds == ("plugin_example_ping",)
     finally:
         unsubscribe(7, queue)
         unsubscribe(8, other)
@@ -48,4 +48,4 @@ async def test_sse_stops_when_session_revoked(monkeypatch: pytest.MonkeyPatch) -
     allowed = False
     publish(7, ("tasks",))
     await asyncio.wait_for(task, timeout=1)
-    assert chunks == ['data: {"kinds": ["events"]}\n\n']
+    assert chunks == ['data: {"kinds": ["events"], "notifications": []}\n\n']

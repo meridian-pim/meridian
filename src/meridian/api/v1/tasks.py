@@ -205,6 +205,8 @@ async def list_tasks(
         exclude_completed=view == "all" and status is None,
         priority=priority,
         item_model=TaskOccurrenceOut,
+        # 列表项没有完成时间字段，完成视图按开始时间倒序作为默认时间顺序。
+        descending=view == "completed",
         keep=(
             (
                 lambda row, packed: keep_today_occurrence(

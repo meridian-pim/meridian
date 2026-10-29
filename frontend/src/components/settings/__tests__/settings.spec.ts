@@ -151,6 +151,12 @@ describe('settings profile chrome', () => {
           meta: { settingsSection: 'appearance' },
         },
         {
+          path: '/app/settings/reminders',
+          name: 'app-settings-reminders',
+          component: SettingsView,
+          meta: { settingsSection: 'reminders' },
+        },
+        {
           path: '/app/settings/today',
           name: 'app-settings-today',
           component: SettingsView,

@@ -16,6 +16,8 @@ import type { TaskGroup } from '@/components/tasks/grouping'
 import { occurrenceRowKey } from '@/components/tasks/complete'
 import { todayKey } from '@/components/tasks/dates'
 import { toIsoDate } from '@/lib/naturalDate'
+import { formatCivilDateLabel } from '@/lib/datetime'
+import { useAuthStore } from '@/stores/auth'
 
 const props = withDefaults(
   defineProps<{
@@ -39,6 +41,8 @@ const emit = defineEmits<{
 }>()
 
 const { t, locale } = useI18n()
+const auth = useAuthStore()
+const timeZone = computed(() => auth.user?.default_tzid ?? 'UTC')
 const open = ref(!props.group.defaultCollapsed)
 
 watch(
@@ -62,13 +66,7 @@ const label = computed(() => {
   const tomorrow = toIsoDate(addOneDay(props.now ?? new Date()))
   if (key === today) return t('app.tasks.group.today')
   if (key === tomorrow) return t('app.tasks.group.tomorrow')
-  const [y, m, d] = key.split('-').map(Number)
-  if (!y || !m || !d) return key
-  return new Intl.DateTimeFormat(locale.value, {
-    weekday: 'short',
-    month: 'short',
-    day: 'numeric',
-  }).format(new Date(y, m - 1, d))
+  return formatCivilDateLabel(key, locale.value, timeZone.value, { weekday: 'short' })
 })
 
 function addOneDay(now: Date): Date {

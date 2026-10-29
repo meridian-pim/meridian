@@ -22,6 +22,7 @@ from meridian.api.v1.history import router as history_router
 from meridian.api.v1.imex import router as imex_router
 from meridian.api.v1.live import router as live_router
 from meridian.api.v1.plugins import router as plugins_router
+from meridian.api.v1.reminders import router as reminders_router
 from meridian.api.v1.search import router as search_router
 from meridian.api.v1.setup import router as setup_router
 from meridian.api.v1.tags import router as tags_router
@@ -55,6 +56,7 @@ _routers = (
     widget_router,
     external_sources_router,
     plugins_router,
+    reminders_router,
     admin_plugins_router,
     admin_error_logs_router,
     admin_router,
