@@ -48,4 +48,4 @@ async def test_sse_stops_when_session_revoked(monkeypatch: pytest.MonkeyPatch) -
     allowed = False
     publish(7, ("tasks",))
     await asyncio.wait_for(task, timeout=1)
-    assert chunks == ['data: {"kinds": ["events"]}\n\n']
+    assert chunks == ['data: {"kinds": ["events"], "notifications": []}\n\n']
