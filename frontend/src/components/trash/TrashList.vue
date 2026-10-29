@@ -8,7 +8,7 @@ import { Button } from '@/components/ui/button'
 import { formatDateTimeLabel } from '@/lib/datetime'
 import { useAuthStore } from '@/stores/auth'
 
-const props = defineProps<{
+defineProps<{
   items: TrashEntryOut[]
 }>()
 
