@@ -23,6 +23,50 @@ def register(ctx: PluginContext) -> None:
     ctx.register_live_kind("plugin_{plugin_id}_ping")
 """
 
+_DYNAMIC_SETTINGS_PLUGIN = """\
+from meridian.core.settings_registry import SettingDescriptor, SettingType
+from meridian.domain.reminders.registry import registered_reminder_types
+from meridian.plugins.context import PluginContext
+
+PLUGIN_NAME = "Dynamic settings"
+PLUGIN_VERSION = "1.0.0"
+FACTORY_CALLS = []
+
+def _settings():
+    FACTORY_CALLS.append("called")
+    return tuple(
+        SettingDescriptor(
+            key=f"priority_{reminder_type.id}",
+            type=SettingType.INT,
+            default=5,
+            minimum=0,
+            maximum=10,
+            description=reminder_type.name,
+        )
+        for reminder_type in registered_reminder_types().values()
+    )
+
+def register(ctx: PluginContext) -> None:
+    ctx.register_user_settings_factory(_settings)
+"""
+
+_CUSTOM_REMINDER_PLUGIN = """\
+from meridian.plugins.context import PluginContext
+
+PLUGIN_NAME = "Custom reminder"
+PLUGIN_VERSION = "1.0.0"
+
+def register(ctx: PluginContext) -> None:
+    ctx.register_reminder_type(
+        "custom",
+        title="自定义提醒",
+        description="测试加载后设置",
+        variables=(),
+        title_template="自定义标题",
+        body_template="自定义正文",
+    )
+"""
+
 
 @pytest.fixture(autouse=True)
 def _reset_plugins() -> Iterator[None]:
@@ -31,12 +75,18 @@ def _reset_plugins() -> Iterator[None]:
     reset_loaded_plugins()
 
 
-def _write_plugin(root: Path, plugin_id: str, *, name: str | None = None) -> Path:
+def _write_plugin(
+    root: Path,
+    plugin_id: str,
+    *,
+    name: str | None = None,
+    code: str | None = None,
+) -> Path:
     path = root / plugin_id
     path.mkdir()
     display = name if name is not None else plugin_id
     (path / "__init__.py").write_text(
-        _REGISTER.format(name=display, plugin_id=plugin_id),
+        code if code is not None else _REGISTER.format(name=display, plugin_id=plugin_id),
         encoding="utf-8",
     )
     return path
@@ -63,6 +113,51 @@ def test_load_in_tree_and_extra_dir(tmp_path: Path) -> None:
     beta = registry.get("beta")
     assert beta is not None
     assert beta.info.origin == "dir"
+
+
+def test_user_settings_factory_runs_after_all_plugins_register(tmp_path: Path) -> None:
+    _write_plugin(tmp_path, "aaa_settings", code=_DYNAMIC_SETTINGS_PLUGIN)
+    _write_plugin(tmp_path, "zzz_reminder", code=_CUSTOM_REMINDER_PLUGIN)
+
+    registry = load_plugins(in_tree_root=tmp_path)
+
+    settings_plugin = registry.get("aaa_settings")
+    assert settings_plugin is not None
+    keys = {item.key for item in settings_plugin.context.user_settings}
+    assert "priority_work_soon" in keys
+    assert "priority_plugin_zzz_reminder_custom" in keys
+    assert settings_plugin.module.FACTORY_CALLS == ["called"]
+
+
+def test_user_settings_factory_rejects_duplicate_keys(tmp_path: Path) -> None:
+    code = """\
+from meridian.core.settings_registry import SettingDescriptor, SettingType
+from meridian.plugins.context import PluginContext
+
+PLUGIN_NAME = "Duplicate settings"
+PLUGIN_VERSION = "1.0.0"
+
+def _settings():
+    return [SettingDescriptor(
+        key="answer",
+        type=SettingType.INT,
+        default=5,
+        description="duplicate",
+    )]
+
+def register(ctx: PluginContext) -> None:
+    ctx.register_user_setting(SettingDescriptor(
+        key="answer",
+        type=SettingType.INT,
+        default=5,
+        description="static",
+    ))
+    ctx.register_user_settings_factory(_settings)
+"""
+    _write_plugin(tmp_path, "duplicate", code=code)
+
+    with pytest.raises(PluginLoadError, match="设置键重复"):
+        load_plugins(in_tree_root=tmp_path)
 
 
 def test_missing_extra_dir_is_ok(tmp_path: Path) -> None:

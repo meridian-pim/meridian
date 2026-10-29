@@ -78,6 +78,48 @@ def register(ctx: PluginContext) -> None:
     )
 """
 
+_DYNAMIC_SETTINGS_PLUGIN = """\
+from meridian.core.settings_registry import SettingDescriptor, SettingType
+from meridian.domain.reminders.registry import registered_reminder_types
+from meridian.plugins.context import PluginContext
+
+PLUGIN_NAME = "动态设置"
+PLUGIN_VERSION = "1.0.0"
+
+def _settings():
+    return tuple(
+        SettingDescriptor(
+            key=f"priority_{reminder_type.id}",
+            type=SettingType.INT,
+            default=5,
+            minimum=0,
+            maximum=10,
+            description=reminder_type.name,
+        )
+        for reminder_type in registered_reminder_types().values()
+    )
+
+def register(ctx: PluginContext) -> None:
+    ctx.register_user_settings_factory(_settings)
+"""
+
+_CUSTOM_REMINDER_PLUGIN = """\
+from meridian.plugins.context import PluginContext
+
+PLUGIN_NAME = "自定义提醒"
+PLUGIN_VERSION = "1.0.0"
+
+def register(ctx: PluginContext) -> None:
+    ctx.register_reminder_type(
+        "custom",
+        title="自定义提醒",
+        description="集成测试类型",
+        variables=(),
+        title_template="自定义标题",
+        body_template="自定义正文",
+    )
+"""
+
 
 @pytest.fixture(autouse=True)
 def _reset_plugin_runtime() -> Iterator[None]:
@@ -163,6 +205,17 @@ def register(ctx: PluginContext) -> None:
 def _plugin_client(settings: Settings, root: Path) -> TestClient:
     (root / "probe").mkdir()
     (root / "probe" / "__init__.py").write_text(_PLUGIN, encoding="utf-8")
+    configured = settings.model_copy(update={"meridian_plugins_dir": root})
+    return TestClient(create_app(configured))
+
+
+def _dynamic_plugin_client(settings: Settings, root: Path) -> TestClient:
+    dynamic_dir = root / "alpha_dynamic_settings"
+    dynamic_dir.mkdir()
+    (dynamic_dir / "__init__.py").write_text(_DYNAMIC_SETTINGS_PLUGIN, encoding="utf-8")
+    reminder_dir = root / "zeta_custom_reminder"
+    reminder_dir.mkdir()
+    (reminder_dir / "__init__.py").write_text(_CUSTOM_REMINDER_PLUGIN, encoding="utf-8")
     configured = settings.model_copy(update={"meridian_plugins_dir": root})
     return TestClient(create_app(configured))
 
@@ -285,6 +338,40 @@ def test_plugin_admin_and_user_settings_roundtrip(
         still = client.get("/api/v1/admin/plugins", headers=admin_headers)
         probe = next(item for item in still.json()["items"] if item["id"] == "probe")
         assert probe["enabled"] is False
+
+
+def test_dynamic_user_settings_roundtrip_after_all_plugins_register(
+    integration_settings: Settings,
+    migrated_database: None,
+    api_account: tuple[str, str],
+    tmp_path: Path,
+) -> None:
+    del migrated_database
+    with _dynamic_plugin_client(integration_settings, tmp_path) as client:
+        user_headers = login(client, api_account)
+        listed = client.get("/api/v1/plugins", headers=user_headers)
+        assert listed.status_code == 200, listed.text
+        assert any(item["id"] == "alpha_dynamic_settings" for item in listed.json()["items"])
+
+        key = "priority_plugin_zeta_custom_reminder_custom"
+        current = client.get(
+            "/api/v1/plugins/alpha_dynamic_settings/settings",
+            headers=user_headers,
+        )
+        assert current.status_code == 200, current.text
+        setting = next(item for item in current.json()["items"] if item["key"] == key)
+        assert setting["value"] == 5
+        assert setting["minimum"] == 0
+        assert setting["maximum"] == 10
+
+        patched = client.patch(
+            "/api/v1/plugins/alpha_dynamic_settings/settings",
+            json={"items": [{"key": key, "value": 8}]},
+            headers=csrf_headers(client),
+        )
+        assert patched.status_code == 200, patched.text
+        updated = next(item for item in patched.json()["items"] if item["key"] == key)
+        assert updated["value"] == 8
 
 
 def test_user_collection_setting_ownership(

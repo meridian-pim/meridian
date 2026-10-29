@@ -20,6 +20,7 @@ from meridian.db.models.external import ExternalCollection, ExternalSource, Exte
 from meridian.db.models.idempotency import IdempotencyKey
 from meridian.db.models.jobs import JobQueueItem, JobRun
 from meridian.db.models.mcp_token import McpToken
+from meridian.db.models.reminder_notification import ReminderNotification, ReminderProviderDelivery
 from meridian.db.models.resource import DavResource
 from meridian.db.models.resource_comment import ResourceComment
 from meridian.db.models.sync import CollectionChange
@@ -28,6 +29,7 @@ from meridian.db.models.task_sort_preset import TaskSortPreset
 from meridian.db.models.time_record import TimeRecord
 from meridian.db.models.user import DavCredential, User
 from meridian.db.models.user_plugin_setting import UserPluginSetting
+from meridian.db.models.user_reminder_setting import UserReminderSetting
 from meridian.db.models.version import ResourceVersion
 from meridian.db.models.widget_token import WidgetToken
 
@@ -57,6 +59,8 @@ __all__ = [
     "JobQueueItem",
     "JobRun",
     "McpToken",
+    "ReminderNotification",
+    "ReminderProviderDelivery",
     "ResourceComment",
     "ResourceTag",
     "ResourceVersion",
@@ -65,5 +69,6 @@ __all__ = [
     "TimeRecord",
     "User",
     "UserPluginSetting",
+    "UserReminderSetting",
     "WidgetToken",
 ]

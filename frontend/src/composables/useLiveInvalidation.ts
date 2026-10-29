@@ -3,6 +3,15 @@ import { focusManager, type QueryClient, useQueryClient } from '@tanstack/vue-qu
 
 import { ApiError } from '@/api/client'
 import { queryKeys } from '@/api/queryKeys'
+import { useToast } from '@/composables/useToast'
+
+interface LiveNotification {
+  id: string
+  type: string
+  title: string
+  body: string
+  tag?: string
+}
 
 /** 当前标签页的同步状态，不写入浏览器存储。 */
 export const syncStatus = reactive({
@@ -92,8 +101,28 @@ export function queryKeysForLiveKind(kind: string): readonly (readonly unknown[]
 /** 订阅服务端实时变更，并在页面可见时刷新对应查询缓存。 */
 export function useLiveInvalidation(): void {
   const queryClient = useQueryClient()
+  const toasts = useToast()
   let source: EventSource | null = null
   let flushing = false
+
+  function showNotification(item: LiveNotification): void {
+    const title = item.title.trim()
+    const body = item.body.trim()
+    if (!title && !body) return
+    toasts.warning([title, body].filter(Boolean).join(' · '))
+    if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return
+
+    const notification = new Notification(title || 'Meridian', {
+      body,
+      tag: item.tag ?? item.id,
+    })
+    notification.onclick = () => window.focus()
+  }
+
+  function requestBrowserPermission(): void {
+    if (typeof Notification === 'undefined' || Notification.permission !== 'default') return
+    void Notification.requestPermission().catch(() => undefined)
+  }
 
   function disconnect(): void {
     source?.close()
@@ -105,8 +134,12 @@ export function useLiveInvalidation(): void {
     source = new EventSource('/api/v1/live')
     source.onmessage = (event) => {
       try {
-        const payload = JSON.parse(event.data) as { kinds?: string[] }
+        const payload = JSON.parse(event.data) as {
+          kinds?: string[]
+          notifications?: LiveNotification[]
+        }
         if (payload.kinds?.length) onKinds(payload.kinds)
+        for (const notification of payload.notifications ?? []) showNotification(notification)
       } catch {
         /* heartbeat */
       }
@@ -154,6 +187,7 @@ export function useLiveInvalidation(): void {
   }
 
   onMounted(() => {
+    requestBrowserPermission()
     updateLiveConnection = onPauseChange
     connect()
     document.addEventListener('visibilitychange', onVisible)

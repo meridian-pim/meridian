@@ -148,7 +148,7 @@ async def test_example_live_kind_publish_accepted() -> None:
     queue = subscribe(7)
     try:
         publish(7, ["plugin_example_ping"])
-        assert await queue.get() == ("plugin_example_ping",)
+        assert (await queue.get()).kinds == ("plugin_example_ping",)
     finally:
         unsubscribe(7, queue)
 

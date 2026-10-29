@@ -1,6 +1,6 @@
 # 插件宿主通用能力（SDK 缺口）
 
-同步 / 导入类插件都会碰到、应由宿主补上的能力。某一插件自己的协议、登录和字段映射不在本轮。01–06 已落地。
+同步 / 导入类插件都会碰到、应由宿主补上的能力。某一插件自己的协议、登录和字段映射不在本轮。01–07 已落地。
 
 对照：[plugin-support](../plugin-support/)（01–07 已落地）、[`sdk.py`](../../../src/meridian/plugins/sdk.py)、[09-settings](../../09-settings.md)、[10-jobs](../../10-jobs.md)、[ADR 0012](../../adr/0012-sidecar-webui-domains.md)。
 
@@ -26,8 +26,9 @@
 | [04](04-credential-settings.md) | 中 | 2 | 描述符声明凭据：GET 不回明文、入库加密 |
 | [05](05-job-schedule-from-settings.md) | 中 | 2 | 插件 job 的间隔/时刻读设置，保存后重排本进程 |
 | [06](06-collection-writable-and-visible.md) | 中 | 2 | 可写日历下拉要过滤 generated；设置项随另一项显隐 |
+| [07](07-dynamic-user-settings.md) | 中 | 1 | 插件需按全部已登记的提醒类型生成用户设置项 |
 
-默认一次只做一批。01–06 已完成。
+默认一次只做一批。01–07 已完成。
 
 没写「并行」的项，执行时当串行或主会话 / 单个子代理做。
 
@@ -42,6 +43,7 @@
 | 间隔或 hour/minute 来自该插件的设置，保存后重排本进程调度器 | 05 |
 | COLLECTION 可选「只许选可写」；picker 不含 generated | 06 |
 | 用户设置随同插件另一 bool 显隐（选日历 vs 填名字） | 06 |
+| 插件可在所有插件注册完成后生成用户设置描述符 | 07 |
 | 插件自己的协议、登录、字段映射、浏览器扩展 | 不做 |
 | `resource_plugin_data` EAV、插件私有映射表、第三方沙箱 | 不做 |
 

@@ -8,6 +8,7 @@ import { updateMe, type AuthSessionOut } from '@/api/me'
 import type { CalendarOverlapMode } from '@/api/types'
 import SettingsPasswordForm from '@/components/settings/SettingsPasswordForm.vue'
 import OverviewPrefsForm from '@/components/settings/OverviewPrefsForm.vue'
+import ReminderSettingsPanel from '@/components/settings/ReminderSettingsPanel.vue'
 import SettingsProfileForm from '@/components/settings/SettingsProfileForm.vue'
 import { errorMessage, validationFields } from '@/components/settings/formErrors'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
@@ -40,7 +41,7 @@ const selectedOverlapMode = computed<CalendarOverlapMode>(() => {
   return auth.user?.calendar_overlap_mode ?? 'overlay'
 })
 
-const sections = ['appearance', 'today', 'account', 'plugins'] as const
+const sections = ['appearance', 'today', 'account', 'reminders', 'plugins'] as const
 
 function sectionRoute(sectionName: (typeof sections)[number]): string {
   return sectionName === 'plugins' ? 'app-plugin-settings' : `app-settings-${sectionName}`
@@ -146,6 +147,8 @@ async function saveOverlapMode(value: unknown): Promise<void> {
     </fieldset>
 
     <OverviewPrefsForm v-if="section === 'today'" />
+
+    <ReminderSettingsPanel v-if="section === 'reminders'" />
 
     <div v-if="section === 'appearance'">
       <h2 class="text-content text-base font-medium">{{ t('app.tags.title') }}</h2>

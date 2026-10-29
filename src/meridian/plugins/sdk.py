@@ -6,8 +6,9 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import replace
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -20,6 +21,7 @@ from meridian.domain.contacts.schemas import ContactFields
 from meridian.domain.contacts.write import ContactWriteService, prepare_contact_fields
 from meridian.domain.events.schemas import EventFields, PartialEventFields
 from meridian.domain.events.write import EventWriteService
+from meridian.domain.reminders.service import ReminderService
 from meridian.domain.resources.schemas import PutResult, WriteMeta
 from meridian.domain.resources.service import ResourceService
 from meridian.domain.tasks.schemas import PartialTaskFields, TaskFields
@@ -492,6 +494,78 @@ class PluginContacts:
             self._collections.assert_writable(collection)
 
 
+class PluginReminders:
+    """插件触发注册提醒类型或直接发送已渲染提醒。"""
+
+    def __init__(self, plugin_id: str, runtime: RuntimeSettings) -> None:
+        self._plugin_id = plugin_id
+        self._runtime = runtime
+        self._service = ReminderService()
+
+    async def trigger(
+        self,
+        session: AsyncSession,
+        user_id: int,
+        type_id: str,
+        variables: Mapping[str, object],
+        *,
+        event_key: str | None = None,
+        tag: str | None = None,
+    ) -> int | None:
+        """触发插件注册的提醒类型并使用用户模板与类型路由。"""
+        from meridian.plugins.context import plugin_is_enabled
+
+        if not plugin_is_enabled(self._plugin_id):
+            raise NotFoundError("插件不存在")
+        prefix = f"plugin_{self._plugin_id}_"
+        qualified_id = type_id if type_id.startswith(prefix) else f"{prefix}{type_id}"
+        definition = self._service_type(qualified_id)
+        if definition.owner_plugin_id != self._plugin_id:
+            raise InvalidPayloadError("插件只能触发自己登记的提醒类型", type_id=type_id)
+        return await self._service.trigger(
+            session,
+            user_id,
+            qualified_id,
+            variables,
+            event_key=event_key,
+            tag=tag,
+        )
+
+    async def send_direct(
+        self,
+        session: AsyncSession,
+        user_id: int,
+        title: str,
+        body: str,
+        *,
+        tag: str | None = None,
+        event_key: str | None = None,
+    ) -> int | None:
+        """直接发送已渲染内容到用户全局启用的提醒提供商。"""
+        from meridian.plugins.context import plugin_is_enabled
+
+        if not plugin_is_enabled(self._plugin_id):
+            raise NotFoundError("插件不存在")
+        return await self._service.send_direct(
+            session,
+            user_id,
+            title,
+            body,
+            tag=tag,
+            event_key=event_key,
+        )
+
+    @staticmethod
+    def _service_type(type_id: str) -> Any:
+        """按类型 id 读取已加载的提醒定义。"""
+        from meridian.domain.reminders.registry import registered_reminder_types
+
+        definition = registered_reminder_types().get(type_id)
+        if definition is None:
+            raise InvalidPayloadError("插件提醒类型未登记", type_id=type_id)
+        return definition
+
+
 class PluginHost:
     """按插件 id + 当前 ``RuntimeSettings`` 组装门面；不要缓存到进程级 Context。"""
 
@@ -509,6 +583,7 @@ class PluginHost:
         self.contacts = PluginContacts(runtime)
         self.time_records = TimeRecordService()
         self.resources = ResourceService(runtime, clock)
+        self.reminders = PluginReminders(plugin_id, runtime)
 
 
 def plugin_host(
