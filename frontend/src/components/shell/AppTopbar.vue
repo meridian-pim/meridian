@@ -1,20 +1,25 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { useQueryClient } from '@tanstack/vue-query'
-import { Monitor, Moon, PanelLeft, Plus, RefreshCw, Search, Sun } from '@lucide/vue'
+import { useQuery, useQueryClient } from '@tanstack/vue-query'
+import { Monitor, Moon, PanelLeft, Pause, Play, Plus, RefreshCw, Search, Sun } from '@lucide/vue'
 
+import { fetchHealth } from '@/api/system'
+import { queryKeys } from '@/api/queryKeys'
 import CreateMenu from '@/components/shell/CreateMenu.vue'
 import UserMenu from '@/components/shell/UserMenu.vue'
 import FocusModeButton from '@/components/time/FocusModeButton.vue'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Kbd } from '@/components/ui/kbd'
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
+import { Separator } from '@/components/ui/separator'
 import { useSidebar } from '@/components/ui/sidebar'
 import { modKeyLabel } from '@/composables/useHotkeys'
+import { refreshSync, setSyncPaused, syncStatus } from '@/composables/useLiveInvalidation'
 import { useUiStore } from '@/stores/ui'
 
-defineProps<{
+const props = defineProps<{
   variant: 'app' | 'admin'
 }>()
 
@@ -26,6 +31,34 @@ const { toggleSidebar, isMobile } = useSidebar()
 const sidebarLabel = computed(() =>
   isMobile.value ? t('app.shell.openSidebar') : t('app.shell.toggleSidebar'),
 )
+const healthQuery = useQuery({
+  queryKey: queryKeys.system.health,
+  queryFn: fetchHealth,
+  refetchInterval: 30_000,
+  retry: false,
+})
+const connectionState = computed(() => {
+  if (healthQuery.isPending.value || healthQuery.isFetching.value) return 'checking'
+  return healthQuery.data.value === true ? 'connected' : 'disconnected'
+})
+const relativeTimeNow = ref(Date.now())
+const syncMenuOpen = ref(false)
+const relativeSyncTime = computed(() => {
+  const timestamp = syncStatus.lastSyncedAt
+  if (timestamp == null) return t('app.shell.sync.never')
+
+  const seconds = Math.max(0, Math.floor((relativeTimeNow.value - timestamp) / 1000))
+  if (seconds < 5) return t('app.shell.sync.justNow')
+  if (seconds < 60) return t('app.shell.sync.secondsAgo', { count: seconds })
+
+  const minutes = Math.floor(seconds / 60)
+  if (minutes < 60) return t('app.shell.sync.minutesAgo', { count: minutes })
+  return t('app.shell.sync.hoursAgo', { count: Math.floor(minutes / 60) })
+})
+
+watch(syncMenuOpen, (open) => {
+  if (open) void healthQuery.refetch()
+})
 
 const themeLabel = computed(() => t(`app.settings.theme.${ui.theme}`))
 const themeIcon = computed(() => {
@@ -45,8 +78,33 @@ function onTopQuery(event: Event): void {
 }
 
 function refresh(): void {
-  void queryClient.invalidateQueries()
+  void refreshSync(queryClient)
 }
+
+function toggleSyncPaused(): void {
+  const wasPaused = syncStatus.paused
+  setSyncPaused(!wasPaused)
+  if (wasPaused) void refreshSync(queryClient)
+}
+
+function syncTimeTitle(): string | undefined {
+  if (syncStatus.lastSyncedAt == null) return undefined
+  return new Date(syncStatus.lastSyncedAt).toLocaleString()
+}
+
+let relativeTimeTimer: number | undefined
+
+onMounted(() => {
+  if (props.variant === 'app') {
+    relativeTimeTimer = window.setInterval(() => {
+      relativeTimeNow.value = Date.now()
+    }, 1000)
+  }
+})
+
+onUnmounted(() => {
+  if (relativeTimeTimer != null) window.clearInterval(relativeTimeTimer)
+})
 </script>
 
 <template>
@@ -108,16 +166,81 @@ function refresh(): void {
 
       <FocusModeButton v-if="variant === 'app'" />
 
-      <Button
-        variant="ghost"
-        size="icon"
-        class="size-8"
-        :aria-label="t('app.shell.refresh')"
-        aria-keyshortcuts="r"
-        @click="refresh"
-      >
-        <RefreshCw class="size-4" />
-      </Button>
+      <Popover v-model:open="syncMenuOpen">
+        <PopoverTrigger as-child>
+          <Button
+            variant="ghost"
+            size="icon"
+            class="size-8"
+            :aria-label="t('app.shell.sync.open')"
+            aria-keyshortcuts="r"
+          >
+            <RefreshCw :class="syncStatus.isSyncing && 'animate-spin'" />
+          </Button>
+        </PopoverTrigger>
+        <PopoverContent align="end" class="w-80 p-0" data-testid="sync-status-menu">
+          <div class="flex flex-col gap-3 p-4">
+            <div class="flex items-center justify-between gap-3">
+              <h2 class="text-sm font-semibold">{{ t('app.shell.sync.title') }}</h2>
+              <Badge
+                :variant="
+                  connectionState === 'connected'
+                    ? 'secondary'
+                    : connectionState === 'disconnected'
+                      ? 'destructive'
+                      : 'outline'
+                "
+              >
+                {{ t(`app.shell.sync.connection.${connectionState}`) }}
+              </Badge>
+            </div>
+
+            <div class="text-content-muted flex items-center justify-between gap-3 text-xs">
+              <span>{{ t('app.shell.sync.lastSync') }}</span>
+              <span :title="syncTimeTitle()">{{ relativeSyncTime }}</span>
+            </div>
+
+            <p
+              v-if="syncStatus.paused"
+              class="text-content-muted text-xs"
+              data-testid="sync-paused-hint"
+            >
+              {{ t('app.shell.sync.pausedHint') }}
+            </p>
+
+            <div
+              v-if="syncStatus.lastError"
+              class="border-destructive/30 bg-destructive/5 text-destructive rounded-md border p-2 text-xs"
+              role="status"
+              data-testid="sync-error"
+            >
+              <p class="font-medium">{{ t('app.shell.sync.error') }}</p>
+              <p class="mt-1 max-h-24 overflow-auto whitespace-pre-wrap break-words">
+                {{ syncStatus.lastError }}
+              </p>
+            </div>
+
+            <Separator />
+
+            <div class="flex gap-2">
+              <Button class="flex-1" size="sm" :disabled="syncStatus.isSyncing" @click="refresh">
+                <RefreshCw
+                  :class="syncStatus.isSyncing && 'animate-spin'"
+                  data-icon="inline-start"
+                />
+                {{
+                  syncStatus.isSyncing ? t('app.shell.sync.syncing') : t('app.shell.sync.syncNow')
+                }}
+              </Button>
+              <Button variant="outline" size="sm" @click="toggleSyncPaused">
+                <Play v-if="syncStatus.paused" data-icon="inline-start" />
+                <Pause v-else data-icon="inline-start" />
+                {{ syncStatus.paused ? t('app.shell.sync.resume') : t('app.shell.sync.pause') }}
+              </Button>
+            </div>
+          </div>
+        </PopoverContent>
+      </Popover>
 
       <Button
         variant="ghost"

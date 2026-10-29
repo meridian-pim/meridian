@@ -6,6 +6,9 @@
  */
 
 export const queryKeys = {
+  system: {
+    health: ['system', 'health'] as const,
+  },
   events: {
     all: ['events'] as const,
     list: (params: {

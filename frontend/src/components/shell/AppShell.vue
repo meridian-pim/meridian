@@ -27,6 +27,7 @@ import type { ShellNavItem } from '@/components/shell/nav'
 import { SidebarInset } from '@/components/ui/sidebar'
 import { useFocusMode } from '@/composables/useFocusMode'
 import { isOverlayLayerOpen, useHotkeys } from '@/composables/useHotkeys'
+import { refreshSync } from '@/composables/useLiveInvalidation'
 import { todayInZone } from '@/lib/datetime'
 import { useAuthStore } from '@/stores/auth'
 import { useUiStore } from '@/stores/ui'
@@ -124,7 +125,7 @@ useHotkeys(
       void router.push({ name: 'app-calendar', query: view ? { date, view } : { date } })
     },
     refresh: () => {
-      void queryClient.invalidateQueries()
+      void refreshSync(queryClient)
     },
   },
   { asDefault: true },
