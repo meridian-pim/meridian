@@ -669,7 +669,9 @@ async def list_occurrence_page[T: EventOccurrenceOut](
     priority: list[PriorityBandIn] | None = None,
     item_model: type[T],
     keep: Callable[[Any, dict[str, Any] | None], bool] | None = None,
+    descending: bool = False,
 ) -> PageOut[T]:
+    """筛选并分页返回日历 occurrence；倒序模式同时调整稳定游标方向。"""
     any_set = _norm_tag_set(tags_any)
     all_set = _norm_tag_set(tags_all)
     not_set = _norm_tag_set(tags_not)
@@ -732,11 +734,25 @@ async def list_occurrence_page[T: EventOccurrenceOut](
         filtered.append(row)
 
     cap = clamp_limit(limit)
-    filtered.sort(key=_occ_key)
     decoded = decode_cursor(cursor)
     if decoded is not None:
         mark = _occ_cursor_mark(decoded)
-        filtered = [row for row in filtered if _occ_key(row) > mark]
+        if descending:
+            # 已日期项倒序分页；无日期项固定留在最后并按游标正序续页。
+            if mark[0]:
+                filtered = [row for row in filtered if _occ_key(row) > mark]
+            else:
+                filtered = [row for row in filtered if _occ_key(row)[0] or _occ_key(row) < mark]
+        else:
+            filtered = [row for row in filtered if _occ_key(row) > mark]
+    if descending:
+        dated = [row for row in filtered if row.instance_start is not None]
+        undated = [row for row in filtered if row.instance_start is None]
+        dated.sort(key=_occ_key, reverse=True)
+        undated.sort(key=_occ_key)
+        filtered = dated + undated
+    else:
+        filtered.sort(key=_occ_key)
     extra = filtered[: cap + 1]
     next_cursor = None
     page = extra

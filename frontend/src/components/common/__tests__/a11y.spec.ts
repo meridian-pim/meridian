@@ -71,7 +71,11 @@ describe('accessible names', () => {
         setup: () => ({ item: sampleTask() }),
         template: '<TooltipProvider><TaskRow :item="item" :source-readonly="false" :can-overlay-edit="true" /></TooltipProvider>',
       },
-      { global: { plugins: [[VueQueryPlugin, { queryClient: createQueryClient() }]] } },
+      {
+        global: {
+          plugins: [createPinia(), [VueQueryPlugin, { queryClient: createQueryClient() }]],
+        },
+      },
     )
     const open = wrapper.findAll('button').find((btn) => btn.text().includes('Write homework'))
     expect(open).toBeTruthy()

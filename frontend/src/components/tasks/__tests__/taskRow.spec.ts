@@ -1,5 +1,6 @@
 import { VueQueryPlugin } from '@tanstack/vue-query'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
+import { createPinia } from 'pinia'
 import { describe, expect, it } from 'vitest'
 
 import { queryKeys } from '@/api/queryKeys'
@@ -69,7 +70,10 @@ function mountRow(
       `,
     },
     {
-      global: { plugins: [[VueQueryPlugin, { queryClient }]], stubs: { teleport: false } },
+      global: {
+        plugins: [createPinia(), [VueQueryPlugin, { queryClient }]],
+        stubs: { teleport: false },
+      },
     },
   )
 }
@@ -139,7 +143,10 @@ describe('TaskRow', () => {
         `,
       },
       {
-        global: { plugins: [[VueQueryPlugin, { queryClient }]], stubs: { teleport: false } },
+        global: {
+          plugins: [createPinia(), [VueQueryPlugin, { queryClient }]],
+          stubs: { teleport: false },
+        },
       },
     )
     expect(mounted.find('[data-testid="task-readonly-lock"]').exists()).toBe(true)

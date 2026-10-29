@@ -5,6 +5,7 @@ import { useI18n } from 'vue-i18n'
 import type { PluginSearchHitOut, SearchHitOut, SearchKind } from '@/api/search'
 import { hitTo, pluginHitTo } from '@/components/search/hitTo'
 import { Badge } from '@/components/ui/badge'
+import { formatDateTimeLabel } from '@/lib/datetime'
 import { useAuthStore } from '@/stores/auth'
 
 const props = withDefaults(
@@ -46,13 +47,7 @@ function pluginTitleOf(hit: PluginSearchHitOut): string {
 
 function whenOf(hit: SearchHitOut): string {
   if (!hit.instance_start) return ''
-  const date = new Date(hit.instance_start)
-  if (Number.isNaN(date.getTime())) return hit.instance_start
-  return new Intl.DateTimeFormat(locale.value, {
-    dateStyle: 'medium',
-    timeStyle: 'short',
-    timeZone: auth.user?.default_tzid || 'UTC',
-  }).format(date)
+  return formatDateTimeLabel(hit.instance_start, locale.value, auth.user?.default_tzid || 'UTC')
 }
 
 const groupTitleKey: Record<SearchKind, string> = {

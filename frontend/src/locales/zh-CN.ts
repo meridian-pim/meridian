@@ -226,6 +226,7 @@ export default {
       emptyAction: '返回今日',
       untitled: '无标题',
       unknownTime: '删除时间未知',
+      deletedAt: '删除时间',
       restoreTitle: '恢复「{title}」？',
       restoreBody: '会从回收站还原这条资源。日记和其它客户端写入的类型同样可以恢复。',
       restored: '已恢复',
