@@ -742,9 +742,7 @@ async def list_occurrence_page[T: EventOccurrenceOut](
             if mark[0]:
                 filtered = [row for row in filtered if _occ_key(row) > mark]
             else:
-                filtered = [
-                    row for row in filtered if _occ_key(row)[0] or _occ_key(row) < mark
-                ]
+                filtered = [row for row in filtered if _occ_key(row)[0] or _occ_key(row) < mark]
         else:
             filtered = [row for row in filtered if _occ_key(row) > mark]
     if descending:
