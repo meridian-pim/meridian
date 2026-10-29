@@ -12,6 +12,8 @@ import { tagBadgeStyle } from '@/lib/tags'
 import { formatCalendarRange, formatDragEdge, isAllDayMultiDay } from './eventTime'
 import { isTimedEventLive } from './occurrence'
 
+const TITLE_ONLY_WIDTH = 112
+
 const props = defineProps<{
   arg: EventDisplayInfo
   timeZone: string
@@ -20,6 +22,7 @@ const props = defineProps<{
 const { t, locale } = useI18n()
 const barElement = ref<HTMLElement | null>(null)
 const barHeight = ref(0)
+const barWidth = ref(0)
 const readOnly = computed(() => props.arg.event.extendedProps.readOnly === true)
 const overlay = computed(() => {
   const value = props.arg.event.extendedProps.overlay
@@ -47,8 +50,9 @@ const cancelled = computed(() => props.arg.event.extendedProps.cancelled === tru
 const completed = computed(() => props.arg.event.extendedProps.completed === true)
 const hasReminder = computed(() => props.arg.event.extendedProps.hasReminder === true)
 const isMonth = computed(() => props.arg.view.type.startsWith('dayGrid'))
+const showTitleOnly = computed(() => barWidth.value > 0 && barWidth.value < TITLE_ONLY_WIDTH)
 const detailLevel = computed(() => {
-  if (isMonth.value || taskTimeRole.value) return 'compact'
+  if (isMonth.value || taskTimeRole.value || showTitleOnly.value) return 'compact'
   if (barHeight.value === 0) return props.arg.isShort ? 'compact' : 'full'
   if (barHeight.value >= 45) return 'full'
   if (barHeight.value >= 30) return 'time'
@@ -99,7 +103,7 @@ const showTags = computed(() => visibleTags.value.length > 0)
 const showDetailRow = computed(
   () => showTime.value || (showFullDetails.value && (showTags.value || hasReminder.value)),
 )
-const showTagDots = computed(() => !showFullDetails.value)
+const showTagDots = computed(() => !showFullDetails.value && !showTitleOnly.value)
 const showIcons = computed(() => showFullDetails.value && hasReminder.value)
 const calendarName = computed(() => {
   const name = props.arg.event.extendedProps.calendarName
@@ -149,9 +153,12 @@ function colorForTag(name: string): string | null {
 }
 
 useResizeObserver(barElement, (entries) => {
-  const height = entries[0]?.contentRect.height
+  const { height, width } = entries[0]?.contentRect ?? {}
   if (height !== undefined && Math.abs(height - barHeight.value) > 0.5) {
     barHeight.value = height
+  }
+  if (width !== undefined && Math.abs(width - barWidth.value) > 0.5) {
+    barWidth.value = width
   }
 })
 </script>
@@ -192,7 +199,7 @@ useResizeObserver(barElement, (entries) => {
       >
         <span class="flex min-w-0 items-center gap-1">
           <span
-            v-if="live"
+            v-if="live && !showTitleOnly"
             class="bg-brand size-1.5 shrink-0 rounded-full"
             data-testid="event-live"
             aria-hidden="true"
@@ -209,8 +216,8 @@ useResizeObserver(barElement, (entries) => {
             data-testid="event-readonly-lock"
             :aria-label="t('app.calendar.readonlyLock')"
           />
-          <SquareCheck v-if="isTask" class="size-3 shrink-0" aria-hidden="true" />
-          <Timer v-if="isTime" class="size-3 shrink-0" aria-hidden="true" />
+          <SquareCheck v-if="isTask && !showTitleOnly" class="size-3 shrink-0" aria-hidden="true" />
+          <Timer v-if="isTime && !showTitleOnly" class="size-3 shrink-0" aria-hidden="true" />
           <span class="truncate font-medium" data-calendar-event-title>{{ titleText }}</span>
           <span v-if="showTagDots" class="flex min-w-0 shrink items-center gap-1">
             <span
