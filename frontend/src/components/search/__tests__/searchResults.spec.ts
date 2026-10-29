@@ -26,8 +26,10 @@ function searchHit(
 
 function formatWhen(iso: string, timeZone?: string): string {
   return new Intl.DateTimeFormat(i18n.global.locale.value, {
-    dateStyle: 'medium',
-    timeStyle: 'short',
+    month: 'short',
+    day: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
     ...(timeZone ? { timeZone } : {}),
   }).format(new Date(iso))
 }
