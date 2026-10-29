@@ -176,9 +176,7 @@ class PluginContext:
         except ValueError as exc:
             raise PluginLoadError(str(exc), plugin_id=self.info.id) from exc
         if any(item.id == definition.id for item in self.reminder_providers):
-            raise PluginLoadError(
-                f"重复 reminder provider {definition.id}", plugin_id=self.info.id
-            )
+            raise PluginLoadError(f"重复 reminder provider {definition.id}", plugin_id=self.info.id)
         self.reminder_providers.append(definition)
         return definition
 

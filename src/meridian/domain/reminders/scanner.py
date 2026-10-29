@@ -68,9 +68,7 @@ async def _scan_time_records(
     last_id = 0
     while True:
         rows = (
-            await session.execute(
-                statement.where(TimeRecord.id > last_id).limit(_SCAN_BATCH_SIZE)
-            )
+            await session.execute(statement.where(TimeRecord.id > last_id).limit(_SCAN_BATCH_SIZE))
         ).all()
         if not rows:
             break
@@ -87,10 +85,7 @@ async def _scan_time_records(
                     continue
                 reminder_type = "work_overrun"
                 marker = "overrun_reminded_at"
-            elif (
-                now >= end_at - timedelta(minutes=lead_minutes)
-                and record.reminded_at is None
-            ):
+            elif now >= end_at - timedelta(minutes=lead_minutes) and record.reminded_at is None:
                 reminder_type = "work_soon"
                 marker = "reminded_at"
             else:
@@ -237,7 +232,9 @@ async def _scan_calendar_alarms(
                 if spec.trigger_type == "absolute" and not is_override:
                     occurrence_identity = "master_absolute"
                 else:
-                    occurrence_identity = occurrence.recurrence_id or occurrence.instance_start.isoformat()
+                    occurrence_identity = (
+                        occurrence.recurrence_id or occurrence.instance_start.isoformat()
+                    )
                 alarm_key = (
                     f"{reminder_type}:resource:{resource.id}:{occurrence_identity}:"
                     f"{alarm_index}:{trigger_at.isoformat()}"
@@ -251,12 +248,12 @@ async def _scan_calendar_alarms(
                     "summary": index.summary or "",
                     "description": index.description or "",
                     "location": index.location or "",
-                    "start_at": start_at.astimezone(
-                        ZoneInfo(user.default_tzid)
-                    ).strftime("%Y-%m-%d %H:%M"),
-                    "end_at": end_at.astimezone(
-                        ZoneInfo(user.default_tzid)
-                    ).strftime("%Y-%m-%d %H:%M"),
+                    "start_at": start_at.astimezone(ZoneInfo(user.default_tzid)).strftime(
+                        "%Y-%m-%d %H:%M"
+                    ),
+                    "end_at": end_at.astimezone(ZoneInfo(user.default_tzid)).strftime(
+                        "%Y-%m-%d %H:%M"
+                    ),
                     "trigger_at": trigger_at.astimezone(ZoneInfo(user.default_tzid)).strftime(
                         "%Y-%m-%d %H:%M"
                     ),

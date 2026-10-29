@@ -102,21 +102,25 @@ async def _claim_deliveries(
     """使用 SKIP LOCKED 领取一批未完成的提供商投递任务。"""
     async with session_scope(factory) as session:
         rows = (
-            await session.execute(
-                select(ReminderProviderDelivery)
-                .where(
-                    ReminderProviderDelivery.status == "pending",
-                    ReminderProviderDelivery.next_attempt_at <= now,
-                    or_(
-                        ReminderProviderDelivery.locked_at.is_(None),
-                        ReminderProviderDelivery.locked_at <= now - _CLAIM_LEASE,
-                    ),
+            (
+                await session.execute(
+                    select(ReminderProviderDelivery)
+                    .where(
+                        ReminderProviderDelivery.status == "pending",
+                        ReminderProviderDelivery.next_attempt_at <= now,
+                        or_(
+                            ReminderProviderDelivery.locked_at.is_(None),
+                            ReminderProviderDelivery.locked_at <= now - _CLAIM_LEASE,
+                        ),
+                    )
+                    .order_by(ReminderProviderDelivery.id)
+                    .limit(max(1, min(limit, 1_000)))
+                    .with_for_update(skip_locked=True)
                 )
-                .order_by(ReminderProviderDelivery.id)
-                .limit(max(1, min(limit, 1_000)))
-                .with_for_update(skip_locked=True)
             )
-        ).scalars().all()
+            .scalars()
+            .all()
+        )
         claims: list[tuple[int, str]] = []
         for row in rows:
             if row.provider_id not in provider_ids:

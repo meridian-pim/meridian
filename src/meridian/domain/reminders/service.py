@@ -102,9 +102,7 @@ class ReminderService:
                 value = item[key]
                 if key == "enabled":
                     if not isinstance(value, bool):
-                        raise InvalidPayloadError(
-                            "提醒类型 enabled 必须是布尔值", type_id=type_id
-                        )
+                        raise InvalidPayloadError("提醒类型 enabled 必须是布尔值", type_id=type_id)
                     current[key] = value
                 elif key in {"title_template", "body_template"}:
                     if not isinstance(value, str) or len(value) > 4_096:
@@ -151,7 +149,9 @@ class ReminderService:
         providers_config = _mapping(config.get("providers", {}), "providers")
         types_config = _mapping(config.get("types", {}), "types")
         type_config = types_config.get(type_id)
-        enabled, title_template, body_template, provider_ids = _resolve_type(definition, type_config)
+        enabled, title_template, body_template, provider_ids = _resolve_type(
+            definition, type_config
+        )
         if not enabled:
             return None
         variable_names = [item.name for item in definition.variables]
@@ -190,9 +190,7 @@ class ReminderService:
     ) -> int | None:
         """直接使用宿主提醒内容并转发到用户全局启用的提供商。"""
         if not isinstance(title, str) or not title or len(title) > _MAX_TITLE_LENGTH:
-            raise InvalidPayloadError(
-                f"提醒标题必须为 1 到 {_MAX_TITLE_LENGTH} 个字符"
-            )
+            raise InvalidPayloadError(f"提醒标题必须为 1 到 {_MAX_TITLE_LENGTH} 个字符")
         if not isinstance(body, str) or len(body) > _MAX_BODY_LENGTH:
             raise InvalidPayloadError(f"提醒正文不能超过 {_MAX_BODY_LENGTH} 个字符")
         if tag is not None and (not isinstance(tag, str) or len(tag) > 512):
@@ -203,8 +201,7 @@ class ReminderService:
         enabled_provider_ids = [
             provider_id
             for provider_id, provider in providers.items()
-            if _provider_enabled(provider, providers_config)
-            and _provider_is_active(provider)
+            if _provider_enabled(provider, providers_config) and _provider_is_active(provider)
         ]
         return await self._enqueue(
             session,
@@ -250,9 +247,7 @@ class ReminderService:
         if not isinstance(event_key, str) or not event_key or len(event_key) > 1_024:
             raise InvalidPayloadError("提醒 event_key 必须为 1 到 1024 个字符")
         if not isinstance(title, str) or not title or len(title) > _MAX_TITLE_LENGTH:
-            raise InvalidPayloadError(
-                f"提醒标题必须为 1 到 {_MAX_TITLE_LENGTH} 个字符"
-            )
+            raise InvalidPayloadError(f"提醒标题必须为 1 到 {_MAX_TITLE_LENGTH} 个字符")
         if not isinstance(body, str) or len(body) > _MAX_BODY_LENGTH:
             raise InvalidPayloadError(f"提醒正文不能超过 {_MAX_BODY_LENGTH} 个字符")
         if tag is not None and (not isinstance(tag, str) or len(tag) > 512):
@@ -311,9 +306,7 @@ class ReminderService:
         ):
             value = config.get(key, default)
             if not isinstance(value, str):
-                raise InvalidPayloadError(
-                    f"提醒类型 {key} 必须是字符串", type_id=definition.id
-                )
+                raise InvalidPayloadError(f"提醒类型 {key} 必须是字符串", type_id=definition.id)
             try:
                 validate_template(value, allowed_variables=names)
             except ReminderTemplateError as exc:
@@ -366,7 +359,9 @@ def _resolve_type(
         raise RuntimeError(f"提醒类型 {definition.id} 的 enabled 配置格式损坏")
     if not isinstance(title_template, str) or not isinstance(body_template, str):
         raise RuntimeError(f"提醒类型 {definition.id} 的模板配置格式损坏")
-    if not isinstance(provider_ids, list) or any(not isinstance(item, str) for item in provider_ids):
+    if not isinstance(provider_ids, list) or any(
+        not isinstance(item, str) for item in provider_ids
+    ):
         raise RuntimeError(f"提醒类型 {definition.id} 的提供商配置格式损坏")
     return enabled, title_template, body_template, tuple(provider_ids)
 
@@ -421,9 +416,7 @@ def _required_id(item: Mapping[str, object], key: str) -> str:
     """读取经过格式检查的设置条目 id。"""
     value = item.get(key)
     if not isinstance(value, str) or _ID_RE.fullmatch(value) is None:
-        raise InvalidPayloadError(
-            f"提醒设置 {key} 必须匹配 ^[a-z][a-z0-9_]*$"
-        )
+        raise InvalidPayloadError(f"提醒设置 {key} 必须匹配 ^[a-z][a-z0-9_]*$")
     return value
 
 

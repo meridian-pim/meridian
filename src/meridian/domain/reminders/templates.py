@@ -35,9 +35,7 @@ class _ReminderEnvironment(SandboxedEnvironment):
             part = str(value)
             length += len(part)
             if length > _MAX_RENDERED_LENGTH:
-                raise ReminderTemplateError(
-                    f"提醒模板输出不能超过 {_MAX_RENDERED_LENGTH} 个字符"
-                )
+                raise ReminderTemplateError(f"提醒模板输出不能超过 {_MAX_RENDERED_LENGTH} 个字符")
             parts.append(part)
         return "".join(parts)
 
@@ -89,11 +87,22 @@ _ENV = _ReminderEnvironment(undefined=StrictUndefined, autoescape=False, loader=
 _ENV.globals.clear()
 _ENV.filters = {
     # 不提供 replace：替换文本可以显著扩大中间结果。
-    name: _ENV.filters[name] for name in ("default", "lower", "upper", "title", "trim", "length")
+    name: _ENV.filters[name]
+    for name in ("default", "lower", "upper", "title", "trim", "length")
 }
 _ENV.tests = {
     name: _ENV.tests[name]
-    for name in ("defined", "undefined", "none", "boolean", "string", "number", "mapping", "sequence", "equalto")
+    for name in (
+        "defined",
+        "undefined",
+        "none",
+        "boolean",
+        "string",
+        "number",
+        "mapping",
+        "sequence",
+        "equalto",
+    )
 }
 
 _ALLOWED_NODES = frozenset(
@@ -143,7 +152,11 @@ def validate_template(template: str, *, allowed_variables: Sequence[str]) -> Non
             raise ReminderTemplateError("提醒模板表达式过于复杂")
         if type(node) not in _ALLOWED_NODES:
             raise ReminderTemplateError(f"提醒模板不支持 {type(node).__name__}")
-        if isinstance(node, nodes.Name) and node.ctx == "load" and node.name not in allowed_variables:
+        if (
+            isinstance(node, nodes.Name)
+            and node.ctx == "load"
+            and node.name not in allowed_variables
+        ):
             raise ReminderTemplateError(f"提醒模板引用了未声明变量：{node.name}")
         if isinstance(node, nodes.Filter) and node.name not in _ENV.filters:
             raise ReminderTemplateError(f"提醒模板不支持过滤器：{node.name}")

@@ -25,6 +25,7 @@ class LiveMessage:
     kinds: tuple[Kind, ...] = ()
     notifications: tuple[Notification, ...] = ()
 
+
 # ponytail: in-process hub, cross-process bus if multi-worker
 _subscribers: dict[int, set[asyncio.Queue[LiveMessage]]] = {}
 
