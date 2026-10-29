@@ -394,23 +394,20 @@ const visibleRelatedTasks = computed(() =>
   (relatedTasksQuery.data.value ?? []).filter((item) => filter.isVisible(item.collection_id)),
 )
 
-const hasRelatedItemOverlap = computed(() => {
+const overlappingRelatedItems = computed(() => {
   const occurrence = detailOcc.value
-  if (!detailOpen.value || !occurrence) return false
+  if (!detailOpen.value || !occurrence) return { events: [], tasks: [] }
+
   const currentRange = calendarOccurrenceRange(occurrence, timeZone.value)
   const overlaps = (item: EventOccurrenceOut | TaskOccurrenceOut) =>
     occurrenceRangesOverlap(currentRange, calendarOccurrenceRange(item, timeZone.value))
-  return visibleRelatedEvents.value.some(overlaps) || visibleRelatedTasks.value.some(overlaps)
-})
-
-const relatedCalendarItems = computed(() => {
-  if (!hasRelatedItemOverlap.value) return { events: [], tasks: [] }
-
   return {
-    events: visibleRelatedEvents.value,
-    tasks: visibleRelatedTasks.value,
+    events: visibleRelatedEvents.value.filter(overlaps),
+    tasks: visibleRelatedTasks.value.filter(overlaps),
   }
 })
+
+const relatedCalendarItems = computed(() => overlappingRelatedItems.value)
 
 const taskOccurrences = computed(() => (ui.calendarShowTasks ? (tasksQuery.data.value ?? []) : []))
 

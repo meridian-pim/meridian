@@ -35,6 +35,8 @@ export interface CalendarEvent {
   location?: string
   /** 待办条：不拖时间，虚线左条区分日程。工时条：只读参考，浅色。 */
   kind?: 'event' | 'task' | 'time'
+  /** 只有一个时间边界的待办：在开始或结束边界绘制横线标记。 */
+  taskTimeRole?: 'start' | 'end'
   /** 工时仍在计时；end 用当前时刻占位，条长不会自动伸长。 */
   running?: boolean
 }
