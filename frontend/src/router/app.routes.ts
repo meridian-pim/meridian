@@ -56,7 +56,7 @@ export const appRoutes: RouteRecordRaw = {
       name: 'app-settings',
       redirect: { name: 'app-settings-appearance' },
     },
-    ...(['appearance', 'today', 'account'] as const).map((section) => ({
+    ...(['appearance', 'today', 'account', 'reminders'] as const).map((section) => ({
       path: `settings/${section}`,
       name: `app-settings-${section}`,
       component: () => import('@/views/app/SettingsView.vue'),

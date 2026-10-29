@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Iterable
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
@@ -15,6 +15,14 @@ from meridian.core.settings_registry import (
     SettingType,
     validate_setting_descriptor,
 )
+from meridian.domain.reminders.registry import (
+    ReminderProvider,
+    ReminderProviderSender,
+    ReminderType,
+    ReminderVariable,
+    validate_reminder_provider,
+    validate_reminder_type,
+)
 from meridian.plugins.errors import PluginLoadError
 from meridian.plugins.manifest import PLUGIN_ID_RE, PluginInfo
 from meridian.plugins.names import is_plugin_kind_for, plugin_kind_prefix
@@ -25,6 +33,7 @@ if TYPE_CHECKING:
 
 JobHandler = Callable[..., Awaitable[Any]]
 SearchQuery = Callable[..., Awaitable[Any]] | Callable[..., Any]
+UserSettingsFactory = Callable[[], Iterable[SettingDescriptor]]
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -54,11 +63,14 @@ class PluginContext:
         self.info = info
         self.admin_settings: list[SettingDescriptor] = []
         self.user_settings: list[SettingDescriptor] = []
+        self.user_settings_factories: list[UserSettingsFactory] = []
         self.jobs: list[JobRegistration] = []
         self.routers: list[APIRouter] = []
         self.mcp_tools: list[McpToolRegistration] = []
         self.search_kinds: list[SearchKindRegistration] = []
         self.live_kinds: list[str] = []
+        self.reminder_types: list[ReminderType] = []
+        self.reminder_providers: list[ReminderProvider] = []
 
     def register_admin_setting(self, descriptor: SettingDescriptor) -> None:
         _validate_plugin_setting_key(descriptor.key, reserved_enabled=True)
@@ -69,6 +81,44 @@ class PluginContext:
         _validate_plugin_setting_key(descriptor.key, reserved_enabled=False)
         _validate_plugin_setting_descriptor(descriptor, self.info.id)
         self.user_settings.append(descriptor)
+
+    def register_user_settings_factory(self, factory: UserSettingsFactory) -> None:
+        """登记在所有插件完成注册后生成用户设置的工厂。"""
+        if not callable(factory):
+            raise PluginLoadError("用户设置工厂必须可调用", plugin_id=self.info.id)
+        self.user_settings_factories.append(factory)
+
+    def resolve_user_settings(self) -> None:
+        """在插件加载完成后生成并校验动态用户设置。"""
+        setting_keys = {descriptor.key for descriptor in self.user_settings}
+        factories = tuple(self.user_settings_factories)
+        self.user_settings_factories.clear()
+        for factory in factories:
+            try:
+                descriptors = factory()
+                for descriptor in descriptors:
+                    if not isinstance(descriptor, SettingDescriptor):
+                        raise PluginLoadError(
+                            "用户设置工厂只能返回 SettingDescriptor",
+                            plugin_id=self.info.id,
+                        )
+                    _validate_plugin_setting_key(descriptor.key, reserved_enabled=False)
+                    _validate_plugin_setting_descriptor(descriptor, self.info.id)
+                    if descriptor.key in setting_keys:
+                        raise PluginLoadError(
+                            f"插件用户设置键重复：{descriptor.key}",
+                            plugin_id=self.info.id,
+                        )
+                    setting_keys.add(descriptor.key)
+                    self.user_settings.append(descriptor)
+            except PluginLoadError:
+                raise
+            except Exception as exc:
+                raise PluginLoadError(
+                    f"插件 {self.info.id} 的用户设置工厂执行失败：{exc}",
+                    plugin_id=self.info.id,
+                ) from exc
+        validate_visible_when_references(self.user_settings, self.info.id)
 
     def register_job(self, descriptor: JobDescriptor, handler: JobHandler) -> None:
         self.jobs.append(JobRegistration(descriptor=descriptor, handler=handler))
@@ -99,6 +149,76 @@ class PluginContext:
         if kind in self.live_kinds:
             raise PluginLoadError(f"重复 live kind {kind}", plugin_id=self.info.id)
         self.live_kinds.append(kind)
+
+    def register_reminder_type(
+        self,
+        name: str,
+        *,
+        title: str,
+        description: str,
+        variables: tuple[ReminderVariable, ...],
+        title_template: str,
+        body_template: str,
+        enabled_by_default: bool = True,
+        provider_ids_by_default: tuple[str, ...] = ("browser",),
+    ) -> ReminderType:
+        """登记插件提醒类型；最终 id 自动带有插件命名空间。"""
+        if PLUGIN_ID_RE.fullmatch(name) is None:
+            raise PluginLoadError(
+                "提醒类型名称必须匹配 ^[a-z][a-z0-9_]*$",
+                plugin_id=self.info.id,
+            )
+        definition = ReminderType(
+            id=f"plugin_{self.info.id}_{name}",
+            name=title,
+            description=description,
+            variables=variables,
+            title_template=title_template,
+            body_template=body_template,
+            owner_plugin_id=self.info.id,
+            enabled_by_default=enabled_by_default,
+            provider_ids_by_default=provider_ids_by_default,
+        )
+        try:
+            validate_reminder_type(definition)
+        except ValueError as exc:
+            raise PluginLoadError(str(exc), plugin_id=self.info.id) from exc
+        if any(item.id == definition.id for item in self.reminder_types):
+            raise PluginLoadError(f"重复 reminder type {definition.id}", plugin_id=self.info.id)
+        self.reminder_types.append(definition)
+        return definition
+
+    def register_reminder_provider(
+        self,
+        name: str,
+        *,
+        title: str,
+        description: str,
+        sender: ReminderProviderSender,
+        enabled_by_default: bool = False,
+    ) -> ReminderProvider:
+        """登记插件提醒提供商；最终 id 自动带有插件命名空间。"""
+        if PLUGIN_ID_RE.fullmatch(name) is None:
+            raise PluginLoadError(
+                "提醒提供商名称必须匹配 ^[a-z][a-z0-9_]*$",
+                plugin_id=self.info.id,
+            )
+        definition = ReminderProvider(
+            id=f"plugin_{self.info.id}_{name}",
+            name=title,
+            description=description,
+            sender=sender,
+            owner_plugin_id=self.info.id,
+            enabled_by_default=enabled_by_default,
+        )
+        try:
+            validate_reminder_provider(definition)
+        except ValueError as exc:
+            raise PluginLoadError(str(exc), plugin_id=self.info.id) from exc
+        if any(item.id == definition.id for item in self.reminder_providers):
+            raise PluginLoadError(f"重复 reminder provider {definition.id}", plugin_id=self.info.id)
+        self.reminder_providers.append(definition)
+        return definition
 
     def is_enabled(self) -> bool:
         return plugin_is_enabled(self.info.id)

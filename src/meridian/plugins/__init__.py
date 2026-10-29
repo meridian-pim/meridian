@@ -2,6 +2,14 @@
 
 from __future__ import annotations
 
+from meridian.domain.reminders.registry import (
+    ReminderMessage,
+    ReminderProvider,
+    ReminderProviderContext,
+    ReminderProviderSender,
+    ReminderType,
+    ReminderVariable,
+)
 from meridian.plugins.context import PluginContext, PluginRegistry
 from meridian.plugins.errors import PluginLoadError
 from meridian.plugins.loader import (
@@ -20,6 +28,12 @@ __all__ = [
     "PluginLoadError",
     "PluginOrigin",
     "PluginRegistry",
+    "ReminderMessage",
+    "ReminderProvider",
+    "ReminderProviderContext",
+    "ReminderProviderSender",
+    "ReminderType",
+    "ReminderVariable",
     "get_loaded_plugins",
     "load_plugins",
     "plugin_collection_slug",
