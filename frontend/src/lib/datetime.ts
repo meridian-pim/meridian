@@ -45,15 +45,46 @@ export function addDaysYmd(ymd: string, days: number): string {
   return parseDate(ymd).add({ days }).toString()
 }
 
-/** `YYYY-MM-DD` → 短日期（「8月28日」/「Aug 28」），不随浏览器时区错日。 */
-export function formatCivilDateLabel(ymd: string, locale: string): string {
+/** `YYYY-MM-DD` → 短日期；非当前年的日期会附带年份，且不随浏览器时区错日。 */
+export function formatCivilDateLabel(
+  ymd: string,
+  locale: string,
+  timeZone = 'UTC',
+  options: { weekday?: Intl.DateTimeFormatOptions['weekday'] } = {},
+): string {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(ymd)) return ymd
   const [year, month, day] = ymd.split('-').map(Number) as [number, number, number]
+  const currentYear = Number(formatYmdInZone(new Date(), timeZone).slice(0, 4))
+  return new Intl.DateTimeFormat(locale, {
+    ...(options.weekday ? { weekday: options.weekday } : {}),
+    month: 'short',
+    day: 'numeric',
+    ...(year === currentYear ? {} : { year: 'numeric' as const }),
+    timeZone: 'UTC',
+  }).format(new Date(Date.UTC(year, month - 1, day, 12)))
+}
+
+/** 按用户时区格式化时间戳；仅在年份不是当前年时显示年份。 */
+export function formatDateTimeLabel(
+  value: string,
+  locale: string,
+  timeZone: string,
+  includeTime = true,
+): string {
+  if (/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+    return formatCivilDateLabel(value, locale, timeZone)
+  }
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return value
+  const year = Number(new Intl.DateTimeFormat('en', { year: 'numeric', timeZone }).format(date))
+  const currentYear = Number(formatYmdInZone(new Date(), timeZone).slice(0, 4))
   return new Intl.DateTimeFormat(locale, {
     month: 'short',
     day: 'numeric',
-    timeZone: 'UTC',
-  }).format(new Date(Date.UTC(year, month - 1, day, 12)))
+    ...(year === currentYear ? {} : { year: 'numeric' as const }),
+    ...(includeTime ? { hour: '2-digit' as const, minute: '2-digit' as const } : {}),
+    timeZone,
+  }).format(date)
 }
 
 /** `[ymd 00:00, ymd+days 00:00)` in `timeZone`, as UTC ISO strings. */

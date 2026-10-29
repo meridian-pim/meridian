@@ -105,13 +105,18 @@ function eventWhen(item: EventOccurrenceOut): string {
   return formatCivilDateLabel(
     eventDayKey(item.instance_start, item.is_all_day, timeZone.value),
     locale.value,
+    timeZone.value,
   )
 }
 
 function taskWhen(item: TaskOccurrenceOut): string | null {
   const raw = item.due ?? item.instance_start
   if (!raw) return null
-  return formatCivilDateLabel(eventDayKey(raw, item.is_all_day, timeZone.value), locale.value)
+  return formatCivilDateLabel(
+    eventDayKey(raw, item.is_all_day, timeZone.value),
+    locale.value,
+    timeZone.value,
+  )
 }
 
 function close(): void {

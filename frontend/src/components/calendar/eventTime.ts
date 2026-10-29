@@ -192,12 +192,12 @@ export function formatCalendarRange(
   if (allDay) {
     const start = isoToDateInput(startIso, timeZone)
     if (!start) return ''
-    const startLabel = formatCivilDateLabel(start, locale)
+    const startLabel = formatCivilDateLabel(start, locale, timeZone)
     if (!endIso) return startLabel
     const endCivil = isoToDateInput(endIso, timeZone)
     const endInclusive = exclusiveEndToInclusive(endCivil, true, start)
     if (endInclusive === start) return startLabel
-    return `${startLabel}${RANGE_SEP}${formatCivilDateLabel(endInclusive, locale)}`
+    return `${startLabel}${RANGE_SEP}${formatCivilDateLabel(endInclusive, locale, timeZone)}`
   }
   const startLocal = isoToDateTimeLocal(startIso, timeZone)
   if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(startLocal)) return ''
@@ -209,7 +209,7 @@ export function formatCalendarRange(
   const endDay = endLocal.slice(0, 10)
   const endTime = endLocal.slice(11, 16)
   if (startDay === endDay) return `${startTime}${RANGE_SEP}${endTime}`
-  return `${formatCivilDateLabel(startDay, locale)} ${startTime}${RANGE_SEP}${formatCivilDateLabel(endDay, locale)} ${endTime}`
+  return `${formatCivilDateLabel(startDay, locale, timeZone)} ${startTime}${RANGE_SEP}${formatCivilDateLabel(endDay, locale, timeZone)} ${endTime}`
 }
 
 /** 全天跨天（闭区间多于一日）时条上才写日期区间。 */
@@ -235,7 +235,7 @@ export function formatDragEdge(
   if (allDay) {
     const start = isoToDateInput(iso, timeZone)
     const ymd = edge === 'end' ? exclusiveEndToInclusive(start, true) : start
-    return formatCivilDateLabel(ymd, locale)
+    return formatCivilDateLabel(ymd, locale, timeZone)
   }
   const local = isoToDateTimeLocal(iso, timeZone)
   return local.slice(11, 16)

@@ -76,8 +76,8 @@ const includesToday = computed(() => {
 })
 const headerTitle = computed(() => {
   if (rangeMode.value === 'day') return date.value
-  const start = formatCivilDateLabel(weekStartYmd.value, locale.value)
-  const end = formatCivilDateLabel(addDaysYmd(weekStartYmd.value, 6), locale.value)
+  const start = formatCivilDateLabel(weekStartYmd.value, locale.value, timeZone.value)
+  const end = formatCivilDateLabel(addDaysYmd(weekStartYmd.value, 6), locale.value, timeZone.value)
   return t('app.time.weekRange', { start, end })
 })
 

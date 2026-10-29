@@ -13,7 +13,9 @@ import { todayKey } from '@/components/tasks/dates'
 import { priorityBand } from '@/components/tasks/priority'
 import { occurrenceRowKey } from '@/components/tasks/complete'
 import { useTagColors } from '@/composables/useTagColors'
+import { formatCivilDateLabel, formatDateTimeLabel } from '@/lib/datetime'
 import { tagBadgeStyle } from '@/lib/tags'
+import { useAuthStore } from '@/stores/auth'
 
 const STATUS_I18N = {
   'NEEDS-ACTION': 'needsAction',
@@ -40,6 +42,8 @@ const emit = defineEmits<{
 
 const { t, locale } = useI18n()
 const { colorFor } = useTagColors()
+const auth = useAuthStore()
+const timeZone = computed(() => auth.user?.default_tzid ?? 'UTC')
 
 const completed = computed(() => isTaskCompleted(props.item))
 const overdue = computed(() => isTaskOverdue(props.item, todayKey(props.now)))
@@ -51,23 +55,11 @@ const dueLabel = computed(() => {
   const iso = occurrenceDueIso(props.item)
   if (!iso) return ''
   if (!props.item.is_all_day) {
-    const date = new Date(iso)
-    if (!Number.isNaN(date.getTime())) {
-      return new Intl.DateTimeFormat(locale.value, {
-        month: 'short',
-        day: 'numeric',
-        hour: '2-digit',
-        minute: '2-digit',
-      }).format(date)
-    }
+    return formatDateTimeLabel(iso, locale.value, timeZone.value)
   }
   const key = occurrenceDueKey(props.item)
   if (!key) return ''
-  const [y, m, d] = key.split('-').map(Number)
-  if (!y || !m || !d) return key
-  return new Intl.DateTimeFormat(locale.value, { month: 'short', day: 'numeric' }).format(
-    new Date(y, m - 1, d),
-  )
+  return formatCivilDateLabel(key, locale.value, timeZone.value)
 })
 const priorityLabel = computed(() => {
   const band = priorityBand(props.item.priority)

@@ -262,12 +262,7 @@ const editorDraftBlock = computed((): AxisItem | null => {
 
 function columnHeader(dayStartMs: number): string {
   const ymd = formatYmdInZone(new Date(dayStartMs), timeZone.value)
-  const [year, month, day] = ymd.split('-').map(Number) as [number, number, number]
-  const weekday = new Intl.DateTimeFormat(locale.value, {
-    weekday: 'short',
-    timeZone: 'UTC',
-  }).format(new Date(Date.UTC(year, month - 1, day, 12)))
-  return `${weekday} ${formatCivilDateLabel(ymd, locale.value)}`
+  return formatCivilDateLabel(ymd, locale.value, timeZone.value, { weekday: 'short' })
 }
 
 function isDayToday(dayStartMs: number): boolean {
