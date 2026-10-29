@@ -221,6 +221,7 @@ const enUS: typeof zhCN = {
       emptyAction: 'Back to today',
       untitled: 'Untitled',
       unknownTime: 'Deleted time unknown',
+      deletedAt: 'Deleted at',
       restoreTitle: 'Restore “{title}”?',
       restoreBody:
         'This resource will be restored from trash. Journal and other client-stored types can be restored too.',
