@@ -34,7 +34,12 @@ export function calendarOccurrenceRange(
   const startValue = timing.instance_start ?? timing.due
   if (!startValue) return null
 
-  const allDay = timing.is_all_day || timing.time_type === 'date' || timing.instance_start === null
+  const hasTimedTimeType =
+    timing.time_type === 'floating' || timing.time_type === 'zoned' || timing.time_type === 'utc'
+  const allDay =
+    timing.is_all_day ||
+    timing.time_type === 'date' ||
+    (!hasTimedTimeType && timing.instance_start === null)
   if (allDay) {
     const startDay = eventDayKey(startValue, true, timeZone)
     const startBounds = dayBoundsIso(startDay, timeZone)
@@ -59,7 +64,7 @@ export function calendarOccurrenceRange(
 
   const start = Date.parse(startValue)
   const end = Date.parse(timing.instance_end ?? timing.due ?? startValue)
-  if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) return null
+  if (!Number.isFinite(start) || !Number.isFinite(end) || end < start) return null
   return { start, end, allDay: false }
 }
 
@@ -86,12 +91,19 @@ export function relatedOccurrenceWindow(
   }
 }
 
-/** 判断两个事件区间是否相交；结束时刻与下一项开始时刻相等时不算重叠。 */
+/** 判断两个事件区间是否相交；点状定时项落在区间内时算重叠，边界相接不算。 */
 export function occurrenceRangesOverlap(
   left: Pick<CalendarOccurrenceRange, 'start' | 'end'> | null,
   right: Pick<CalendarOccurrenceRange, 'start' | 'end'> | null,
 ): boolean {
-  return left != null && right != null && left.start < right.end && right.start < left.end
+  if (left == null || right == null) return false
+
+  const leftIsPoint = left.start === left.end
+  const rightIsPoint = right.start === right.end
+  if (leftIsPoint && rightIsPoint) return left.start === right.start
+  if (leftIsPoint) return right.start <= left.start && left.start < right.end
+  if (rightIsPoint) return left.start <= right.start && right.start < left.end
+  return left.start < right.end && right.start < left.end
 }
 
 export function occurrenceEventId(occ: Pick<EventOccurrenceOut, 'id' | 'recurrence_id'>): string {

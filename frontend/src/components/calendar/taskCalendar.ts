@@ -38,10 +38,20 @@ export function parseTaskCalendarEventId(
 
 function taskIsAllDay(task: TaskOccurrenceOut): boolean {
   if (task.is_all_day || task.time_type === 'date') return true
+  if (task.time_type === 'floating' || task.time_type === 'zoned' || task.time_type === 'utc') {
+    return false
+  }
   return !task.instance_start
 }
 
-/** 无日期待办画不上格子。全天 / 只有 due 走 DATE；有时段走起止瞬间。 */
+function sameTaskTime(left: string, right: string): boolean {
+  if (left === right) return true
+  const leftTime = Date.parse(left)
+  const rightTime = Date.parse(right)
+  return Number.isFinite(leftTime) && leftTime === rightTime
+}
+
+/** 无日期待办不画上日历；全天按日期显示，定时待办按起止瞬间显示。 */
 export function taskToCalendarEvent(
   task: TaskOccurrenceOut,
   collection: Collection | undefined,
@@ -53,6 +63,11 @@ export function taskToCalendarEvent(
   const readOnly = collection ? isReadonlyCollection(collection) : true
   const allDay = taskIsAllDay(task)
   const recurring = Boolean(task.recurrence_id)
+  const endRaw = recurring
+    ? (task.instance_end ?? startRaw)
+    : (task.due ?? task.instance_end ?? startRaw)
+  const isPointTask = sameTaskTime(startRaw, endRaw)
+  const taskTimeRole = isPointTask ? (task.due ? 'end' : 'start') : undefined
   let start: string
   let end: string
   if (allDay) {
@@ -87,6 +102,7 @@ export function taskToCalendarEvent(
     hasReminder: task.has_alarms,
     tags: [...task.tags],
     kind: 'task',
+    taskTimeRole,
   }
 }
 
