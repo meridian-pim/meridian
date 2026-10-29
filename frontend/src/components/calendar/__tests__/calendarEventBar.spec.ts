@@ -9,33 +9,36 @@ import CalendarEventBar from '@/components/calendar/CalendarEventBar.vue'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import type { EventDisplayInfo } from '@fullcalendar/vue3'
 
-function arg(over: {
-  title?: string
-  allDay?: boolean
-  isShort?: boolean
-  timeText?: string
-  viewType?: string
-  start?: Date
-  end?: Date | null
-  tags?: string[]
-  tagColors?: string[]
-  tagColorMap?: Record<string, string | null>
-  calendarName?: string
-  location?: string
-  status?: string
-  cancelled?: boolean
-  completed?: boolean
-  overlay?: 'none' | 'patch' | 'hide' | 'add'
-  overlayHidden?: boolean
-  kind?: 'event' | 'task'
-  readOnly?: boolean
-  hasReminder?: boolean
-  isDragging?: boolean
-  isMirror?: boolean
-  isResizing?: boolean
-  startStr?: string
-  endStr?: string
-} = {}): EventDisplayInfo {
+function arg(
+  over: {
+    title?: string
+    allDay?: boolean
+    isShort?: boolean
+    timeText?: string
+    viewType?: string
+    start?: Date
+    end?: Date | null
+    tags?: string[]
+    tagColors?: string[]
+    tagColorMap?: Record<string, string | null>
+    calendarName?: string
+    location?: string
+    status?: string
+    cancelled?: boolean
+    completed?: boolean
+    overlay?: 'none' | 'patch' | 'hide' | 'add'
+    overlayHidden?: boolean
+    kind?: 'event' | 'task'
+    taskTimeRole?: 'start' | 'end'
+    readOnly?: boolean
+    hasReminder?: boolean
+    isDragging?: boolean
+    isMirror?: boolean
+    isResizing?: boolean
+    startStr?: string
+    endStr?: string
+  } = {},
+): EventDisplayInfo {
   const tags = over.tags ?? ['work', 'focus', 'home']
   const tagColorMap =
     over.tagColorMap ??
@@ -65,6 +68,7 @@ function arg(over: {
         cancelled: over.cancelled === true,
         completed: over.completed === true,
         kind: over.kind,
+        taskTimeRole: over.taskTimeRole,
         hasReminder: over.hasReminder === true,
         tags,
         tagColors: over.tagColors ?? ['#ff8800', '#112233', '#445566'],
@@ -156,10 +160,11 @@ describe('CalendarEventBar', () => {
     colorless.unmount()
   })
 
-  it('短条用圆点代替芯片', () => {
+  it('纵向空间不足时短条只显示标题', () => {
     const short = mountBar({ isShort: true })
     expect(short.findAll('[data-slot="badge"]')).toHaveLength(0)
-    expect(short.findAll('.size-1\\.5.rounded-full').length).toBeGreaterThan(0)
+    expect(short.find('time').exists()).toBe(false)
+    expect(short.get('[data-calendar-event-title]').text()).toBe('Standup')
     short.unmount()
   })
 
@@ -182,14 +187,31 @@ describe('CalendarEventBar', () => {
   it('待办左条用虚线类并显示方框勾选图标', () => {
     const wrapper = mountBar({ kind: 'task' })
     expect(wrapper.get('.meridian-event-bar').classes()).toContain('meridian-event-bar-task')
-    expect(wrapper.get('.meridian-event-bar').classes()).not.toContain('meridian-event-bar-readonly')
+    expect(wrapper.get('.meridian-event-bar').classes()).not.toContain(
+      'meridian-event-bar-readonly',
+    )
     expect(wrapper.find('svg.lucide-square-check').exists()).toBe(true)
     wrapper.unmount()
   })
 
+  it('只有开始或截止时间的待办只显示单行标题和对应横线', () => {
+    for (const role of ['start', 'end'] as const) {
+      const wrapper = mountBar({ kind: 'task', taskTimeRole: role })
+
+      expect(wrapper.find('time').exists()).toBe(false)
+      expect(wrapper.find('[data-slot="badge"]').exists()).toBe(false)
+      expect(wrapper.get('[data-calendar-event-title]').classes()).toContain('line-clamp-1')
+      expect(wrapper.find(`[data-testid="task-time-edge-${role}"]`).exists()).toBe(true)
+      expect(wrapper.find('[data-testid="task-time-edge-start"]').exists()).toBe(role === 'start')
+      expect(wrapper.find('[data-testid="task-time-edge-end"]').exists()).toBe(role === 'end')
+
+      wrapper.unmount()
+    }
+  })
+
   it('标题加粗，已完成代办整行删除线', () => {
     const wrapper = mountBar()
-    const titleSpan = wrapper.findAll('span.truncate').find((s) => s.text() === 'Standup')!
+    const titleSpan = wrapper.get('[data-calendar-event-title]')
     expect(titleSpan.classes()).toContain('font-medium')
     wrapper.unmount()
 
@@ -234,11 +256,9 @@ describe('CalendarEventBar', () => {
   it('只读锁在标题之前，不在时间/标签下方', () => {
     const week = mountBar({ readOnly: true })
     const lock = week.get('[data-testid="event-readonly-lock"]')
-    const titleRow = week.findAll('span.flex.min-w-0.items-center').find((s) =>
-      s.text().includes('Standup'),
-    )
+    const titleRow = week.get('[data-calendar-event-title]').element.parentElement
     expect(titleRow).toBeTruthy()
-    expect(titleRow!.find('[data-testid="event-readonly-lock"]').exists()).toBe(true)
+    expect(titleRow!.querySelector('[data-testid="event-readonly-lock"]')).not.toBeNull()
     expect(lock.classes()).toContain('size-3')
     expect(week.find('svg.lucide-lock').exists()).toBe(true)
     expect(week.find('svg.lucide-lock-open').exists()).toBe(false)
@@ -266,7 +286,9 @@ describe('CalendarEventBar', () => {
       const wrapper = mountBar({ readOnly: true, ...over })
       expect(wrapper.find('svg.lucide-lock-open').exists()).toBe(true)
       expect(wrapper.find('svg.lucide-lock').exists()).toBe(false)
-      expect(wrapper.get('[data-testid="event-readonly-lock"]').attributes('aria-label')).toBeTruthy()
+      expect(
+        wrapper.get('[data-testid="event-readonly-lock"]').attributes('aria-label'),
+      ).toBeTruthy()
       wrapper.unmount()
     }
   })
