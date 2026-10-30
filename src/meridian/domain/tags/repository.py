@@ -151,9 +151,7 @@ class TagRepository:
             )
             .where(Tag.user_id == user_id)
             .group_by(Tag.id)
-            .order_by(
-                *((Tag.sort_order, Tag.id) if order_by == "display" else (Tag.name,))
-            )
+            .order_by(*((Tag.sort_order, Tag.id) if order_by == "display" else (Tag.name,)))
         )
         rows = (await session.execute(stmt)).all()
         return [
