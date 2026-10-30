@@ -1,5 +1,5 @@
 import type { AdminSettingOut, SettingScalar } from '@/api/admin'
-import type { PluginSettingOut } from '@/api/plugins'
+import type { PluginSettingOut, PluginSettingValue } from '@/api/plugins'
 
 /** 宿主启用旗标，走 PATCH /admin/plugins/{id}，不要当成描述符行。 */
 export const PLUGIN_ENABLED_KEY = 'enabled'
@@ -8,8 +8,8 @@ export function pluginSettingToRow(setting: PluginSettingOut): AdminSettingOut {
   return {
     key: setting.key,
     group: 'plugin',
-    value: setting.value,
-    default: setting.default,
+    value: scalarValue(setting.value),
+    default: scalarValue(setting.default),
     type: setting.type,
     allowed_values: setting.allowed_values ?? null,
     minimum: setting.minimum ?? null,
@@ -33,7 +33,13 @@ export function visiblePluginSettings(
 }
 
 export function serverSettingValue(item: PluginSettingOut): SettingScalar | null {
-  return item.value ?? item.default ?? null
+  return scalarValue(item.value) ?? scalarValue(item.default)
+}
+
+function scalarValue(value: PluginSettingValue): SettingScalar | null {
+  if (typeof value === 'boolean' || typeof value === 'string') return value
+  if (typeof value === 'number' && Number.isInteger(value)) return value
+  return null
 }
 
 /** 服务器值没变时保留未保存草稿，避免保存别的行把显隐开关拨回去。 */
@@ -64,6 +70,9 @@ export function isPluginSettingVisible(
   if (target.visible_when_key == null) return true
   const controller = items.find((item) => item.key === target.visible_when_key)
   if (controller == null) return false
-  const value = values[controller.key] ?? controller.value ?? controller.default ?? null
+  const value =
+    values[controller.key] ??
+    scalarValue(controller.value) ??
+    scalarValue(controller.default)
   return value === target.visible_when_equals
 }

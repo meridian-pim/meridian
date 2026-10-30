@@ -3,11 +3,12 @@ import type { components } from '@/api/generated/schema'
 
 export type PluginListOut = components['schemas']['PluginListOut']
 export type PluginSummaryOut = components['schemas']['PluginSummaryOut']
+export type PluginSettingValue = components['schemas']['PluginSettingValue'] | null
 export type PluginSettingOut = components['schemas']['PluginSettingOut']
 export type PluginSettingsOut = components['schemas']['PluginSettingsOut']
-export type PluginSettingsPatchIn = components['schemas']['PluginSettingsPatchIn']
 export type PluginEnabledPatchIn = components['schemas']['PluginEnabledPatchIn']
 export type PluginSettingWriteIn = components['schemas']['PluginSettingWriteIn']
+export type PluginSettingsPatchIn = components['schemas']['PluginSettingsPatchIn']
 export type PluginOrigin = components['schemas']['PluginOrigin']
 export type SettingScalar = components['schemas']['SettingScalar']
 

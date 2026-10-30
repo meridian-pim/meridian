@@ -58,6 +58,8 @@ def _clamp_days(days: int) -> int:
 
 
 def _requested_sections(raw: str | None) -> frozenset[str]:
+    if raw is not None and raw.strip().casefold() == "none":
+        return frozenset()
     if raw is None or not raw.strip():
         return _SECTIONS
     parts = {part.strip().casefold() for part in raw.split(",") if part.strip()}
@@ -229,10 +231,21 @@ async def _widget_events(
     user: Any,
     today_start: datetime,
     today_end: datetime,
+    *,
+    event_days: int = 1,
+    selected_calendar_ids: list[int] | None = None,
 ) -> list[EventOccurrenceOut]:
-    collection_ids = await resolve_calendar_ids(session, user, None, component="VEVENT")
+    collection_ids = (
+        await resolve_calendar_ids(session, user, None, component="VEVENT")
+        if selected_calendar_ids is None
+        else selected_calendar_ids
+    )
     if collection_ids:
         rows = await CollectionService().list_calendars(session, user.id)
+        calendars_by_id = {row.id: row for row in rows}
+        unknown_ids = set(collection_ids) - calendars_by_id.keys()
+        if unknown_ids:
+            raise NotFoundError("一个或多个日历不存在")
         generated = {row.id for row in rows if row.source_type == SourceType.GENERATED}
         collection_ids = [item for item in collection_ids if item not in generated]
     if not collection_ids:
@@ -242,7 +255,7 @@ async def _widget_events(
         int(user.id),
         collection_ids,
         today_start,
-        today_end,
+        today_start + timedelta(days=_clamp_days(event_days)),
         component_type="VEVENT",
         default_tzid=user.default_tzid,
         apply_overlay=True,
@@ -402,6 +415,8 @@ async def widget_today(
     user: ApiWidgetUser,
     days: int = Query(default=7),
     sections: str | None = Query(default=None),
+    event_days: int = Query(default=1, ge=1, le=31),
+    calendar_ids: str | None = Query(default=None),
 ) -> WidgetTodayOut:
     tzid = str(user.default_tzid)
     clock = get_clock()
@@ -409,13 +424,35 @@ async def widget_today(
     today_start, today_end = _today_window(tzid)
     wanted = _requested_sections(sections)
     horizon = _clamp_days(days)
+    selected_calendar_ids: list[int] | None = None
+    if calendar_ids is not None:
+        selected_calendar_ids = []
+        if calendar_ids.strip():
+            try:
+                selected_calendar_ids = [
+                    int(item.strip()) for item in calendar_ids.split(",")
+                ]
+            except ValueError as exc:
+                raise InvalidPayloadError("calendar_ids 必须是逗号分隔的正整数") from exc
+            if any(item <= 0 for item in selected_calendar_ids):
+                raise InvalidPayloadError("calendar_ids 必须是正整数")
+            if len(set(selected_calendar_ids)) != len(selected_calendar_ids):
+                raise InvalidPayloadError("calendar_ids 不得重复")
     writable = bool(getattr(request.state, "widget_writable", False))
 
     events: list[EventOccurrenceOut] = []
     tasks: list[TaskOccurrenceOut] = []
     dates: list[WidgetDateOccurrence] = []
     if "events" in wanted:
-        events = await _widget_events(request, session, user, today_start, today_end)
+        events = await _widget_events(
+            request,
+            session,
+            user,
+            today_start,
+            today_end,
+            event_days=event_days,
+            selected_calendar_ids=selected_calendar_ids,
+        )
     if "tasks" in wanted:
         tasks = await _list_widget_tasks(request, session, user, today_start, today_end, now)
     if "dates" in wanted:

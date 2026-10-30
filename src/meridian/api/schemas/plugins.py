@@ -4,11 +4,12 @@ from __future__ import annotations
 
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StrictInt
 
 from meridian.api.schemas.admin import SettingScalar
 
 type PluginOrigin = Literal["in-tree", "dir"]
+type PluginSettingValue = SettingScalar | list[StrictInt]
 
 
 class PluginSummaryOut(BaseModel):
@@ -31,8 +32,8 @@ class PluginEnabledPatchIn(BaseModel):
 
 class PluginSettingOut(BaseModel):
     key: str
-    value: SettingScalar | None
-    default: SettingScalar | None
+    value: PluginSettingValue | None
+    default: PluginSettingValue | None
     type: str
     allowed_values: list[str] | None = None
     minimum: int | None = None
@@ -53,7 +54,7 @@ class PluginSettingsOut(BaseModel):
 
 class PluginSettingWriteIn(BaseModel):
     key: str = Field(min_length=1)
-    value: SettingScalar | None = None
+    value: PluginSettingValue | None = None
     unset: bool = False
 
 

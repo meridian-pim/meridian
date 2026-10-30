@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, reactive, watch } from 'vue'
-import type { PluginSettingOut, SettingScalar } from '@/api/plugins'
+import type { PluginSettingOut, PluginSettingValue, SettingScalar } from '@/api/plugins'
 import SettingRow from '@/components/admin/SettingRow.vue'
+import OrderedCollectionSettingRow from '@/components/plugins/OrderedCollectionSettingRow.vue'
 import {
   isPluginSettingVisible,
   nextSettingDrafts,
@@ -15,7 +16,7 @@ const props = defineProps<{
 }>()
 
 const emit = defineEmits<{
-  save: [setting: PluginSettingOut, value: SettingScalar | null]
+  save: [setting: PluginSettingOut, value: PluginSettingValue]
   restore: [setting: PluginSettingOut]
 }>()
 
@@ -40,6 +41,13 @@ const visibleItems = computed(() =>
   props.items.filter((item) => isPluginSettingVisible(props.items, draftValues, item)),
 )
 
+const orderedCollectionItems = computed(() =>
+  visibleItems.value.filter((item) => item.type === 'collection_list'),
+)
+const scalarItems = computed(() =>
+  visibleItems.value.filter((item) => item.type !== 'collection_list'),
+)
+
 function onDraft(key: string, value: SettingScalar | null): void {
   draftValues[key] = value
 }
@@ -48,8 +56,16 @@ function onDraft(key: string, value: SettingScalar | null): void {
 <template>
   <p v-if="visibleItems.length === 0" class="text-content-muted text-sm">{{ emptyDescription }}</p>
   <div v-else>
+    <OrderedCollectionSettingRow
+      v-for="setting in orderedCollectionItems"
+      :key="setting.key"
+      :setting="setting"
+      :saving="savingKey === setting.key"
+      @save="(value) => emit('save', setting, value)"
+      @restore="emit('restore', setting)"
+    />
     <SettingRow
-      v-for="setting in visibleItems"
+      v-for="setting in scalarItems"
       :key="setting.key"
       :setting="pluginSettingToRow(setting)"
       :collection-kind="setting.collection_kind ?? null"

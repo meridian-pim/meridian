@@ -140,20 +140,33 @@ class PluginSettingsService:
         descriptor: SettingDescriptor,
         value: SettingValue,
     ) -> None:
-        if descriptor.type is not SettingType.COLLECTION:
+        if descriptor.type not in (SettingType.COLLECTION, SettingType.COLLECTION_LIST):
             return
-        if not isinstance(value, int) or isinstance(value, bool) or value == 0:
-            return
-        collection = await CollectionService().get_owned(session, user_id, value)
         kind = descriptor.collection_kind
-        if kind is not None and collection.type != kind:
-            raise InvalidSettingError(
-                f"{descriptor.key} 需要 {kind} 类型的集合，得到 {collection.type}"
+        if descriptor.type is SettingType.COLLECTION_LIST:
+            if not isinstance(value, list):
+                return
+            collection_ids = value
+        elif isinstance(value, int) and not isinstance(value, bool):
+            collection_ids = [value]
+        else:
+            return
+        for collection_id in collection_ids:
+            if not isinstance(collection_id, int) or isinstance(collection_id, bool):
+                continue
+            if descriptor.type is SettingType.COLLECTION and collection_id == 0:
+                continue
+            collection = await CollectionService().get_owned(
+                session, user_id, collection_id
             )
-        if descriptor.collection_writable_only and not collection.is_writable:
-            raise InvalidSettingError(
-                f"{descriptor.key} 需要可写集合，得到 {collection.source_type}"
-            )
+            if kind is not None and collection.type != kind:
+                raise InvalidSettingError(
+                    f"{descriptor.key} 需要 {kind} 类型的集合，得到 {collection.type}"
+                )
+            if descriptor.collection_writable_only and not collection.is_writable:
+                raise InvalidSettingError(
+                    f"{descriptor.key} 需要可写集合，得到 {collection.source_type}"
+                )
 
     async def hydrate_enabled(self, session: AsyncSession) -> None:
         for plugin_id in get_loaded_plugins().ids():

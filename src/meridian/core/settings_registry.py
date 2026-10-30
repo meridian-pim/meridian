@@ -48,6 +48,7 @@ class SettingType(StrEnum):
     STR = "str"
     JSON = "json"
     COLLECTION = "collection"
+    COLLECTION_LIST = "collection_list"
 
 
 class OnChange(StrEnum):
@@ -121,21 +122,21 @@ def _descriptor_identity(descriptor: SettingDescriptor) -> tuple[object, ...]:
 
 def validate_setting_descriptor(descriptor: SettingDescriptor) -> None:
     """校验描述符字段一致性。插件注册通道复用。"""
-    if descriptor.type is SettingType.COLLECTION:
+    if descriptor.type in (SettingType.COLLECTION, SettingType.COLLECTION_LIST):
         if descriptor.collection_kind not in ("calendar", "addressbook"):
             raise SettingsRegistryError(
-                f"{descriptor.key} 类型为 COLLECTION 时必须指定 collection_kind 为 calendar 或 addressbook"
+                f"{descriptor.key} 集合类型必须指定 collection_kind 为 calendar 或 addressbook"
             )
         if descriptor.choices is not None:
             raise SettingsRegistryError(f"{descriptor.key} COLLECTION 类型不能设 choices")
     else:
         if descriptor.collection_kind is not None:
             raise SettingsRegistryError(
-                f"{descriptor.key} 只有 COLLECTION 类型才能设 collection_kind"
+                f"{descriptor.key} 只有集合类型才能设 collection_kind"
             )
         if descriptor.collection_writable_only:
             raise SettingsRegistryError(
-                f"{descriptor.key} 只有 COLLECTION 类型才能设 collection_writable_only"
+                f"{descriptor.key} 只有集合类型才能设 collection_writable_only"
             )
     if descriptor.secret and descriptor.type is not SettingType.STR:
         raise SettingsRegistryError(f"{descriptor.key} 只有 STR 类型才能设 secret=True")
@@ -161,6 +162,10 @@ def _default_has_canonical_type(descriptor: SettingDescriptor) -> bool:
         return isinstance(value, int) and not isinstance(value, bool)
     if descriptor.type is SettingType.COLLECTION:
         return isinstance(value, int) and not isinstance(value, bool)
+    if descriptor.type is SettingType.COLLECTION_LIST:
+        return isinstance(value, list) and all(
+            isinstance(item, int) and not isinstance(item, bool) for item in value
+        )
     if descriptor.type is SettingType.STR:
         return isinstance(value, str)
     return isinstance(value, (dict, list))
@@ -219,6 +224,22 @@ def _coerce_collection(descriptor: SettingDescriptor, raw: object) -> int:
     return value
 
 
+def _coerce_collection_list(descriptor: SettingDescriptor, raw: object) -> list[int]:
+    key = descriptor.key
+    if not isinstance(raw, list):
+        raise InvalidSettingError(f"{key} 需要集合 ID 数组")
+    values: list[int] = []
+    seen: set[int] = set()
+    for item in raw:
+        if isinstance(item, bool) or not isinstance(item, int) or item <= 0:
+            raise InvalidSettingError(f"{key} 中的集合 ID 必须是正整数")
+        if item in seen:
+            raise InvalidSettingError(f"{key} 中的集合 ID 不得重复：{item}")
+        seen.add(item)
+        values.append(item)
+    return values
+
+
 def _coerce_str(descriptor: SettingDescriptor, raw: object) -> str:
     key = descriptor.key
     if not isinstance(raw, str):
@@ -255,6 +276,8 @@ def _coerce_value(descriptor: SettingDescriptor, raw: object) -> SettingValue:
         coerced = _coerce_int(descriptor, raw)
     elif descriptor.type is SettingType.COLLECTION:
         coerced = _coerce_collection(descriptor, raw)
+    elif descriptor.type is SettingType.COLLECTION_LIST:
+        coerced = _coerce_collection_list(descriptor, raw)
     elif descriptor.type is SettingType.STR:
         coerced = _coerce_str(descriptor, raw)
     elif descriptor.type is SettingType.JSON:
