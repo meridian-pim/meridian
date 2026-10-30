@@ -70,9 +70,18 @@ function removeAt(index: number): void {
 
 function move(index: number, offset: -1 | 1): void {
   const destination = index + offset
-  if (destination < 0 || destination >= draft.value.length) return
+  if (
+    index < 0 ||
+    index >= draft.value.length ||
+    destination < 0 ||
+    destination >= draft.value.length
+  ) {
+    return
+  }
   const reordered = [...draft.value]
-  ;[reordered[index], reordered[destination]] = [reordered[destination], reordered[index]]
+  const [moved] = reordered.splice(index, 1)
+  if (moved == null) return
+  reordered.splice(destination, 0, moved)
   draft.value = reordered
 }
 
@@ -88,9 +97,18 @@ function onDrop(event: DragEvent, destination: number): void {
   const source = sourceText ? Number.parseInt(sourceText, 10) : draggedIndex.value
   draggedIndex.value = null
   if (source == null || !Number.isInteger(source) || source === destination) return
-  if (source < 0 || source >= draft.value.length) return
+  if (
+    source < 0 ||
+    source >= draft.value.length ||
+    destination < 0 ||
+    destination >= draft.value.length
+  ) {
+    return
+  }
   const reordered = [...draft.value]
-  const [calendarId] = reordered.splice(source, 1)
+  const calendarId = reordered[source]
+  if (calendarId == null) return
+  reordered.splice(source, 1)
   reordered.splice(destination, 0, calendarId)
   draft.value = reordered
 }
