@@ -3,7 +3,6 @@ import { computed, ref, watch } from 'vue'
 import { useQuery } from '@tanstack/vue-query'
 
 import { fetchAddressbooks, fetchCalendars } from '@/api/collections'
-import type { Collection } from '@/api/collections'
 import type { PluginSettingOut } from '@/api/plugins'
 import { queryKeys } from '@/api/queryKeys'
 import CollectionPicker from '@/components/form/CollectionPicker.vue'
