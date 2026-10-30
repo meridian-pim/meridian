@@ -12,6 +12,7 @@ from meridian.api.schemas.plugins import (
     PluginSettingOut,
     PluginSettingsOut,
     PluginSettingsPatchIn,
+    PluginSettingValue,
     PluginSettingWriteIn,
     PluginSummaryOut,
 )
@@ -32,15 +33,23 @@ def _scalar(value: object) -> SettingScalar | None:
     return str(value)
 
 
+def _setting_value(value: object) -> PluginSettingValue | None:
+    if isinstance(value, list) and all(
+        isinstance(item, int) and not isinstance(item, bool) for item in value
+    ):
+        return value
+    return _scalar(value)
+
+
 def _setting_out(entry: PluginSettingEntry) -> PluginSettingOut:
-    value: SettingScalar | None
-    default: SettingScalar | None
+    value: PluginSettingValue | None
+    default: PluginSettingValue | None
     if entry.secret:
         value = None
         default = None
     else:
-        value = _scalar(entry.value)
-        default = _scalar(entry.default)
+        value = _setting_value(entry.value)
+        default = _setting_value(entry.default)
     return PluginSettingOut(
         key=entry.key,
         value=value,

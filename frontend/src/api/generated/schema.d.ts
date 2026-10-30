@@ -4033,8 +4033,8 @@ export interface components {
         PluginSettingOut: {
             /** Key */
             key: string;
-            value: components["schemas"]["SettingScalar"] | null;
-            default: components["schemas"]["SettingScalar"] | null;
+            value: components["schemas"]["PluginSettingValue"] | null;
+            default: components["schemas"]["PluginSettingValue"] | null;
             /** Type */
             type: string;
             /** Allowed Values */
@@ -4068,11 +4068,12 @@ export interface components {
              */
             secret: boolean;
         };
+        PluginSettingValue: components["schemas"]["SettingScalar"] | number[];
         /** PluginSettingWriteIn */
         PluginSettingWriteIn: {
             /** Key */
             key: string;
-            value?: components["schemas"]["SettingScalar"] | null;
+            value?: components["schemas"]["PluginSettingValue"] | null;
             /**
              * Unset
              * @default false
@@ -17851,6 +17852,8 @@ export interface operations {
             query?: {
                 days?: number;
                 sections?: string | null;
+                event_days?: number;
+                calendar_ids?: string | null;
             };
             header?: never;
             path?: never;

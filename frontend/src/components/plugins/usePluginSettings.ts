@@ -10,9 +10,9 @@ import {
   patchPluginSettings,
   type PluginListOut,
   type PluginSettingOut,
+  type PluginSettingValue,
   type PluginSettingsOut,
   type PluginSummaryOut,
-  type SettingScalar,
 } from '@/api/plugins'
 import { queryKeys } from '@/api/queryKeys'
 import { apiErrorMessage } from '@/components/admin/errors'
@@ -48,7 +48,7 @@ export function usePluginSettings(pluginId: MaybeRefOrGetter<string>, variant: '
   }
 
   const mutation = useMutation({
-    mutationFn: async (input: { key: string; unset: boolean; value?: SettingScalar | null }) => {
+    mutationFn: async (input: { key: string; unset: boolean; value?: PluginSettingValue }) => {
       const item = input.unset
         ? { key: input.key, unset: true }
         : { key: input.key, value: input.value ?? null, unset: false }
@@ -75,7 +75,7 @@ export function usePluginSettings(pluginId: MaybeRefOrGetter<string>, variant: '
     },
   })
 
-  function onSave(setting: PluginSettingOut, value: SettingScalar | null): void {
+  function onSave(setting: PluginSettingOut, value: PluginSettingValue): void {
     mutation.mutate({ key: setting.key, unset: false, value })
   }
 
