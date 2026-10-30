@@ -83,7 +83,7 @@ def register(server: MCPServer[Any]) -> None:
                 )
                 sliced = occurrences[:cap]
                 tag_ids = [int(row.resource_id) for row in sliced if row.resource_id is not None]
-                tag_map = await TagService().list_for_resources(session, tag_ids)
+                tag_map = await TagService().list_for_resources(session, tag_ids, order_by="name")
                 return {
                     "items": [
                         occurrence_summary(
@@ -163,7 +163,9 @@ def register(server: MCPServer[Any]) -> None:
         principal = current_principal()
         try:
             async with mcp_session() as session:
-                rows = await TagService().list_with_counts(session, principal.user_id)
+                rows = await TagService().list_with_counts(
+                    session, principal.user_id, order_by="name"
+                )
                 return {"tags": [tag_count_summary(row) for row in rows]}
         except Exception as exc:
             wrap_domain(exc)

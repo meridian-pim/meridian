@@ -16,7 +16,7 @@ import {
 import { Label } from '@/components/ui/label'
 import { Popover, PopoverAnchor, PopoverContent } from '@/components/ui/popover'
 import { useTagColors } from '@/composables/useTagColors'
-import { extractHashtags, normalizeTagName, tagBadgeStyle } from '@/lib/tags'
+import { extractHashtags, normalizeTagName, orderTagNames, tagBadgeStyle } from '@/lib/tags'
 
 const tags = defineModel<string[]>({ default: () => [] })
 
@@ -36,6 +36,12 @@ const tagsQuery = useQuery({
 const { colorFor } = useTagColors()
 
 const taken = computed(() => new Set(tags.value.map(normalizeTagName)))
+const orderedTags = computed(() =>
+  orderTagNames(
+    tags.value,
+    (tagsQuery.data.value?.items ?? []).map((tag) => tag.name),
+  ),
+)
 
 const query = computed(() => normalizeTagName(draft.value.replace(/^#/, '')))
 
@@ -182,9 +188,13 @@ function onKeydown(event: KeyboardEvent): void {
     <Popover :open="open" :modal="false" @update:open="onOpenChange">
       <PopoverAnchor as-child>
         <div ref="fieldRef" class="w-full" @pointerdown.stop="onFieldPointerDown">
-          <TagsInput :model-value="tags" class="min-h-9 w-full" @update:model-value="commitTags">
+          <TagsInput
+            :model-value="orderedTags"
+            class="min-h-9 w-full"
+            @update:model-value="commitTags"
+          >
             <TagsInputItem
-              v-for="tag in tags"
+              v-for="tag in orderedTags"
               :key="normalizeTagName(tag)"
               :value="tag"
               :style="tagBadgeStyle(colorFor(tag))"

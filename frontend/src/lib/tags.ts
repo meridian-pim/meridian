@@ -19,6 +19,24 @@ export function normalizeTagName(raw: string): string {
   return casefold(raw.trim().split(/\s+/).filter(Boolean).join('-'))
 }
 
+/** 按标签目录顺序排列名称；目录外的新标签保持原相对顺序并排在末尾。 */
+export function orderTagNames(names: readonly string[], orderedNames: readonly string[]): string[] {
+  const rank = new Map<string, number>()
+  for (const [index, name] of orderedNames.entries()) {
+    const normalized = normalizeTagName(name)
+    if (normalized && !rank.has(normalized)) rank.set(normalized, index)
+  }
+
+  return [...names].sort((left, right) => {
+    const leftRank = rank.get(normalizeTagName(left))
+    const rightRank = rank.get(normalizeTagName(right))
+    if (leftRank === undefined && rightRank === undefined) return 0
+    if (leftRank === undefined) return 1
+    if (rightRank === undefined) return -1
+    return leftRank - rightRank
+  })
+}
+
 export function tagUsageTotal(counts: { event: number; task: number; contact: number }): number {
   return counts.event + counts.task + counts.contact
 }

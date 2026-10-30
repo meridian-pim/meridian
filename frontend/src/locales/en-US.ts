@@ -371,19 +371,23 @@ const enUS: typeof zhCN = {
       },
       reminders: {
         title: 'Reminders',
-        description: 'Choose delivery providers and customize the title and body for each reminder type.',
+        description:
+          'Choose delivery providers and customize the title and body for each reminder type.',
         providersTitle: 'Reminder providers',
         providersHint: 'Providers enabled here also receive direct reminders sent by plugins.',
-        browserPermissionHint: 'Browser notifications are enabled by default. Meridian requests permission when you open the app; some browsers may ignore this request.',
+        browserPermissionHint:
+          'Browser notifications are enabled by default. Meridian requests permission when you open the app; some browsers may ignore this request.',
         noProviders: 'There are no reminder providers available.',
         typesTitle: 'Reminder types',
-        typesHint: 'Disabling a type stops browser notifications, in-page messages, and every other provider.',
+        typesHint:
+          'Disabling a type stops browser notifications, in-page messages, and every other provider.',
         noTypes: 'There are no registered reminder types.',
         typeEnabled: 'Enable this reminder',
         providersForType: 'Send to',
         titleTemplate: 'Title template',
         bodyTemplate: 'Body template',
-        templateHint: 'Templates support conditions, filters, and variable substitutions. Available variables:',
+        templateHint:
+          'Templates support conditions, filters, and variable substitutions. Available variables:',
         saved: 'Reminder settings saved',
         saving: 'Saving…',
       },
@@ -393,6 +397,12 @@ const enUS: typeof zhCN = {
       settingsHint:
         'Rename, merge, delete, or recolor tags. Renames and deletes rewrite stored records.',
       manage: 'Manage tags',
+      sortHint: 'On desktop, drag tags to reorder them. Use the move buttons on any device.',
+      sortControls: 'Reorder tags',
+      dragHandle: 'Drag “{name}” to change its position',
+      moveUp: 'Move “{name}” up',
+      moveDown: 'Move “{name}” down',
+      orderSaving: 'Saving tag order…',
       empty: 'No tags yet',
       emptyAction: 'Back to today',
       color: 'Color',

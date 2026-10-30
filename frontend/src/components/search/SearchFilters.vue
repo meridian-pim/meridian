@@ -25,6 +25,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { Input } from '@/components/ui/input'
+import { orderTagNames } from '@/lib/tags'
 import {
   Select,
   SelectContent,
@@ -69,10 +70,9 @@ const visibleTags = computed(() => {
   const selected = new Set(tags.value)
   const hit = (name: string, display: string) =>
     !q || name.toLowerCase().includes(q) || display.toLowerCase().includes(q)
-  return [
-    ...tagItems.value.filter((item) => selected.has(item.name)),
-    ...tagItems.value.filter((item) => !selected.has(item.name) && hit(item.name, item.display_name)),
-  ]
+  return tagItems.value.filter(
+    (item) => selected.has(item.name) || hit(item.name, item.display_name),
+  )
 })
 
 const catalog = computed(() => {
@@ -142,7 +142,11 @@ function onPriorityBandTo(value: unknown): void {
 
 const tagLabel = computed(() => {
   if (tags.value.length === 0) return t('app.search.allTags')
-  return tags.value.map((tag) => `#${tag}`).join(', ')
+  const ordered = orderTagNames(
+    tags.value,
+    tagItems.value.map((item) => item.name),
+  )
+  return ordered.map((tag) => `#${tag}`).join(', ')
 })
 
 const PRIORITY_OPS: { value: SearchPriorityOp; key: string }[] = [
@@ -159,7 +163,11 @@ const PRIORITY_OPS: { value: SearchPriorityOp; key: string }[] = [
       <span class="text-content-muted shrink-0 text-xs font-medium">
         {{ t('app.search.filterGroup.kind') }}
       </span>
-      <div class="flex flex-wrap items-center gap-1" role="group" :aria-label="t('app.search.kindFilter')">
+      <div
+        class="flex flex-wrap items-center gap-1"
+        role="group"
+        :aria-label="t('app.search.kindFilter')"
+      >
         <Button
           v-for="kind in catalog"
           :key="kind"
@@ -230,7 +238,11 @@ const PRIORITY_OPS: { value: SearchPriorityOp; key: string }[] = [
       <span class="text-content-muted shrink-0 text-xs font-medium">
         {{ t('app.search.filterGroup.status') }}
       </span>
-      <div class="flex flex-wrap items-center gap-1" role="group" :aria-label="t('app.search.status')">
+      <div
+        class="flex flex-wrap items-center gap-1"
+        role="group"
+        :aria-label="t('app.search.status')"
+      >
         <Button
           type="button"
           size="sm"
