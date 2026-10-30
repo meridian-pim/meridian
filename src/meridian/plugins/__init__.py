@@ -19,6 +19,13 @@ from meridian.plugins.loader import (
 )
 from meridian.plugins.manifest import PLUGIN_ID_RE, PluginInfo, PluginOrigin
 from meridian.plugins.sdk import PluginHost, plugin_collection_slug, plugin_host
+from meridian.plugins.sync_items import (
+    PluginSyncItemContext,
+    SyncItemReader,
+    SyncItemRegistration,
+    read_sync_item,
+    registered_sync_items,
+)
 
 __all__ = [
     "PLUGIN_ID_RE",
@@ -28,15 +35,20 @@ __all__ = [
     "PluginLoadError",
     "PluginOrigin",
     "PluginRegistry",
+    "PluginSyncItemContext",
     "ReminderMessage",
     "ReminderProvider",
     "ReminderProviderContext",
     "ReminderProviderSender",
     "ReminderType",
     "ReminderVariable",
+    "SyncItemReader",
+    "SyncItemRegistration",
     "get_loaded_plugins",
     "load_plugins",
     "plugin_collection_slug",
     "plugin_host",
+    "read_sync_item",
+    "registered_sync_items",
     "reset_loaded_plugins",
 ]

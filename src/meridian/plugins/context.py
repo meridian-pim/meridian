@@ -26,6 +26,12 @@ from meridian.domain.reminders.registry import (
 from meridian.plugins.errors import PluginLoadError
 from meridian.plugins.manifest import PLUGIN_ID_RE, PluginInfo
 from meridian.plugins.names import is_plugin_kind_for, plugin_kind_prefix
+from meridian.plugins.sync_items import (
+    SYNC_ITEM_NAME_RE,
+    SyncItemReader,
+    SyncItemRegistration,
+    validate_sync_item,
+)
 
 if TYPE_CHECKING:
     from meridian.domain.app_settings.runtime import RuntimeSettings
@@ -69,6 +75,7 @@ class PluginContext:
         self.mcp_tools: list[McpToolRegistration] = []
         self.search_kinds: list[SearchKindRegistration] = []
         self.live_kinds: list[str] = []
+        self.sync_items: list[SyncItemRegistration] = []
         self.reminder_types: list[ReminderType] = []
         self.reminder_providers: list[ReminderProvider] = []
 
@@ -149,6 +156,45 @@ class PluginContext:
         if kind in self.live_kinds:
             raise PluginLoadError(f"重复 live kind {kind}", plugin_id=self.info.id)
         self.live_kinds.append(kind)
+
+    def register_sync_item(
+        self,
+        name: str,
+        *,
+        title: str,
+        description: str,
+        reader: SyncItemReader,
+        live_kinds: tuple[str, ...] = (),
+    ) -> SyncItemRegistration:
+        """登记供同步客户端读取的用户级数据项。"""
+        if SYNC_ITEM_NAME_RE.fullmatch(name) is None:
+            raise PluginLoadError(
+                "同步数据项名称必须匹配 ^[a-z][a-z0-9_]{0,63}$",
+                plugin_id=self.info.id,
+            )
+        for kind in live_kinds:
+            _require_plugin_kind(kind, self.info.id)
+            if kind not in self.live_kinds:
+                self.register_live_kind(kind)
+        definition = SyncItemRegistration(
+            id=f"plugin_{self.info.id}_{name}",
+            name=title,
+            description=description,
+            reader=reader,
+            owner_plugin_id=self.info.id,
+            live_kinds=tuple(live_kinds),
+        )
+        try:
+            validate_sync_item(definition)
+        except ValueError as exc:
+            raise PluginLoadError(str(exc), plugin_id=self.info.id) from exc
+        if any(item.id == definition.id for item in self.sync_items):
+            raise PluginLoadError(
+                f"重复同步数据项 {definition.id}",
+                plugin_id=self.info.id,
+            )
+        self.sync_items.append(definition)
+        return definition
 
     def register_reminder_type(
         self,
