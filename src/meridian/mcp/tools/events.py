@@ -167,7 +167,7 @@ async def _occurrence_items(
     include_overlay: bool,
 ) -> list[dict[str, Any]]:
     unique_ids = list(dict.fromkeys(rid for row in rows if (rid := _resource_id(row)) is not None))
-    tag_map = await TagService().list_for_resources(session, unique_ids)
+    tag_map = await TagService().list_for_resources(session, unique_ids, order_by="name")
     items: list[dict[str, Any]] = []
     for row in rows:
         rid = _resource_id(row)

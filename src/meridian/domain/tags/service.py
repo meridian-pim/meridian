@@ -12,6 +12,7 @@ from __future__ import annotations
 import re
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
+from typing import Literal
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -65,33 +66,79 @@ class TagService:
     ) -> None:
         refs = parse_categories(categories)
         tag_ids: list[int] = []
+        next_sort_order: int | None = None
         for ref in refs:
             key = (user_id, ref.name)
             tag = self._by_name.get(key)
             if tag is None:
                 tag = await self._repo.get_by_name(session, user_id, ref.name)
                 if tag is None:
+                    if next_sort_order is None:
+                        next_sort_order = await self._repo.next_sort_order(session, user_id)
                     tag = await self._repo.add(
                         session,
-                        Tag(user_id=user_id, name=ref.name, display_name=ref.display_name),
+                        Tag(
+                            user_id=user_id,
+                            name=ref.name,
+                            display_name=ref.display_name,
+                            sort_order=next_sort_order,
+                        ),
                     )
+                    next_sort_order += 1
                 self._by_name[key] = tag
             tag_ids.append(tag.id)
         await self._repo.replace_resource_tags(session, resource_id, tag_ids, clear=clear)
 
-    async def list_for_resource(self, session: AsyncSession, resource_id: int) -> list[Tag]:
-        """资源上的标签，按 name 排序。无副作用。"""
-        return await self._repo.list_for_resource(session, resource_id)
+    async def list_for_resource(
+        self,
+        session: AsyncSession,
+        resource_id: int,
+        *,
+        order_by: Literal["display", "name"] = "display",
+    ) -> list[Tag]:
+        """读取资源标签，默认按用户自定义显示顺序；可为 MCP 保留名称顺序。"""
+        return await self._repo.list_for_resource(session, resource_id, order_by=order_by)
 
     async def list_for_resources(
-        self, session: AsyncSession, resource_ids: Sequence[int]
+        self,
+        session: AsyncSession,
+        resource_ids: Sequence[int],
+        *,
+        order_by: Literal["display", "name"] = "display",
     ) -> dict[int, list[Tag]]:
-        """批量读取资源标签，按 name 排序。无副作用。"""
-        return await self._repo.list_for_resources(session, resource_ids)
+        """批量读取资源标签，默认按用户自定义显示顺序。"""
+        return await self._repo.list_for_resources(session, resource_ids, order_by=order_by)
 
-    async def list_with_counts(self, session: AsyncSession, user_id: int) -> list[TagCount]:
-        """当前用户的标签及按组件类型的存活资源计数。只查询。"""
-        rows = await self._repo.list_with_counts(session, user_id)
+    async def reorder(self, session: AsyncSession, user_id: int, names: list[str]) -> list[str]:
+        """保存用户标签顺序；并发新建的标签会保留在提交顺序之后。"""
+        normalized_names = [normalize_tag_name(name) for name in names]
+        if any(not name for name in normalized_names):
+            raise InvalidPayloadError("标签顺序中包含空名称")
+        if len(normalized_names) != len(set(normalized_names)):
+            raise InvalidPayloadError("标签顺序中包含重复名称")
+
+        tags = await self._repo.list_for_user(session, user_id, for_update=True)
+        by_name = {tag.name: tag for tag in tags}
+        if any(name not in by_name for name in normalized_names):
+            raise InvalidPayloadError("标签顺序包含不存在或不属于当前用户的标签")
+
+        requested = set(normalized_names)
+        ordered = [by_name[name] for name in normalized_names]
+        ordered.extend(tag for tag in tags if tag.name not in requested)
+        for sort_order, tag in enumerate(ordered):
+            tag.sort_order = sort_order
+        await session.flush()
+        return [tag.name for tag in ordered]
+
+    async def list_with_counts(
+        self,
+        session: AsyncSession,
+        user_id: int,
+        *,
+        order_by: Literal["display", "name"] = "display",
+    ) -> list[TagCount]:
+        """读取当前用户标签及存活资源计数，默认按显示顺序排列。"""
+        rows = await self._repo.list_with_counts(session, user_id, order_by=order_by)
         return [
             TagCount(
                 name=tag.name,

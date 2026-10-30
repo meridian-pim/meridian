@@ -6,7 +6,7 @@ from fastapi import APIRouter, Response
 
 from meridian.api.deps import ApiSession, ApiUser
 from meridian.api.schemas.common import PageOut
-from meridian.api.schemas.misc import TagCountsOut, TagOperationOut, TagOut, TagPatchIn
+from meridian.api.schemas.misc import TagCountsOut, TagOperationOut, TagOrderIn, TagOut, TagPatchIn
 from meridian.core.errors import InvalidPayloadError, NotFoundError
 from meridian.domain.jobs.service import JobService
 from meridian.domain.tags.schemas import normalize_tag_name
@@ -135,6 +135,13 @@ async def list_tags(session: ApiSession, user: ApiUser) -> PageOut[TagOut]:
         ],
         next_cursor=None,
     )
+
+
+@router.put("/order", summary="调整标签显示顺序", status_code=204)
+async def reorder_tags(body: TagOrderIn, session: ApiSession, user: ApiUser) -> Response:
+    """保存当前用户的标签顺序；新建标签会继续排在目录末尾。"""
+    await TagService().reorder(session, user.id, body.names)
+    return Response(status_code=204)
 
 
 @router.get(

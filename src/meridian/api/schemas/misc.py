@@ -128,6 +128,13 @@ class TagPatchIn(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=255)
 
 
+class TagOrderIn(BaseModel):
+    """用户提交的标签显示顺序。"""
+
+    model_config = ConfigDict(extra="forbid")
+    names: list[str] = Field(max_length=10000)
+
+
 class TagOperationOut(BaseModel):
     """标签重命名 / 合并 / 删除任务的入队回执与进度。"""
 

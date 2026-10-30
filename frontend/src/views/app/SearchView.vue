@@ -8,6 +8,7 @@ import { useRoute, useRouter } from 'vue-router'
 
 import { isApiError } from '@/api/client'
 import { queryKeys } from '@/api/queryKeys'
+import { fetchTags } from '@/api/tags'
 import { fetchSearch, fetchSearchKinds, type SearchHitOut, type SearchOut } from '@/api/search'
 import EmptyState from '@/components/common/EmptyState.vue'
 import ErrorState from '@/components/common/ErrorState.vue'
@@ -31,6 +32,7 @@ import { Spinner } from '@/components/ui/spinner'
 import { useHotkeys } from '@/composables/useHotkeys'
 import { usePoliteAppend } from '@/composables/usePoliteAppend'
 import { isPlaceholderRefreshing, keepPreviousDataWhen } from '@/lib/query'
+import { orderTagNames } from '@/lib/tags'
 
 const { t } = useI18n()
 const route = useRoute()
@@ -45,7 +47,12 @@ const kindsQuery = useQuery({
   queryKey: queryKeys.search.kinds,
   queryFn: ({ signal }) => fetchSearchKinds(signal),
 })
+const tagsQuery = useQuery({
+  queryKey: queryKeys.tags.all,
+  queryFn: ({ signal }) => fetchTags(signal),
+})
 const pluginKinds = computed(() => kindsQuery.data.value?.plugin_kinds ?? [])
+const tagOrder = computed(() => tagsQuery.data.value?.items.map((tag) => tag.name) ?? [])
 
 watch(
   () => urlState.value.q,
@@ -74,7 +81,11 @@ function statusParam(status: SearchUrlState['status']): 'NEEDS-ACTION' | 'COMPLE
 }
 
 const priorityRange = computed(() =>
-  priorityBandToMinMax(urlState.value.priorityOp, urlState.value.priorityBand, urlState.value.priorityBandTo),
+  priorityBandToMinMax(
+    urlState.value.priorityOp,
+    urlState.value.priorityBand,
+    urlState.value.priorityBandTo,
+  ),
 )
 
 const hasSearchCriteria = computed(
@@ -100,7 +111,9 @@ const searchKey = computed(() =>
       ? {
           priorityOp: urlState.value.priorityOp,
           priorityBand: urlState.value.priorityBand,
-          ...(urlState.value.priorityBandTo ? { priorityBandTo: urlState.value.priorityBandTo } : {}),
+          ...(urlState.value.priorityBandTo
+            ? { priorityBandTo: urlState.value.priorityBandTo }
+            : {}),
         }
       : {}),
   }),
@@ -124,7 +137,9 @@ const searchQuery = useInfiniteQuery({
         ...(urlState.value.kinds.length > 0 ? { kinds: [...urlState.value.kinds] } : {}),
         ...(urlState.value.tags.length > 0 ? { tags_any: [...urlState.value.tags] } : {}),
         ...searchRangeIso(urlState.value.after, urlState.value.before, timeZone.value),
-        ...(statusParam(urlState.value.status) ? { status: statusParam(urlState.value.status) } : {}),
+        ...(statusParam(urlState.value.status)
+          ? { status: statusParam(urlState.value.status) }
+          : {}),
         ...(priorityRange.value ?? {}),
         cursor: pageParam,
       },
@@ -159,7 +174,11 @@ const hasHits = computed(
 )
 const searchDescription = computed(() => {
   if (urlState.value.q) return urlState.value.q
-  if (urlState.value.tags.length > 0) return urlState.value.tags.map((tag) => `#${tag}`).join(' ')
+  if (urlState.value.tags.length > 0) {
+    return orderTagNames(urlState.value.tags, tagOrder.value)
+      .map((tag) => `#${tag}`)
+      .join(' ')
+  }
   return urlState.value.kinds
     .map((kind) => (isFirstPartySearchKind(kind) ? t(`app.search.kind.${kind}`) : kind))
     .join(' ')

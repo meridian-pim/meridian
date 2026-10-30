@@ -672,7 +672,7 @@ async def _agenda_items(
     unique_ids = list(
         dict.fromkeys(rid for row in rows if (rid := _todo_resource_id(row)) is not None)
     )
-    tag_map = await TagService().list_for_resources(session, unique_ids)
+    tag_map = await TagService().list_for_resources(session, unique_ids, order_by="name")
     any_set = _norm_tag_set(tags_any)
     all_set = _norm_tag_set(tags_all)
     if any_set or all_set:

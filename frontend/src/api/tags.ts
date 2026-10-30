@@ -18,6 +18,10 @@ export function fetchTags(signal?: AbortSignal): Promise<Page<Tag>> {
   return api.get<Page<Tag>>('/tags', { signal })
 }
 
+export function reorderTags(names: readonly string[], signal?: AbortSignal): Promise<void> {
+  return api.put<void>('/tags/order', { names: [...names] }, { signal })
+}
+
 export interface TagPatch {
   color?: string | null
   name?: string

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
-import { Hash } from '@lucide/vue'
+import { ArrowDown, ArrowUp, GripVertical, Hash } from '@lucide/vue'
 import { useI18n } from 'vue-i18n'
 
 import { ApiError } from '@/api/client'
@@ -12,6 +12,7 @@ import {
   fetchTags,
   isTagOperation,
   patchTag,
+  reorderTags,
   type Tag,
   type TagOperation,
 } from '@/api/tags'
@@ -57,12 +58,20 @@ const tagsQuery = useQuery({
   queryFn: ({ signal }) => fetchTags(signal),
 })
 
+const pendingOrder = ref<string[] | null>(null)
+const draggingTagName = ref<string | null>(null)
+const reorderBusy = ref(false)
 const tags = computed(() => {
-  const items = [...(tagsQuery.data.value?.items ?? [])]
-  items.sort((a, b) =>
-    a.display_name.localeCompare(b.display_name, undefined, { sensitivity: 'base' }),
-  )
-  return items
+  const items = tagsQuery.data.value?.items ?? []
+  if (!pendingOrder.value) return items
+  const remaining = new Map(items.map((tag) => [tag.name, tag]))
+  const ordered = pendingOrder.value.flatMap((name) => {
+    const tag = remaining.get(name)
+    if (!tag) return []
+    remaining.delete(name)
+    return [tag]
+  })
+  return [...ordered, ...remaining.values()]
 })
 
 const errorMessage = computed(() => {
@@ -93,6 +102,9 @@ const rewriteBusy = computed(() => {
   const state = operation.value?.state
   return operationId.value != null && (state == null || state === 'pending' || state === 'running')
 })
+const orderControlsDisabled = computed(
+  () => reorderBusy.value || writeBusy.value || rewriteBusy.value,
+)
 const progressTotal = computed(() => {
   const reported = operation.value?.total ?? 0
   return reported > 0 ? reported : progressEstimate.value
@@ -157,6 +169,76 @@ function startOperation(op: TagOperation, estimate: number): void {
 
 function writeError(error: unknown): void {
   toasts.error(error instanceof ApiError ? error.message : t('common.error.generic'))
+}
+
+async function saveOrder(next: Tag[]): Promise<void> {
+  if (orderControlsDisabled.value) return
+  const names = next.map((tag) => tag.name)
+  if (names.length < 2) return
+
+  pendingOrder.value = names
+  reorderBusy.value = true
+  try {
+    await reorderTags(names)
+    await queryClient.invalidateQueries()
+  } catch (error) {
+    pendingOrder.value = null
+    writeError(error)
+    await queryClient.invalidateQueries({ queryKey: queryKeys.tags.all })
+  } finally {
+    pendingOrder.value = null
+    reorderBusy.value = false
+  }
+}
+
+function moveTag(index: number, offset: -1 | 1): void {
+  const targetIndex = index + offset
+  if (orderControlsDisabled.value || targetIndex < 0 || targetIndex >= tags.value.length) return
+  const next = [...tags.value]
+  const [tag] = next.splice(index, 1)
+  if (!tag) return
+  next.splice(targetIndex, 0, tag)
+  void saveOrder(next)
+}
+
+function onTagDragStart(event: DragEvent, name: string): void {
+  if (orderControlsDisabled.value) {
+    event.preventDefault()
+    return
+  }
+  draggingTagName.value = name
+  if (event.dataTransfer) {
+    event.dataTransfer.effectAllowed = 'move'
+    event.dataTransfer.setData('text/plain', name)
+  }
+}
+
+function onTagDragOver(event: DragEvent): void {
+  if (!draggingTagName.value || orderControlsDisabled.value) return
+  event.preventDefault()
+  if (event.dataTransfer) event.dataTransfer.dropEffect = 'move'
+}
+
+function onTagDrop(event: DragEvent, targetName: string): void {
+  event.preventDefault()
+  const sourceName = draggingTagName.value ?? event.dataTransfer?.getData('text/plain')
+  draggingTagName.value = null
+  if (!sourceName || sourceName === targetName || orderControlsDisabled.value) return
+
+  const next = [...tags.value]
+  const sourceIndex = next.findIndex((tag) => tag.name === sourceName)
+  const targetIndex = next.findIndex((tag) => tag.name === targetName)
+  if (sourceIndex < 0 || targetIndex < 0) return
+
+  const row = event.currentTarget
+  const bounds = row instanceof HTMLElement ? row.getBoundingClientRect() : null
+  let insertIndex =
+    targetIndex + (bounds && event.clientY >= bounds.top + bounds.height / 2 ? 1 : 0)
+  const [tag] = next.splice(sourceIndex, 1)
+  if (!tag) return
+  if (sourceIndex < insertIndex) insertIndex -= 1
+  next.splice(insertIndex, 0, tag)
+  void saveOrder(next)
 }
 
 function sameColor(current: string | null, next: string | null): boolean {
@@ -308,6 +390,9 @@ watch(
 <template>
   <section class="mx-auto flex w-full max-w-2xl flex-col gap-6 px-6 py-8">
     <h1 class="text-content text-xl font-semibold">{{ t('app.nav.tags') }}</h1>
+    <p v-if="tags.length > 1" class="text-content-muted -mt-4 text-xs" role="status">
+      {{ reorderBusy ? t('app.tags.orderSaving') : t('app.tags.sortHint') }}
+    </p>
 
     <div
       v-if="operationId != null"
@@ -351,9 +436,67 @@ watch(
         v-for="tag in tags"
         :key="tag.name"
         class="flex min-h-10 items-center gap-3 px-3 py-2"
+        :class="draggingTagName === tag.name && 'opacity-50'"
         data-testid="tag-row"
         :data-name="tag.name"
+        @dragover="onTagDragOver"
+        @drop="onTagDrop($event, tag.name)"
       >
+        <div
+          class="flex shrink-0 items-center gap-0.5"
+          role="group"
+          :aria-label="t('app.tags.sortControls')"
+        >
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-xs"
+            class="hidden sm:inline-flex"
+            :draggable="!orderControlsDisabled"
+            :disabled="orderControlsDisabled"
+            :aria-label="t('app.tags.dragHandle', { name: tag.display_name })"
+            :title="t('app.tags.dragHandle', { name: tag.display_name })"
+            data-testid="tag-drag-handle"
+            @dragstart.stop="onTagDragStart($event, tag.name)"
+            @dragend.stop="draggingTagName = null"
+          >
+            <GripVertical class="size-3" />
+          </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-xs"
+            :disabled="orderControlsDisabled || tags[0]?.name === tag.name"
+            :aria-label="t('app.tags.moveUp', { name: tag.display_name })"
+            :title="t('app.tags.moveUp', { name: tag.display_name })"
+            data-testid="tag-move-up"
+            @click="
+              moveTag(
+                tags.findIndex((item) => item.name === tag.name),
+                -1,
+              )
+            "
+          >
+            <ArrowUp class="size-3" />
+          </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-xs"
+            :disabled="orderControlsDisabled || tags.at(-1)?.name === tag.name"
+            :aria-label="t('app.tags.moveDown', { name: tag.display_name })"
+            :title="t('app.tags.moveDown', { name: tag.display_name })"
+            data-testid="tag-move-down"
+            @click="
+              moveTag(
+                tags.findIndex((item) => item.name === tag.name),
+                1,
+              )
+            "
+          >
+            <ArrowDown class="size-3" />
+          </Button>
+        </div>
         <Popover>
           <PopoverTrigger as-child>
             <button
@@ -428,6 +571,7 @@ watch(
           variant="outline"
           size="sm"
           data-testid="tag-rename"
+          :disabled="orderControlsDisabled"
           @click="openRename(tag)"
         >
           {{ t('app.tags.rename') }}
@@ -437,6 +581,7 @@ watch(
           variant="outline"
           size="sm"
           data-testid="tag-delete"
+          :disabled="orderControlsDisabled"
           @click="onDelete(tag)"
         >
           {{ t('app.tags.delete') }}

@@ -265,7 +265,7 @@ async def event_or_task_body(
     resource_id = getattr(resource, "id", None)
     tags: list[Any] = []
     if isinstance(resource_id, int):
-        tags = await TagService().list_for_resource(session, resource_id)
+        tags = await TagService().list_for_resource(session, resource_id, order_by="name")
     start = parsed.span.start
     etag = view_etag(original_etag, overlay_rev) if apply_overlay else original_etag
     body: dict[str, Any] = {
@@ -365,7 +365,7 @@ async def contact_body(
     detail: bool,
 ) -> dict[str, Any]:
     parsed = await asyncio.to_thread(parse_vcard, resource.raw_data)
-    tags = await TagService().list_for_resource(session, resource.id)
+    tags = await TagService().list_for_resource(session, resource.id, order_by="name")
     body: dict[str, Any] = {
         "id": resource.id,
         "href": resource.href,
