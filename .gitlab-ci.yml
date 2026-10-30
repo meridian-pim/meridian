@@ -13,8 +13,8 @@
 #
 # 策略：
 # - MR：只跑测试（含 lint / typecheck）；合并前流水线须成功
+# - 纯文档 MR：跳过测试，运行轻量成功任务，满足项目的必需流水线门禁
 # - 推送到默认分支 / tag：测试 + 构建（前端生产构建 + 镜像）
-# - 仅改文档（docs / *.md 等未列入 code-changes 的路径）：job 跳过
 
 stages:
   - test
@@ -155,6 +155,25 @@ test:
       )
     - make gen-types
     - git diff --exit-code -- frontend/src/api/generated/schema.d.ts
+
+# 项目开启了「流水线必须成功」；若纯文档 MR 的所有 job 都被 rules 排除，GitLab 不会创建可通过的流水线。
+# 仅文档变更时运行此轻量任务，不执行测试，也不改变代码变更的测试门禁。
+docs-only-success:
+  stage: test
+  image: $PYTHON_IMAGE
+  script:
+    - echo "仅修改文档，跳过代码测试。"
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+      changes: *code-changes
+      when: never
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+      changes:
+        - "docs/**/*"
+        - "**/*.md"
+        - "**/*.mdx"
+        - "**/*.rst"
+        - "**/*.adoc"
 
 # ---------------------------------------------------------------------------
 build-image:
