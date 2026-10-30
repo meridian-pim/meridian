@@ -24,13 +24,17 @@ const STATUS_I18N = {
   CANCELLED: 'cancelled',
 } as const
 
-const props = defineProps<{
-  item: TaskOccurrenceOut
-  sourceReadonly: boolean
-  canOverlayEdit: boolean
-  now?: Date
-  selected?: boolean
-}>()
+const props = withDefaults(
+  defineProps<{
+    item: TaskOccurrenceOut
+    sourceReadonly: boolean
+    canOverlayEdit: boolean
+    now?: Date
+    selected?: boolean
+    tagLimit?: number | null
+  }>(),
+  { tagLimit: 2 },
+)
 
 const emit = defineEmits<{
   toggle: [completed: boolean]
@@ -73,7 +77,9 @@ const priorityClass = computed(() => {
   return 'text-content-muted'
 })
 const rowTags = computed(() =>
-  props.item.tags.slice(0, 2).map((name) => ({ name, color: colorFor(name) })),
+  (props.tagLimit === null ? props.item.tags : props.item.tags.slice(0, props.tagLimit)).map(
+    (name) => ({ name, color: colorFor(name) }),
+  ),
 )
 const titleText = computed(() => props.item.summary || t('app.calendar.untitled'))
 const statusLabel = computed(() => {
@@ -184,15 +190,21 @@ function onChecked(value: boolean | 'indeterminate'): void {
             >
               {{ titleText }}
             </span>
-            <Badge
-              v-for="tag in rowTags"
-              :key="tag.name"
-              class="h-4 max-w-16 shrink-0 truncate px-1 text-[10px]"
-              :variant="tag.color ? undefined : 'outline'"
-              :style="tagBadgeStyle(tag.color ?? undefined)"
+            <span
+              :class="
+                rowTags.length > 2 ? 'flex min-w-0 max-w-[45%] flex-wrap gap-1' : 'contents'
+              "
             >
-              #{{ tag.name }}
-            </Badge>
+              <Badge
+                v-for="tag in rowTags"
+                :key="tag.name"
+                class="h-4 max-w-16 shrink-0 truncate px-1 text-[10px]"
+                :variant="tag.color ? undefined : 'outline'"
+                :style="tagBadgeStyle(tag.color ?? undefined)"
+              >
+                #{{ tag.name }}
+              </Badge>
+            </span>
             <Bell
               v-if="item.has_alarms"
               class="text-content-muted size-3 shrink-0"

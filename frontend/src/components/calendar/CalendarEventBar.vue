@@ -2,7 +2,7 @@
 import type { EventDisplayInfo } from '@fullcalendar/vue3'
 import { Bell, Lock, LockOpen, SquareCheck, Timer } from '@lucide/vue'
 import { useResizeObserver } from '@vueuse/core'
-import { computed, ref } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import FollowCursorInfo from '@/components/common/FollowCursorInfo.vue'
@@ -16,19 +16,26 @@ const INLINE_DECORATION_MIN_WIDTH = 101
 const DETAIL_ROW_HEIGHT = 16
 const MIN_DETAIL_WIDTH = 40
 
-const props = defineProps<{
-  arg: EventDisplayInfo
-  timeZone: string
-}>()
+const props = withDefaults(
+  defineProps<{
+    arg: EventDisplayInfo
+    timeZone: string
+    tagLimit?: number | null
+  }>(),
+  { tagLimit: 2 },
+)
 
 const { t, locale } = useI18n()
 const contentElement = ref<HTMLElement | null>(null)
 const titleElement = ref<HTMLElement | null>(null)
 const timeMeasureElement = ref<HTMLElement | null>(null)
+const detailsRow = ref<HTMLElement | null>(null)
+const tagBadgeGroup = ref<HTMLElement | null>(null)
 const availableHeight = ref(0)
 const availableWidth = ref(0)
 const titleHeight = ref(0)
 const timeTextWidth = ref(0)
+const tagBadgesOverflow = ref(false)
 const readOnly = computed(() => props.arg.event.extendedProps.readOnly === true)
 const overlay = computed(() => {
   const value = props.arg.event.extendedProps.overlay
@@ -109,7 +116,9 @@ const tags = computed(() => {
   const raw = props.arg.event.extendedProps.tags
   return Array.isArray(raw) ? (raw as string[]) : []
 })
-const visibleTags = computed(() => tags.value.slice(0, 2))
+const visibleTags = computed(() =>
+  props.tagLimit === null ? tags.value : tags.value.slice(0, props.tagLimit),
+)
 const showTags = computed(() => visibleTags.value.length > 0)
 const showAdditionalDetails = computed(() => {
   if (isMonth.value || taskTimeRole.value || (!showTags.value && !hasReminder.value)) {
@@ -122,7 +131,13 @@ const showAdditionalDetails = computed(() => {
     availableWidth.value >= MIN_DETAIL_WIDTH
   )
 })
-const showTagDots = computed(() => isMonth.value && showTags.value && !compactWidth.value)
+const showTagBadges = computed(
+  () => showAdditionalDetails.value && showTags.value && !tagBadgesOverflow.value,
+)
+const showTagDotsInTitle = computed(() => showTags.value && !showAdditionalDetails.value)
+const showTagDotsInDetails = computed(
+  () => showAdditionalDetails.value && showTags.value && tagBadgesOverflow.value,
+)
 const showIcons = computed(() => showAdditionalDetails.value && hasReminder.value)
 const showTitleIcon = computed(() => !compactWidth.value && !taskTimeRole.value)
 const showTitleLock = computed(() => readOnly.value && !isMonth.value && !compactWidth.value)
@@ -174,13 +189,25 @@ function colorForTag(name: string): string | null {
   return tagColorMap.value[name] ?? null
 }
 
+function tagDotStyle(name: string): Record<string, string> | undefined {
+  const color = colorForTag(name)
+  return color ? { backgroundColor: color } : undefined
+}
+
 useResizeObserver(contentElement, (entries) => {
   const { height, width } = entries[0]?.contentRect ?? {}
+  let sizeChanged = false
   if (height !== undefined && Math.abs(height - availableHeight.value) > 0.5) {
     availableHeight.value = height
+    sizeChanged = true
   }
   if (width !== undefined && Math.abs(width - availableWidth.value) > 0.5) {
     availableWidth.value = width
+    sizeChanged = true
+  }
+  if (sizeChanged) {
+    tagBadgesOverflow.value = false
+    void nextTick(updateTagBadgeOverflow)
   }
 })
 
@@ -196,6 +223,32 @@ useResizeObserver(timeMeasureElement, (entries) => {
   if (width !== undefined && Math.abs(width - timeTextWidth.value) > 0.5) {
     timeTextWidth.value = width
   }
+})
+
+function updateTagBadgeOverflow(): void {
+  if (!showAdditionalDetails.value || !showTags.value) {
+    tagBadgesOverflow.value = false
+    return
+  }
+  const row = detailsRow.value
+  const badgeGroup = tagBadgeGroup.value
+  if (tagBadgesOverflow.value || !row || !badgeGroup) return
+  const rowBounds = row.getBoundingClientRect()
+  const badgeBounds = badgeGroup.getBoundingClientRect()
+  tagBadgesOverflow.value = badgeBounds.bottom > rowBounds.bottom + 0.5
+}
+
+useResizeObserver(detailsRow, () => {
+  if (!tagBadgesOverflow.value) void nextTick(updateTagBadgeOverflow)
+})
+
+useResizeObserver(tagBadgeGroup, () => {
+  if (!tagBadgesOverflow.value) void nextTick(updateTagBadgeOverflow)
+})
+
+watch([visibleTags, showAdditionalDetails], () => {
+  tagBadgesOverflow.value = false
+  void nextTick(updateTagBadgeOverflow)
 })
 </script>
 
@@ -258,13 +311,13 @@ useResizeObserver(timeMeasureElement, (entries) => {
           >
             {{ titleText }}
           </span>
-          <span v-if="showTagDots" class="flex min-w-0 shrink items-center gap-1">
+          <span v-if="showTagDotsInTitle" class="flex min-w-0 shrink items-center gap-1">
             <span
               v-for="name in visibleTags"
               :key="name"
               class="size-1.5 shrink-0 rounded-full"
               :class="{ 'bg-content-muted': !colorForTag(name) }"
-              :style="colorForTag(name) ? { backgroundColor: colorForTag(name)! } : undefined"
+              :style="tagDotStyle(name)"
               :title="name"
               aria-hidden="true"
             />
@@ -278,9 +331,14 @@ useResizeObserver(timeMeasureElement, (entries) => {
         </span>
         <span
           v-if="showAdditionalDetails"
+          ref="detailsRow"
           class="flex h-4 min-w-0 shrink-0 items-center gap-1 overflow-hidden text-xs leading-4"
         >
-          <span v-if="showTags" class="flex min-w-0 shrink items-center gap-1">
+          <span
+            v-if="showTagBadges"
+            ref="tagBadgeGroup"
+            class="flex min-w-0 max-w-full flex-wrap items-center gap-1"
+          >
             <Badge
               v-for="name in visibleTags"
               :key="name"
@@ -290,6 +348,20 @@ useResizeObserver(timeMeasureElement, (entries) => {
             >
               #{{ name }}
             </Badge>
+          </span>
+          <span
+            v-if="showTagDotsInDetails"
+            class="flex min-w-0 shrink-0 items-center gap-1"
+            data-testid="calendar-tag-dots"
+            aria-hidden="true"
+          >
+            <span
+              v-for="name in visibleTags"
+              :key="name"
+              class="size-1.5 shrink-0 rounded-full"
+              :class="{ 'bg-content-muted': !colorForTag(name) }"
+              :style="tagDotStyle(name)"
+            />
           </span>
           <Bell v-if="showIcons" class="size-3 shrink-0" aria-hidden="true" />
         </span>

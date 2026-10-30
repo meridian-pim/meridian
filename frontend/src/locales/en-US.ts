@@ -278,6 +278,13 @@ const enUS: typeof zhCN = {
         readable: 'Keep text readable',
       },
       calendarOverlapModeSaved: 'Event display mode saved',
+      tagDisplay: {
+        title: 'Tag display limits',
+        hint: 'Choose how many tags to show in the calendar and task list. Calendar tags wrap when space is tight, then fall back to colored dots. Applies immediately and stays on this device.',
+        calendar: 'Calendar view',
+        list: 'List view',
+        unlimited: 'Unlimited',
+      },
       theme: {
         auto: 'System',
         light: 'Light',

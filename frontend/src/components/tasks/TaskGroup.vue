@@ -19,13 +19,17 @@ import { toIsoDate } from '@/lib/naturalDate'
 import { formatCivilDateLabel } from '@/lib/datetime'
 import { useAuthStore } from '@/stores/auth'
 
-const props = defineProps<{
-  group: TaskGroup
-  readonlyIds: Set<number>
-  collectionsById: Map<number, Collection>
-  now?: Date
-  selectedKey?: string | null
-}>()
+const props = withDefaults(
+  defineProps<{
+    group: TaskGroup
+    readonlyIds: Set<number>
+    collectionsById: Map<number, Collection>
+    now?: Date
+    selectedKey?: string | null
+    tagLimit?: number | null
+  }>(),
+  { tagLimit: 2 },
+)
 
 const emit = defineEmits<{
   completedToggled: [open: boolean]
@@ -95,6 +99,7 @@ function addOneDay(now: Date): Date {
           :can-overlay-edit="canOverlayEdit(item, collectionsById.get(item.collection_id))"
           :now="now"
           :selected="selectedKey === occurrenceRowKey(item)"
+          :tag-limit="tagLimit"
           @toggle="emit('toggle', item, $event)"
           @open="emit('open', item)"
           @edit="emit('edit', item)"
