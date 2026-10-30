@@ -429,9 +429,7 @@ async def widget_today(
         selected_calendar_ids = []
         if calendar_ids.strip():
             try:
-                selected_calendar_ids = [
-                    int(item.strip()) for item in calendar_ids.split(",")
-                ]
+                selected_calendar_ids = [int(item.strip()) for item in calendar_ids.split(",")]
             except ValueError as exc:
                 raise InvalidPayloadError("calendar_ids 必须是逗号分隔的正整数") from exc
             if any(item <= 0 for item in selected_calendar_ids):

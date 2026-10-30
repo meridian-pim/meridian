@@ -156,9 +156,7 @@ class PluginSettingsService:
                 continue
             if descriptor.type is SettingType.COLLECTION and collection_id == 0:
                 continue
-            collection = await CollectionService().get_owned(
-                session, user_id, collection_id
-            )
+            collection = await CollectionService().get_owned(session, user_id, collection_id)
             if kind is not None and collection.type != kind:
                 raise InvalidSettingError(
                     f"{descriptor.key} 需要 {kind} 类型的集合，得到 {collection.type}"

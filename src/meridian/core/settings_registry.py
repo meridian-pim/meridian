@@ -131,9 +131,7 @@ def validate_setting_descriptor(descriptor: SettingDescriptor) -> None:
             raise SettingsRegistryError(f"{descriptor.key} COLLECTION 类型不能设 choices")
     else:
         if descriptor.collection_kind is not None:
-            raise SettingsRegistryError(
-                f"{descriptor.key} 只有集合类型才能设 collection_kind"
-            )
+            raise SettingsRegistryError(f"{descriptor.key} 只有集合类型才能设 collection_kind")
         if descriptor.collection_writable_only:
             raise SettingsRegistryError(
                 f"{descriptor.key} 只有集合类型才能设 collection_writable_only"
