@@ -131,12 +131,12 @@ const showAdditionalDetails = computed(() => {
     availableWidth.value >= MIN_DETAIL_WIDTH
   )
 })
+// 标签区使用标题和时间后的剩余高度；完整徽章放不下时改在标题旁显示色点。
 const showTagBadges = computed(
   () => showAdditionalDetails.value && showTags.value && !tagBadgesOverflow.value,
 )
-const showTagDotsInTitle = computed(() => showTags.value && !showAdditionalDetails.value)
-const showTagDotsInDetails = computed(
-  () => showAdditionalDetails.value && showTags.value && tagBadgesOverflow.value,
+const showTagDotsInTitle = computed(
+  () => showTags.value && (!showAdditionalDetails.value || tagBadgesOverflow.value),
 )
 const showIcons = computed(() => showAdditionalDetails.value && hasReminder.value)
 const showTitleIcon = computed(() => !compactWidth.value && !taskTimeRole.value)
@@ -235,7 +235,10 @@ function updateTagBadgeOverflow(): void {
   if (tagBadgesOverflow.value || !row || !badgeGroup) return
   const rowBounds = row.getBoundingClientRect()
   const badgeBounds = badgeGroup.getBoundingClientRect()
-  tagBadgesOverflow.value = badgeBounds.bottom > rowBounds.bottom + 0.5
+  tagBadgesOverflow.value =
+    badgeBounds.bottom > rowBounds.bottom + 0.5 ||
+    badgeGroup.scrollWidth > badgeGroup.clientWidth + 0.5 ||
+    badgeGroup.scrollHeight > badgeGroup.clientHeight + 0.5
 }
 
 useResizeObserver(detailsRow, () => {
@@ -246,7 +249,7 @@ useResizeObserver(tagBadgeGroup, () => {
   if (!tagBadgesOverflow.value) void nextTick(updateTagBadgeOverflow)
 })
 
-watch([visibleTags, showAdditionalDetails], () => {
+watch([visibleTags, showAdditionalDetails, titleHeight], () => {
   tagBadgesOverflow.value = false
   void nextTick(updateTagBadgeOverflow)
 })
@@ -305,13 +308,20 @@ watch([visibleTags, showAdditionalDetails], () => {
           <Timer v-if="isTime && showTitleIcon" class="size-3 shrink-0" aria-hidden="true" />
           <span
             ref="titleElement"
-            class="min-w-0 flex-1 break-words font-medium leading-4"
-            :class="showCompactTitle ? 'line-clamp-1' : 'line-clamp-2'"
+            class="min-w-0 break-words font-medium leading-4"
+            :class="[
+              showCompactTitle ? 'line-clamp-1' : 'line-clamp-2',
+              showTagDotsInTitle ? 'flex-initial' : 'flex-1',
+            ]"
             data-calendar-event-title
           >
             {{ titleText }}
           </span>
-          <span v-if="showTagDotsInTitle" class="flex min-w-0 shrink items-center gap-1">
+          <span
+            v-if="showTagDotsInTitle"
+            class="flex min-w-0 shrink items-center gap-1"
+            data-testid="calendar-tag-dots"
+          >
             <span
               v-for="name in visibleTags"
               :key="name"
@@ -332,36 +342,22 @@ watch([visibleTags, showAdditionalDetails], () => {
         <span
           v-if="showAdditionalDetails"
           ref="detailsRow"
-          class="flex h-4 min-w-0 shrink-0 items-center gap-1 overflow-hidden text-xs leading-4"
+          class="flex min-h-0 min-w-0 flex-1 flex-col items-start gap-1 overflow-hidden text-xs leading-4"
         >
           <span
             v-if="showTagBadges"
             ref="tagBadgeGroup"
-            class="flex min-w-0 max-w-full flex-wrap items-center gap-1"
+            class="flex w-full min-w-0 flex-wrap content-start items-start gap-1"
           >
             <Badge
               v-for="name in visibleTags"
               :key="name"
-              class="max-w-16 truncate px-1 py-0 text-[10px] leading-4"
+              class="max-w-full whitespace-normal break-words px-1 py-0 text-[10px] leading-4"
               :variant="colorForTag(name) ? undefined : 'outline'"
               :style="tagBadgeStyle(colorForTag(name) ?? undefined)"
             >
               #{{ name }}
             </Badge>
-          </span>
-          <span
-            v-if="showTagDotsInDetails"
-            class="flex min-w-0 shrink-0 items-center gap-1"
-            data-testid="calendar-tag-dots"
-            aria-hidden="true"
-          >
-            <span
-              v-for="name in visibleTags"
-              :key="name"
-              class="size-1.5 shrink-0 rounded-full"
-              :class="{ 'bg-content-muted': !colorForTag(name) }"
-              :style="tagDotStyle(name)"
-            />
           </span>
           <Bell v-if="showIcons" class="size-3 shrink-0" aria-hidden="true" />
         </span>
@@ -418,9 +414,18 @@ watch([visibleTags, showAdditionalDetails], () => {
         <p v-if="calendarName" class="line-clamp-2">
           {{ t('app.calendar.preview.calendar') }}：{{ calendarName }}
         </p>
-        <p v-if="tags.length" class="line-clamp-2">
-          {{ t('app.calendar.filter.tag') }}：{{ tags.map((name) => `#${name}`).join(' ') }}
-        </p>
+        <div v-if="tags.length" class="flex flex-wrap items-center gap-1">
+          <span>{{ t('app.calendar.filter.tag') }}：</span>
+          <Badge
+            v-for="name in tags"
+            :key="name"
+            class="max-w-full whitespace-normal break-words px-1 py-0 text-[10px] leading-4"
+            :variant="colorForTag(name) ? undefined : 'outline'"
+            :style="tagBadgeStyle(colorForTag(name) ?? undefined)"
+          >
+            #{{ name }}
+          </Badge>
+        </div>
         <p v-if="statusLabel">{{ t('app.calendar.editor.status') }}：{{ statusLabel }}</p>
       </div>
     </template>
