@@ -861,6 +861,8 @@ def _occurrence_item_dict(
             due_days = round((due_value - row.instance_start).total_seconds() / 86_400)
             due_value = local_start + timedelta(days=due_days)
         elif due_value is not None:
+            if default_tzid is None:
+                raise TypeError("Recurring all-day occurrence requires a default timezone")
             due_value = due_value.astimezone(ZoneInfo(default_tzid)).replace(tzinfo=None)
     return {
         "id": ident,
