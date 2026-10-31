@@ -892,7 +892,10 @@ def _occurrence_local_start(row: Any, default_tzid: str) -> datetime:
     local = getattr(row, "instance_start_local", None)
     if isinstance(local, datetime):
         return local
-    return row.instance_start.astimezone(ZoneInfo(default_tzid)).replace(tzinfo=None)
+    instance_start = getattr(row, "instance_start", None)
+    if not isinstance(instance_start, datetime):
+        raise TypeError("Occurrence row must include a datetime instance_start")
+    return instance_start.astimezone(ZoneInfo(default_tzid)).replace(tzinfo=None)
 
 
 def _format_occurrence_time(value: datetime, is_all_day: bool) -> str:
