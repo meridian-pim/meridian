@@ -1,11 +1,15 @@
 # 自动化 API（MVP）
 
-自动化目前只提供 REST API，没有 Web UI。首版按单用户部署设计；规则仍绑定创建它的账户，资源触发只查询该账户规则。
+自动化提供 REST API 和基础用户侧 Web UI。首版按单用户部署设计；规则仍绑定创建它的账户，资源触发只查询该账户规则。
 实现复用 PostgreSQL `job_queue` / `job_runs`，不需要 Redis、Celery 或独立 worker。
 
 ## 安全边界
 
 脚本必须定义 `async def run(event, api)`，由应用 worker 进程执行。脚本与 Meridian 服务进程具有相同操作系统权限；此版本**没有沙盒隔离**，不要运行不可信脚本。解释器只显式提供常用基础类型/函数，没有注入数据库 session、ORM、文件、shell 或网络客户端；Python 同进程执行仍不能作为安全边界。脚本只应使用 `api.event`、`api.log()`、`await api.create_task(calendar_id, fields)` 和 `await api.create_event(calendar_id, fields)`。写入通过现有领域服务完成，并标记为 job 来源，避免自动化写入再次触发 on-change。
+
+自动化执行点暂时使用 `# nosemgrep: bandit.B102` 隐藏 GitLab SAST 的预期告警。这只是扫描器抑制，不会限制脚本权限或提供沙盒。
+
+在执行隔离或可信操作者边界落实前，只运行可信脚本，不要向不可信或多用户环境开放脚本管理 API。其他已确认的误报也只在对应代码行按规则 ID 抑制，没有全局关闭这些规则。
 
 脚本应保持异步且在循环中主动 `await`。worker 对 handler 设置 30 秒超时并复用 job 重试/错误记录；取消是协作式的，不能强行终止阻塞事件循环或 CPU 密集脚本，所以不要执行长时间或无界工作。脚本应避免输出个人数据、凭据或长文本；`api.log()` 每条截断为 1000 字符。
 
@@ -49,4 +53,6 @@ async def run(event, api):
 
 资源触发的去重键包含规则、资源和 etag；webhook 去重键包含规则版本及规范化 JSON 的 SHA-256；定时键包含规则和计划时刻。既有 jobs worker 记录每次执行、错误和重试，最多 3 次并按现有 30/120/600 秒退避。查看 `GET /api/v1/automations/runs?rule_id=...` 的 `state`、`status`、`attempt` 和 `error`；重复的活动任务由 PostgreSQL 部分唯一索引去重。
 
-首版不支持联系人触发、多用户权限隔离、任意网络 API、沙盒或自动化管理 UI。
+用户侧“更多 → 自动化”页面支持规则的创建、编辑、启停、删除、手动运行和最近执行记录；首次进入会要求确认风险，用户侧、管理侧和 Widget 外壳顶部持续显示安全提醒。Webhook 密钥只在创建响应中显示一次。
+
+首版不支持联系人触发、多用户权限隔离、任意网络 API 或沙盒。

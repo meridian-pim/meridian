@@ -206,6 +206,7 @@ describe('app nav placement', () => {
       'app-calendars',
       'app-addressbooks',
       'app-trash',
+      'app-automations',
       'app-settings',
     ])
   })
