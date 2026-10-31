@@ -670,8 +670,9 @@ async def list_occurrence_page[T: EventOccurrenceOut](
     item_model: type[T],
     keep: Callable[[Any, dict[str, Any] | None], bool] | None = None,
     descending: bool = False,
+    all_day_as_date: bool = True,
 ) -> PageOut[T]:
-    """筛选并分页返回日历 occurrence；倒序模式同时调整稳定游标方向。"""
+    """筛选并分页返回日历 occurrence；可保留 Widget API 原有的全天时间戳格式。"""
     any_set = _norm_tag_set(tags_any)
     all_set = _norm_tag_set(tags_all)
     not_set = _norm_tag_set(tags_not)
@@ -772,7 +773,8 @@ async def list_occurrence_page[T: EventOccurrenceOut](
                     projected,
                     tag_map,
                     collection_labels,
-                    default_tzid=user.default_tzid,
+                    default_tzid=getattr(user, "default_tzid", None),
+                    all_day_as_date=all_day_as_date,
                 )
             )
         )
@@ -785,7 +787,8 @@ def _occurrence_item_dict(
     tag_map: dict[int, Any],
     collection_labels: dict[int, dict[str, Any]],
     *,
-    default_tzid: str,
+    default_tzid: str | None,
+    all_day_as_date: bool,
 ) -> dict[str, Any]:
     rid = _row_resource_id(row)
     packed = None if rid is None else projected.get(rid)
@@ -849,7 +852,7 @@ def _occurrence_item_dict(
     instance_start = row.instance_start
     instance_end = row.instance_end
     due_value = row.due_utc if is_view else (None if packed is None else packed["due"])
-    if is_all_day and not undated:
+    if all_day_as_date and is_all_day and not undated:
         local_start = _occurrence_local_start(row, default_tzid)
         duration_days = round((instance_end - instance_start).total_seconds() / 86_400)
         instance_start = local_start
@@ -864,8 +867,12 @@ def _occurrence_item_dict(
         "uid": uid,
         "collection_id": row.collection_id,
         "recurrence_id": row.recurrence_id,
-        "instance_start": None if undated else _format_occurrence_time(instance_start, is_all_day),
-        "instance_end": None if undated else _format_occurrence_time(instance_end, is_all_day),
+        "instance_start": None
+        if undated
+        else _format_occurrence_time(instance_start, is_all_day and all_day_as_date),
+        "instance_end": None
+        if undated
+        else _format_occurrence_time(instance_end, is_all_day and all_day_as_date),
         "summary": summary,
         "status": status,
         "tags": tags,
@@ -876,7 +883,9 @@ def _occurrence_item_dict(
         "tzid": tzid,
         "is_recurring": is_recurring,
         "has_alarms": has_alarms,
-        "due": _format_occurrence_time(due_value, is_all_day) if due_value is not None else due,
+        "due": _format_occurrence_time(due_value, is_all_day and all_day_as_date)
+        if due_value is not None
+        else due,
         "priority": priority,
         "percent_complete": percent_complete,
         "collection_name": collection_name,
@@ -887,7 +896,7 @@ def _occurrence_item_dict(
     }
 
 
-def _occurrence_local_start(row: Any, default_tzid: str) -> datetime:
+def _occurrence_local_start(row: Any, default_tzid: str | None) -> datetime:
     """取 occurrence 的原始墙上时间；全天日期不从 UTC 查询键反推。"""
     local = getattr(row, "instance_start_local", None)
     if isinstance(local, datetime):
@@ -895,6 +904,8 @@ def _occurrence_local_start(row: Any, default_tzid: str) -> datetime:
     instance_start = getattr(row, "instance_start", None)
     if not isinstance(instance_start, datetime):
         raise TypeError("Occurrence row must include a datetime instance_start")
+    if default_tzid is None:
+        raise TypeError("Occurrence row without local start requires a default timezone")
     return instance_start.astimezone(ZoneInfo(default_tzid)).replace(tzinfo=None)
 
 
