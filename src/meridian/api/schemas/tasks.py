@@ -55,7 +55,7 @@ class TaskPatchIn(BaseModel):
 
 
 class TaskOccurrenceOut(EventOccurrenceOut):
-    """窗口内展开后的待办实例（列表项）。无日期待办的起止时间为空。"""
+    """窗口内待办实例；无日期项起止时间为空，全天项的起止与 due 使用民用日期。"""
 
     instance_start: str | None  # type: ignore[assignment]
     instance_end: str | None  # type: ignore[assignment]

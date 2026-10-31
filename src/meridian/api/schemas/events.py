@@ -94,7 +94,7 @@ class EventPatchIn(BaseModel):
 
 
 class EventOccurrenceOut(BaseModel):
-    """窗口内展开后的事件实例（列表项）。"""
+    """窗口内展开后的事件实例；全天 ``instance_start`` / ``instance_end`` 返回民用日期。"""
 
     id: int | str
     uid: str | None

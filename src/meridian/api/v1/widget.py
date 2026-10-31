@@ -272,6 +272,7 @@ async def _widget_events(
         limit=_WIDGET_CAP,
         cursor=None,
         item_model=EventOccurrenceOut,
+        all_day_as_date=False,
     )
     return list(page.items)
 
@@ -317,6 +318,7 @@ async def _list_widget_tasks(
         cursor=None,
         exclude_statuses=frozenset({"COMPLETED"}),
         item_model=TaskOccurrenceOut,
+        all_day_as_date=False,
     )
     keys = await _default_task_sort_keys(session, user.id)
     return _widget_tasks(
@@ -366,6 +368,7 @@ async def _widget_dates(
         limit=_WIDGET_CAP,
         cursor=None,
         item_model=EventOccurrenceOut,
+        all_day_as_date=False,
     )
     kinds = await load_generated_kinds(
         session, [item_id for item in page.items if isinstance(item_id := item.id, int)]

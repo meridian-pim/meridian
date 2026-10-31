@@ -157,7 +157,7 @@ test:
         npm ci
         npm run typecheck
         npm run lint
-        npm run test
+        npm run test -- --maxWorkers=2
         # 生产构建只在默认分支 / tag；MR 只跑测试。
         if [ "${CI_PIPELINE_SOURCE}" != "merge_request_event" ]; then
           npm run build
