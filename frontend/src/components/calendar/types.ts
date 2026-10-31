@@ -8,8 +8,9 @@ export type CalendarViewName = 'month' | 'week' | 'day' | 'agenda'
 export interface CalendarEvent {
   id: string
   title: string
-  /** UTC ISO，带 `Z`。引擎按 `timeZone` 转成墙上时间。 */
+  /** 定时项用 UTC ISO；全天项用 `YYYY-MM-DD` 民用日期，避免时区换算改日。 */
   start: string
+  /** 全天项的结束日期沿用 iCalendar 排他边界。 */
   end?: string
   allDay?: boolean
   /** 集合颜色，任意 hex / oklch；上屏前会夹到当前主题的 OKLCH 带。 */

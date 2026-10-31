@@ -6,7 +6,7 @@ import asyncio
 import copy
 import json
 from collections.abc import Callable
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -767,7 +767,13 @@ async def list_occurrence_page[T: EventOccurrenceOut](
     for row in page:
         items.append(
             item_model.model_validate(
-                _occurrence_item_dict(row, projected, tag_map, collection_labels)
+                _occurrence_item_dict(
+                    row,
+                    projected,
+                    tag_map,
+                    collection_labels,
+                    default_tzid=user.default_tzid,
+                )
             )
         )
     return PageOut[T](items=items, next_cursor=next_cursor)
@@ -778,6 +784,8 @@ def _occurrence_item_dict(
     projected: dict[int, dict[str, Any]],
     tag_map: dict[int, Any],
     collection_labels: dict[int, dict[str, Any]],
+    *,
+    default_tzid: str,
 ) -> dict[str, Any]:
     rid = _row_resource_id(row)
     packed = None if rid is None else projected.get(rid)
@@ -838,13 +846,28 @@ def _occurrence_item_dict(
             tzid = patch["tzid"]
         if "rrule" in patch:
             is_recurring = bool(patch["rrule"])
+    instance_start = row.instance_start
+    instance_end = row.instance_end
+    due_value = row.due_utc if is_view else (None if packed is None else packed["due"])
+    if is_all_day and not undated:
+        local_start = _occurrence_local_start(row, default_tzid)
+        duration_days = round((instance_end - instance_start).total_seconds() / 86_400)
+        instance_start = local_start
+        instance_end = local_start + timedelta(days=duration_days)
+        if due_value is not None and row.recurrence_id is None:
+            due_days = round((due_value - row.instance_start).total_seconds() / 86_400)
+            due_value = local_start + timedelta(days=due_days)
+        elif due_value is not None:
+            due_value = due_value.astimezone(ZoneInfo(default_tzid)).replace(tzinfo=None)
     return {
         "id": ident,
         "uid": uid,
         "collection_id": row.collection_id,
         "recurrence_id": row.recurrence_id,
-        "instance_start": None if undated else row.instance_start.isoformat(),
-        "instance_end": None if undated else row.instance_end.isoformat(),
+        "instance_start": None
+        if undated
+        else _format_occurrence_time(instance_start, is_all_day),
+        "instance_end": None if undated else _format_occurrence_time(instance_end, is_all_day),
         "summary": summary,
         "status": status,
         "tags": tags,
@@ -855,7 +878,7 @@ def _occurrence_item_dict(
         "tzid": tzid,
         "is_recurring": is_recurring,
         "has_alarms": has_alarms,
-        "due": due,
+        "due": _format_occurrence_time(due_value, is_all_day) if due_value is not None else due,
         "priority": priority,
         "percent_complete": percent_complete,
         "collection_name": collection_name,
@@ -864,6 +887,19 @@ def _occurrence_item_dict(
         "overlay": overlay,
         "overlay_hidden": overlay_hidden,
     }
+
+
+def _occurrence_local_start(row: Any, default_tzid: str) -> datetime:
+    """取 occurrence 的原始墙上时间；全天日期不从 UTC 查询键反推。"""
+    local = getattr(row, "instance_start_local", None)
+    if isinstance(local, datetime):
+        return local
+    return row.instance_start.astimezone(ZoneInfo(default_tzid)).replace(tzinfo=None)
+
+
+def _format_occurrence_time(value: datetime, is_all_day: bool) -> str:
+    """序列化 occurrence 时间；全天值用民用日期，定时值保留 ISO 时间戳。"""
+    return value.date().isoformat() if is_all_day else value.isoformat()
 
 
 def delete_write_response(
