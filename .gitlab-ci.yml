@@ -12,16 +12,22 @@
 # registry.example.com 指到内网或 127.0.0.1，避免解析到公网 IP 后 hairpin 失败。
 #
 # 策略：
-# - MR：只跑测试（含 lint / typecheck）；合并前流水线须成功
+# - MR：跑测试（含 lint / typecheck）和 GitLab SAST；合并前流水线须成功
 # - 纯文档 MR：跳过测试，运行轻量成功任务，满足项目的必需流水线门禁
-# - 推送到默认分支 / tag：测试 + 构建（前端生产构建 + 镜像）
+# - 合并到默认分支：测试 + GitLab SAST + 构建（前端生产构建 + 镜像）
+# - tag：测试 + 构建（前端生产构建 + 镜像）
+
+include:
+  - template: Jobs/SAST.gitlab-ci.yml
 
 stages:
   - test
+  - security
   - image
 
 variables:
   FF_NETWORK_PER_BUILD: "true"
+  AST_ENABLE_MR_PIPELINES: "true"
   DOCKER_TLS_CERTDIR: ""
   DOCKER_HOST: tcp://docker:2375
   DOCKER_DRIVER: overlay2
@@ -49,6 +55,10 @@ variables:
   UV_LINK_MODE: "copy"
   PIP_INDEX_URL: $PYPI_INDEX
   PIP_DISABLE_PIP_VERSION_CHECK: "1"
+
+# GitLab 模板默认把 SAST 放在 test；单独设阶段，确保扫描在测试后运行。
+sast:
+  stage: security
 
 workflow:
   rules:
@@ -178,8 +188,8 @@ docs-only-success:
 # ---------------------------------------------------------------------------
 build-image:
   stage: image
+  # 不声明 needs，依赖 stages 顺序，等待 test 和 security 阶段结束后再构建。
   image: $DOCKER_CLI_IMAGE
-  needs: ["test"]
   services:
     - name: $DIND_IMAGE
       alias: docker
