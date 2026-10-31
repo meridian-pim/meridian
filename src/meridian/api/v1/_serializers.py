@@ -864,9 +864,7 @@ def _occurrence_item_dict(
         "uid": uid,
         "collection_id": row.collection_id,
         "recurrence_id": row.recurrence_id,
-        "instance_start": None
-        if undated
-        else _format_occurrence_time(instance_start, is_all_day),
+        "instance_start": None if undated else _format_occurrence_time(instance_start, is_all_day),
         "instance_end": None if undated else _format_occurrence_time(instance_end, is_all_day),
         "summary": summary,
         "status": status,
