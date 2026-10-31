@@ -402,6 +402,7 @@ describe('AppShell', () => {
         { path: '/app/calendars', name: 'app-calendars', component: page },
         { path: '/app/addressbooks', name: 'app-addressbooks', component: page },
         { path: '/app/trash', name: 'app-trash', component: page },
+        { path: '/app/automations', name: 'app-automations', component: page },
         { path: '/app/settings', name: 'app-settings', component: page },
       ],
     })
