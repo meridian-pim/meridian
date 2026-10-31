@@ -8,7 +8,11 @@ import type { AdminSettingOut, SettingScalar } from '@/api/admin'
 import { ApiError } from '@/api/client'
 import { createAddressbook, createCalendar } from '@/api/collections'
 import { queryKeys } from '@/api/queryKeys'
-import { draftFromSetting, isSettingOverridden, parseSettingDraft } from '@/components/admin/settings'
+import {
+  draftFromSetting,
+  isSettingOverridden,
+  parseSettingDraft,
+} from '@/components/admin/settings'
 import CollectionPicker from '@/components/form/CollectionPicker.vue'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -37,6 +41,8 @@ const props = defineProps<{
   collectionKind?: 'calendar' | 'addressbook' | null
   collectionWritableOnly?: boolean
   saving?: boolean
+  showSave?: boolean
+  restorePending?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -206,7 +212,9 @@ function submitCreate(): void {
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem v-for="choice in choices" :key="choice" :value="choice">{{ choice }}</SelectItem>
+            <SelectItem v-for="choice in choices" :key="choice" :value="choice">{{
+              choice
+            }}</SelectItem>
           </SelectContent>
         </Select>
         <Input
@@ -217,8 +225,14 @@ function submitCreate(): void {
           :min="setting.minimum ?? undefined"
           :max="setting.maximum ?? undefined"
         />
-        <div class="flex gap-2">
-          <Button type="button" size="sm" :disabled="saving" @click="onSave">
+        <div v-if="props.showSave !== false || overridden" class="flex gap-2">
+          <Button
+            v-if="props.showSave !== false"
+            type="button"
+            size="sm"
+            :disabled="saving"
+            @click="onSave"
+          >
             {{ saving ? t('admin.common.saving') : t('common.action.save') }}
           </Button>
           <Button
@@ -226,10 +240,12 @@ function submitCreate(): void {
             type="button"
             size="sm"
             variant="outline"
-            :disabled="saving"
+            :disabled="saving || restorePending"
             @click="emit('restore')"
           >
-            {{ t('admin.action.restoreDefault') }}
+            {{
+              restorePending ? t('admin.settings.restorePending') : t('admin.action.restoreDefault')
+            }}
           </Button>
         </div>
       </div>

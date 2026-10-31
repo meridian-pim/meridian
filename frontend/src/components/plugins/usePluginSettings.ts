@@ -9,15 +9,13 @@ import {
   patchAdminPluginSettings,
   patchPluginSettings,
   type PluginListOut,
-  type PluginSettingOut,
-  type PluginSettingValue,
+  type PluginSettingWriteIn,
   type PluginSettingsOut,
   type PluginSummaryOut,
 } from '@/api/plugins'
 import { queryKeys } from '@/api/queryKeys'
 import { apiErrorMessage } from '@/components/admin/errors'
 import { visiblePluginSettings } from '@/components/plugins/pluginSettings'
-import { confirm } from '@/composables/useConfirm'
 import { useToast } from '@/composables/useToast'
 
 export function usePluginSettings(pluginId: MaybeRefOrGetter<string>, variant: 'admin' | 'user') {
@@ -48,58 +46,42 @@ export function usePluginSettings(pluginId: MaybeRefOrGetter<string>, variant: '
   }
 
   const mutation = useMutation({
-    mutationFn: async (input: { key: string; unset: boolean; value?: PluginSettingValue }) => {
-      const item = input.unset
-        ? { key: input.key, unset: true }
-        : { key: input.key, value: input.value ?? null, unset: false }
+    mutationFn: async (items: PluginSettingWriteIn[]) => {
       const data =
         variant === 'admin'
-          ? await patchAdminPluginSettings(id.value, { items: [item] })
-          : await patchPluginSettings(id.value, { items: [item] })
+          ? await patchAdminPluginSettings(id.value, { items })
+          : await patchPluginSettings(id.value, { items })
       writeCache(data)
       return data
     },
-    onSuccess: (_data, input) => {
-      const messageKey =
+    onSuccess: (_data, items) => {
+      if (items.length === 0) return
+      toasts.success(
         variant === 'admin'
-          ? input.unset
-            ? 'admin.settings.restored'
-            : 'admin.settings.saved'
-          : input.unset
-            ? 'app.settings.plugins.restored'
-            : 'app.settings.plugins.saved'
-      toasts.success(t(messageKey, { key: input.key }))
+          ? t('admin.settings.savedAll', { count: items.length })
+          : t('app.settings.plugins.savedAll', { count: items.length }),
+      )
     },
     onError: (error) => {
       toasts.error(apiErrorMessage(error, t('common.error.generic')))
     },
   })
 
-  function onSave(setting: PluginSettingOut, value: PluginSettingValue): void {
-    mutation.mutate({ key: setting.key, unset: false, value })
-  }
-
-  async function onRestore(setting: PluginSettingOut): Promise<void> {
-    const titleKey =
-      variant === 'admin' ? 'admin.settings.restoreTitle' : 'app.settings.plugins.restoreTitle'
-    const bodyKey =
-      variant === 'admin' ? 'admin.settings.restoreBody' : 'app.settings.plugins.restoreBody'
-    const ok = await confirm({
-      title: t(titleKey, { key: setting.key }),
-      description: t(bodyKey),
-      confirmLabel: t('admin.action.restoreDefault'),
-      destructive: true,
-    })
-    if (ok) mutation.mutate({ key: setting.key, unset: true })
+  async function onSave(items: PluginSettingWriteIn[]): Promise<boolean> {
+    if (items.length === 0) return true
+    try {
+      await mutation.mutateAsync(items)
+      return true
+    } catch {
+      return false
+    }
   }
 
   return {
     query,
     items,
     onSave,
-    onRestore,
     saving: computed(() => mutation.isPending.value),
-    savingKey: computed(() => mutation.variables.value?.key ?? null),
   }
 }
 

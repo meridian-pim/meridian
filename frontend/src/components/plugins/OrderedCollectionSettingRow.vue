@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { useQuery } from '@tanstack/vue-query'
+import { useI18n } from 'vue-i18n'
 
 import { fetchAddressbooks, fetchCalendars } from '@/api/collections'
 import type { PluginSettingOut } from '@/api/plugins'
@@ -10,13 +11,18 @@ import { Button } from '@/components/ui/button'
 
 const props = defineProps<{
   setting: PluginSettingOut
+  draftValue?: number[]
   saving?: boolean
+  showSave?: boolean
+  restorePending?: boolean
 }>()
 
 const emit = defineEmits<{
   save: [value: number[]]
   restore: []
+  draft: [value: number[]]
 }>()
+const { t } = useI18n()
 
 const calendars = useQuery({
   queryKey: computed(() =>
@@ -46,6 +52,16 @@ watch(
   },
   { immediate: true },
 )
+
+watch(
+  () => props.draftValue,
+  (value) => {
+    if (value && JSON.stringify(value) !== JSON.stringify(draft.value)) draft.value = [...value]
+  },
+  { deep: true },
+)
+
+watch(draft, (value) => emit('draft', [...value]), { deep: true, immediate: true })
 
 const calendarNames = computed(
   () => new Map((calendars.data.value?.items ?? []).map((item) => [item.id, item.name])),
@@ -137,7 +153,8 @@ function calendarName(id: number): string {
       >
         <span class="text-content-muted cursor-grab select-none" aria-hidden="true">⠿</span>
         <span class="min-w-0 flex-1 truncate text-sm">
-          <span class="text-content-muted mr-2">{{ index + 1 }}.</span>{{ calendarName(calendarId) }}
+          <span class="text-content-muted mr-2">{{ index + 1 }}.</span
+          >{{ calendarName(calendarId) }}
         </span>
         <Button
           type="button"
@@ -190,6 +207,7 @@ function calendarName(id: number): string {
         </Button>
       </template>
       <Button
+        v-if="showSave !== false"
         type="button"
         size="sm"
         :disabled="saving || !isDirty"
@@ -202,10 +220,10 @@ function calendarName(id: number): string {
         type="button"
         size="sm"
         variant="outline"
-        :disabled="saving"
+        :disabled="saving || restorePending"
         @click="emit('restore')"
       >
-        恢复默认
+        {{ restorePending ? t('admin.settings.restorePending') : t('admin.action.restoreDefault') }}
       </Button>
     </div>
   </section>

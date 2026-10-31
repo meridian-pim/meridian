@@ -117,6 +117,8 @@ export default {
     overridden: 'Overridden',
     restartRequired: 'Restart required',
     secretPlaceholder: 'Hidden',
+    savedAll: 'Saved {count} plugin settings',
+    restorePending: 'Default restore pending',
     applyTitle: 'Apply “{key}” now?',
     applyBody:
       'This key’s on_change is not none. Apply runs the action immediately; otherwise wait for the next scheduled job.',
