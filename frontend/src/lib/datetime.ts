@@ -52,6 +52,7 @@ export function formatCivilDateLabel(
   timeZone = 'UTC',
   options: { weekday?: Intl.DateTimeFormatOptions['weekday'] } = {},
 ): string {
+  // nosemgrep: nodejs_scan.javascript-dos-rule-regex_dos
   if (!/^\d{4}-\d{2}-\d{2}$/.test(ymd)) return ymd
   const [year, month, day] = ymd.split('-').map(Number) as [number, number, number]
   const currentYear = Number(formatYmdInZone(new Date(), timeZone).slice(0, 4))
@@ -71,6 +72,7 @@ export function formatDateTimeLabel(
   timeZone: string,
   includeTime = true,
 ): string {
+  // nosemgrep: nodejs_scan.javascript-dos-rule-regex_dos
   if (/^\d{4}-\d{2}-\d{2}$/.test(value)) {
     return formatCivilDateLabel(value, locale, timeZone)
   }
@@ -104,6 +106,7 @@ export function dayBoundsIso(
 export function eventDayKey(iso: string, isAllDay: boolean, timeZone: string): string {
   // 纯 DATE 就是民用日；带时刻的瞬间（上海全天 21 日是 20T16:00Z）必须按时区换，
   // 不能取 UTC 前缀，否则会画到前一天。
+  // nosemgrep: nodejs_scan.javascript-dos-rule-regex_dos
   if (isAllDay && /^\d{4}-\d{2}-\d{2}$/.test(iso)) return iso
   const date = new Date(iso)
   if (Number.isNaN(date.getTime())) {

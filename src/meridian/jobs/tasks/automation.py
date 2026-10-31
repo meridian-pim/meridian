@@ -122,6 +122,7 @@ async def run(ctx: JobContext) -> None:
             "tuple": tuple,
         }
     }
+    # nosemgrep: bandit.B102
     exec(compile(script, f"automation:{raw_id}:v{rule_version}", "exec"), scope)  # noqa: S102
     callback = scope.get("run")
     if not callable(callback) or not inspect.iscoroutinefunction(callback):

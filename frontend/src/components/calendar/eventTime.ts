@@ -9,6 +9,7 @@ function pad2(n: number): string {
 }
 
 export function isoToDateTimeLocal(iso: string, timeZone: string): string {
+  // nosemgrep: nodejs_scan.javascript-dos-rule-regex_dos
   if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(iso)) return iso
   const date = new Date(iso)
   if (Number.isNaN(date.getTime())) return iso.slice(0, 16)

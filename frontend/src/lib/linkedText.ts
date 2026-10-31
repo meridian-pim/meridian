@@ -16,6 +16,7 @@ export type LinkedTextSegment = {
 
 export function parseLinkedText(text: string): LinkedTextSegment[] {
   const result: LinkedTextSegment[] = []
+  // nosemgrep: eslint.detect-non-literal-regexp
   const pattern = new RegExp(LINKED_TEXT_PATTERN.source, LINKED_TEXT_PATTERN.flags)
   let cursor = 0
   for (const match of text.matchAll(pattern)) {

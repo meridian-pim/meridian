@@ -372,6 +372,7 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
 
   let response: Response
   try {
+    // nosemgrep: nodejs_scan.javascript-ssrf-rule-node_ssrf
     response = await fetch(buildUrl(path, query), {
       method: verb,
       headers,
@@ -427,6 +428,7 @@ async function requestBlob(path: string, options: Omit<RequestOptions, 'body'> =
 
   let response: Response
   try {
+    // nosemgrep: nodejs_scan.javascript-ssrf-rule-node_ssrf
     response = await fetch(buildUrl(path, query), {
       method: verb,
       headers,

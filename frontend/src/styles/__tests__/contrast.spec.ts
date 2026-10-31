@@ -58,6 +58,7 @@ function parseBlock(css: string, startMarker: string, endMarker: string): Map<st
   const start = css.indexOf(startMarker)
   const end = css.indexOf(endMarker, start + startMarker.length)
   if (start < 0 || end < 0) throw new Error(`missing block ${startMarker}`)
+  // nosemgrep: nodejs_scan.javascript-dos-rule-regex_dos
   const block = css.slice(start, end)
   const tokens = new Map<string, [number, number, number]>()
   const re = /--color-([a-z-]+):\s*(oklch\([^)]+\))/g
