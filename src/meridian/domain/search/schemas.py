@@ -113,6 +113,8 @@ class SearchQuery:
     phone_suffix: str | None
     plugin_kinds: frozenset[str] = field(default_factory=frozenset)
     apply_overlay: bool = True
+    statuses: tuple[str, ...] = ()
+    priority_bands: tuple[str, ...] = ()
 
     @property
     def has_time_range(self) -> bool:
@@ -238,6 +240,8 @@ def build_search_query(
     phone_suffix_digits: int,
     plugin_kinds: frozenset[str] | None = None,
     apply_overlay: bool = True,
+    statuses: list[str] | None = None,
+    priority_bands: list[str] | None = None,
 ) -> SearchQuery:
     if limit < 1:
         raise InvalidPayloadError("limit 必须为正整数", limit=limit)
@@ -282,4 +286,12 @@ def build_search_query(
         phone_suffix=phone_suffix_from_query(text, suffix_digits=phone_suffix_digits),
         plugin_kinds=requested_plugin,
         apply_overlay=apply_overlay,
+        statuses=tuple(dict.fromkeys(value.strip() for value in (statuses or []) if value.strip())),
+        priority_bands=tuple(
+            dict.fromkeys(
+                value
+                for value in (priority_bands or [])
+                if value in {"high", "medium", "low", "none"}
+            )
+        ),
     )

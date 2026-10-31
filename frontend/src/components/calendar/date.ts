@@ -1,6 +1,7 @@
 import { parseDate } from '@internationalized/date'
 
 import { formatYmdInZone, todayInZone } from '@/lib/datetime'
+import { isPriorityBand, PRIORITY_BANDS, type PriorityBand } from '@/components/tasks/priority'
 
 import type { CalendarViewName } from './types'
 
@@ -118,6 +119,8 @@ export function resolveUrlDateFromDatesSet(input: {
 export interface CalendarAgendaFilters {
   calendarIds: number[]
   tags: string[]
+  q: string
+  priorities: PriorityBand[]
 }
 
 function uniqueSortedInts(values: string[]): number[] {
@@ -153,16 +156,24 @@ export function parseAgendaFilters(query: Record<string, unknown>): CalendarAgen
   return {
     calendarIds: uniqueSortedInts(all(query.cals)),
     tags: uniqueSortedTags(all(query.tag)),
+    q: (typeof query.q === 'string' ? query.q : Array.isArray(query.q) ? query.q[0] : '') || '',
+    priorities: PRIORITY_BANDS.filter((band) =>
+      all(query.priority).some((value) => isPriorityBand(value) && value === band),
+    ),
   }
 }
 
 export function agendaFilterQuery(
   calendarIds: number[],
   tags: string[],
+  q = '',
+  priorities: PriorityBand[] = [],
 ): Record<string, string | string[] | undefined> {
   return {
     cals: calendarIds.length > 0 ? calendarIds.map(String) : undefined,
     tag: tags.length > 0 ? uniqueSortedTags(tags) : undefined,
+    q: q.trim() || undefined,
+    priority: priorities.length > 0 ? [...priorities] : undefined,
   }
 }
 

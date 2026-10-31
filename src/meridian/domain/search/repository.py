@@ -183,11 +183,15 @@ class SearchRepository:
             ),
             *_tag_clauses(CalendarIndex.resource_id, params),
         )
-        if params.status is not None:
-            status_match = CalendarIndex.status == params.status
-            if params.apply_overlay:
-                status_match = or_(status_match, _overlay_patch_status(params, params.status))
-            stmt = stmt.where(status_match)
+        statuses = params.statuses or (() if params.status is None else (params.status,))
+        if statuses:
+            status_matches: list[ColumnElement[bool]] = []
+            for status_value in statuses:
+                status_match = CalendarIndex.status == status_value
+                if params.apply_overlay:
+                    status_match = or_(status_match, _overlay_patch_status(params, status_value))
+                status_matches.append(status_match)
+            stmt = stmt.where(or_(*status_matches))
         priority_clause = _priority_clause(params)
         if priority_clause is not None:
             stmt = stmt.where(priority_clause)
@@ -316,6 +320,19 @@ def _priority_clause(params: SearchQuery) -> ColumnElement[bool] | None:
     parts: list[ColumnElement[bool]] = []
     if params.priority is not None:
         parts.append(col == params.priority)
+    if params.priority_bands:
+        band_clauses: list[ColumnElement[bool]] = []
+        for band in params.priority_bands:
+            if band == "high":
+                band_clauses.append(and_(col >= 1, col <= 4))
+            elif band == "medium":
+                band_clauses.append(col == 5)
+            elif band == "low":
+                band_clauses.append(and_(col >= 6, col <= 9))
+            elif band == "none":
+                band_clauses.append(or_(col.is_(None), col == 0))
+        if band_clauses:
+            parts.append(or_(*band_clauses))
     lo, hi = params.priority_min, params.priority_max
     if lo is not None or hi is not None:
         if lo is not None and hi is not None and lo > hi:

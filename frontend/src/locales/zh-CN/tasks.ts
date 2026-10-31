@@ -32,6 +32,11 @@ export default {
   },
   filter: {
     button: '筛选',
+    search: '搜索标题、正文',
+    startFrom: '开始日期从',
+    startTo: '开始日期至',
+    dueFrom: '截止日期从',
+    dueTo: '截止日期至',
     calendar: '日历',
     tag: '标签',
     tagAll: '全部标签',

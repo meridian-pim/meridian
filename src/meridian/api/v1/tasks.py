@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta
+from datetime import date, datetime, time, timedelta
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Query, Request, Response
 
@@ -132,6 +133,65 @@ def _task_window(
     return window_start, window_end, exclude, extra_status
 
 
+def _date_value(value: Any, *, tzid: str) -> date | None:
+    """按列表显示语义把内部时间值转换成筛选用的民用日期。"""
+    if value is None:
+        return None
+    if isinstance(value, datetime):
+        if value.tzinfo is not None:
+            return value.astimezone(ZoneInfo(tzid)).date()
+        return value.date()
+    if isinstance(value, date):
+        return value
+    return None
+
+
+def _matches_date_range(value: date | None, after: date | None, before: date | None) -> bool:
+    """匹配包含首尾日期的筛选范围；缺少目标日期时不匹配。"""
+    if after is None and before is None:
+        return True
+    if value is None:
+        return False
+    return (after is None or value >= after) and (before is None or value <= before)
+
+
+def _date_filter_window(
+    start: datetime,
+    end: datetime,
+    *,
+    start_after: date | None,
+    start_before: date | None,
+    due_after: date | None,
+    due_before: date | None,
+    tzid: str,
+    past_window_days: int,
+    future_window_days: int,
+) -> tuple[datetime, datetime]:
+    """按筛选日期扩展 occurrence 窗口；单边日期沿用全局 occurrence 展开跨度。"""
+    lower = [value for value in (start_after, due_after) if value is not None]
+    upper = [value for value in (start_before, due_before) if value is not None]
+    if not lower and not upper:
+        return start, end
+    zone = ZoneInfo(tzid)
+    if lower:
+        window_start = datetime.combine(min(lower), time.min, tzinfo=zone)
+    elif upper:
+        window_start = datetime.combine(
+            min(upper) - timedelta(days=past_window_days), time.min, tzinfo=zone
+        )
+    else:
+        window_start = start
+    if upper:
+        window_end = datetime.combine(max(upper) + timedelta(days=1), time.min, tzinfo=zone)
+    elif lower:
+        window_end = datetime.combine(
+            max(lower) + timedelta(days=future_window_days + 1), time.min, tzinfo=zone
+        )
+    else:
+        window_end = end
+    return min(start, window_start), max(end, window_end)
+
+
 @router.get(
     "",
     summary="列出待办（展开实例）",
@@ -150,6 +210,10 @@ async def list_tasks(
     tags_not: list[str] | None = Query(default=None),
     q: str | None = Query(default=None),
     status: str | None = Query(default=None),
+    start_after: date | None = Query(default=None, description="开始日期筛选下界（含）"),
+    start_before: date | None = Query(default=None, description="开始日期筛选上界（含）"),
+    due_after: date | None = Query(default=None, description="截止日期筛选下界（含）"),
+    due_before: date | None = Query(default=None, description="截止日期筛选上界（含）"),
     include_undated: bool | None = Query(
         default=None,
         description="显式包含或排除无日期待办；省略时沿用 view 的默认规则。",
@@ -176,6 +240,23 @@ async def list_tasks(
         past_window_days=runtime.occurrence.past_window_days,
         future_window_days=runtime.occurrence.future_window_days,
     )
+    for name, lower, upper in (
+        ("start", start_after, start_before),
+        ("due", due_after, due_before),
+    ):
+        if lower is not None and upper is not None and lower > upper:
+            raise InvalidPayloadError(f"{name}_after 不能晚于 {name}_before")
+    window_start, window_end = _date_filter_window(
+        window_start,
+        window_end,
+        start_after=start_after,
+        start_before=start_before,
+        due_after=due_after,
+        due_before=due_before,
+        tzid=user.default_tzid,
+        past_window_days=runtime.occurrence.past_window_days,
+        future_window_days=runtime.occurrence.future_window_days,
+    )
     collection_ids = await resolve_calendar_ids(session, user, calendars, component="VTODO")
     if not collection_ids:
         return PageOut[TaskOccurrenceOut](items=[], next_cursor=None)
@@ -190,6 +271,39 @@ async def list_tasks(
         user_id=user.id,
     )
     status_filter = status if status is not None else view_status
+    has_date_filter = any(
+        value is not None for value in (start_after, start_before, due_after, due_before)
+    )
+
+    def keep_task(row: Any, packed: dict[str, Any] | None) -> bool:
+        if view == "today" and not keep_today_occurrence(
+            row, packed, today_start=today_start, today_end=today_end
+        ):
+            return False
+        if not has_date_filter:
+            return True
+        start_value = None
+        if packed is None or packed.get("dtstart_local") is not None:
+            start_value = (
+                getattr(row, "instance_start_local", None)
+                or (None if packed is None else packed.get("dtstart_local"))
+                or (None if packed is None else packed.get("dtstart"))
+            )
+        due_value = (
+            getattr(row, "due_utc", None)
+            if hasattr(row, "overlay")
+            else getattr(row, "due_utc", None) or (None if packed is None else packed.get("due"))
+        )
+        return _matches_date_range(
+            _date_value(start_value, tzid=user.default_tzid),
+            start_after,
+            start_before,
+        ) and _matches_date_range(
+            _date_value(due_value, tzid=user.default_tzid),
+            due_after,
+            due_before,
+        )
+
     return await list_occurrence_page(
         session,
         user,
@@ -207,15 +321,7 @@ async def list_tasks(
         item_model=TaskOccurrenceOut,
         # 列表项没有完成时间字段，完成视图按开始时间倒序作为默认时间顺序。
         descending=view == "completed",
-        keep=(
-            (
-                lambda row, packed: keep_today_occurrence(
-                    row, packed, today_start=today_start, today_end=today_end
-                )
-            )
-            if view == "today"
-            else None
-        ),
+        keep=keep_task if view == "today" or has_date_filter else None,
     )
 
 

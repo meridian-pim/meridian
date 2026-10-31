@@ -1,8 +1,6 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useInfiniteQuery, useQuery } from '@tanstack/vue-query'
-import { useDebounceFn } from '@vueuse/core'
-import { Search } from '@lucide/vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 
@@ -27,7 +25,6 @@ import {
 import { useAuthStore } from '@/stores/auth'
 import ContentToolbar from '@/components/shell/ContentToolbar.vue'
 import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
 import { Spinner } from '@/components/ui/spinner'
 import { useHotkeys } from '@/composables/useHotkeys'
 import { usePoliteAppend } from '@/composables/usePoliteAppend'
@@ -41,7 +38,7 @@ const auth = useAuthStore()
 const timeZone = computed(() => auth.user?.default_tzid ?? 'UTC')
 
 const urlState = computed(() => parseSearchQuery(route.query))
-const draft = ref(urlState.value.q)
+const filtersRef = ref<{ focusSearch: () => Promise<void> } | null>(null)
 
 const kindsQuery = useQuery({
   queryKey: queryKeys.search.kinds,
@@ -54,30 +51,13 @@ const tagsQuery = useQuery({
 const pluginKinds = computed(() => kindsQuery.data.value?.plugin_kinds ?? [])
 const tagOrder = computed(() => tagsQuery.data.value?.items.map((tag) => tag.name) ?? [])
 
-watch(
-  () => urlState.value.q,
-  (q) => {
-    if (q !== draft.value) draft.value = q
-  },
-)
-
 function replaceState(patch: Partial<SearchUrlState>): void {
   const next: SearchUrlState = { ...urlState.value, ...patch }
   void router.replace({ query: serializeSearchQuery(next) })
 }
 
-const applyDraft = useDebounceFn((value: string) => {
-  replaceState({ q: value.trim() })
-}, 300)
-
-watch(draft, (value) => {
-  applyDraft(value)
-})
-
-function statusParam(status: SearchUrlState['status']): 'NEEDS-ACTION' | 'COMPLETED' | undefined {
-  if (status === 'todo') return 'NEEDS-ACTION'
-  if (status === 'done') return 'COMPLETED'
-  return undefined
+function statusesParam(statuses: SearchUrlState['statuses']): string[] {
+  return statuses.map((status) => (status === 'todo' ? 'NEEDS-ACTION' : 'COMPLETED'))
 }
 
 const priorityRange = computed(() =>
@@ -93,8 +73,11 @@ const hasSearchCriteria = computed(
     urlState.value.q.length > 0 ||
     urlState.value.tags.length > 0 ||
     urlState.value.kinds.length > 0 ||
+    urlState.value.calendarIds.length > 0 ||
     urlState.value.after.length > 0 ||
     urlState.value.before.length > 0 ||
+    urlState.value.statuses.length > 0 ||
+    urlState.value.priorityBands.length > 0 ||
     urlState.value.status !== '' ||
     priorityRange.value != null,
 )
@@ -103,10 +86,14 @@ const searchKey = computed(() =>
   queryKeys.search.query({
     q: urlState.value.q,
     ...(urlState.value.kinds.length > 0 ? { kinds: urlState.value.kinds } : {}),
+    ...(urlState.value.calendarIds.length > 0 ? { calendars: urlState.value.calendarIds } : {}),
     ...(urlState.value.tags.length > 0 ? { tags: urlState.value.tags } : {}),
     ...(urlState.value.after ? { after: urlState.value.after } : {}),
     ...(urlState.value.before ? { before: urlState.value.before } : {}),
-    ...(urlState.value.status ? { status: urlState.value.status } : {}),
+    ...(urlState.value.statuses.length > 0 ? { statuses: urlState.value.statuses } : {}),
+    ...(urlState.value.priorityBands.length > 0
+      ? { priorityBands: urlState.value.priorityBands }
+      : {}),
     ...(urlState.value.priorityBand
       ? {
           priorityOp: urlState.value.priorityOp,
@@ -135,10 +122,16 @@ const searchQuery = useInfiniteQuery({
       {
         ...(urlState.value.q ? { q: urlState.value.q } : {}),
         ...(urlState.value.kinds.length > 0 ? { kinds: [...urlState.value.kinds] } : {}),
+        ...(urlState.value.calendarIds.length > 0
+          ? { calendars: [...urlState.value.calendarIds] }
+          : {}),
         ...(urlState.value.tags.length > 0 ? { tags_any: [...urlState.value.tags] } : {}),
         ...searchRangeIso(urlState.value.after, urlState.value.before, timeZone.value),
-        ...(statusParam(urlState.value.status)
-          ? { status: statusParam(urlState.value.status) }
+        ...(urlState.value.statuses.length > 0
+          ? { statuses: statusesParam(urlState.value.statuses) }
+          : {}),
+        ...(urlState.value.priorityBands.length > 0
+          ? { priority_bands: [...urlState.value.priorityBands] }
           : {}),
         ...(priorityRange.value ?? {}),
         cursor: pageParam,
@@ -214,18 +207,19 @@ const appendMessage = usePoliteAppend(hitCount, loadingMore)
 const inputRef = ref<{ $el: HTMLInputElement } | null>(null)
 
 function focusInput(): void {
-  const el = inputRef.value?.$el
-  if (el instanceof HTMLElement) el.focus()
+  void filtersRef.value?.focusSearch()
 }
 
 function clearSearch(): void {
-  draft.value = ''
   replaceState({
     q: '',
     tags: [],
+    calendarIds: [],
     kinds: [],
     after: '',
     before: '',
+    statuses: [],
+    priorityBands: [],
     status: '',
     priorityOp: 'eq',
     priorityBand: '',
@@ -234,49 +228,16 @@ function clearSearch(): void {
 }
 
 useHotkeys({ commandSlash: () => focusInput() })
-
-onMounted(() => {
-  focusInput()
-})
 </script>
 
 <template>
   <div class="flex min-h-0 flex-1 flex-col">
-    <ContentToolbar
-      class="h-auto min-h-(--toolbar-height) flex-col items-stretch gap-2 overflow-visible py-2"
-    >
-      <div class="flex min-w-0 items-center gap-2">
-        <Search class="text-content-muted size-4 shrink-0" />
-        <Input
-          ref="inputRef"
-          v-model="draft"
-          class="h-8 min-w-0 flex-1"
-          :placeholder="t('app.search.placeholder')"
-          :aria-label="t('app.search.title')"
-          type="search"
-          name="q"
-          autocomplete="off"
-          autofocus
-        />
-      </div>
+    <ContentToolbar class="overflow-visible">
       <SearchFilters
-        :kinds="urlState.kinds"
+        ref="filtersRef"
+        :state="urlState"
         :plugin-kinds="pluginKinds"
-        :tags="urlState.tags"
-        :after="urlState.after"
-        :before="urlState.before"
-        :status="urlState.status"
-        :priority-op="urlState.priorityOp"
-        :priority-band="urlState.priorityBand"
-        :priority-band-to="urlState.priorityBandTo"
-        @update:kinds="replaceState({ kinds: $event })"
-        @update:tags="replaceState({ tags: $event })"
-        @update:after="replaceState({ after: $event })"
-        @update:before="replaceState({ before: $event })"
-        @update:status="replaceState({ status: $event })"
-        @update:priority-op="replaceState({ priorityOp: $event })"
-        @update:priority-band="replaceState({ priorityBand: $event })"
-        @update:priority-band-to="replaceState({ priorityBandTo: $event })"
+        @apply="replaceState"
       />
     </ContentToolbar>
 

@@ -10,6 +10,7 @@ from fastapi import APIRouter, Query, Request
 from meridian.api.deps import ApiSession, ApiUser
 from meridian.api.pagination import clamp_limit, decode_cursor, encode_cursor
 from meridian.api.schemas.misc import PluginSearchHitOut, SearchHitOut, SearchKindsOut, SearchOut
+from meridian.api.schemas.tasks import PriorityBandIn
 from meridian.domain.app_settings.runtime import RuntimeSettings
 from meridian.domain.search.schemas import (
     SEARCH_KIND_ORDER,
@@ -83,9 +84,11 @@ async def search(
     tags_all: list[str] | None = Query(default=None),
     tags_not: list[str] | None = Query(default=None),
     status: str | None = Query(default=None),
+    statuses: list[str] | None = Query(default=None),
     priority: int | None = Query(default=None),
     priority_min: int | None = Query(default=None),
     priority_max: int | None = Query(default=None),
+    priority_bands: list[PriorityBandIn] | None = Query(default=None),
     source: str | None = Query(default=None),
     limit: int | None = Query(default=None),
     cursor: str | None = Query(default=None),
@@ -115,6 +118,8 @@ async def search(
         priority=priority,
         priority_min=priority_min,
         priority_max=priority_max,
+        statuses=statuses,
+        priority_bands=None if priority_bands is None else [str(band) for band in priority_bands],
         source=source,
         limit=clamp_limit(limit),
         cursor=decode_cursor(cursor),

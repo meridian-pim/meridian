@@ -10,6 +10,11 @@ export interface TaskUrlState {
   tags: string[]
   priorities: PriorityBand[]
   overdue: boolean
+  q: string
+  startAfter: string
+  startBefore: string
+  dueAfter: string
+  dueBefore: string
   taskId: number | string | null
   recurrenceId: string | null
   focusQuickAdd: boolean
@@ -82,6 +87,11 @@ export function parseTaskSearch(query: Record<string, unknown>): TaskUrlState {
     tags: uniqueSortedTags(allQueryValues(query.tag)),
     priorities: uniqueSortedPriorities(allQueryValues(query.priority)),
     overdue: overdueRaw === '1' || overdueRaw === 'true',
+    q: firstQueryValue(query.q)?.trim() ?? '',
+    startAfter: parseDateValue(firstQueryValue(query.start_after)),
+    startBefore: parseDateValue(firstQueryValue(query.start_before)),
+    dueAfter: parseDateValue(firstQueryValue(query.due_after)),
+    dueBefore: parseDateValue(firstQueryValue(query.due_before)),
     taskId: parseTaskId(firstQueryValue(query.id)),
     recurrenceId: firstQueryValue(query.rid) || null,
     focusQuickAdd: newRaw === '1',
@@ -96,24 +106,50 @@ export function serializeTaskSearch(state: TaskUrlState): Record<string, string 
   if (state.tags.length > 0) query.tag = uniqueSortedTags(state.tags)
   if (state.priorities.length > 0) query.priority = uniqueSortedPriorities(state.priorities)
   if (state.overdue) query.overdue = '1'
+  if (state.q) query.q = state.q
+  if (state.startAfter) query.start_after = state.startAfter
+  if (state.startBefore) query.start_before = state.startBefore
+  if (state.dueAfter) query.due_after = state.dueAfter
+  if (state.dueBefore) query.due_before = state.dueBefore
   if (state.taskId != null) query.id = String(state.taskId)
   if (state.recurrenceId) query.rid = state.recurrenceId
   return query
 }
 
 export function taskListFilters(
-  state: Pick<TaskUrlState, 'calendarIds' | 'tags' | 'priorities' | 'overdue'>,
+  state: Pick<
+    TaskUrlState,
+    | 'calendarIds'
+    | 'tags'
+    | 'priorities'
+    | 'overdue'
+    | 'q'
+    | 'startAfter'
+    | 'startBefore'
+    | 'dueAfter'
+    | 'dueBefore'
+  >,
 ): {
   calendars?: number[]
   tags?: string[]
   priority?: PriorityBand[]
   overdue?: boolean
+  q?: string
+  start_after?: string
+  start_before?: string
+  due_after?: string
+  due_before?: string
 } {
   return {
     ...(state.calendarIds.length > 0 ? { calendars: [...state.calendarIds] } : {}),
     ...(state.tags.length > 0 ? { tags: [...state.tags] } : {}),
     ...(state.priorities.length > 0 ? { priority: [...state.priorities] } : {}),
     ...(state.overdue ? { overdue: true } : {}),
+    ...(state.q ? { q: state.q } : {}),
+    ...(state.startAfter ? { start_after: state.startAfter } : {}),
+    ...(state.startBefore ? { start_before: state.startBefore } : {}),
+    ...(state.dueAfter ? { due_after: state.dueAfter } : {}),
+    ...(state.dueBefore ? { due_before: state.dueBefore } : {}),
   }
 }
 
@@ -123,11 +159,25 @@ export function taskApiQuery(state: TaskUrlState): {
   calendars?: number[]
   tags_any?: string[]
   priority?: PriorityBand[]
+  q?: string
+  start_after?: string
+  start_before?: string
+  due_after?: string
+  due_before?: string
 } {
   return {
     view: state.view,
     ...(state.calendarIds.length > 0 ? { calendars: [...state.calendarIds] } : {}),
     ...(state.tags.length > 0 ? { tags_any: [...state.tags] } : {}),
     ...(state.priorities.length > 0 ? { priority: [...state.priorities] } : {}),
+    ...(state.q ? { q: state.q } : {}),
+    ...(state.startAfter ? { start_after: state.startAfter } : {}),
+    ...(state.startBefore ? { start_before: state.startBefore } : {}),
+    ...(state.dueAfter ? { due_after: state.dueAfter } : {}),
+    ...(state.dueBefore ? { due_before: state.dueBefore } : {}),
   }
+}
+
+function parseDateValue(value: string | null): string {
+  return value && /^\d{4}-\d{2}-\d{2}$/.test(value) ? value : ''
 }
