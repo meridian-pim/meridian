@@ -1933,6 +1933,12 @@ export interface components {
         AdminComponentType: "VEVENT" | "VTODO" | "VJOURNAL" | "VCARD";
         /** AdminCountsOut */
         AdminCountsOut: {
+            /** Users */
+            users: number;
+            /** Active Users */
+            active_users: number;
+            /** Administrators */
+            administrators: number;
             /** Resources */
             resources: number;
             /** Tombstones */
@@ -2443,6 +2449,27 @@ export interface components {
             /** Restart Strategy */
             restart_strategy: string;
         };
+        /** AdminServerConfigOut */
+        AdminServerConfigOut: {
+            /** Database Configured */
+            database_configured: boolean;
+            /** App Secret Configured */
+            app_secret_configured: boolean;
+            /** Auto Migrate */
+            auto_migrate: boolean;
+            /** Scheduler Enabled */
+            scheduler_enabled: boolean;
+            /** Db Preflight */
+            db_preflight: boolean;
+            /** Log Level */
+            log_level: string;
+            /** Log Format */
+            log_format: string;
+            /** Dev Watermark */
+            dev_watermark: boolean;
+            /** Plugins Directory Configured */
+            plugins_directory_configured: boolean;
+        };
         /** AdminSettingOut */
         AdminSettingOut: {
             /** Key */
@@ -2548,6 +2575,12 @@ export interface components {
             pending_restart: string[];
             /** Restart Strategy */
             restart_strategy: string;
+            /**
+             * Started At
+             * Format: date-time
+             */
+            started_at: string;
+            server_config: components["schemas"]["AdminServerConfigOut"];
             database: components["schemas"]["AdminDatabaseOut"];
             migrations: components["schemas"]["AdminMigrationsOut"];
             counts: components["schemas"]["AdminCountsOut"];

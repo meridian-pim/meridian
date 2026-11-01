@@ -138,7 +138,9 @@ async function removeComment(comment: ResourceComment): Promise<void> {
         <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
           <time class="text-content-muted text-xs" :datetime="comment.updated_at">
             {{ formatDate(comment.updated_at) }}
-            <span v-if="comment.updated_at !== comment.created_at">{{ t('app.comments.edited') }}</span>
+            <span v-if="comment.updated_at !== comment.created_at">{{
+              t('app.comments.edited')
+            }}</span>
           </time>
           <div class="flex items-center gap-1">
             <Button type="button" size="sm" variant="ghost" @click="startEditing(comment)">
@@ -156,7 +158,11 @@ async function removeComment(comment: ResourceComment): Promise<void> {
           </div>
         </div>
         <template v-if="editingId === comment.id">
-          <MarkdownEditor v-model="editingBody" :placeholder="t('app.comments.placeholder')" />
+          <MarkdownEditor
+            v-model="editingBody"
+            :placeholder="t('app.comments.placeholder')"
+            compact
+          />
           <div class="mt-2 flex justify-end gap-2">
             <Button type="button" size="sm" variant="outline" @click="cancelEditing">
               {{ t('common.action.cancel') }}
@@ -176,7 +182,7 @@ async function removeComment(comment: ResourceComment): Promise<void> {
     </ol>
 
     <form class="flex flex-col gap-2" @submit.prevent="createMutation.mutate(newBody)">
-      <MarkdownEditor v-model="newBody" :placeholder="t('app.comments.placeholder')" />
+      <MarkdownEditor v-model="newBody" :placeholder="t('app.comments.placeholder')" compact />
       <div class="flex justify-end">
         <Button
           type="submit"

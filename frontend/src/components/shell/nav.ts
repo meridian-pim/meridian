@@ -5,6 +5,7 @@ import {
   CalendarDays,
   CalendarRange,
   History,
+  Info,
   ListTodo,
   Puzzle,
   ScrollText,
@@ -45,6 +46,7 @@ export const APP_FOOTER_NAV: ShellNavItem[] = [
 
 export const ADMIN_PRIMARY_NAV: ShellNavItem[] = [
   { name: 'admin-system', titleKey: 'admin.nav.system', icon: Server },
+  { name: 'admin-site-info', titleKey: 'admin.nav.siteInfo', icon: Info },
   { name: 'admin-users', titleKey: 'admin.nav.users', icon: Shield },
   { name: 'admin-dav', titleKey: 'admin.nav.dav', icon: CalendarDays },
   { name: 'admin-external-sync', titleKey: 'admin.nav.externalSync', icon: Workflow },

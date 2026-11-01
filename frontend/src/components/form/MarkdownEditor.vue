@@ -12,6 +12,7 @@ export type { MarkdownMentionHint }
 const props = defineProps<{
   placeholder?: string
   disabled?: boolean
+  compact?: boolean
   searchMentions?: (query: string) => Promise<MarkdownMentionHint[]>
 }>()
 
@@ -68,6 +69,7 @@ onMounted(async () => {
       placeholder: props.placeholder ?? t('form.markdown.placeholder'),
       lang: vditorLang(locale.value),
       theme: themeName(),
+      compact: props.compact,
       hint: props.searchMentions
         ? {
             extend: [
