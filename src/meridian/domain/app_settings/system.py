@@ -17,6 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 from meridian.db.migrate import alembic_config
 from meridian.db.models.collection import DavCollection
 from meridian.db.models.resource import DavResource
+from meridian.db.models.user import User
 from meridian.db.models.version import ResourceVersion
 from meridian.db.types import ComponentType
 
@@ -38,6 +39,9 @@ class MigrationInfo:
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class DataCounts:
+    users: int
+    active_users: int
+    administrators: int
     resources: int
     tombstones: int
     resource_versions: int
@@ -92,7 +96,16 @@ class SystemInfoService:
         return MigrationInfo(current=current, head=head, behind=behind)
 
     async def data_counts(self, session: AsyncSession) -> DataCounts:
-        """聚合资源 / tombstone / 历史版本 / 集合数量。只读，不扫 ``raw_data``。"""
+        """聚合用户、资源 / tombstone / 历史版本 / 集合数量。只读，不扫 ``raw_data``。"""
+        user_row = (
+            await session.execute(
+                select(
+                    func.count().label("users"),
+                    func.count().filter(User.is_active.is_(True)).label("active_users"),
+                    func.count().filter(User.is_admin.is_(True)).label("administrators"),
+                ).where(User.deleted_at.is_(None))
+            )
+        ).one()
         live = case((DavResource.deleted_at.is_(None), 1), else_=0)
         dead = case((DavResource.deleted_at.is_not(None), 1), else_=0)
         resource_rows = (
@@ -124,6 +137,9 @@ class SystemInfoService:
             or 0
         )
         return DataCounts(
+            users=int(user_row.users),
+            active_users=int(user_row.active_users),
+            administrators=int(user_row.administrators),
             resources=resources,
             tombstones=tombstones,
             resource_versions=versions,

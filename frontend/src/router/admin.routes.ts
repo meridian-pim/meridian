@@ -13,6 +13,12 @@ export const adminRoutes: RouteRecordRaw = {
       meta: { titleKey: 'admin.nav.system' },
     },
     {
+      path: 'site-info',
+      name: 'admin-site-info',
+      component: () => import('@/views/admin/SiteInfoView.vue'),
+      meta: { titleKey: 'admin.nav.siteInfo' },
+    },
+    {
       path: 'users',
       name: 'admin-users',
       component: () => import('@/views/admin/UsersView.vue'),
