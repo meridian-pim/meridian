@@ -34,3 +34,8 @@ export function patchReminderSettings(settings: ReminderSettings): Promise<Remin
   }
   return api.patch<ReminderSettings>('/reminders/settings', body)
 }
+
+/** 向当前用户已启用的提醒提供商发送测试提醒。 */
+export function sendTestReminder(): Promise<void> {
+  return api.post<void>('/reminders/test')
+}

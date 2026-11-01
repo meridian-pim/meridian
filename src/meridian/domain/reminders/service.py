@@ -195,14 +195,6 @@ class ReminderService:
             raise InvalidPayloadError(f"提醒正文不能超过 {_MAX_BODY_LENGTH} 个字符")
         if tag is not None and (not isinstance(tag, str) or len(tag) > 512):
             raise InvalidPayloadError("提醒 tag 不能超过 512 个字符")
-        config = await self._read_config(session, user_id)
-        providers_config = _mapping(config.get("providers", {}), "providers")
-        providers = registered_reminder_providers()
-        enabled_provider_ids = [
-            provider_id
-            for provider_id, provider in providers.items()
-            if _provider_enabled(provider, providers_config) and _provider_is_active(provider)
-        ]
         return await self._enqueue(
             session,
             user_id,
@@ -211,8 +203,37 @@ class ReminderService:
             title=title,
             body=body,
             tag=tag,
-            provider_ids=enabled_provider_ids,
+            provider_ids=await self._enabled_provider_ids(session, user_id),
         )
+
+    async def send_test(self, session: AsyncSession, user_id: int) -> int:
+        """向当前用户已启用的提醒提供商排入一条测试提醒。"""
+        provider_ids = await self._enabled_provider_ids(session, user_id)
+        if not provider_ids:
+            raise InvalidPayloadError("请先启用一个可用的提醒提供商")
+        notification_id = await self._enqueue(
+            session,
+            user_id,
+            event_key=f"test:{uuid.uuid4()}",
+            type_id="plugin_direct",
+            title="Meridian 测试提醒",
+            body="这是一条来自 Meridian 的测试提醒。",
+            tag="meridian-test-reminder",
+            provider_ids=provider_ids,
+        )
+        if notification_id is None:
+            raise RuntimeError("测试提醒使用唯一事件键，但提醒队列未创建记录")
+        return notification_id
+
+    async def _enabled_provider_ids(self, session: AsyncSession, user_id: int) -> list[str]:
+        """返回当前用户和管理员均已启用的提醒提供商。"""
+        config = await self._read_config(session, user_id)
+        providers_config = _mapping(config.get("providers", {}), "providers")
+        return [
+            provider_id
+            for provider_id, provider in registered_reminder_providers().items()
+            if _provider_enabled(provider, providers_config) and _provider_is_active(provider)
+        ]
 
     async def type_enabled(
         self,

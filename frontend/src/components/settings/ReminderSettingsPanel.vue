@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import { isApiError } from '@/api/client'
 import {
   fetchReminderSettings,
   patchReminderSettings,
+  sendTestReminder,
   type ReminderSettings,
   type ReminderTypeSetting,
 } from '@/api/reminders'
@@ -19,7 +20,16 @@ const toasts = useToast()
 const settings = ref<ReminderSettings | null>(null)
 const loading = ref(true)
 const saving = ref(false)
+const testing = ref(false)
 const error = ref('')
+const testError = ref('')
+const savedSnapshot = ref('')
+const hasUnsavedChanges = computed(
+  () => settings.value !== null && JSON.stringify(settings.value) !== savedSnapshot.value,
+)
+const hasEnabledProvider = computed(
+  () => settings.value?.providers.some((provider) => provider.enabled) === true,
+)
 
 function variableSyntax(name: string): string {
   return `{{ ${name} }}`
@@ -36,7 +46,9 @@ async function load(): Promise<void> {
   loading.value = true
   error.value = ''
   try {
-    settings.value = await fetchReminderSettings()
+    const loaded = await fetchReminderSettings()
+    settings.value = loaded
+    savedSnapshot.value = JSON.stringify(loaded)
   } catch (cause) {
     error.value = isApiError(cause) ? cause.message : t('common.error.generic')
   } finally {
@@ -49,12 +61,36 @@ async function save(): Promise<void> {
   saving.value = true
   error.value = ''
   try {
-    settings.value = await patchReminderSettings(settings.value)
+    const saved = await patchReminderSettings(settings.value)
+    settings.value = saved
+    savedSnapshot.value = JSON.stringify(saved)
     toasts.success(t('app.settings.reminders.saved'))
   } catch (cause) {
     error.value = isApiError(cause) ? cause.message : t('common.error.generic')
   } finally {
     saving.value = false
+  }
+}
+
+async function sendTest(): Promise<void> {
+  if (
+    !settings.value ||
+    testing.value ||
+    saving.value ||
+    hasUnsavedChanges.value ||
+    !hasEnabledProvider.value
+  ) {
+    return
+  }
+  testing.value = true
+  testError.value = ''
+  try {
+    await sendTestReminder()
+    toasts.success(t('app.settings.reminders.testQueued'))
+  } catch (cause) {
+    testError.value = isApiError(cause) ? cause.message : t('common.error.generic')
+  } finally {
+    testing.value = false
   }
 }
 
@@ -128,6 +164,31 @@ onMounted(() => void load())
             </label>
           </li>
         </ul>
+
+        <div class="mt-4 flex flex-col items-start gap-2">
+          <Button
+            variant="outline"
+            size="sm"
+            :disabled="saving || testing || hasUnsavedChanges || !hasEnabledProvider"
+            @click="sendTest"
+          >
+            {{
+              testing
+                ? t('app.settings.reminders.sendingTest')
+                : t('app.settings.reminders.sendTest')
+            }}
+          </Button>
+          <p v-if="testError" class="text-danger text-sm" role="alert">{{ testError }}</p>
+          <p class="text-content-muted text-sm leading-5">
+            <template v-if="hasUnsavedChanges">
+              {{ t('app.settings.reminders.testSaveFirst') }}
+            </template>
+            <template v-else-if="!hasEnabledProvider">
+              {{ t('app.settings.reminders.testEnableFirst') }}
+            </template>
+            <template v-else>{{ t('app.settings.reminders.testHint') }}</template>
+          </p>
+        </div>
       </section>
 
       <section class="flex flex-col gap-5">
@@ -155,7 +216,9 @@ onMounted(() => void load())
               <h4 class="text-content text-sm font-semibold">{{ type.name }}</h4>
               <p class="text-content-muted text-sm leading-5">{{ type.description }}</p>
             </div>
-            <label class="text-content-muted inline-flex shrink-0 cursor-pointer items-center gap-2 text-sm">
+            <label
+              class="text-content-muted inline-flex shrink-0 cursor-pointer items-center gap-2 text-sm"
+            >
               <input
                 v-model="type.enabled"
                 type="checkbox"
@@ -188,11 +251,7 @@ onMounted(() => void load())
                     :disabled="saving"
                     class="accent-primary focus-visible:ring-ring size-4 rounded focus-visible:ring-2 focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50"
                     @change="
-                      toggleProvider(
-                        type,
-                        provider.id,
-                        ($event.target as HTMLInputElement).checked,
-                      )
+                      toggleProvider(type, provider.id, ($event.target as HTMLInputElement).checked)
                     "
                   />
                   {{ provider.name }}
