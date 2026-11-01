@@ -25,6 +25,20 @@ const GFM_TOOLBAR = [
   'edit-mode',
 ] as const
 
+const COMMENT_TOOLBAR = [
+  'bold',
+  'italic',
+  '|',
+  'list',
+  'ordered-list',
+  'quote',
+  'inline-code',
+  'link',
+  '|',
+  'undo',
+  'redo',
+] as const
+
 const markdownConfig = {
   sanitize: true,
   mathBlockPreview: false,
@@ -53,6 +67,7 @@ export function vditorEditorOptions(input: {
   placeholder: string
   lang: keyof II18n
   theme: 'classic' | 'dark'
+  compact?: boolean
   after: () => void
   onInput: (value: string) => void
   hint?: IHint
@@ -64,11 +79,11 @@ export function vditorEditorOptions(input: {
     lang: input.lang,
     theme: input.theme,
     mode: 'wysiwyg',
-    height: 220,
-    minHeight: 160,
+    height: input.compact ? 132 : 220,
+    minHeight: input.compact ? 96 : 160,
     cache: { enable: false },
     outline: { enable: false, position: 'left' },
-    toolbar: [...GFM_TOOLBAR],
+    toolbar: [...(input.compact ? COMMENT_TOOLBAR : GFM_TOOLBAR)],
     toolbarConfig: { pin: true },
     counter: { enable: false },
     preview: {
