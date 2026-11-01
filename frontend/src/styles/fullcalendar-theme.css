@@ -118,10 +118,7 @@
 }
 
 .meridian-now-dot {
-  width: 0.5rem;
-  height: 0.5rem;
-  border-radius: 9999px;
-  background: var(--color-danger);
+  display: none;
 }
 
 .meridian-event [data-slot='tooltip'] {

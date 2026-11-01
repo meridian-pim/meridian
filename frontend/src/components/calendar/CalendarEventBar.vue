@@ -278,8 +278,7 @@ watch([visibleTags, showAdditionalDetails, titleHeight], () => {
       />
       <span
         v-if="taskTimeRole"
-        class="pointer-events-none absolute inset-x-0 z-10 h-px"
-        :class="taskTimeRole === 'start' ? 'top-0' : 'bottom-0'"
+        class="pointer-events-none absolute inset-x-0 top-0 z-10 h-px"
         :style="{ backgroundColor: 'var(--meridian-event-color)' }"
         :data-testid="`task-time-edge-${taskTimeRole}`"
         aria-hidden="true"
