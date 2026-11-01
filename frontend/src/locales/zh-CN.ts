@@ -378,6 +378,12 @@ export default {
         browserPermissionHint:
           '浏览器提醒默认启用；打开 Meridian 时会请求通知权限，部分浏览器可能忽略此请求。',
         noProviders: '目前没有可用的提醒提供商。',
+        sendTest: '发送测试提醒',
+        sendingTest: '正在发送…',
+        testQueued: '测试提醒已提交，将发送到已启用的提供商。',
+        testHint: '测试提醒会发送到已保存设置中启用的提供商。',
+        testSaveFirst: '请先保存当前提醒设置，再发送测试提醒。',
+        testEnableFirst: '请先启用并保存至少一个提醒提供商。',
         typesTitle: '提醒类型',
         typesHint: '关闭某种提醒后，浏览器通知、页面提示和其它渠道都会停止。',
         noTypes: '目前没有已注册的提醒类型。',
