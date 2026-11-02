@@ -204,8 +204,6 @@ const hasMore = computed(() => Boolean(searchQuery.hasNextPage.value))
 const loadingMore = computed(() => searchQuery.isFetchingNextPage.value)
 const appendMessage = usePoliteAppend(hitCount, loadingMore)
 
-const inputRef = ref<{ $el: HTMLInputElement } | null>(null)
-
 function focusInput(): void {
   void filtersRef.value?.focusSearch()
 }
