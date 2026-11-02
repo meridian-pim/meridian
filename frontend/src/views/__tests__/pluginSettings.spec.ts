@@ -201,7 +201,9 @@ describe('admin plugin settings', { timeout: 15_000 }, () => {
     fetchAdminPluginSettingsMock.mockResolvedValue({
       items: [setting({ key: 'enabled', type: 'bool', value: true, default: true }), setting()],
     })
-    patchAdminPluginSettingsMock.mockResolvedValue({ items: [setting({ value: 'old-token' })] })
+    patchAdminPluginSettingsMock
+      .mockResolvedValueOnce({ items: [setting({ value: 'new-token' })] })
+      .mockResolvedValueOnce({ items: [setting({ value: 'next-token' })] })
     setActivePinia(createPinia())
     const router = createRouter({ history: createMemoryHistory(), routes: [adminRoutes] })
     await router.push({ name: 'admin-plugin-settings', params: { id: 'demo' } })
@@ -217,10 +219,22 @@ describe('admin plugin settings', { timeout: 15_000 }, () => {
     expect(wrapper.findAll('code').map((node) => node.text())).toEqual(['api_token'])
     const save = wrapper.findAll('button').find((btn) => btn.text() === '保存')
     expect(save).toBeTruthy()
+    expect(save!.attributes('disabled')).toBeDefined()
+    const input = wrapper.get('input[type="text"]')
+    await input.setValue('new-token')
+    expect(save!.attributes('disabled')).toBeUndefined()
     await save!.trigger('click')
     await flushPromises()
     expect(patchAdminPluginSettingsMock).toHaveBeenCalledWith('demo', {
-      items: [{ key: 'api_token', value: 'old-token', unset: false }],
+      items: [{ key: 'api_token', value: 'new-token', unset: false }],
+    })
+    expect(save!.attributes('disabled')).toBeDefined()
+    await input.setValue('next-token')
+    expect(save!.attributes('disabled')).toBeUndefined()
+    await save!.trigger('click')
+    await flushPromises()
+    expect(patchAdminPluginSettingsMock).toHaveBeenNthCalledWith(2, 'demo', {
+      items: [{ key: 'api_token', value: 'next-token', unset: false }],
     })
     expect(wrapper.text()).not.toContain('立即应用')
     wrapper.unmount()
