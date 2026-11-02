@@ -60,6 +60,9 @@ class AdminMigrationsOut(BaseModel):
 
 
 class AdminCountsOut(BaseModel):
+    users: int
+    active_users: int
+    administrators: int
     resources: int
     tombstones: int
     resource_versions: int
@@ -76,12 +79,26 @@ class AdminBuildOut(BaseModel):
     commit_offset: int = 0
 
 
+class AdminServerConfigOut(BaseModel):
+    database_configured: bool
+    app_secret_configured: bool
+    auto_migrate: bool
+    scheduler_enabled: bool
+    db_preflight: bool
+    log_level: str
+    log_format: str
+    dev_watermark: bool
+    plugins_directory_configured: bool
+
+
 class AdminSystemOut(BaseModel):
     name: str
     version: str
     base_url: str
     pending_restart: list[str]
     restart_strategy: str
+    started_at: datetime
+    server_config: AdminServerConfigOut
     database: AdminDatabaseOut
     migrations: AdminMigrationsOut
     counts: AdminCountsOut

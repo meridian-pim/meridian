@@ -602,7 +602,19 @@ describe('CalendarView 详情关联项', () => {
       occ({ id: 2, uid: 'uid-2', summary: 'Visible overlap' }),
       occ({ id: 3, uid: 'uid-3', collection_id: 2, summary: 'Hidden overlap' }),
     ])
-    fetchTasksMock.mockResolvedValue({ items: [taskOcc()], next_cursor: null })
+    fetchTasksMock.mockResolvedValue({
+      items: [
+        taskOcc({
+          instance_start: '2026-08-21T01:15:00.000Z',
+          instance_end: '2026-08-21T01:45:00.000Z',
+          is_all_day: false,
+          time_type: 'zoned',
+          tzid: 'Asia/Shanghai',
+          due: null,
+        }),
+      ],
+      next_cursor: null,
+    })
 
     const wrapper = await mountView()
     useCalendarFilterStore().setVisible(2, false)
@@ -665,7 +677,19 @@ describe('CalendarView 详情关联项', () => {
 
   it('当前事件只与待办重叠时仍展示关联区', async () => {
     fetchOccsMock.mockResolvedValue([occ()])
-    fetchTasksMock.mockResolvedValue({ items: [taskOcc()], next_cursor: null })
+    fetchTasksMock.mockResolvedValue({
+      items: [
+        taskOcc({
+          instance_start: '2026-08-21T01:15:00.000Z',
+          instance_end: '2026-08-21T01:45:00.000Z',
+          is_all_day: false,
+          time_type: 'zoned',
+          tzid: 'Asia/Shanghai',
+          due: null,
+        }),
+      ],
+      next_cursor: null,
+    })
 
     const wrapper = await mountView()
     await wrapper.get('[data-testid="stub-event-1"]').trigger('click')
@@ -701,6 +725,7 @@ describe('CalendarView 详情关联项', () => {
         instance_end: '2026-08-21T16:00:00.000Z',
       }),
     ])
+    fetchTasksMock.mockResolvedValue({ items: [taskOcc()], next_cursor: null })
 
     const wrapper = await mountView()
     await wrapper.get('[data-testid="stub-event-1"]').trigger('click')
@@ -714,7 +739,8 @@ describe('CalendarView 详情关联项', () => {
       expect.anything(),
     )
     expect(wrapper.find('[data-testid="details-related-event-2"]').exists()).toBe(true)
-    expect(wrapper.find('[data-testid="details-related-event-3"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="details-related-event-3"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="details-related-task-7"]').exists()).toBe(false)
     wrapper.unmount()
   })
 })

@@ -48,6 +48,7 @@ from meridian.api.schemas.admin import (
     AdminResourceOut,
     AdminRestartIn,
     AdminRestartOut,
+    AdminServerConfigOut,
     AdminSettingOut,
     AdminSettingsOut,
     AdminSettingsPatchIn,
@@ -63,6 +64,7 @@ from meridian.api.schemas.admin import (
     DavRequestLogOut,
 )
 from meridian.api.schemas.common import PageOut
+from meridian.core.config import Settings
 from meridian.core.errors import (
     InvalidJobError,
     InvalidPayloadError,
@@ -314,7 +316,7 @@ async def _audit_job(
 async def admin_system(request: Request, session: ApiSession, user: ApiAdmin) -> AdminSystemOut:
     del user
     runtime: RuntimeSettings = request.state.runtime
-    settings = request.app.state.settings
+    settings = cast(Settings, request.app.state.settings)
     engine = cast(AsyncEngine, request.app.state.engine)
     info = SystemInfoService()
     database = await info.database_info(session, engine=engine)
@@ -327,6 +329,18 @@ async def admin_system(request: Request, session: ApiSession, user: ApiAdmin) ->
         base_url=join_public_url(runtime.server.base_url),
         pending_restart=pending_restart_keys(runtime),
         restart_strategy=settings.restart_strategy,
+        started_at=request.app.state.started_at,
+        server_config=AdminServerConfigOut(
+            database_configured=bool(settings.database_url),
+            app_secret_configured=bool(settings.app_secret),
+            auto_migrate=settings.auto_migrate,
+            scheduler_enabled=settings.scheduler_enabled,
+            db_preflight=settings.db_preflight,
+            log_level=settings.log_level,
+            log_format=settings.log_format,
+            dev_watermark=settings.dev_watermark,
+            plugins_directory_configured=settings.meridian_plugins_dir is not None,
+        ),
         database=AdminDatabaseOut(
             server_version=database.server_version,
             pool_size=database.pool_size,
@@ -339,6 +353,9 @@ async def admin_system(request: Request, session: ApiSession, user: ApiAdmin) ->
             behind=migrations.behind,
         ),
         counts=AdminCountsOut(
+            users=counts.users,
+            active_users=counts.active_users,
+            administrators=counts.administrators,
             resources=counts.resources,
             tombstones=counts.tombstones,
             resource_versions=counts.resource_versions,

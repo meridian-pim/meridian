@@ -366,7 +366,8 @@ const tasksQuery = useQuery({
 
 const relatedWindow = computed(() => {
   const occurrence = detailOpen.value ? detailOcc.value : null
-  return occurrence ? relatedOccurrenceWindow(occurrence, timeZone.value) : null
+  if (!occurrence) return null
+  return relatedOccurrenceWindow(occurrence, timeZone.value)
 })
 
 const relatedEventsQuery = useQuery({
@@ -414,8 +415,13 @@ const overlappingRelatedItems = computed(() => {
   if (!detailOpen.value || !occurrence) return { events: [], tasks: [] }
 
   const currentRange = calendarOccurrenceRange(occurrence, timeZone.value)
-  const overlaps = (item: EventOccurrenceOut | TaskOccurrenceOut) =>
-    occurrenceRangesOverlap(currentRange, calendarOccurrenceRange(item, timeZone.value))
+  if (!currentRange) return { events: [], tasks: [] }
+  const overlaps = (item: EventOccurrenceOut | TaskOccurrenceOut) => {
+    const itemRange = calendarOccurrenceRange(item, timeZone.value)
+    return (
+      itemRange !== null && !itemRange.allDay && occurrenceRangesOverlap(currentRange, itemRange)
+    )
+  }
   return {
     events: visibleRelatedEvents.value.filter(overlaps),
     tasks: visibleRelatedTasks.value.filter(overlaps),

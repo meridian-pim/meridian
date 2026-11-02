@@ -148,7 +148,7 @@ def test_widget_tasks_sorts_mixed_int_and_uid_ids() -> None:
     assert ids == [2, "uid:overlay-add"]
 
 
-async def test_event_and_task_listing_share_occurrence_views(
+async def test_event_and_task_listing_share_occurrences_and_honor_generated_selection(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     calls: list[dict[str, object]] = []
@@ -157,13 +157,16 @@ async def test_event_and_task_listing_share_occurrence_views(
         session: object, user: object, requested: object, *, component: str
     ) -> list[int]:
         del session, user, requested
-        return [5]
+        return [5, 6] if component == "VEVENT" else [5]
 
     async def fake_calendars(
         self: CollectionService, session: object, user_id: int
     ) -> list[SimpleNamespace]:
         del self, session, user_id
-        return [SimpleNamespace(id=5, source_type=SourceType.EXTERNAL)]
+        return [
+            SimpleNamespace(id=5, source_type=SourceType.EXTERNAL),
+            SimpleNamespace(id=6, source_type=SourceType.GENERATED),
+        ]
 
     async def fake_views(
         self: EventService,
@@ -235,6 +238,14 @@ async def test_event_and_task_listing_share_occurrence_views(
 
     events = await _widget_events(request, session, user, _TODAY_START, _TODAY_END)
     tasks = await _list_widget_tasks(request, session, user, _TODAY_START, _TODAY_END, _NOW)
+    selected_events = await _widget_events(
+        request,
+        session,
+        user,
+        _TODAY_START,
+        _TODAY_END,
+        selected_calendar_ids=[6, 5],
+    )
 
     assert calls == [
         {
@@ -247,6 +258,12 @@ async def test_event_and_task_listing_share_occurrence_views(
             "user_id": 7,
             "collection_ids": [5],
             "component_type": "VTODO",
+            "apply_overlay": True,
+        },
+        {
+            "user_id": 7,
+            "collection_ids": [6, 5],
+            "component_type": "VEVENT",
             "apply_overlay": True,
         },
     ]
@@ -266,3 +283,4 @@ async def test_event_and_task_listing_share_occurrence_views(
     assert added_task.overlay_hidden is False
     assert hidden_task.overlay_hidden is True
     assert all("raw_data" not in item.model_dump() for item in tasks)
+    assert all("raw_data" not in item.model_dump() for item in selected_events)
