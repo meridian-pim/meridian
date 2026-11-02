@@ -246,8 +246,10 @@ async def _widget_events(
         unknown_ids = set(collection_ids) - calendars_by_id.keys()
         if unknown_ids:
             raise NotFoundError("一个或多个日历不存在")
-        generated = {row.id for row in rows if row.source_type == SourceType.GENERATED}
-        collection_ids = [item for item in collection_ids if item not in generated]
+        # 默认聚合继续排除派生日历；显式选择时尊重用户指定的日历列表。
+        if selected_calendar_ids is None:
+            generated = {row.id for row in rows if row.source_type == SourceType.GENERATED}
+            collection_ids = [item for item in collection_ids if item not in generated]
     if not collection_ids:
         return []
     occurrences = await _event_service(request).list_occurrence_views(
