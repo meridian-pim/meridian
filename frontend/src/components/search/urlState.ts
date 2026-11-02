@@ -203,7 +203,8 @@ export function serializeSearchQuery(state: SearchUrlState): Record<string, stri
   if (state.tags.length > 0) query.tag = [...state.tags]
   if (state.after) query.after = state.after
   if (state.before) query.before = state.before
-  if (state.statuses.length > 0) query.statuses = [...state.statuses]
+  if (state.statuses.length === 1) query.status = state.statuses[0]!
+  else if (state.statuses.length > 1) query.statuses = [...state.statuses]
   if (state.priorityBands.length > 0) query.priority_band = [...state.priorityBands]
   else if (state.priorityOp === 'range' && state.priorityBand && state.priorityBandTo) {
     query.priority = `${state.priorityBand}...${state.priorityBandTo}`

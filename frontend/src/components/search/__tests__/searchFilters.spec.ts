@@ -1,61 +1,70 @@
 import { ref } from 'vue'
 import { flushPromises, mount } from '@vue/test-utils'
 import { VueQueryPlugin } from '@tanstack/vue-query'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import type { SearchKind } from '@/api/search'
+import { fetchCalendars } from '@/api/collections'
 import { fetchTags } from '@/api/tags'
 import SearchFilters from '@/components/search/SearchFilters.vue'
+import type { SearchUrlKind, SearchUrlState } from '@/components/search/urlState'
 import { createQueryClient } from '@/lib/query'
+
+vi.mock('@/api/collections', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/api/collections')>()
+  return { ...actual, fetchCalendars: vi.fn() }
+})
 
 vi.mock('@/api/tags', () => ({
   fetchTags: vi.fn(),
 }))
 
+const fetchCalendarsMock = vi.mocked(fetchCalendars)
 const fetchTagsMock = vi.mocked(fetchTags)
 
-function kindButtons(wrapper: ReturnType<typeof mount>) {
-  return wrapper.get('[role="group"][aria-label="按类型筛选"]').findAll('button')
+function searchState(overrides: Partial<SearchUrlState> = {}): SearchUrlState {
+  return {
+    q: '',
+    kinds: [],
+    calendarIds: [],
+    tags: [],
+    after: '',
+    before: '',
+    statuses: [],
+    priorityBands: [],
+    status: '',
+    priorityOp: 'eq',
+    priorityBand: '',
+    priorityBandTo: '',
+    ...overrides,
+    kinds: [...(overrides.kinds ?? [])],
+    calendarIds: [...(overrides.calendarIds ?? [])],
+    tags: [...(overrides.tags ?? [])],
+    statuses: [...(overrides.statuses ?? [])],
+    priorityBands: [...(overrides.priorityBands ?? [])],
+  }
 }
 
-function pressedFlags(wrapper: ReturnType<typeof mount>): boolean[] {
-  return kindButtons(wrapper).map((button) => button.attributes('aria-pressed') === 'true')
-}
-
-async function mountFilters(initial: string[] = [], pluginKinds: string[] = []) {
-  const kinds = ref<string[]>([...initial])
+async function mountFilters(
+  initial: Partial<SearchUrlState> = {},
+  pluginKinds: string[] = [],
+) {
+  const state = ref(searchState(initial))
   const queryClient = createQueryClient()
   queryClient.setDefaultOptions({ queries: { retry: false } })
   const wrapper = mount(
     {
       components: { SearchFilters },
       setup() {
-        return { kinds, pluginKinds }
+        return {
+          pluginKinds,
+          state,
+          apply(next: SearchUrlState) {
+            state.value = next
+          },
+        }
       },
-      template: '<SearchFilters v-model:kinds="kinds" :plugin-kinds="pluginKinds" />',
-    },
-    {
-      global: {
-        plugins: [[VueQueryPlugin, { queryClient }]],
-      },
-    },
-  )
-  await flushPromises()
-  return { wrapper, kinds }
-}
-
-async function mountFiltersWithTags(initialTags: string[] = []) {
-  const kinds = ref<SearchKind[]>([])
-  const tags = ref<string[]>([...initialTags])
-  const queryClient = createQueryClient()
-  queryClient.setDefaultOptions({ queries: { retry: false } })
-  const wrapper = mount(
-    {
-      components: { SearchFilters },
-      setup() {
-        return { kinds, tags }
-      },
-      template: '<SearchFilters v-model:kinds="kinds" v-model:tags="tags" />',
+      template:
+        '<SearchFilters :state="state" :plugin-kinds="pluginKinds" @apply="apply" />',
     },
     {
       attachTo: document.body,
@@ -66,7 +75,54 @@ async function mountFiltersWithTags(initialTags: string[] = []) {
     },
   )
   await flushPromises()
-  return { wrapper, tags }
+  return { wrapper, state }
+}
+
+function normalizedText(element: Element): string {
+  return (element.textContent ?? '').replace(/\s+/g, ' ').trim()
+}
+
+function bodyButtons(label: string): HTMLButtonElement[] {
+  return [...document.body.querySelectorAll<HTMLButtonElement>('button')].filter(
+    (button) => normalizedText(button) === label,
+  )
+}
+
+function bodyCheckbox(label: string): HTMLButtonElement {
+  const option = [...document.body.querySelectorAll<HTMLButtonElement>('button[role="checkbox"]')].find(
+    (button) => normalizedText(button).includes(label),
+  )
+  if (!option) throw new Error(`filter option "${label}" not found`)
+  return option
+}
+
+function checkboxLabels(): string[] {
+  return [...document.body.querySelectorAll('button[role="checkbox"]')].map(normalizedText)
+}
+
+async function openFilters(wrapper: ReturnType<typeof mount>): Promise<void> {
+  const trigger = wrapper
+    .findAll('button')
+    .find((button) => normalizedText(button).includes('搜索与筛选'))
+  if (!trigger) throw new Error('search filter trigger not found')
+  await trigger.trigger('click')
+  await flushPromises()
+}
+
+async function clickBodyButton(label: string, index = 0): Promise<void> {
+  const button = bodyButtons(label)[index]
+  if (!button) throw new Error(`button "${label}" not found`)
+  button.click()
+  await flushPromises()
+}
+
+async function chooseOption(label: string): Promise<void> {
+  bodyCheckbox(label).click()
+  await flushPromises()
+}
+
+async function applyFilters(): Promise<void> {
+  await clickBodyButton('完成')
 }
 
 function tag(name: string, display_name = name) {
@@ -80,154 +136,154 @@ const sampleTags = [
   tag('project-alpha', 'Alpha'),
 ]
 
-function tagTrigger(wrapper: ReturnType<typeof mount>) {
-  const button = wrapper.findAll('button').find((item) => {
-    const text = item.text()
-    return text.includes('全部标签') || text.startsWith('#')
-  })
-  if (!button) throw new Error('tag trigger not found')
-  return button
+async function openTagOptions(
+  wrapper: ReturnType<typeof mount>,
+  triggerLabel = '全部标签',
+): Promise<void> {
+  await openFilters(wrapper)
+  await clickBodyButton(triggerLabel)
 }
 
-function checkboxLabels(): string[] {
-  return [...document.querySelectorAll('[data-slot="dropdown-menu-checkbox-item"]')].map((item) =>
-    (item.textContent ?? '').replace(/\s+/g, ' ').trim(),
+async function filterTagOptions(value: string): Promise<void> {
+  const input = [...document.body.querySelectorAll<HTMLInputElement>('input')].find(
+    (candidate) => candidate.type !== 'search' && candidate.type !== 'date',
   )
-}
-
-async function filterTags(value: string) {
-  const input = document.querySelector('input[type=search]') as HTMLInputElement | null
-  if (!input) throw new Error('tag search input not found')
+  if (!input) throw new Error('tag option search input not found')
   input.value = value
   input.dispatchEvent(new Event('input', { bubbles: true }))
   await flushPromises()
 }
 
-function chip(wrapper: ReturnType<typeof mount>, label: string) {
-  const button = kindButtons(wrapper).find((item) => item.text() === label)
-  if (!button) throw new Error(`kind chip "${label}" not found`)
-  return button
-}
-
-describe('SearchFilters kind chips', () => {
+describe('SearchFilters search and filter popover', () => {
   beforeEach(() => {
+    fetchCalendarsMock.mockReset()
+    fetchCalendarsMock.mockResolvedValue({ items: [], next_cursor: null })
     fetchTagsMock.mockReset()
     fetchTagsMock.mockResolvedValue({ items: [], next_cursor: null })
   })
 
-  it('默认空 kinds 时四个芯片都是选中态', async () => {
-    const { wrapper, kinds } = await mountFilters([])
-    expect(kinds.value).toEqual([])
-    expect(kindButtons(wrapper)).toHaveLength(4)
-    expect(pressedFlags(wrapper)).toEqual([true, true, true, true])
-    expect(wrapper.get('[data-testid="search-filters"]').text()).toContain('类型')
-    expect(wrapper.get('[data-testid="search-filters"]').text()).toContain('标签')
-    expect(wrapper.get('[data-testid="search-filters"]').text()).toContain('时间')
-    expect(wrapper.get('[data-testid="search-filters"]').text()).toContain('状态')
-    expect(wrapper.get('[data-testid="search-filters"]').text()).toContain('优先级')
+  afterEach(() => {
+    document.body.innerHTML = ''
+  })
+
+  it('把关键词、日期、日历、标签、类型、状态和优先级放在一个弹层中', async () => {
+    const { wrapper } = await mountFilters()
+    await openFilters(wrapper)
+
+    expect(document.body.querySelector('input[type="search"]')).not.toBeNull()
+    expect(document.body.querySelectorAll('input[type="date"]')).toHaveLength(2)
+    expect(document.body.textContent).toContain('按类型筛选')
+    expect(document.body.textContent).toContain('按日历筛选')
+    expect(document.body.textContent).toContain('按标签筛选')
+    expect(document.body.textContent).toContain('优先级')
+    expect(bodyButtons('全部类型')).toHaveLength(1)
+    expect(bodyButtons('清除')).toHaveLength(1)
+    expect(bodyButtons('完成')).toHaveLength(1)
     wrapper.unmount()
   })
 
-  it('全选时点事件变成只要事件', async () => {
-    const { wrapper, kinds } = await mountFilters([])
-    await chip(wrapper, '事件').trigger('click')
-    expect(kinds.value).toEqual(['event'])
-    expect(pressedFlags(wrapper)).toEqual([true, false, false, false])
+  it('支持多选类型并通过完成一次应用', async () => {
+    const { wrapper, state } = await mountFilters()
+    await openFilters(wrapper)
+    await clickBodyButton('全部类型')
+    expect(checkboxLabels()).toEqual(['事件', '待办', '联系人', '工时'])
+    await chooseOption('事件')
+    await clickBodyButton('事件')
+    await applyFilters()
+
+    expect(state.value.kinds).toEqual(['event'])
     wrapper.unmount()
   })
 
-  it('再点已独占的事件回到全部', async () => {
-    const { wrapper, kinds } = await mountFilters(['event'])
-    expect(pressedFlags(wrapper)).toEqual([true, false, false, false])
-    await chip(wrapper, '事件').trigger('click')
-    expect(kinds.value).toEqual([])
-    expect(pressedFlags(wrapper)).toEqual([true, true, true, true])
+  it('取消唯一选中的类型后回到全部类型', async () => {
+    const { wrapper, state } = await mountFilters({ kinds: ['event'] })
+    await openFilters(wrapper)
+    await clickBodyButton('事件')
+    await chooseOption('事件')
+    await clickBodyButton('全部类型')
+    await applyFilters()
+
+    expect(state.value.kinds).toEqual([])
     wrapper.unmount()
   })
 
-  it('遗留多种类时点联系人跳到只要联系人', async () => {
-    const { wrapper, kinds } = await mountFilters(['event', 'task'])
-    expect(pressedFlags(wrapper)).toEqual([true, true, false, false])
-    await chip(wrapper, '联系人').trigger('click')
-    expect(kinds.value).toEqual(['contact'])
-    expect(pressedFlags(wrapper)).toEqual([false, false, true, false])
-    wrapper.unmount()
-  })
+  it('显示并可选择服务端声明的插件搜索类型', async () => {
+    const pluginKind: SearchUrlKind = 'plugin_probe_ping'
+    const { wrapper, state } = await mountFilters({}, [pluginKind])
+    await openFilters(wrapper)
+    await clickBodyButton('全部类型')
+    expect(checkboxLabels().some((label) => label.includes(pluginKind))).toBe(true)
+    await chooseOption(pluginKind)
+    await clickBodyButton(pluginKind)
+    await applyFilters()
 
-  it('服务端宣告的插件 kind 会出现芯片', async () => {
-    const { wrapper, kinds } = await mountFilters([], ['plugin_probe_ping'])
-    expect(kindButtons(wrapper)).toHaveLength(5)
-    await chip(wrapper, 'plugin_probe_ping').trigger('click')
-    expect(kinds.value).toEqual(['plugin_probe_ping'])
-    expect(pressedFlags(wrapper)).toEqual([false, false, false, false, true])
+    expect(state.value.kinds).toEqual([pluginKind])
     wrapper.unmount()
   })
 })
 
-describe('SearchFilters tag dropdown filter', () => {
+describe('SearchFilters tag filter', () => {
   beforeEach(() => {
+    fetchCalendarsMock.mockReset()
+    fetchCalendarsMock.mockResolvedValue({ items: [], next_cursor: null })
     fetchTagsMock.mockReset()
     fetchTagsMock.mockResolvedValue({ items: sampleTags, next_cursor: null })
   })
 
-  it('输入过滤词后只显示匹配 display_name 或 name 的标签', async () => {
-    const { wrapper } = await mountFiltersWithTags()
-    await tagTrigger(wrapper).trigger('click')
-    await flushPromises()
+  afterEach(() => {
+    document.body.innerHTML = ''
+  })
+
+  it('可按标签显示名或名称搜索选项', async () => {
+    const { wrapper } = await mountFilters()
+    await openTagOptions(wrapper)
     expect(checkboxLabels()).toEqual(['#工作', '#家', '#紧急', '#Alpha'])
 
-    await filterTags('alpha')
+    await filterTagOptions('alpha')
     expect(checkboxLabels()).toEqual(['#Alpha'])
 
-    await filterTags('工作')
+    await filterTagOptions('工作')
     expect(checkboxLabels()).toEqual(['#工作'])
 
-    await filterTags('work')
+    await filterTagOptions('work')
     expect(checkboxLabels()).toEqual(['#工作'])
     wrapper.unmount()
   })
 
-  it('已选但不匹配过滤词的标签仍在列表顶部', async () => {
-    const { wrapper } = await mountFiltersWithTags(['home'])
-    await tagTrigger(wrapper).trigger('click')
-    await flushPromises()
+  it('搜索隐藏已选标签时仍保留选择并应用', async () => {
+    const { wrapper, state } = await mountFilters({ tags: ['home'] })
+    await openTagOptions(wrapper, '#家')
+    await filterTagOptions('alpha')
+    expect(checkboxLabels()).toEqual(['#Alpha'])
+    await clickBodyButton('#家')
+    await applyFilters()
 
-    await filterTags('alpha')
-    expect(checkboxLabels()).toEqual(['#家', '#Alpha'])
+    expect(state.value.tags).toEqual(['home'])
     wrapper.unmount()
   })
 })
 
-describe('SearchFilters status', () => {
+describe('SearchFilters status selection', () => {
   beforeEach(() => {
+    fetchCalendarsMock.mockReset()
+    fetchCalendarsMock.mockResolvedValue({ items: [], next_cursor: null })
     fetchTagsMock.mockReset()
     fetchTagsMock.mockResolvedValue({ items: [], next_cursor: null })
   })
 
-  it('clicking done updates status', async () => {
-    const kinds = ref<SearchKind[]>([])
-    const status = ref<'' | 'todo' | 'done'>('')
-    const queryClient = createQueryClient()
-    queryClient.setDefaultOptions({ queries: { retry: false } })
-    const wrapper = mount(
-      {
-        components: { SearchFilters },
-        setup() {
-          return { kinds, status }
-        },
-        template: '<SearchFilters v-model:kinds="kinds" v-model:status="status" />',
-      },
-      {
-        global: {
-          plugins: [[VueQueryPlugin, { queryClient }]],
-        },
-      },
-    )
-    await flushPromises()
-    const done = wrapper.findAll('button').find((button) => button.text() === '已完成')
-    expect(done).toBeDefined()
-    await done!.trigger('click')
-    expect(status.value).toBe('done')
+  afterEach(() => {
+    document.body.innerHTML = ''
+  })
+
+  it('选择已完成状态后点击完成应用', async () => {
+    const { wrapper, state } = await mountFilters()
+    await openFilters(wrapper)
+    await clickBodyButton('全部')
+    await chooseOption('已完成')
+    await clickBodyButton('已完成')
+    await applyFilters()
+
+    expect(state.value.statuses).toEqual(['done'])
     wrapper.unmount()
   })
 })
