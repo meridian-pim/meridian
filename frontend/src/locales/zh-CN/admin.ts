@@ -173,6 +173,7 @@ export default {
     restartRequired: '改后需重启',
     secretPlaceholder: '已隐藏',
     savedAll: '已保存 {count} 项插件设置',
+    savedBatch: '已保存 {count} 项设置',
     restorePending: '待恢复默认',
     applyTitle: '立即应用「{key}」？',
     applyBody: '这项配置的 on_change 不是 none。立即应用会马上跑对应动作；也可以等下次定时任务。',

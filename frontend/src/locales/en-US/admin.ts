@@ -175,6 +175,7 @@ export default {
     restartRequired: 'Restart required',
     secretPlaceholder: 'Hidden',
     savedAll: 'Saved {count} plugin settings',
+    savedBatch: 'Saved {count} settings',
     restorePending: 'Default restore pending',
     applyTitle: 'Apply “{key}” now?',
     applyBody:
