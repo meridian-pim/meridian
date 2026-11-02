@@ -22,7 +22,7 @@ const fetchCalendarsMock = vi.mocked(fetchCalendars)
 const fetchTagsMock = vi.mocked(fetchTags)
 
 function searchState(overrides: Partial<SearchUrlState> = {}): SearchUrlState {
-  return {
+  const state: SearchUrlState = {
     q: '',
     kinds: [],
     calendarIds: [],
@@ -36,11 +36,14 @@ function searchState(overrides: Partial<SearchUrlState> = {}): SearchUrlState {
     priorityBand: '',
     priorityBandTo: '',
     ...overrides,
-    kinds: [...(overrides.kinds ?? [])],
-    calendarIds: [...(overrides.calendarIds ?? [])],
-    tags: [...(overrides.tags ?? [])],
-    statuses: [...(overrides.statuses ?? [])],
-    priorityBands: [...(overrides.priorityBands ?? [])],
+  }
+  return {
+    ...state,
+    kinds: [...state.kinds],
+    calendarIds: [...state.calendarIds],
+    tags: [...state.tags],
+    statuses: [...state.statuses],
+    priorityBands: [...state.priorityBands],
   }
 }
 
@@ -103,7 +106,7 @@ function checkboxLabels(): string[] {
 async function openFilters(wrapper: ReturnType<typeof mount>): Promise<void> {
   const trigger = wrapper
     .findAll('button')
-    .find((button) => normalizedText(button).includes('搜索与筛选'))
+    .find((button) => normalizedText(button.element).includes('搜索与筛选'))
   if (!trigger) throw new Error('search filter trigger not found')
   await trigger.trigger('click')
   await flushPromises()
