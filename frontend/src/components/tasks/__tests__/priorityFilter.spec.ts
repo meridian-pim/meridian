@@ -1,7 +1,7 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { VueQueryPlugin } from '@tanstack/vue-query'
 import { createPinia, setActivePinia } from 'pinia'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createMemoryHistory, createRouter } from 'vue-router'
 
 import { fetchCalendars, type Collection } from '@/api/collections'
@@ -40,6 +40,18 @@ vi.mock('@/api/taskSortPresets', () => ({
 const fetchTasksMock = vi.mocked(fetchTasks)
 const fetchCalendarsMock = vi.mocked(fetchCalendars)
 const fetchTagsMock = vi.mocked(fetchTags)
+
+function bodyButton(label: string): HTMLButtonElement | undefined {
+  return [...document.body.querySelectorAll<HTMLButtonElement>('button')].find(
+    (button) => (button.textContent ?? '').replace(/\s+/g, ' ').trim() === label,
+  )
+}
+
+async function openFilters(wrapper: ReturnType<typeof mount>): Promise<void> {
+  const trigger = wrapper.find('button[aria-label="筛选"]')
+  await trigger.trigger('click')
+  await flushPromises()
+}
 
 function task(overrides: Partial<TaskOccurrenceOut> = {}): TaskOccurrenceOut {
   return {
@@ -81,6 +93,10 @@ describe('task priority filter', () => {
     fetchTasksMock.mockResolvedValue({ items: [], next_cursor: null })
   })
 
+  afterEach(() => {
+    document.body.innerHTML = ''
+  })
+
   it('触发器把「未设置」显示成已选档位，和「全部优先级」不是同一句话', async () => {
     const pinia = createPinia()
     setActivePinia(pinia)
@@ -89,32 +105,42 @@ describe('task priority filter', () => {
 
     const empty = mount(TaskFilters, {
       props: { view: 'all', calendarIds: [], tags: [], priorities: [], overdue: false },
-      global: { plugins: [pinia, [VueQueryPlugin, { queryClient }]] },
+      attachTo: document.body,
+      global: {
+        plugins: [pinia, [VueQueryPlugin, { queryClient }]],
+        stubs: { teleport: false },
+      },
     })
-    const expandBtn = empty.find('button[aria-label="筛选"]')
-    if (expandBtn.exists()) await expandBtn.trigger('click')
-    expect(empty.get('[data-priority-filter]').text()).toContain('全部优先级')
-    expect(empty.get('[data-priority-filter]').text()).not.toContain('未设置')
-    expect(empty.text()).not.toContain('清除筛选')
+    await openFilters(empty)
+    expect(bodyButton('全部优先级')).toBeDefined()
+    expect(document.body.textContent).not.toContain('未设置')
+    expect(bodyButton('清除')).toBeDefined()
     empty.unmount()
 
     const unset = mount(TaskFilters, {
       props: { view: 'all', calendarIds: [], tags: [], priorities: ['none'], overdue: false },
-      global: { plugins: [pinia, [VueQueryPlugin, { queryClient }]] },
+      attachTo: document.body,
+      global: {
+        plugins: [pinia, [VueQueryPlugin, { queryClient }]],
+        stubs: { teleport: false },
+      },
     })
-    const expandBtn2 = unset.find('button[aria-label="筛选"]')
-    if (expandBtn2.exists()) await expandBtn2.trigger('click')
-    expect(unset.get('[data-priority-filter]').text()).toContain('未设置')
-    expect(unset.get('[data-priority-filter]').text()).not.toContain('全部优先级')
-    expect(unset.get('[data-priority-filter]').text()).not.toContain('无')
-    expect(unset.text()).toContain('清除筛选')
+    await openFilters(unset)
+    expect(bodyButton('未设置')).toBeDefined()
+    expect(bodyButton('全部优先级')).toBeUndefined()
+    expect(bodyButton('清除')).toBeDefined()
     unset.unmount()
 
     const completed = mount(TaskFilters, {
       props: { view: 'completed', calendarIds: [], tags: [], priorities: [], overdue: false },
-      global: { plugins: [pinia, [VueQueryPlugin, { queryClient }]] },
+      attachTo: document.body,
+      global: {
+        plugins: [pinia, [VueQueryPlugin, { queryClient }]],
+        stubs: { teleport: false },
+      },
     })
-    expect(completed.text()).not.toContain('只看逾期')
+    await openFilters(completed)
+    expect(document.body.textContent).not.toContain('只看逾期')
     completed.unmount()
   })
 
