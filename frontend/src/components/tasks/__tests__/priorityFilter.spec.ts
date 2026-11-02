@@ -97,7 +97,7 @@ describe('task priority filter', () => {
     document.body.innerHTML = ''
   })
 
-  it('触发器把「未设置」显示成已选档位，和「全部优先级」不是同一句话', async () => {
+  it('触发器把未设置优先级显示成「无」，和「全部优先级」区分开', async () => {
     const pinia = createPinia()
     setActivePinia(pinia)
     const queryClient = createQueryClient()
@@ -126,7 +126,7 @@ describe('task priority filter', () => {
       },
     })
     await openFilters(unset)
-    expect(bodyButton('未设置')).toBeDefined()
+    expect(bodyButton('无')).toBeDefined()
     expect(bodyButton('全部优先级')).toBeUndefined()
     expect(bodyButton('清除')).toBeDefined()
     unset.unmount()
