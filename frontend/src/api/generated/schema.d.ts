@@ -8294,6 +8294,7 @@ export interface operations {
                 tags_not?: string[] | null;
                 q?: string | null;
                 status?: string | null;
+                priority?: components["schemas"]["PriorityBandIn"][] | null;
                 limit?: number | null;
                 cursor?: string | null;
             };
@@ -9540,6 +9541,14 @@ export interface operations {
                 tags_not?: string[] | null;
                 q?: string | null;
                 status?: string | null;
+                /** @description 开始日期筛选下界（含） */
+                start_after?: string | null;
+                /** @description 开始日期筛选上界（含） */
+                start_before?: string | null;
+                /** @description 截止日期筛选下界（含） */
+                due_after?: string | null;
+                /** @description 截止日期筛选上界（含） */
+                due_before?: string | null;
                 /** @description 显式包含或排除无日期待办；省略时沿用 view 的默认规则。 */
                 include_undated?: boolean | null;
                 /** @description 按优先级档位过滤，可重复。取值 high / medium / low / none。对应 iCalendar PRIORITY：high=1–4，medium=5，low=6–9；none 匹配未写入（NULL）以及 0（RFC 5545 未定义）。多值为 OR。省略本参数表示不过滤优先级。 */
@@ -16833,9 +16842,11 @@ export interface operations {
                 tags_all?: string[] | null;
                 tags_not?: string[] | null;
                 status?: string | null;
+                statuses?: string[] | null;
                 priority?: number | null;
                 priority_min?: number | null;
                 priority_max?: number | null;
+                priority_bands?: components["schemas"]["PriorityBandIn"][] | null;
                 source?: string | null;
                 limit?: number | null;
                 cursor?: string | null;
@@ -17448,6 +17459,13 @@ export interface operations {
         parameters: {
             query?: {
                 type?: string | null;
+                types?: string[] | null;
+                q?: string | null;
+                /** @description 删除日期起点（含） */
+                deleted_after?: string | null;
+                /** @description 删除日期终点（含） */
+                deleted_before?: string | null;
+                order?: string;
                 limit?: number | null;
                 cursor?: string | null;
             };

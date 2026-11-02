@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import datetime
 import uuid
 
 import pytest
@@ -15,6 +16,7 @@ from meridian.db.models.resource import DavResource
 from meridian.db.models.tag import Tag
 from meridian.domain.app_settings.runtime import RuntimeSettings
 from meridian.domain.history.service import HistoryService
+from meridian.domain.resources.repository import ResourceRepository
 from meridian.domain.resources.schemas import WriteMeta
 from meridian.domain.resources.service import ResourceService
 from meridian.domain.tags.repository import TagRepository
@@ -409,3 +411,131 @@ async def test_trash_list_and_restore(
     versions = await HistoryService().list_for_user(db_session, user_id, event.resource_id)
     assert versions[-1].change_type == "restore"
     assert versions[-1].source == "rest"
+
+
+async def test_trash_filters_dates_search_types_and_order(
+    db_session: AsyncSession, runtime_settings: RuntimeSettings
+) -> None:
+    user_id, calendar, contacts = await _user_and_collections(db_session, runtime_settings)
+    deleted_at = datetime.datetime(2026, 10, 1, tzinfo=datetime.UTC)
+    special_data = "BEGIN:VEVENT\nSUMMARY:needle\\%_target\nEND:VEVENT"
+    rows = [
+        DavResource(
+            collection_id=calendar.id,
+            href=new_href(),
+            uid="trash-filter-event",
+            component_type="VEVENT",
+            raw_data=special_data,
+            content_type="text/calendar",
+            etag="etag-event",
+            content_hash="hash-event",
+            size_bytes=len(special_data),
+            deleted_at=deleted_at,
+        ),
+        DavResource(
+            collection_id=calendar.id,
+            href=new_href(),
+            uid="trash-filter-task",
+            component_type="VTODO",
+            raw_data="SUMMARY:needle match",
+            content_type="text/calendar",
+            etag="etag-task",
+            content_hash="hash-task",
+            size_bytes=18,
+            deleted_at=deleted_at + datetime.timedelta(days=1),
+        ),
+        DavResource(
+            collection_id=contacts.id,
+            href=new_href(addressbook=True),
+            uid="trash-filter-contact",
+            component_type="VCARD",
+            raw_data="FN:needle match",
+            content_type="text/vcard",
+            etag="etag-contact",
+            content_hash="hash-contact",
+            size_bytes=15,
+            deleted_at=deleted_at + datetime.timedelta(days=2),
+        ),
+        DavResource(
+            collection_id=calendar.id,
+            href=new_href(),
+            uid="trash-filter-other",
+            # 回收站的“其他类型”筛选必须能覆盖库中未知的 DAV 组件。
+            component_type="VFREEBUSY",
+            raw_data="BEGIN:VFREEBUSY\nSUMMARY:other entry\nEND:VFREEBUSY",
+            content_type="text/calendar",
+            etag="etag-other",
+            content_hash="hash-other",
+            size_bytes=50,
+            deleted_at=deleted_at + datetime.timedelta(days=3),
+        ),
+    ]
+    db_session.add_all(rows)
+    await db_session.flush()
+
+    trash = TrashService(runtime_settings)
+    matched = await trash.list(
+        db_session,
+        user_id,
+        types=["event", "task"],
+        q=r"needle\%_target",
+        deleted_after=deleted_at,
+        deleted_before=deleted_at + datetime.timedelta(days=2),
+        order="asc",
+        limit=10,
+    )
+    assert [row.uid for row in matched.items] == ["trash-filter-event"]
+
+    with_other = await trash.list(
+        db_session, user_id, types=["event", "other"], order="desc", limit=10
+    )
+    assert {row.uid for row in with_other.items} == {
+        "trash-filter-event",
+        "trash-filter-other",
+    }
+    other_only = await trash.list(db_session, user_id, types=["other"], limit=10)
+    assert [row.uid for row in other_only.items] == ["trash-filter-other"]
+
+    unfiltered = await trash.list(db_session, user_id, types=[], order="desc", limit=10)
+    assert [row.uid for row in unfiltered.items] == [
+        "trash-filter-other",
+        "trash-filter-contact",
+        "trash-filter-task",
+        "trash-filter-event",
+    ]
+
+    first_ascending = await trash.list(db_session, user_id, types=[], order="asc", limit=2)
+    assert [row.uid for row in first_ascending.items] == [
+        "trash-filter-event",
+        "trash-filter-task",
+    ]
+    assert first_ascending.next_cursor is not None
+    next_ascending = await trash.list(
+        db_session,
+        user_id,
+        types=[],
+        order="asc",
+        limit=2,
+        cursor=first_ascending.next_cursor,
+    )
+    assert [row.uid for row in next_ascending.items] == [
+        "trash-filter-contact",
+        "trash-filter-other",
+    ]
+
+    first_descending = await trash.list(db_session, user_id, types=[], order="desc", limit=1)
+    assert first_descending.next_cursor is not None
+    next_descending = await trash.list(
+        db_session,
+        user_id,
+        types=[],
+        order="desc",
+        limit=1,
+        cursor=first_descending.next_cursor,
+    )
+    assert [row.uid for row in next_descending.items] == ["trash-filter-contact"]
+
+    no_types = await ResourceRepository().list_deleted_for_user(
+        db_session, user_id, component_types=(), limit=10
+    )
+    assert no_types == []

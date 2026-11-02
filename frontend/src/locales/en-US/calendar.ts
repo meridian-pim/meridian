@@ -36,12 +36,15 @@ export default {
   timeRecord: 'Time record',
   filter: {
     button: 'Filters',
+    search: 'Search title and notes',
     calendar: 'Calendar',
     tag: 'Tag',
     tagAll: 'All tags',
     calendarAll: 'All calendars',
     calendarCount: '{n} calendars',
     tagCount: '{n} tags',
+    priority: 'Priority',
+    priorityAll: 'All priorities',
     clear: 'Clear filters',
   },
   quickAdd: {

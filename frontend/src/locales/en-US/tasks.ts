@@ -32,6 +32,11 @@ export default {
   },
   filter: {
     button: 'Filters',
+    search: 'Search title and notes',
+    startFrom: 'Start date from',
+    startTo: 'Start date through',
+    dueFrom: 'Due date from',
+    dueTo: 'Due date through',
     calendar: 'Calendar',
     tag: 'Tag',
     tagAll: 'All tags',

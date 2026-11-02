@@ -143,6 +143,8 @@ const range = ref<{ start: string; end: string } | null>(null)
 const agendaFilters = parseAgendaFilters(route.query)
 const selectedCalendars = ref(agendaFilters.calendarIds)
 const selectedTags = ref(agendaFilters.tags)
+const selectedQuery = ref(agendaFilters.q)
+const selectedPriorities = ref(agendaFilters.priorities)
 
 function arraysEqual(
   a: readonly number[] | readonly string[],
@@ -155,15 +157,22 @@ function arraysEqual(
   return true
 }
 
-function replaceAgendaFilters(nextCalendarIds: number[], nextTagNames: string[]): void {
-  const filterQuery = agendaFilterQuery(nextCalendarIds, nextTagNames)
+function replaceAgendaFilters(
+  nextCalendarIds: number[],
+  nextTagNames: string[],
+  nextQuery: string,
+  nextPriorities: typeof selectedPriorities.value,
+): void {
+  const filterQuery = agendaFilterQuery(nextCalendarIds, nextTagNames, nextQuery, nextPriorities)
   const current = route.query
   const nextCals = filterQuery.cals
   const nextTagQuery = filterQuery.tag
   const currentParsed = parseAgendaFilters(current)
   if (
     arraysEqual(currentParsed.calendarIds, nextCalendarIds) &&
-    arraysEqual(currentParsed.tags, nextTagNames)
+    arraysEqual(currentParsed.tags, nextTagNames) &&
+    currentParsed.q === nextQuery &&
+    arraysEqual(currentParsed.priorities, nextPriorities)
   ) {
     return
   }
@@ -172,6 +181,8 @@ function replaceAgendaFilters(nextCalendarIds: number[], nextTagNames: string[])
       ...current,
       cals: nextCals,
       tag: nextTagQuery,
+      q: filterQuery.q,
+      priority: filterQuery.priority,
     },
   })
 }
@@ -297,17 +308,13 @@ const copySourceCollection = computed(() =>
 
 const eventsQuery = useQuery({
   queryKey: computed(() => {
-    const filters =
-      view.value === 'agenda'
-        ? {
-            ...(selectedCalendars.value.length > 0 ? { calendars: selectedCalendars.value } : {}),
-            ...(selectedTags.value.length > 0 ? { tags_any: selectedTags.value } : {}),
-          }
-        : {}
     return queryKeys.events.list({
       start: range.value?.start ?? date.value,
       end: range.value?.end ?? date.value,
-      ...filters,
+      ...(selectedCalendars.value.length > 0 ? { calendars: selectedCalendars.value } : {}),
+      ...(selectedTags.value.length > 0 ? { tags_any: selectedTags.value } : {}),
+      ...(selectedQuery.value ? { q: selectedQuery.value } : {}),
+      ...(selectedPriorities.value.length > 0 ? { priority: selectedPriorities.value } : {}),
     })
   }),
   queryFn: ({ signal }) => {
@@ -317,14 +324,10 @@ const eventsQuery = useQuery({
       start: window.start,
       end: window.end,
     }
-    if (view.value === 'agenda') {
-      if (selectedCalendars.value.length > 0) {
-        params.calendars = selectedCalendars.value.map(String)
-      }
-      if (selectedTags.value.length > 0) {
-        params.tags_any = [...selectedTags.value]
-      }
-    }
+    if (selectedCalendars.value.length > 0) params.calendars = selectedCalendars.value.map(String)
+    if (selectedTags.value.length > 0) params.tags_any = [...selectedTags.value]
+    if (selectedQuery.value) params.q = selectedQuery.value
+    if (selectedPriorities.value.length > 0) params.priority = [...selectedPriorities.value]
     return fetchEventOccurrences(params, signal)
   },
   enabled: computed(() => range.value !== null),
@@ -339,12 +342,23 @@ const tasksQuery = useQuery({
       view: 'all',
       start: range.value?.start ?? date.value,
       end: range.value?.end ?? date.value,
+      filters: {
+        calendars: selectedCalendars.value,
+        tags: selectedTags.value,
+        q: selectedQuery.value,
+        priority: selectedPriorities.value,
+      },
     }),
   ),
   queryFn: ({ signal }) => {
     const window = range.value
     if (!window) return Promise.resolve([] as TaskOccurrenceOut[])
-    return fetchTaskOccurrencesInWindow(window, signal)
+    return fetchTaskOccurrencesInWindow(window, signal, {
+      calendars: selectedCalendars.value,
+      tags: selectedTags.value,
+      q: selectedQuery.value,
+      priority: selectedPriorities.value,
+    })
   },
   enabled: computed(() => ui.calendarShowTasks && range.value !== null),
   placeholderData: keepPreviousData,
@@ -582,6 +596,10 @@ watch(
     if (!arraysEqual(selectedTags.value, filters.tags)) {
       selectedTags.value = filters.tags
     }
+    if (selectedQuery.value !== filters.q) selectedQuery.value = filters.q
+    if (!arraysEqual(selectedPriorities.value, filters.priorities)) {
+      selectedPriorities.value = filters.priorities
+    }
     if (next.eventId != null) {
       if (query.date == null) {
         void resolveEventReference(next.eventId)
@@ -597,10 +615,24 @@ watch(
   },
 )
 
-watch([selectedCalendars, selectedTags], ([nextCalendars, nextTags]) => {
-  if (view.value !== 'agenda') return
-  replaceAgendaFilters(nextCalendars, nextTags)
-})
+watch(
+  [selectedCalendars, selectedTags, selectedQuery, selectedPriorities],
+  ([nextCalendars, nextTags, nextQuery, nextPriorities]) => {
+    replaceAgendaFilters(nextCalendars, nextTags, nextQuery, nextPriorities)
+  },
+)
+
+function applyCalendarFilters(filters: {
+  calendarIds: number[]
+  tags: string[]
+  q: string
+  priorities: typeof selectedPriorities.value
+}): void {
+  selectedCalendars.value = filters.calendarIds
+  selectedTags.value = filters.tags
+  selectedQuery.value = filters.q
+  selectedPriorities.value = filters.priorities
+}
 
 async function resolveEventReference(id: number): Promise<void> {
   pendingEventId.value = null
@@ -1462,17 +1494,13 @@ const showEmpty = computed(
 
 <template>
   <div ref="layoutRef" class="flex h-full min-h-0 flex-col">
-    <ContentToolbar
-      :class="
-        view === 'agenda'
-          ? 'h-auto min-h-(--toolbar-height) flex-col items-stretch overflow-visible px-2 py-2'
-          : 'px-2'
-      "
-    >
+    <ContentToolbar class="px-2">
       <EventQuickFilters
-        v-if="view === 'agenda'"
-        v-model:calendar-ids="selectedCalendars"
-        v-model:tags="selectedTags"
+        :calendar-ids="selectedCalendars"
+        :tags="selectedTags"
+        :q="selectedQuery"
+        :priorities="selectedPriorities"
+        @apply="applyCalendarFilters"
       >
         <CalendarToolbar
           class="min-w-0 flex-1"
@@ -1499,30 +1527,6 @@ const showEmpty = computed(
           @zoom-out="engineRef?.zoomOut()"
         />
       </EventQuickFilters>
-      <CalendarToolbar
-        v-else
-        :controller="engineRef?.controller"
-        :view="view"
-        :date="date"
-        :week-start="weekStart"
-        :labels="toolbarLabels"
-        :show-tasks="ui.calendarShowTasks"
-        :show-tasks-label="t('app.calendar.showTasks')"
-        :show-time-records="ui.calendarShowTimeRecords"
-        :show-time-records-label="t('app.calendar.showTimeRecords')"
-        :show-zoom="timeGridZoom"
-        :can-zoom-in="engineRef?.canZoomIn === true"
-        :can-zoom-out="engineRef?.canZoomOut === true"
-        @change-view="setView"
-        @update:date="onDateJump"
-        @today="onToday"
-        @prev="onPrev"
-        @next="onNext"
-        @update:show-tasks="onShowTasksChange"
-        @update:show-time-records="onShowTimeRecordsChange"
-        @zoom-in="engineRef?.zoomIn()"
-        @zoom-out="engineRef?.zoomOut()"
-      />
     </ContentToolbar>
     <div class="relative flex min-h-0 flex-1">
       <div class="relative min-h-0 min-w-0 flex-1">

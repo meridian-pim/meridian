@@ -1,10 +1,9 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
 import { useI18n } from 'vue-i18n'
 import { ChevronDown, ListFilter } from '@lucide/vue'
 
-import { isApiError } from '@/api/client'
 import { fetchCalendars } from '@/api/collections'
 import { queryKeys } from '@/api/queryKeys'
 import { fetchTags } from '@/api/tags'
@@ -15,24 +14,20 @@ import {
   patchTaskSortPreset,
   type TaskSortPresetOut,
 } from '@/api/taskSortPresets'
+import FilterPopover from '@/components/common/FilterPopover.vue'
+import MultiSelectFilter, {
+  type MultiSelectOption,
+} from '@/components/common/MultiSelectFilter.vue'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import {
   DropdownMenu,
-  DropdownMenuCheckboxItem,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
-import {
-  Sheet,
-  SheetContent,
-  SheetHeader,
-  SheetTitle,
-  SheetTrigger,
-} from '@/components/ui/sheet'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { PRIORITY_BANDS, type PriorityBand } from '@/components/tasks/priority'
 import {
@@ -44,16 +39,66 @@ import {
 import { TASK_VIEWS, type TaskView } from '@/components/tasks/urlState'
 import { useToast } from '@/composables/useToast'
 
-const view = defineModel<TaskView>('view', { default: 'all' })
-const calendarIds = defineModel<number[]>('calendarIds', { default: () => [] })
-const tags = defineModel<string[]>('tags', { default: () => [] })
-const priorities = defineModel<PriorityBand[]>('priorities', { default: () => [] })
-const overdue = defineModel<boolean>('overdue', { default: false })
-const sortKeys = defineModel<TaskSortKey[]>('sortKeys', { default: () => [] })
+type FilterDraft = {
+  q: string
+  calendarIds: number[]
+  tags: string[]
+  priorities: PriorityBand[]
+  overdue: boolean
+  startAfter: string
+  startBefore: string
+  dueAfter: string
+  dueBefore: string
+}
+
+const props = withDefaults(
+  defineProps<{
+    view: TaskView
+    calendarIds: number[]
+    tags: string[]
+    priorities: PriorityBand[]
+    overdue: boolean
+    q?: string
+    startAfter?: string
+    startBefore?: string
+    dueAfter?: string
+    dueBefore?: string
+    sortKeys?: TaskSortKey[]
+  }>(),
+  { sortKeys: () => [] },
+)
+
+const emit = defineEmits<{
+  'update:view': [value: TaskView]
+  'apply-filters': [value: FilterDraft]
+  'update:sort-keys': [value: TaskSortKey[]]
+  'select-preset': [payload: { keys: TaskSortKey[]; presetId: number }]
+}>()
 
 const { t } = useI18n()
+const queryClient = useQueryClient()
+const toasts = useToast()
 const filtersOpen = ref(false)
-const filtersExpanded = ref(false)
+const presetName = ref('')
+const draft = ref<FilterDraft>(readCurrent())
+
+function readCurrent(): FilterDraft {
+  return {
+    q: props.q ?? '',
+    calendarIds: [...props.calendarIds],
+    tags: [...props.tags],
+    priorities: [...props.priorities],
+    overdue: props.overdue,
+    startAfter: props.startAfter ?? '',
+    startBefore: props.startBefore ?? '',
+    dueAfter: props.dueAfter ?? '',
+    dueBefore: props.dueBefore ?? '',
+  }
+}
+
+watch(filtersOpen, (open) => {
+  if (open) draft.value = readCurrent()
+})
 
 const calendarsQuery = useQuery({
   queryKey: queryKeys.collections.calendar,
@@ -63,159 +108,124 @@ const tagsQuery = useQuery({
   queryKey: queryKeys.tags.all,
   queryFn: ({ signal }) => fetchTags(signal),
 })
-
-const calendars = computed(() => calendarsQuery.data.value?.items ?? [])
-const tagItems = computed(() => tagsQuery.data.value?.items ?? [])
-const showOverdue = computed(() => view.value === 'today' || view.value === 'all')
-
-function onView(value: string | number): void {
-  if (typeof value !== 'string' || !(TASK_VIEWS as readonly string[]).includes(value)) return
-  const next = value as TaskView
-  view.value = next
-  if (next !== 'today' && next !== 'all') overdue.value = false
-}
-
-function toggleCalendar(id: number, checked: boolean): void {
-  const next = new Set(calendarIds.value)
-  if (checked) next.add(id)
-  else next.delete(id)
-  calendarIds.value = [...next].sort((a, b) => a - b)
-}
-
-function toggleTag(name: string, checked: boolean): void {
-  const next = new Set(tags.value)
-  if (checked) next.add(name)
-  else next.delete(name)
-  tags.value = [...next].sort((a, b) => a.localeCompare(b))
-}
-
-function togglePriority(band: PriorityBand, checked: boolean): void {
-  const next = new Set(priorities.value)
-  if (checked) next.add(band)
-  else next.delete(band)
-  priorities.value = PRIORITY_BANDS.filter((item) => next.has(item))
-}
-
-function clearCalendars(): void {
-  calendarIds.value = []
-}
-
-function clearTags(): void {
-  tags.value = []
-}
-
-function clearPriorities(): void {
-  priorities.value = []
-}
-
-function clearFilters(): void {
-  calendarIds.value = []
-  tags.value = []
-  priorities.value = []
-  overdue.value = false
-}
-
-const hasFilters = computed(
-  () =>
-    calendarIds.value.length > 0 ||
-    tags.value.length > 0 ||
-    priorities.value.length > 0 ||
-    overdue.value,
-)
-
-function priorityBandLabel(band: PriorityBand): string {
-  if (band === 'none') return t('app.tasks.filter.priorityUnset')
-  return t(`app.tasks.priority.${band}`)
-}
-
-const calendarLabel = computed(() => {
-  const selected = calendarIds.value
-  if (selected.length === 0) return t('app.tasks.filter.calendarAll')
-  if (selected.length === 1) {
-    return calendars.value.find((item) => item.id === selected[0])?.name ?? t('app.tasks.filter.calendar')
-  }
-  return t('app.tasks.filter.calendarCount', { n: selected.length })
-})
-
-const tagLabel = computed(() => {
-  const selected = tags.value
-  if (selected.length === 0) return t('app.tasks.filter.tagAll')
-  if (selected.length === 1) return `#${selected[0]}`
-  return t('app.tasks.filter.tagCount', { n: selected.length })
-})
-
-const priorityLabel = computed(() => {
-  const selected = priorities.value
-  if (selected.length === 0) return t('app.tasks.filter.priorityAll')
-  const only = selected[0]
-  if (selected.length === 1 && only) return priorityBandLabel(only)
-  return t('app.tasks.filter.priorityCount', { n: selected.length })
-})
-
-const unusedSortFields = computed(() =>
-  TASK_SORT_FIELDS.filter((field) => !sortKeys.value.some((key) => key.field === field)),
-)
-
-const sortLabel = computed(() => {
-  if (sortKeys.value.length === 0) return t('app.tasks.sort.default')
-  return sortKeys.value.map((key) => t(`app.tasks.sort.${key.field}`)).join(' → ')
-})
-
-function addSortKey(field: TaskSortField): void {
-  if (sortKeys.value.some((key) => key.field === field)) return
-  sortKeys.value = [...sortKeys.value, { field, dir: 'asc' }]
-}
-
-function setSortDir(index: number, dir: TaskSortDir): void {
-  sortKeys.value = sortKeys.value.map((key, i) => (i === index ? { ...key, dir } : key))
-}
-
-function removeSortKey(index: number): void {
-  sortKeys.value = sortKeys.value.filter((_, i) => i !== index)
-}
-
-function resetSort(): void {
-  sortKeys.value = []
-}
-
-const emit = defineEmits<{
-  selectPreset: [payload: { keys: TaskSortKey[]; presetId: number }]
-}>()
-
-const queryClient = useQueryClient()
-const toasts = useToast()
-const presetName = ref('')
-
 const presetsQuery = useQuery({
   queryKey: queryKeys.taskSortPresets.all,
   queryFn: ({ signal }) => fetchTaskSortPresets(signal),
 })
+
+const calendarOptions = computed<MultiSelectOption<number>[]>(() =>
+  (calendarsQuery.data.value?.items ?? []).map((item) => ({ value: item.id, label: item.name })),
+)
+const tagOptions = computed<MultiSelectOption<string>[]>(() =>
+  (tagsQuery.data.value?.items ?? []).map((item) => ({
+    value: item.name,
+    label: `#${item.display_name}`,
+    searchText: item.name,
+  })),
+)
+const priorityOptions = computed<MultiSelectOption<PriorityBand>[]>(() =>
+  PRIORITY_BANDS.map((value) => ({ value, label: t(`app.tasks.priority.${value}`) })),
+)
 const presets = computed(() => presetsQuery.data.value?.items ?? [])
+const showOverdue = computed(() => props.view === 'today' || props.view === 'all')
+const hasFilters = computed(
+  () =>
+    (props.q ?? '').length > 0 ||
+    props.calendarIds.length > 0 ||
+    props.tags.length > 0 ||
+    props.priorities.length > 0 ||
+    props.overdue ||
+    (props.startAfter ?? '') !== '' ||
+    (props.startBefore ?? '') !== '' ||
+    (props.dueAfter ?? '') !== '' ||
+    (props.dueBefore ?? '') !== '',
+)
+const unusedSortFields = computed(() =>
+  TASK_SORT_FIELDS.filter((field) => !props.sortKeys.some((key) => key.field === field)),
+)
+const sortLabel = computed(() => {
+  if (props.sortKeys.length === 0) return t('app.tasks.sort.default')
+  return props.sortKeys.map((key) => t(`app.tasks.sort.${key.field}`)).join(' → ')
+})
+
+function onView(value: string | number): void {
+  if (typeof value === 'string' && (TASK_VIEWS as readonly string[]).includes(value)) {
+    emit('update:view', value as TaskView)
+  }
+}
+
+function applyFilters(): void {
+  emit('apply-filters', {
+    ...draft.value,
+    q: draft.value.q.trim(),
+    calendarIds: [...draft.value.calendarIds].sort((a, b) => a - b),
+    tags: [...draft.value.tags].sort((a, b) => a.localeCompare(b)),
+    priorities: PRIORITY_BANDS.filter((band) => draft.value.priorities.includes(band)),
+  })
+}
+
+function clearFilters(): void {
+  draft.value = {
+    q: '',
+    calendarIds: [],
+    tags: [],
+    priorities: [],
+    overdue: false,
+    startAfter: '',
+    startBefore: '',
+    dueAfter: '',
+    dueBefore: '',
+  }
+  applyFilters()
+}
+
+function onCancel(): void {
+  draft.value = readCurrent()
+}
+
+function addSortKey(field: TaskSortField): void {
+  if (props.sortKeys.some((key) => key.field === field)) return
+  emit('update:sort-keys', [...props.sortKeys, { field, dir: 'asc' }])
+}
+
+function setSortDir(index: number, dir: TaskSortDir): void {
+  emit(
+    'update:sort-keys',
+    props.sortKeys.map((key, i) => (i === index ? { ...key, dir } : key)),
+  )
+}
+
+function removeSortKey(index: number): void {
+  emit(
+    'update:sort-keys',
+    props.sortKeys.filter((_, i) => i !== index),
+  )
+}
+
+function resetSort(): void {
+  emit('update:sort-keys', [])
+}
 
 function asKeys(keys: TaskSortPresetOut['keys']): TaskSortKey[] {
   return keys as TaskSortKey[]
 }
 
 function applyPreset(preset: TaskSortPresetOut): void {
-  emit('selectPreset', { keys: asKeys(preset.keys), presetId: preset.id })
+  emit('select-preset', { keys: asKeys(preset.keys), presetId: preset.id })
 }
 
 function toastError(error: unknown): void {
-  toasts.error(isApiError(error) ? error.message : t('common.error.generic'))
+  toasts.error(error instanceof Error ? error.message : t('common.error.generic'))
 }
 
 async function savePreset(): Promise<void> {
   const name = presetName.value.trim()
   if (!name) return
   try {
-    const created = await createTaskSortPreset({
-      name,
-      keys: sortKeys.value,
-      is_default: false,
-    })
+    const created = await createTaskSortPreset({ name, keys: props.sortKeys, is_default: false })
     presetName.value = ''
     await queryClient.invalidateQueries({ queryKey: queryKeys.taskSortPresets.all })
-    emit('selectPreset', { keys: asKeys(created.keys), presetId: created.id })
+    applyPreset(created)
     toasts.success(t('app.tasks.sort.saved'))
   } catch (error) {
     toastError(error)
@@ -243,363 +253,160 @@ async function removePreset(id: number): Promise<void> {
 </script>
 
 <template>
-  <div class="flex w-full min-w-0 flex-col gap-2">
-    <div class="flex min-w-0 items-center gap-2">
-      <Tabs :model-value="view" class="min-w-0 flex-1 gap-0" @update:model-value="onView">
-        <TabsList class="h-auto flex-wrap justify-start">
-          <TabsTrigger v-for="item in TASK_VIEWS" :key="item" :value="item">
-            {{ t(`app.tasks.view.${item}`) }}
-          </TabsTrigger>
-        </TabsList>
-      </Tabs>
-      <Button
-        type="button"
-        size="icon-sm"
-        variant="outline"
-        class="relative hidden shrink-0 md:inline-flex"
-        :aria-expanded="filtersExpanded"
-        :aria-label="t('app.tasks.filter.button')"
-        @click="filtersExpanded = !filtersExpanded"
-      >
-        <ListFilter class="size-4" />
-        <span
-          v-if="hasFilters"
-          class="bg-danger absolute -top-0.5 -right-0.5 size-1.5 rounded-full"
+  <div class="flex min-w-0 items-center gap-2">
+    <Tabs :model-value="view" class="min-w-0 flex-1 gap-0" @update:model-value="onView">
+      <TabsList class="h-auto flex-wrap justify-start">
+        <TabsTrigger v-for="item in TASK_VIEWS" :key="item" :value="item">
+          {{ t(`app.tasks.view.${item}`) }}
+        </TabsTrigger>
+      </TabsList>
+    </Tabs>
+    <FilterPopover
+      v-model:open="filtersOpen"
+      :title="t('app.tasks.filter.button')"
+      :active="hasFilters"
+      can-clear
+      @apply="applyFilters"
+      @cancel="onCancel"
+      @clear="clearFilters"
+    >
+      <template #trigger>
+        <Button
+          type="button"
+          size="icon-sm"
+          variant="outline"
+          class="relative shrink-0"
+          :aria-label="t('app.tasks.filter.button')"
+        >
+          <ListFilter class="size-4" />
+          <span
+            v-if="hasFilters"
+            class="bg-danger absolute -top-0.5 -right-0.5 size-1.5 rounded-full"
+          />
+        </Button>
+      </template>
+      <div class="grid gap-3 pb-3">
+        <label class="grid gap-1.5 text-sm">
+          <span>{{ t('app.filters.text') }}</span>
+          <Input v-model="draft.q" type="search" :placeholder="t('app.tasks.filter.search')" />
+        </label>
+        <MultiSelectFilter
+          v-model="draft.calendarIds"
+          :options="calendarOptions"
+          :label="t('app.tasks.filter.calendar')"
+          :all-label="t('app.tasks.filter.calendarAll')"
+          :searchable="true"
         />
-      </Button>
-      <Sheet v-model:open="filtersOpen">
-        <SheetTrigger as-child>
-          <Button type="button" size="sm" variant="outline" class="relative md:hidden">
-            {{ t('app.tasks.filter.button') }}
-            <span
-              v-if="hasFilters"
-              class="bg-danger absolute -top-0.5 -right-0.5 size-1.5 rounded-full"
-            />
-          </Button>
-        </SheetTrigger>
-        <SheetContent class="z-overlay flex flex-col gap-3">
-          <SheetHeader>
-            <SheetTitle>{{ t('app.tasks.filter.button') }}</SheetTitle>
-          </SheetHeader>
-          <DropdownMenu>
-            <DropdownMenuTrigger as-child>
-              <Button type="button" size="sm" variant="outline" class="w-full justify-between">
-                <span class="truncate">{{ calendarLabel }}</span>
-                <ChevronDown class="size-4 opacity-50" />
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end">
-              <DropdownMenuItem @select="clearCalendars">
-                {{ t('app.tasks.filter.calendarAll') }}
-              </DropdownMenuItem>
-              <DropdownMenuSeparator />
-              <DropdownMenuCheckboxItem
-                v-for="item in calendars"
-                :key="item.id"
-                :model-value="calendarIds.includes(item.id)"
-                @update:model-value="toggleCalendar(item.id, $event)"
-              >
-                {{ item.name }}
-              </DropdownMenuCheckboxItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
-          <DropdownMenu>
-            <DropdownMenuTrigger as-child>
-              <Button type="button" size="sm" variant="outline" class="w-full justify-between">
-                <span class="truncate">{{ tagLabel }}</span>
-                <ChevronDown class="size-4 opacity-50" />
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end">
-              <DropdownMenuItem @select="clearTags">
-                {{ t('app.tasks.filter.tagAll') }}
-              </DropdownMenuItem>
-              <DropdownMenuSeparator />
-              <DropdownMenuCheckboxItem
-                v-for="item in tagItems"
-                :key="item.name"
-                :model-value="tags.includes(item.name)"
-                @update:model-value="toggleTag(item.name, $event)"
-              >
-                #{{ item.display_name }}
-              </DropdownMenuCheckboxItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
-          <DropdownMenu>
-            <DropdownMenuTrigger as-child>
-              <Button type="button" size="sm" variant="outline" class="w-full justify-between">
-                <span class="truncate">{{ priorityLabel }}</span>
-                <ChevronDown class="size-4 opacity-50" />
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end">
-              <DropdownMenuItem @select="clearPriorities">
-                {{ t('app.tasks.filter.priorityAll') }}
-              </DropdownMenuItem>
-              <DropdownMenuSeparator />
-              <DropdownMenuCheckboxItem
-                v-for="band in PRIORITY_BANDS"
-                :key="band"
-                :model-value="priorities.includes(band)"
-                @update:model-value="togglePriority(band, $event)"
-              >
-                {{ priorityBandLabel(band) }}
-              </DropdownMenuCheckboxItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
-          <DropdownMenu>
-            <DropdownMenuTrigger as-child>
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                class="w-full justify-between"
-                :aria-label="t('app.tasks.sort.sort')"
-              >
-                <span class="truncate">{{ sortLabel }}</span>
-                <ChevronDown class="size-4 opacity-50" />
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end">
-              <DropdownMenuItem
-                v-for="(key, index) in sortKeys"
-                :key="key.field"
-                class="justify-between gap-2"
-                @select.prevent="setSortDir(index, key.dir === 'asc' ? 'desc' : 'asc')"
-              >
-                <span>{{ t(`app.tasks.sort.${key.field}`) }} · {{ t(`app.tasks.sort.${key.dir}`) }}</span>
-                <button type="button" class="opacity-60" @click.stop="removeSortKey(index)">×</button>
-              </DropdownMenuItem>
-              <DropdownMenuSeparator v-if="sortKeys.length > 0 && unusedSortFields.length > 0" />
-              <DropdownMenuItem
-                v-for="field in unusedSortFields"
-                :key="field"
-                @select.prevent="addSortKey(field)"
-              >
-                {{ t(`app.tasks.sort.${field}`) }}
-              </DropdownMenuItem>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem @select="resetSort">
-                {{ t('app.tasks.sort.reset') }}
-              </DropdownMenuItem>
-              <DropdownMenuSeparator />
-              <DropdownMenuLabel>{{ t('app.tasks.sort.presets') }}</DropdownMenuLabel>
-              <DropdownMenuItem
-                v-for="preset in presets"
-                :key="preset.id"
-                class="justify-between gap-2"
-                @select.prevent="applyPreset(preset)"
-              >
-                <span class="truncate">
-                  {{ preset.name }}
-                  <span v-if="preset.is_default" class="opacity-60">
-                    · {{ t('app.tasks.sort.defaultBadge') }}
-                  </span>
-                </span>
-                <span class="flex shrink-0 gap-1">
-                  <button type="button" class="opacity-60" @click.stop="setDefault(preset.id)">
-                    {{ t('app.tasks.sort.setDefault') }}
-                  </button>
-                  <button type="button" class="opacity-60" @click.stop="removePreset(preset.id)">×</button>
-                </span>
-              </DropdownMenuItem>
-              <div class="flex items-center gap-1 px-2 py-1" @pointerdown.stop>
-                <Input
-                  v-model="presetName"
-                  class="h-7"
-                  :placeholder="t('app.tasks.sort.presetName')"
-                  @keydown.enter.prevent="savePreset"
-                />
-                <Button
-                  type="button"
-                  size="sm"
-                  class="h-7 px-2"
-                  :disabled="!presetName.trim()"
-                  @click="savePreset"
-                >
-                  {{ t('app.tasks.sort.savePreset') }}
-                </Button>
-              </div>
-            </DropdownMenuContent>
-          </DropdownMenu>
-          <Button
-            v-if="showOverdue"
-            type="button"
-            size="sm"
-            :variant="overdue ? 'default' : 'outline'"
-            :aria-pressed="overdue"
-            @click="overdue = !overdue"
+        <MultiSelectFilter
+          v-model="draft.tags"
+          :options="tagOptions"
+          :label="t('app.tasks.filter.tag')"
+          :all-label="t('app.tasks.filter.tagAll')"
+          :searchable="true"
+        />
+        <MultiSelectFilter
+          v-model="draft.priorities"
+          :options="priorityOptions"
+          :label="t('app.tasks.filter.priority')"
+          :all-label="t('app.tasks.filter.priorityAll')"
+        />
+        <label class="grid gap-1.5 text-sm">
+          <span>{{ t('app.filters.startFrom') }}</span>
+          <Input v-model="draft.startAfter" type="date" />
+        </label>
+        <label class="grid gap-1.5 text-sm">
+          <span>{{ t('app.filters.startTo') }}</span>
+          <Input v-model="draft.startBefore" type="date" />
+        </label>
+        <label class="grid gap-1.5 text-sm">
+          <span>{{ t('app.filters.dueFrom') }}</span>
+          <Input v-model="draft.dueAfter" type="date" />
+        </label>
+        <label class="grid gap-1.5 text-sm">
+          <span>{{ t('app.filters.dueTo') }}</span>
+          <Input v-model="draft.dueBefore" type="date" />
+        </label>
+        <Button
+          v-if="showOverdue"
+          type="button"
+          size="sm"
+          class="justify-start"
+          :variant="draft.overdue ? 'default' : 'outline'"
+          :aria-pressed="draft.overdue"
+          @click="draft.overdue = !draft.overdue"
+        >
+          {{ t('app.tasks.filter.overdueOnly') }}
+        </Button>
+      </div>
+    </FilterPopover>
+    <DropdownMenu>
+      <DropdownMenuTrigger as-child>
+        <Button type="button" size="sm" variant="outline" class="h-8 max-w-48 min-w-0">
+          <span class="truncate">{{ sortLabel }}</span>
+          <ChevronDown class="ml-2 size-4 shrink-0 opacity-50" />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" class="max-h-[min(70vh,32rem)] overflow-y-auto">
+        <DropdownMenuItem
+          v-for="(key, index) in sortKeys"
+          :key="key.field"
+          class="justify-between gap-2"
+          @select.prevent="setSortDir(index, key.dir === 'asc' ? 'desc' : 'asc')"
+        >
+          <span>{{ t(`app.tasks.sort.${key.field}`) }} · {{ t(`app.tasks.sort.${key.dir}`) }}</span>
+          <button type="button" class="opacity-60" @click.stop="removeSortKey(index)">×</button>
+        </DropdownMenuItem>
+        <DropdownMenuSeparator v-if="sortKeys.length > 0 && unusedSortFields.length > 0" />
+        <DropdownMenuItem
+          v-for="field in unusedSortFields"
+          :key="field"
+          @select.prevent="addSortKey(field)"
+        >
+          {{ t(`app.tasks.sort.${field}`) }}
+        </DropdownMenuItem>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem @select="resetSort">{{ t('app.tasks.sort.reset') }}</DropdownMenuItem>
+        <DropdownMenuSeparator />
+        <DropdownMenuLabel>{{ t('app.tasks.sort.presets') }}</DropdownMenuLabel>
+        <DropdownMenuItem
+          v-for="preset in presets"
+          :key="preset.id"
+          class="justify-between gap-2"
+          @select.prevent="applyPreset(preset)"
+        >
+          <span class="truncate"
+            >{{ preset.name
+            }}<span v-if="preset.is_default" class="opacity-60">
+              · {{ t('app.tasks.sort.defaultBadge') }}</span
+            ></span
           >
-            {{ t('app.tasks.filter.overdueOnly') }}
-          </Button>
-          <Button v-if="hasFilters" type="button" size="sm" variant="ghost" @click="clearFilters">
-            {{ t('app.tasks.filter.clear') }}
-          </Button>
-        </SheetContent>
-      </Sheet>
-    </div>
-    <div v-if="filtersExpanded" class="hidden items-center gap-2 md:flex">
-      <DropdownMenu>
-        <DropdownMenuTrigger as-child>
-          <Button type="button" size="sm" variant="outline" class="h-8 max-w-40">
-            <span class="truncate">{{ calendarLabel }}</span>
-            <ChevronDown class="size-4 opacity-50" />
-          </Button>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="end">
-          <DropdownMenuItem @select="clearCalendars">
-            {{ t('app.tasks.filter.calendarAll') }}
-          </DropdownMenuItem>
-          <DropdownMenuSeparator />
-          <DropdownMenuCheckboxItem
-            v-for="item in calendars"
-            :key="item.id"
-            :model-value="calendarIds.includes(item.id)"
-            @update:model-value="toggleCalendar(item.id, $event)"
-          >
-            {{ item.name }}
-          </DropdownMenuCheckboxItem>
-        </DropdownMenuContent>
-      </DropdownMenu>
-      <DropdownMenu>
-        <DropdownMenuTrigger as-child>
-          <Button type="button" size="sm" variant="outline" class="h-8 max-w-40">
-            <span class="truncate">{{ tagLabel }}</span>
-            <ChevronDown class="size-4 opacity-50" />
-          </Button>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="end">
-          <DropdownMenuItem @select="clearTags">
-            {{ t('app.tasks.filter.tagAll') }}
-          </DropdownMenuItem>
-          <DropdownMenuSeparator />
-          <DropdownMenuCheckboxItem
-            v-for="item in tagItems"
-            :key="item.name"
-            :model-value="tags.includes(item.name)"
-            @update:model-value="toggleTag(item.name, $event)"
-          >
-            #{{ item.display_name }}
-          </DropdownMenuCheckboxItem>
-        </DropdownMenuContent>
-      </DropdownMenu>
-      <DropdownMenu>
-        <DropdownMenuTrigger as-child>
+          <span class="flex shrink-0 gap-2">
+            <button type="button" class="opacity-60" @click.stop="setDefault(preset.id)">
+              {{ t('app.tasks.sort.setDefault') }}
+            </button>
+            <button type="button" class="opacity-60" @click.stop="removePreset(preset.id)">
+              ×
+            </button>
+          </span>
+        </DropdownMenuItem>
+        <div class="flex items-center gap-1 px-2 py-1" @pointerdown.stop>
+          <Input
+            v-model="presetName"
+            class="h-7"
+            :placeholder="t('app.tasks.sort.presetName')"
+            @keydown.enter.prevent="savePreset"
+          />
           <Button
             type="button"
             size="sm"
-            variant="outline"
-            class="h-8 max-w-40"
-            data-priority-filter
+            class="h-7 px-2"
+            :disabled="!presetName.trim()"
+            @click="savePreset"
           >
-            <span class="truncate">{{ priorityLabel }}</span>
-            <ChevronDown class="size-4 opacity-50" />
+            {{ t('app.tasks.sort.savePreset') }}
           </Button>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="end">
-          <DropdownMenuItem @select="clearPriorities">
-            {{ t('app.tasks.filter.priorityAll') }}
-          </DropdownMenuItem>
-          <DropdownMenuSeparator />
-          <DropdownMenuCheckboxItem
-            v-for="band in PRIORITY_BANDS"
-            :key="band"
-            :model-value="priorities.includes(band)"
-            @update:model-value="togglePriority(band, $event)"
-          >
-            {{ priorityBandLabel(band) }}
-          </DropdownMenuCheckboxItem>
-        </DropdownMenuContent>
-      </DropdownMenu>
-      <DropdownMenu>
-        <DropdownMenuTrigger as-child>
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            class="h-8 max-w-48"
-            data-task-sort
-            :aria-label="t('app.tasks.sort.sort')"
-          >
-            <span class="truncate">{{ sortLabel }}</span>
-            <ChevronDown class="size-4 opacity-50" />
-          </Button>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="end">
-          <DropdownMenuItem
-            v-for="(key, index) in sortKeys"
-            :key="key.field"
-            class="justify-between gap-2"
-            @select.prevent="setSortDir(index, key.dir === 'asc' ? 'desc' : 'asc')"
-          >
-            <span>{{ t(`app.tasks.sort.${key.field}`) }} · {{ t(`app.tasks.sort.${key.dir}`) }}</span>
-            <button type="button" class="opacity-60" @click.stop="removeSortKey(index)">×</button>
-          </DropdownMenuItem>
-          <DropdownMenuSeparator v-if="sortKeys.length > 0 && unusedSortFields.length > 0" />
-          <DropdownMenuItem
-            v-for="field in unusedSortFields"
-            :key="field"
-            @select.prevent="addSortKey(field)"
-          >
-            {{ t(`app.tasks.sort.${field}`) }}
-          </DropdownMenuItem>
-          <DropdownMenuSeparator />
-          <DropdownMenuItem @select="resetSort">
-            {{ t('app.tasks.sort.reset') }}
-          </DropdownMenuItem>
-          <DropdownMenuSeparator />
-          <DropdownMenuLabel>{{ t('app.tasks.sort.presets') }}</DropdownMenuLabel>
-          <DropdownMenuItem
-            v-for="preset in presets"
-            :key="preset.id"
-            class="justify-between gap-2"
-            @select.prevent="applyPreset(preset)"
-          >
-            <span class="truncate">
-              {{ preset.name }}
-              <span v-if="preset.is_default" class="opacity-60">
-                · {{ t('app.tasks.sort.defaultBadge') }}
-              </span>
-            </span>
-            <span class="flex shrink-0 gap-1">
-              <button type="button" class="opacity-60" @click.stop="setDefault(preset.id)">
-                {{ t('app.tasks.sort.setDefault') }}
-              </button>
-              <button type="button" class="opacity-60" @click.stop="removePreset(preset.id)">×</button>
-            </span>
-          </DropdownMenuItem>
-          <div class="flex items-center gap-1 px-2 py-1" @pointerdown.stop>
-            <Input
-              v-model="presetName"
-              class="h-7"
-              :placeholder="t('app.tasks.sort.presetName')"
-              @keydown.enter.prevent="savePreset"
-            />
-            <Button
-              type="button"
-              size="sm"
-              class="h-7 px-2"
-              :disabled="!presetName.trim()"
-              @click="savePreset"
-            >
-              {{ t('app.tasks.sort.savePreset') }}
-            </Button>
-          </div>
-        </DropdownMenuContent>
-      </DropdownMenu>
-      <Button
-        v-if="showOverdue"
-        type="button"
-        size="sm"
-        :variant="overdue ? 'default' : 'outline'"
-        :aria-pressed="overdue"
-        @click="overdue = !overdue"
-      >
-        {{ t('app.tasks.filter.overdueOnly') }}
-      </Button>
-      <Button v-if="hasFilters" type="button" size="sm" variant="ghost" @click="clearFilters">
-        {{ t('app.tasks.filter.clear') }}
-      </Button>
-    </div>
+        </div>
+      </DropdownMenuContent>
+    </DropdownMenu>
   </div>
 </template>

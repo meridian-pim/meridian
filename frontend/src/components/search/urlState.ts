@@ -15,9 +15,12 @@ export type SearchPriorityOp = 'eq' | 'gt' | 'lt' | 'range'
 export interface SearchUrlState {
   q: string
   kinds: SearchUrlKind[]
+  calendarIds: number[]
   tags: string[]
   after: string
   before: string
+  statuses: Exclude<SearchStatus, ''>[]
+  priorityBands: PriorityBand[]
   status: SearchStatus
   priorityOp: SearchPriorityOp
   priorityBand: PriorityBand | ''
@@ -84,6 +87,12 @@ function allQueryValues(value: unknown): string[] {
   return value.filter((item): item is string => typeof item === 'string' && item.length > 0)
 }
 
+function uniquePositiveInts(values: string[]): number[] {
+  return [
+    ...new Set(values.map(Number).filter((value) => Number.isInteger(value) && value > 0)),
+  ].sort((a, b) => a - b)
+}
+
 function isoDate(value: string | null): string {
   return value && ISO_DATE.test(value) ? value : ''
 }
@@ -96,11 +105,14 @@ function isPriorityOp(value: string): value is SearchPriorityOp {
   return (PRIORITY_OPS as readonly string[]).includes(value)
 }
 
-function parsePriority(raw: string | null): Pick<
-  SearchUrlState,
-  'priorityOp' | 'priorityBand' | 'priorityBandTo'
-> {
-  const empty = { priorityOp: 'eq' as const, priorityBand: '' as const, priorityBandTo: '' as const }
+function parsePriority(
+  raw: string | null,
+): Pick<SearchUrlState, 'priorityOp' | 'priorityBand' | 'priorityBandTo'> {
+  const empty = {
+    priorityOp: 'eq' as const,
+    priorityBand: '' as const,
+    priorityBandTo: '' as const,
+  }
   if (!raw) return empty
   const dots = raw.indexOf('...')
   if (dots >= 0) {
@@ -151,12 +163,19 @@ export function parseSearchQuery(query: Record<string, unknown>): SearchUrlState
     tags.push(name)
   }
   const statusRaw = firstQueryValue(query.status) ?? ''
+  const statusesRaw = allQueryValues(query.statuses).filter(isStatus)
+  const priorityBands = allQueryValues(query.priority_band).filter(isPriorityBand)
   return {
     q: (firstQueryValue(query.q) ?? '').trim(),
     kinds: uniqueKinds,
+    calendarIds: uniquePositiveInts(allQueryValues(query.calendar)),
     tags,
     after: isoDate(firstQueryValue(query.after)),
     before: isoDate(firstQueryValue(query.before)),
+    statuses: [
+      ...new Set(statusesRaw.length > 0 ? statusesRaw : isStatus(statusRaw) ? [statusRaw] : []),
+    ],
+    priorityBands: [...new Set(priorityBands)],
     status: isStatus(statusRaw) ? statusRaw : '',
     ...parsePriority(firstQueryValue(query.priority)),
   }
@@ -177,14 +196,17 @@ export function searchRangeIso(
 export function serializeSearchQuery(state: SearchUrlState): Record<string, string | string[]> {
   const query: Record<string, string | string[]> = {}
   if (state.q) query.q = state.q
+  if (state.calendarIds.length > 0) query.calendar = state.calendarIds.map(String)
   if (shouldSerializeKinds(state.kinds)) {
     query.kind = [...state.kinds]
   }
   if (state.tags.length > 0) query.tag = [...state.tags]
   if (state.after) query.after = state.after
   if (state.before) query.before = state.before
-  if (state.status) query.status = state.status
-  if (state.priorityOp === 'range' && state.priorityBand && state.priorityBandTo) {
+  if (state.statuses.length === 1) query.status = state.statuses[0]!
+  else if (state.statuses.length > 1) query.statuses = [...state.statuses]
+  if (state.priorityBands.length > 0) query.priority_band = [...state.priorityBands]
+  else if (state.priorityOp === 'range' && state.priorityBand && state.priorityBandTo) {
     query.priority = `${state.priorityBand}...${state.priorityBandTo}`
   } else if (state.priorityBand && state.priorityOp !== 'range') {
     query.priority = `${state.priorityOp}:${state.priorityBand}`

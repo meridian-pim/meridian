@@ -26,7 +26,9 @@ _KIND_TO_COMPONENT = {
     "event": ComponentType.VEVENT,
     "task": ComponentType.VTODO,
     "contact": ComponentType.VCARD,
+    "journal": ComponentType.VJOURNAL,
 }
+_TRASH_KINDS = frozenset({"event", "task", "contact", "journal", "other"})
 
 
 @dataclass(slots=True)
@@ -47,6 +49,11 @@ class TrashService:
         user_id: int,
         *,
         type: str | None = None,
+        types: list[str] | None = None,
+        q: str | None = None,
+        deleted_after: datetime | None = None,
+        deleted_before: datetime | None = None,
+        order: str = "desc",
         limit: int,
         cursor: str | None = None,
     ) -> TrashPage:
@@ -56,12 +63,45 @@ class TrashService:
         """
         if limit < 1:
             raise InvalidPayloadError("limit 必须为正整数", limit=limit)
-        component_type = _component_type(type)
+        if order not in {"asc", "desc"}:
+            raise InvalidPayloadError("非法回收站排序", order=order)
+        if (
+            deleted_after is not None
+            and deleted_before is not None
+            and deleted_after >= deleted_before
+        ):
+            raise InvalidPayloadError("deleted_after 必须早于 deleted_before")
+        if types is None:
+            component_type = _component_type(type)
+            component_types = None
+            include_other_types = False
+        else:
+            normalized = {kind.strip().casefold() for kind in types}
+            invalid = normalized - _TRASH_KINDS
+            if invalid:
+                raise InvalidPayloadError("不支持的回收站类型", types=sorted(invalid))
+            if not normalized:
+                component_type = None
+                component_types = None
+                include_other_types = False
+            else:
+                component_type = None
+                component_types = tuple(
+                    str(_KIND_TO_COMPONENT[kind])
+                    for kind in sorted(normalized & _KIND_TO_COMPONENT.keys())
+                )
+                include_other_types = "other" in normalized
         before = _decode_cursor(cursor)
         rows = await self._repo.list_deleted_for_user(
             session,
             user_id,
             component_type=component_type,
+            component_types=component_types,
+            include_other_types=include_other_types,
+            q=q.strip() if q and q.strip() else None,
+            deleted_after=deleted_after,
+            deleted_before=deleted_before,
+            order=order,
             limit=limit + 1,
             before_deleted_at=None if before is None else before[0],
             before_id=None if before is None else before[1],

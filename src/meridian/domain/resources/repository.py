@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import cast
 
-from sqlalchemy import and_, or_, select
+from sqlalchemy import and_, false, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from meridian.db.models.collection import DavCollection
@@ -109,6 +109,12 @@ class ResourceRepository:
         user_id: int,
         *,
         component_type: str | None = None,
+        component_types: tuple[str, ...] | None = None,
+        include_other_types: bool = False,
+        q: str | None = None,
+        deleted_after: datetime | None = None,
+        deleted_before: datetime | None = None,
+        order: str = "desc",
         limit: int,
         before_deleted_at: datetime | None = None,
         before_id: int | None = None,
@@ -124,15 +130,47 @@ class ResourceRepository:
         )
         if component_type is not None:
             stmt = stmt.where(DavResource.component_type == component_type)
-        if before_deleted_at is not None and before_id is not None:
-            stmt = stmt.where(
-                or_(
-                    DavResource.deleted_at < before_deleted_at,
-                    and_(
-                        DavResource.deleted_at == before_deleted_at,
-                        DavResource.id < before_id,
-                    ),
+        if component_types is not None or include_other_types:
+            clauses = []
+            if component_types:
+                clauses.append(DavResource.component_type.in_(component_types))
+            if include_other_types:
+                clauses.append(
+                    DavResource.component_type.not_in(("VEVENT", "VTODO", "VCARD", "VJOURNAL"))
                 )
-            )
-        stmt = stmt.order_by(DavResource.deleted_at.desc(), DavResource.id.desc()).limit(limit)
+            stmt = stmt.where(or_(*clauses)) if clauses else stmt.where(false())
+        if q:
+            escaped = q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+            stmt = stmt.where(DavResource.raw_data.ilike(f"%{escaped}%", escape="\\"))
+        if deleted_after is not None:
+            stmt = stmt.where(DavResource.deleted_at >= deleted_after)
+        if deleted_before is not None:
+            stmt = stmt.where(DavResource.deleted_at < deleted_before)
+        if before_deleted_at is not None and before_id is not None:
+            if order == "asc":
+                stmt = stmt.where(
+                    or_(
+                        DavResource.deleted_at > before_deleted_at,
+                        and_(
+                            DavResource.deleted_at == before_deleted_at,
+                            DavResource.id > before_id,
+                        ),
+                    )
+                )
+            else:
+                stmt = stmt.where(
+                    or_(
+                        DavResource.deleted_at < before_deleted_at,
+                        and_(
+                            DavResource.deleted_at == before_deleted_at,
+                            DavResource.id < before_id,
+                        ),
+                    )
+                )
+        ordering = (
+            (DavResource.deleted_at.asc(), DavResource.id.asc())
+            if order == "asc"
+            else (DavResource.deleted_at.desc(), DavResource.id.desc())
+        )
+        stmt = stmt.order_by(*ordering).limit(limit)
         return list((await session.scalars(stmt)).all())

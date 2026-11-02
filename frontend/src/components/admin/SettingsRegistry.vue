@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query'
+import { useQuery, useQueryClient } from '@tanstack/vue-query'
 
 import {
   fetchAdminSettings,
   patchAdminSettings,
   type AdminSettingOut,
+  type AdminSettingWriteIn,
   type AdminSettingsOut,
   type AdminSystemOut,
   type SettingScalar,
@@ -14,7 +15,15 @@ import {
 import { queryKeys } from '@/api/queryKeys'
 import SettingRow from '@/components/admin/SettingRow.vue'
 import { apiErrorMessage } from '@/components/admin/errors'
-import { groupSettings, needsApplyPrompt, restoreDefaultWrite, setValueWrite } from '@/components/admin/settings'
+import {
+  draftFromSetting,
+  groupSettings,
+  isSettingOverridden,
+  needsApplyPrompt,
+  parseSettingDraft,
+  restoreDefaultWrite,
+  setValueWrite,
+} from '@/components/admin/settings'
 import ErrorState from '@/components/common/ErrorState.vue'
 import ListSkeleton from '@/components/common/ListSkeleton.vue'
 import {
@@ -23,12 +32,18 @@ import {
   AccordionItem,
   AccordionTrigger,
 } from '@/components/ui/accordion'
+import { Button } from '@/components/ui/button'
 import { confirm } from '@/composables/useConfirm'
+import { useUnsavedGuard } from '@/composables/useUnsavedGuard'
 import { useToast } from '@/composables/useToast'
 
 const { t } = useI18n()
 const toasts = useToast()
 const queryClient = useQueryClient()
+const drafts = ref<Record<string, SettingScalar | null>>({})
+const serverDrafts = ref<Record<string, SettingScalar | null>>({})
+const pendingUnsets = ref(new Set<string>())
+const saving = ref(false)
 
 const settingsQuery = useQuery({
   queryKey: queryKeys.admin.settings,
@@ -39,6 +54,53 @@ const groups = computed(() => groupSettings(settingsQuery.data.value?.items ?? [
 const settingsPending = computed(() => settingsQuery.isPending.value)
 const settingsError = computed(() => settingsQuery.isError.value)
 const openGroups = ref<string[]>([])
+
+function settingDraft(setting: AdminSettingOut): SettingScalar | null {
+  if (setting.type === 'bool' || setting.type === 'boolean') return setting.value === true
+  if (setting.type === 'collection') {
+    return typeof setting.value === 'number' && setting.value !== 0 ? setting.value : 0
+  }
+  return parseSettingDraft(setting, draftFromSetting(setting))
+}
+
+function syncDrafts(
+  items: readonly AdminSettingOut[],
+  forceKeys: ReadonlySet<string> = new Set(),
+): void {
+  const nextServer: Record<string, SettingScalar | null> = {}
+  for (const setting of items) {
+    const key = setting.key
+    const serverValue = settingDraft(setting)
+    const hasPrevious = Object.prototype.hasOwnProperty.call(serverDrafts.value, key)
+    const previousServer = serverDrafts.value[key]
+    const draft = drafts.value[key]
+    if (
+      forceKeys.has(key) ||
+      !hasPrevious ||
+      !Object.prototype.hasOwnProperty.call(drafts.value, key) ||
+      draft === previousServer ||
+      serverValue !== previousServer
+    ) {
+      drafts.value[key] = serverValue
+    }
+    nextServer[key] = serverValue
+  }
+  for (const key of Object.keys(drafts.value)) {
+    if (!Object.prototype.hasOwnProperty.call(nextServer, key)) delete drafts.value[key]
+  }
+  serverDrafts.value = nextServer
+  pendingUnsets.value = new Set(
+    [...pendingUnsets.value].filter((key) => Object.prototype.hasOwnProperty.call(nextServer, key)),
+  )
+}
+
+watch(
+  () => settingsQuery.data.value?.items,
+  (items) => {
+    if (items) syncDrafts(items)
+  },
+  { immediate: true },
+)
 
 watch(
   groups,
@@ -55,36 +117,6 @@ function writeCache(data: AdminSettingsOut): void {
   )
 }
 
-const mutation = useMutation({
-  mutationFn: async (input: { key: string; setting: AdminSettingOut; unset: boolean; value?: SettingScalar | null }) => {
-    const item = input.unset ? restoreDefaultWrite(input.key) : setValueWrite(input.key, input.value ?? null)
-    const data = await patchAdminSettings({ items: [item], apply: false })
-    writeCache(data)
-    if (!input.unset && needsApplyPrompt(input.setting)) {
-      const applyNow = await confirm({
-        title: t('admin.settings.applyTitle', { key: input.key }),
-        description: t('admin.settings.applyBody'),
-        confirmLabel: t('admin.action.apply'),
-      })
-      if (applyNow) {
-        const applied = await patchAdminSettings({ items: [item], apply: true })
-        writeCache(applied)
-      }
-    }
-    return data
-  },
-  onSuccess: (_data, input) => {
-    toasts.success(
-      input.unset
-        ? t('admin.settings.restored', { key: input.key })
-        : t('admin.settings.saved', { key: input.key }),
-    )
-  },
-  onError: (error) => {
-    toasts.error(apiErrorMessage(error, t('common.error.generic')))
-  },
-})
-
 async function onRestore(setting: AdminSettingOut): Promise<void> {
   const ok = await confirm({
     title: t('admin.settings.restoreTitle', { key: setting.key }),
@@ -92,11 +124,87 @@ async function onRestore(setting: AdminSettingOut): Promise<void> {
     confirmLabel: t('admin.action.restoreDefault'),
     destructive: true,
   })
-  if (ok) mutation.mutate({ key: setting.key, setting, unset: true })
+  if (!ok) return
+  if (isSettingOverridden(setting)) {
+    pendingUnsets.value.add(setting.key)
+    drafts.value[setting.key] = settingDraft({ ...setting, value: setting.default })
+    return
+  }
+  pendingUnsets.value.delete(setting.key)
+  drafts.value[setting.key] = serverDrafts.value[setting.key] ?? settingDraft(setting)
 }
 
-const saving = computed(() => mutation.isPending.value)
-const savingKey = computed(() => mutation.variables.value?.key ?? null)
+function settingWithDraft(setting: AdminSettingOut): AdminSettingOut {
+  if (pendingUnsets.value.has(setting.key)) return { ...setting, value: setting.default }
+  return Object.prototype.hasOwnProperty.call(drafts.value, setting.key)
+    ? { ...setting, value: drafts.value[setting.key] ?? null }
+    : setting
+}
+
+function onDraft(setting: AdminSettingOut, value: SettingScalar | null): void {
+  pendingUnsets.value.delete(setting.key)
+  drafts.value[setting.key] = value
+}
+
+function collectChanges(): AdminSettingWriteIn[] {
+  const items: AdminSettingWriteIn[] = []
+  for (const setting of settingsQuery.data.value?.items ?? []) {
+    if (pendingUnsets.value.has(setting.key)) {
+      items.push(restoreDefaultWrite(setting.key))
+      continue
+    }
+    const value = drafts.value[setting.key]
+    if (value !== serverDrafts.value[setting.key]) {
+      items.push(setValueWrite(setting.key, value ?? null))
+    }
+  }
+  return items
+}
+
+function isDirty(): boolean {
+  return collectChanges().length > 0
+}
+
+function discard(): void {
+  pendingUnsets.value.clear()
+  const items = settingsQuery.data.value?.items
+  if (items) syncDrafts(items, new Set(items.map((setting) => setting.key)))
+}
+
+async function save(): Promise<boolean> {
+  const items = collectChanges()
+  if (items.length === 0) return true
+  if (saving.value) return false
+  saving.value = true
+  try {
+    const currentSettings = settingsQuery.data.value?.items ?? []
+    const applyKeys = items.flatMap((item) => {
+      const setting = currentSettings.find((candidate) => candidate.key === item.key)
+      return !item.unset && setting && needsApplyPrompt(setting) ? [setting.key] : []
+    })
+    const apply =
+      applyKeys.length > 0
+        ? await confirm({
+            title: t('admin.settings.applyTitle', { key: applyKeys.join('、') }),
+            description: t('admin.settings.applyBody'),
+            confirmLabel: t('admin.action.apply'),
+          })
+        : false
+    const data = await patchAdminSettings({ items, apply })
+    writeCache(data)
+    pendingUnsets.value.clear()
+    syncDrafts(data.items, new Set(items.map((item) => item.key)))
+    toasts.success(t('admin.settings.savedBatch', { count: items.length }))
+    return true
+  } catch (error) {
+    toasts.error(apiErrorMessage(error, t('common.error.generic')))
+    return false
+  } finally {
+    saving.value = false
+  }
+}
+
+useUnsavedGuard({ isDirty, save, discard })
 </script>
 
 <template>
@@ -108,20 +216,34 @@ const savingKey = computed(() => mutation.variables.value?.key ?? null)
       :message="apiErrorMessage(settingsQuery.error.value, t('common.error.generic'))"
       @retry="settingsQuery.refetch()"
     />
-    <Accordion v-else class="mt-3" type="multiple" v-model="openGroups">
-      <AccordionItem v-for="group in groups" :key="group.group" :value="group.group">
-        <AccordionTrigger>{{ group.group }}</AccordionTrigger>
-        <AccordionContent>
-          <SettingRow
-            v-for="setting in group.items"
-            :key="setting.key"
-            :setting="setting"
-            :saving="savingKey === setting.key && saving"
-            @save="(value) => mutation.mutate({ key: setting.key, setting, unset: false, value })"
-            @restore="onRestore(setting)"
-          />
-        </AccordionContent>
-      </AccordionItem>
-    </Accordion>
+    <template v-else>
+      <Accordion class="mt-3" type="multiple" v-model="openGroups">
+        <AccordionItem v-for="group in groups" :key="group.group" :value="group.group">
+          <AccordionTrigger>{{ group.group }}</AccordionTrigger>
+          <AccordionContent>
+            <SettingRow
+              v-for="setting in group.items"
+              :key="setting.key"
+              :setting="settingWithDraft(setting)"
+              :saving="saving"
+              :show-save="false"
+              :restore-pending="pendingUnsets.has(setting.key)"
+              @draft="(value) => onDraft(setting, value)"
+              @restore="onRestore(setting)"
+            />
+          </AccordionContent>
+        </AccordionItem>
+      </Accordion>
+      <div class="mt-4 flex justify-end border-t border-border-subtle pt-4">
+        <Button
+          type="button"
+          data-testid="settings-save-all"
+          :disabled="saving || !isDirty()"
+          @click="save"
+        >
+          {{ saving ? t('admin.common.saving') : t('common.action.save') }}
+        </Button>
+      </div>
+    </template>
   </section>
 </template>

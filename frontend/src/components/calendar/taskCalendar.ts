@@ -1,5 +1,6 @@
 import { isReadonlyCollection, type Collection } from '@/api/collections'
 import { fetchTasks, type TaskOccurrenceOut } from '@/api/tasks'
+import type { PriorityBand } from '@/components/tasks/priority'
 import { addDaysYmd, eventDayKey } from '@/lib/datetime'
 
 import { isOccurrenceCompleted } from './occurrence'
@@ -110,7 +111,13 @@ export function taskToCalendarEvent(
 export async function fetchTaskOccurrencesInWindow(
   window: { start: string; end: string },
   signal?: AbortSignal,
-  options: { includeUndated?: boolean } = {},
+  options: {
+    includeUndated?: boolean
+    calendars?: number[]
+    tags?: string[]
+    q?: string
+    priority?: PriorityBand[]
+  } = {},
 ): Promise<TaskOccurrenceOut[]> {
   const items: TaskOccurrenceOut[] = []
   let cursor: string | null | undefined
@@ -125,6 +132,12 @@ export async function fetchTaskOccurrencesInWindow(
         ...(options.includeUndated === undefined
           ? {}
           : { include_undated: options.includeUndated }),
+        ...(options.calendars && options.calendars.length > 0
+          ? { calendars: options.calendars }
+          : {}),
+        ...(options.tags && options.tags.length > 0 ? { tags_any: options.tags } : {}),
+        ...(options.q ? { q: options.q } : {}),
+        ...(options.priority && options.priority.length > 0 ? { priority: options.priority } : {}),
       },
       signal,
     )

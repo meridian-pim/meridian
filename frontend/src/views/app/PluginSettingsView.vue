@@ -1,14 +1,15 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useQuery } from '@tanstack/vue-query'
-import { useRoute } from 'vue-router'
+import { onBeforeRouteUpdate, useRoute } from 'vue-router'
 
 import { fetchPlugins } from '@/api/plugins'
 import { queryKeys } from '@/api/queryKeys'
 import { apiErrorMessage } from '@/components/admin/errors'
 import PluginSettingsForm from '@/components/plugins/PluginSettingsForm.vue'
 import { usePluginSettings } from '@/components/plugins/usePluginSettings'
+import { useUnsavedGuard } from '@/composables/useUnsavedGuard'
 import ErrorState from '@/components/common/ErrorState.vue'
 import ListSkeleton from '@/components/common/ListSkeleton.vue'
 import { Button } from '@/components/ui/button'
@@ -20,9 +21,19 @@ const {
   query: settingsQuery,
   items: settingItems,
   onSave,
-  onRestore,
-  savingKey,
+  saving,
 } = usePluginSettings(pluginId, 'user')
+const formRef = ref<{
+  isDirty: () => boolean
+  save: () => Promise<boolean>
+  discard: () => void
+} | null>(null)
+const { confirmLeave } = useUnsavedGuard({
+  isDirty: () => formRef.value?.isDirty() ?? false,
+  save: async () => formRef.value?.save() ?? false,
+  discard: () => formRef.value?.discard(),
+})
+onBeforeRouteUpdate(async (to, from) => (to.params.id === from.params.id ? true : confirmLeave()))
 
 const listQuery = useQuery({
   queryKey: queryKeys.plugins.all,
@@ -82,10 +93,11 @@ const originLabel = computed(() => {
       <PluginSettingsForm
         v-else
         :items="settingItems"
-        :saving-key="savingKey"
+        ref="formRef"
+        :saving="saving"
+        variant="user"
+        :save-changes="onSave"
         :empty-description="t('app.settings.plugins.noSettings')"
-        @save="onSave"
-        @restore="onRestore"
       />
     </div>
   </section>

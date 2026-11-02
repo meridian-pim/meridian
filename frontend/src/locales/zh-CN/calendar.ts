@@ -36,12 +36,15 @@ export default {
   timeRecord: '工时',
   filter: {
     button: '筛选',
+    search: '搜索标题、正文',
     calendar: '日历',
     tag: '标签',
     tagAll: '全部标签',
     calendarAll: '全部日历',
     calendarCount: '{n} 个日历',
     tagCount: '{n} 个标签',
+    priority: '优先级',
+    priorityAll: '全部优先级',
     clear: '清除筛选',
   },
   quickAdd: {

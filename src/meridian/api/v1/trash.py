@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
-import re
+from datetime import date, datetime, time, timedelta
+from re import IGNORECASE, MULTILINE
+from re import compile as re_compile
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Query, Request
 from sqlalchemy import select
@@ -27,13 +30,13 @@ _COMPONENT_TO_TYPE: dict[str, TrashEntryKind] = {
     "VCARD": "contact",
     "VJOURNAL": "journal",
 }
-_SUMMARY_LINE = re.compile(
+_SUMMARY_LINE = re_compile(
     r"^(?:[A-Za-z0-9-]+\.)?SUMMARY(?:;[^:]*)?:(.*)$",
-    re.IGNORECASE | re.MULTILINE,
+    IGNORECASE | MULTILINE,
 )
-_FN_LINE = re.compile(
+_FN_LINE = re_compile(
     r"^(?:[A-Za-z0-9-]+\.)?FN(?:;[^:]*)?:(.*)$",
-    re.IGNORECASE | re.MULTILINE,
+    IGNORECASE | MULTILINE,
 )
 
 
@@ -92,6 +95,11 @@ async def list_trash(
     session: ApiSession,
     user: ApiUser,
     type: str | None = Query(default=None),
+    types: list[str] | None = Query(default=None),
+    q: str | None = Query(default=None),
+    deleted_after: date | None = Query(default=None, description="删除日期起点（含）"),
+    deleted_before: date | None = Query(default=None, description="删除日期终点（含）"),
+    order: str = Query(default="desc", pattern="^(asc|desc)$"),
     limit: int | None = Query(default=None),
     cursor: str | None = Query(default=None),
 ) -> PageOut[TrashEntryOut]:
@@ -100,6 +108,23 @@ async def list_trash(
         session,
         user.id,
         type=type,
+        types=types,
+        q=q,
+        deleted_after=(
+            None
+            if deleted_after is None
+            else datetime.combine(deleted_after, time.min, tzinfo=ZoneInfo(user.default_tzid))
+        ),
+        deleted_before=(
+            None
+            if deleted_before is None
+            else datetime.combine(
+                deleted_before + timedelta(days=1),
+                time.min,
+                tzinfo=ZoneInfo(user.default_tzid),
+            )
+        ),
+        order=order,
         limit=clamp_limit(limit),
         cursor=cursor,
     )

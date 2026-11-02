@@ -59,6 +59,7 @@ async function mountSearch(query: SearchMountQuery = {}) {
     attachTo: document.body,
     global: {
       plugins: [pinia, router, [VueQueryPlugin, { queryClient }]],
+      stubs: { teleport: false },
     },
   })
   await flushPromises()
@@ -146,15 +147,19 @@ describe('SearchView kinds-only and idle', () => {
     expect(action!.element.tagName).toBe('BUTTON')
     expect(wrapper.find('a').exists()).toBe(false)
     await action!.trigger('click')
-    const input = wrapper.get('input[type="search"]').element
+    await flushPromises()
+    const input = document.body.querySelector('input[type="search"]')
+    expect(input).not.toBeNull()
     expect(document.activeElement).toBe(input)
     wrapper.unmount()
   })
 
-  it('进入搜索页后搜索框获得焦点', async () => {
+  it('进入搜索页时搜索筛选弹层保持关闭', async () => {
     const { wrapper } = await mountSearch({})
-    const input = wrapper.get('input[type="search"]').element
-    expect(document.activeElement).toBe(input)
+    const trigger = wrapper.findAll('button').find((button) => button.text().includes('搜索与筛选'))
+    expect(trigger).toBeDefined()
+    expect(trigger!.attributes('aria-expanded')).toBe('false')
+    expect(document.body.querySelector('input[type="search"]')).toBeNull()
     wrapper.unmount()
   })
 })
@@ -384,6 +389,12 @@ describe('search urlState extra filters', () => {
       after: '2026-08-20',
       before: '2026-08-22',
       status: 'done',
+      priority: 'eq:high',
+    })
+    expect(serializeSearchQuery({ ...parsed, statuses: ['todo', 'done'] })).toEqual({
+      after: '2026-08-20',
+      before: '2026-08-22',
+      statuses: ['todo', 'done'],
       priority: 'eq:high',
     })
     expect(serializeSearchQuery(parseSearchQuery({ priority: 'high...low' }))).toEqual({

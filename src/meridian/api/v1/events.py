@@ -15,6 +15,7 @@ from meridian.api.schemas.events import (
     EventOut,
     EventPatchIn,
 )
+from meridian.api.schemas.tasks import PriorityBandIn
 from meridian.api.v1._serializers import (
     delete_write_response,
     extract_patch_calendar_id,
@@ -60,6 +61,7 @@ async def list_events(
     tags_not: list[str] | None = Query(default=None),
     q: str | None = Query(default=None),
     status: str | None = Query(default=None),
+    priority: list[PriorityBandIn] | None = Query(default=None),
     limit: int | None = Query(default=None),
     cursor: str | None = Query(default=None),
 ) -> PageOut[EventOccurrenceOut]:
@@ -88,6 +90,7 @@ async def list_events(
         status=status,
         limit=limit,
         cursor=cursor,
+        priority=priority,
         item_model=EventOccurrenceOut,
     )
 

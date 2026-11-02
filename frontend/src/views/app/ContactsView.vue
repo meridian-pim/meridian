@@ -1,15 +1,10 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { useDebounceFn, useElementSize } from '@vueuse/core'
-import {
-  keepPreviousData,
-  useInfiniteQuery,
-  useQuery,
-  useQueryClient,
-} from '@tanstack/vue-query'
+import { useElementSize } from '@vueuse/core'
+import { keepPreviousData, useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/vue-query'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
-import { UserPlus } from '@lucide/vue'
+import { ListFilter, UserPlus } from '@lucide/vue'
 
 import { fetchAddressbooks, isReadonlyCollection } from '@/api/collections'
 import {
@@ -27,12 +22,15 @@ import ContactEditor from '@/components/contacts/ContactEditor.vue'
 import ContactsList from '@/components/contacts/ContactsList.vue'
 import EmptyState from '@/components/common/EmptyState.vue'
 import ErrorState from '@/components/common/ErrorState.vue'
+import FilterPopover from '@/components/common/FilterPopover.vue'
 import ListSkeleton from '@/components/common/ListSkeleton.vue'
+import MultiSelectFilter, {
+  type MultiSelectOption,
+} from '@/components/common/MultiSelectFilter.vue'
 import RefreshingFrame from '@/components/common/RefreshingFrame.vue'
 import ResponsiveDetailPanel from '@/components/common/ResponsiveDetailPanel.vue'
 import HistoryDrawer from '@/components/history/HistoryDrawer.vue'
 import ContentToolbar from '@/components/shell/ContentToolbar.vue'
-import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { DrawerHeader } from '@/components/ui/drawer'
@@ -55,6 +53,8 @@ const { width: layoutWidth } = useElementSize(layoutRef)
 const useSplitDetail = computed(() => layoutWidth.value >= 1200)
 
 const searchDraft = ref(typeof route.query.q === 'string' ? route.query.q : '')
+const filtersOpen = ref(false)
+const tagDraft = ref<string[]>([])
 const editorOpen = ref(false)
 const editorMode = ref<'create' | 'edit'>('create')
 const editorRef = ref<{
@@ -84,10 +84,15 @@ const selectedId = computed(() => {
   return Number.isFinite(parsed) ? parsed : null
 })
 
-const tagFilter = computed(() => {
+const tagFilters = computed(() => {
   const raw = route.query.tag
-  return typeof raw === 'string' && raw.length > 0 ? raw : null
+  if (typeof raw === 'string') return raw ? [raw] : []
+  if (!Array.isArray(raw)) return []
+  return [
+    ...new Set(raw.filter((item): item is string => typeof item === 'string' && item.length > 0)),
+  ]
 })
+const filtersActive = computed(() => Boolean(searchParam.value) || tagFilters.value.length > 0)
 
 const addressbooksQuery = useQuery({
   queryKey: queryKeys.collections.addressbook,
@@ -109,7 +114,7 @@ const allHidden = computed(() => collections.value.length > 0 && visibleIds.valu
 const listParams = computed(() => ({
   addressbooks: someHidden.value ? visibleIds.value : undefined,
   q: searchParam.value,
-  tags_any: tagFilter.value ? [tagFilter.value] : undefined,
+  tags_any: tagFilters.value.length > 0 ? [...tagFilters.value] : undefined,
 }))
 
 const listQuery = useInfiniteQuery({
@@ -128,11 +133,16 @@ const detailQuery = useQuery({
   placeholderData: keepPreviousData,
 })
 
-const items = computed(() =>
-  allHidden.value ? [] : flattenPages(listQuery.data.value?.pages),
-)
+const items = computed(() => (allHidden.value ? [] : flattenPages(listQuery.data.value?.pages)))
 const contactTags = computed(() =>
   (tagsQuery.data.value?.items ?? []).filter((tag) => tag.counts.contact > 0),
+)
+const tagOptions = computed<MultiSelectOption<string>[]>(() =>
+  contactTags.value.map((tag) => ({
+    value: tag.name,
+    label: `#${tag.display_name}`,
+    searchText: tag.name,
+  })),
 )
 
 const listPending = computed(() => listQuery.isPending.value)
@@ -142,13 +152,18 @@ const listRefreshing = computed(() => isPlaceholderRefreshing(listQuery))
 const hasNextPage = computed(() => listQuery.hasNextPage.value)
 const fetchingNext = computed(() => listQuery.isFetchingNextPage.value)
 const appendMessage = usePoliteAppend(() => items.value.length, fetchingNext)
-const detailPending = computed(
-  () => detailQuery.isPending.value && detailQuery.data.value == null,
-)
+const detailPending = computed(() => detailQuery.isPending.value && detailQuery.data.value == null)
 const detailError = computed(() => detailQuery.isError.value)
 const detailErr = computed(() => detailQuery.error.value)
 const detailRefreshing = computed(() => isPlaceholderRefreshing(detailQuery))
 const detail = computed(() => detailQuery.data.value)
+
+watch(filtersOpen, (open) => {
+  if (open) {
+    searchDraft.value = searchParam.value ?? ''
+    tagDraft.value = [...tagFilters.value]
+  }
+})
 
 const writableAddressbooks = computed(() =>
   collections.value.filter((item) => !isReadonlyCollection(item)),
@@ -163,22 +178,15 @@ const selectedCollection = computed(() => {
   return collections.value.find((item) => item.id === collectionId)
 })
 
-function replaceQuery(patch: Record<string, string | undefined>): void {
+function replaceQuery(patch: Record<string, string | string[] | undefined>): void {
   const next = { ...route.query }
   for (const [key, value] of Object.entries(patch)) {
-    if (value == null || value === '') delete next[key]
-    else next[key] = value
+    if (value == null || value === '' || (Array.isArray(value) && value.length === 0)) {
+      delete next[key]
+    } else next[key] = value
   }
   void router.replace({ query: next })
 }
-
-const applySearch = useDebounceFn((value: string) => {
-  replaceQuery({ q: value.trim() || undefined })
-}, 300)
-
-watch(searchDraft, (value) => {
-  applySearch(value)
-})
 
 watch(
   () => route.query.q,
@@ -299,7 +307,19 @@ function onEditorDismiss(): void {
 }
 
 function toggleTag(name: string): void {
-  replaceQuery({ tag: tagFilter.value === name ? undefined : name })
+  const next = new Set(tagFilters.value)
+  if (next.has(name)) next.delete(name)
+  else next.add(name)
+  replaceQuery({ tag: [...next] })
+}
+
+function applyFilters(): void {
+  replaceQuery({ q: searchDraft.value.trim() || undefined, tag: [...tagDraft.value] })
+}
+
+function cancelFilters(): void {
+  searchDraft.value = searchParam.value ?? ''
+  tagDraft.value = [...tagFilters.value]
 }
 
 function showAllBooks(): void {
@@ -308,6 +328,7 @@ function showAllBooks(): void {
 
 function clearFilters(): void {
   searchDraft.value = ''
+  tagDraft.value = []
   replaceQuery({ q: undefined, tag: undefined })
 }
 
@@ -371,29 +392,45 @@ useHotkeys({
 
 <template>
   <div ref="layoutRef" class="flex h-full min-h-0 flex-col">
-    <ContentToolbar>
-      <Input
-        class="h-8 max-w-xs"
-        :model-value="searchDraft"
-        :placeholder="t('app.contacts.searchPlaceholder')"
-        :aria-label="t('app.contacts.searchPlaceholder')"
-        @update:model-value="searchDraft = String($event)"
-      />
-    </ContentToolbar>
-
-    <div v-if="contactTags.length" class="flex flex-wrap gap-1 px-4 py-2">
-      <button
-        v-for="tag in contactTags"
-        :key="tag.name"
-        type="button"
-        :aria-pressed="tagFilter === tag.name"
-        @click="toggleTag(tag.name)"
+    <ContentToolbar class="overflow-visible">
+      <FilterPopover
+        v-model:open="filtersOpen"
+        :title="t('app.contacts.filterTitle')"
+        :active="filtersActive"
+        can-clear
+        @apply="applyFilters"
+        @cancel="cancelFilters"
+        @clear="clearFilters"
       >
-        <Badge :variant="tagFilter === tag.name ? 'default' : 'secondary'">
-          #{{ tag.display_name }}
-        </Badge>
-      </button>
-    </div>
+        <template #trigger>
+          <Button type="button" size="sm" variant="outline" class="relative">
+            <ListFilter class="mr-2 size-4" />
+            {{ t('app.contacts.filterTitle') }}
+            <span
+              v-if="filtersActive"
+              class="bg-danger absolute -top-0.5 -right-0.5 size-1.5 rounded-full"
+            />
+          </Button>
+        </template>
+        <div class="grid gap-3 pb-3">
+          <label class="grid gap-1.5 text-sm">
+            <span>{{ t('app.filters.text') }}</span>
+            <Input
+              v-model="searchDraft"
+              type="search"
+              :placeholder="t('app.contacts.searchPlaceholder')"
+            />
+          </label>
+          <MultiSelectFilter
+            v-model="tagDraft"
+            :options="tagOptions"
+            :label="t('app.contacts.filterTags')"
+            :all-label="t('app.contacts.allTags')"
+            :searchable="true"
+          />
+        </div>
+      </FilterPopover>
+    </ContentToolbar>
 
     <div class="relative flex min-h-0 flex-1">
       <section
@@ -413,8 +450,12 @@ useHotkeys({
           @retry="listQuery.refetch()"
         />
         <EmptyState
-          v-else-if="items.length === 0 && (searchParam || tagFilter)"
-          :description="t('app.contacts.emptySearch', { query: searchParam || tagFilter })"
+          v-else-if="items.length === 0 && filtersActive"
+          :description="
+            t('app.contacts.emptySearch', {
+              query: [searchParam, ...tagFilters.map((tag) => `#${tag}`)].filter(Boolean).join(' '),
+            })
+          "
           :action-label="t('common.action.clear')"
           @action="clearFilters"
         />
@@ -527,7 +568,9 @@ useHotkeys({
               </div>
               <ErrorState
                 v-else-if="detailError"
-                :message="detailErr instanceof Error ? detailErr.message : t('common.error.generic')"
+                :message="
+                  detailErr instanceof Error ? detailErr.message : t('common.error.generic')
+                "
                 @retry="detailQuery.refetch()"
               />
               <RefreshingFrame

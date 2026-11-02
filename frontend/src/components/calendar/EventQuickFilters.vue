@@ -1,35 +1,50 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useQuery } from '@tanstack/vue-query'
 import { useI18n } from 'vue-i18n'
-import { ChevronDown, ListFilter } from '@lucide/vue'
+import { ListFilter } from '@lucide/vue'
 
 import { fetchCalendars } from '@/api/collections'
 import { queryKeys } from '@/api/queryKeys'
 import { fetchTags } from '@/api/tags'
+import FilterPopover from '@/components/common/FilterPopover.vue'
+import MultiSelectFilter, {
+  type MultiSelectOption,
+} from '@/components/common/MultiSelectFilter.vue'
+import { PRIORITY_BANDS, type PriorityBand } from '@/components/tasks/priority'
 import { Button } from '@/components/ui/button'
-import {
-  DropdownMenu,
-  DropdownMenuCheckboxItem,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu'
-import {
-  Sheet,
-  SheetContent,
-  SheetHeader,
-  SheetTitle,
-  SheetTrigger,
-} from '@/components/ui/sheet'
+import { Input } from '@/components/ui/input'
 
-const calendarIds = defineModel<number[]>('calendarIds', { default: () => [] })
-const tags = defineModel<string[]>('tags', { default: () => [] })
+const props = defineProps<{
+  calendarIds: number[]
+  tags: string[]
+  q: string
+  priorities: PriorityBand[]
+}>()
+
+const emit = defineEmits<{
+  apply: [value: { calendarIds: number[]; tags: string[]; q: string; priorities: PriorityBand[] }]
+}>()
 
 const { t } = useI18n()
-const filtersExpanded = ref(false)
-const filtersOpen = ref(false)
+const open = ref(false)
+const draft = ref({
+  calendarIds: [...props.calendarIds],
+  tags: [...props.tags],
+  q: props.q,
+  priorities: [...props.priorities],
+})
+
+watch(open, (value) => {
+  if (value) {
+    draft.value = {
+      calendarIds: [...props.calendarIds],
+      tags: [...props.tags],
+      q: props.q,
+      priorities: [...props.priorities],
+    }
+  }
+})
 
 const calendarsQuery = useQuery({
   queryKey: queryKeys.collections.calendar,
@@ -39,189 +54,102 @@ const tagsQuery = useQuery({
   queryKey: queryKeys.tags.all,
   queryFn: ({ signal }) => fetchTags(signal),
 })
-
-const calendars = computed(() => calendarsQuery.data.value?.items ?? [])
-const tagItems = computed(() => tagsQuery.data.value?.items ?? [])
-
-function toggleCalendar(id: number, checked: boolean): void {
-  const next = new Set(calendarIds.value)
-  if (checked) next.add(id)
-  else next.delete(id)
-  calendarIds.value = [...next].sort((a, b) => a - b)
-}
-
-function toggleTag(name: string, checked: boolean): void {
-  const next = new Set(tags.value)
-  if (checked) next.add(name)
-  else next.delete(name)
-  tags.value = [...next].sort((a, b) => a.localeCompare(b))
-}
-
-function clearCalendars(): void {
-  calendarIds.value = []
-}
-
-function clearTags(): void {
-  tags.value = []
-}
-
-function clearFilters(): void {
-  calendarIds.value = []
-  tags.value = []
-}
-
+const calendarOptions = computed<MultiSelectOption<number>[]>(() =>
+  (calendarsQuery.data.value?.items ?? []).map((item) => ({ value: item.id, label: item.name })),
+)
+const tagOptions = computed<MultiSelectOption<string>[]>(() =>
+  (tagsQuery.data.value?.items ?? []).map((item) => ({
+    value: item.name,
+    label: `#${item.display_name}`,
+    searchText: item.name,
+  })),
+)
+const priorityOptions = computed<MultiSelectOption<PriorityBand>[]>(() =>
+  PRIORITY_BANDS.map((value) => ({ value, label: t(`app.tasks.priority.${value}`) })),
+)
 const hasFilters = computed(
-  () => calendarIds.value.length > 0 || tags.value.length > 0,
+  () =>
+    props.calendarIds.length + props.tags.length + props.priorities.length > 0 ||
+    props.q.trim() !== '',
 )
 
-const calendarLabel = computed(() => {
-  const selected = calendarIds.value
-  if (selected.length === 0) return t('app.calendar.filter.calendarAll')
-  if (selected.length === 1) {
-    return calendars.value.find((item) => item.id === selected[0])?.name ?? t('app.calendar.filter.calendar')
-  }
-  return t('app.calendar.filter.calendarCount', { n: selected.length })
-})
+function apply(): void {
+  emit('apply', {
+    calendarIds: [...draft.value.calendarIds].sort((a, b) => a - b),
+    tags: [...draft.value.tags].sort((a, b) => a.localeCompare(b)),
+    q: draft.value.q.trim(),
+    priorities: PRIORITY_BANDS.filter((band) => draft.value.priorities.includes(band)),
+  })
+}
 
-const tagLabel = computed(() => {
-  const selected = tags.value
-  if (selected.length === 0) return t('app.calendar.filter.tagAll')
-  if (selected.length === 1) return `#${selected[0]}`
-  return t('app.calendar.filter.tagCount', { n: selected.length })
-})
+function clear(): void {
+  draft.value = { calendarIds: [], tags: [], q: '', priorities: [] }
+  apply()
+}
+
+function cancel(): void {
+  draft.value = {
+    calendarIds: [...props.calendarIds],
+    tags: [...props.tags],
+    q: props.q,
+    priorities: [...props.priorities],
+  }
+}
 </script>
 
 <template>
-  <div class="flex w-full min-w-0 flex-col gap-2">
-    <div class="flex min-w-0 items-center gap-2">
-      <slot />
-      <Button
-        type="button"
-        size="icon-sm"
-        variant="outline"
-        class="relative hidden shrink-0 md:inline-flex"
-        :aria-expanded="filtersExpanded"
-        :aria-label="t('app.calendar.filter.button')"
-        @click="filtersExpanded = !filtersExpanded"
-      >
-        <ListFilter class="size-4" />
-        <span
-          v-if="hasFilters"
-          class="bg-danger absolute -top-0.5 -right-0.5 size-1.5 rounded-full"
+  <div class="flex min-w-0 flex-1 items-center gap-2">
+    <slot />
+    <FilterPopover
+      v-model:open="open"
+      :title="t('app.calendar.filter.button')"
+      :active="hasFilters"
+      can-clear
+      @apply="apply"
+      @cancel="cancel"
+      @clear="clear"
+    >
+      <template #trigger>
+        <Button
+          type="button"
+          size="icon-sm"
+          variant="outline"
+          class="relative shrink-0"
+          :aria-label="t('app.calendar.filter.button')"
+        >
+          <ListFilter class="size-4" />
+          <span
+            v-if="hasFilters"
+            class="bg-danger absolute -top-0.5 -right-0.5 size-1.5 rounded-full"
+          />
+        </Button>
+      </template>
+      <div class="grid gap-3 pb-3">
+        <label class="grid gap-1.5 text-sm">
+          <span>{{ t('app.filters.text') }}</span>
+          <Input v-model="draft.q" type="search" :placeholder="t('app.calendar.filter.search')" />
+        </label>
+        <MultiSelectFilter
+          v-model="draft.calendarIds"
+          :options="calendarOptions"
+          :label="t('app.calendar.filter.calendar')"
+          :all-label="t('app.calendar.filter.calendarAll')"
+          :searchable="true"
         />
-      </Button>
-      <Sheet v-model:open="filtersOpen">
-        <SheetTrigger as-child>
-          <Button type="button" size="sm" variant="outline" class="relative shrink-0 md:hidden">
-            {{ t('app.calendar.filter.button') }}
-            <span
-              v-if="hasFilters"
-              class="bg-danger absolute -top-0.5 -right-0.5 size-1.5 rounded-full"
-            />
-          </Button>
-        </SheetTrigger>
-        <SheetContent class="z-overlay flex flex-col gap-3">
-          <SheetHeader>
-            <SheetTitle>{{ t('app.calendar.filter.button') }}</SheetTitle>
-          </SheetHeader>
-          <DropdownMenu>
-            <DropdownMenuTrigger as-child>
-              <Button type="button" size="sm" variant="outline" class="w-full justify-between">
-                <span class="truncate">{{ calendarLabel }}</span>
-                <ChevronDown class="size-4 opacity-50" />
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end">
-              <DropdownMenuItem @select="clearCalendars">
-                {{ t('app.calendar.filter.calendarAll') }}
-              </DropdownMenuItem>
-              <DropdownMenuSeparator />
-              <DropdownMenuCheckboxItem
-                v-for="item in calendars"
-                :key="item.id"
-                :model-value="calendarIds.includes(item.id)"
-                @update:model-value="toggleCalendar(item.id, $event)"
-              >
-                {{ item.name }}
-              </DropdownMenuCheckboxItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
-          <DropdownMenu>
-            <DropdownMenuTrigger as-child>
-              <Button type="button" size="sm" variant="outline" class="w-full justify-between">
-                <span class="truncate">{{ tagLabel }}</span>
-                <ChevronDown class="size-4 opacity-50" />
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end">
-              <DropdownMenuItem @select="clearTags">
-                {{ t('app.calendar.filter.tagAll') }}
-              </DropdownMenuItem>
-              <DropdownMenuSeparator />
-              <DropdownMenuCheckboxItem
-                v-for="item in tagItems"
-                :key="item.name"
-                :model-value="tags.includes(item.name)"
-                @update:model-value="toggleTag(item.name, $event)"
-              >
-                #{{ item.display_name }}
-              </DropdownMenuCheckboxItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
-          <Button v-if="hasFilters" type="button" size="sm" variant="ghost" @click="clearFilters">
-            {{ t('app.calendar.filter.clear') }}
-          </Button>
-        </SheetContent>
-      </Sheet>
-    </div>
-    <div v-if="filtersExpanded" class="hidden items-center gap-2 md:flex">
-      <DropdownMenu>
-        <DropdownMenuTrigger as-child>
-          <Button type="button" size="sm" variant="outline" class="h-8 max-w-40">
-            <span class="truncate">{{ calendarLabel }}</span>
-            <ChevronDown class="size-4 opacity-50" />
-          </Button>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="end">
-          <DropdownMenuItem @select="clearCalendars">
-            {{ t('app.calendar.filter.calendarAll') }}
-          </DropdownMenuItem>
-          <DropdownMenuSeparator />
-          <DropdownMenuCheckboxItem
-            v-for="item in calendars"
-            :key="item.id"
-            :model-value="calendarIds.includes(item.id)"
-            @update:model-value="toggleCalendar(item.id, $event)"
-          >
-            {{ item.name }}
-          </DropdownMenuCheckboxItem>
-        </DropdownMenuContent>
-      </DropdownMenu>
-      <DropdownMenu>
-        <DropdownMenuTrigger as-child>
-          <Button type="button" size="sm" variant="outline" class="h-8 max-w-40">
-            <span class="truncate">{{ tagLabel }}</span>
-            <ChevronDown class="size-4 opacity-50" />
-          </Button>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="end">
-          <DropdownMenuItem @select="clearTags">
-            {{ t('app.calendar.filter.tagAll') }}
-          </DropdownMenuItem>
-          <DropdownMenuSeparator />
-          <DropdownMenuCheckboxItem
-            v-for="item in tagItems"
-            :key="item.name"
-            :model-value="tags.includes(item.name)"
-            @update:model-value="toggleTag(item.name, $event)"
-          >
-            #{{ item.display_name }}
-          </DropdownMenuCheckboxItem>
-        </DropdownMenuContent>
-      </DropdownMenu>
-      <Button v-if="hasFilters" type="button" size="sm" variant="ghost" @click="clearFilters">
-        {{ t('app.calendar.filter.clear') }}
-      </Button>
-    </div>
+        <MultiSelectFilter
+          v-model="draft.tags"
+          :options="tagOptions"
+          :label="t('app.calendar.filter.tag')"
+          :all-label="t('app.calendar.filter.tagAll')"
+          :searchable="true"
+        />
+        <MultiSelectFilter
+          v-model="draft.priorities"
+          :options="priorityOptions"
+          :label="t('app.calendar.filter.priority')"
+          :all-label="t('app.calendar.filter.priorityAll')"
+        />
+      </div>
+    </FilterPopover>
   </div>
 </template>

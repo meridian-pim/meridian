@@ -99,6 +99,20 @@ function onView(next: TaskView): void {
   })
 }
 
+function applyTaskFilters(filters: {
+  q: string
+  calendarIds: number[]
+  tags: string[]
+  priorities: TaskUrlState['priorities']
+  overdue: boolean
+  startAfter: string
+  startBefore: string
+  dueAfter: string
+  dueBefore: string
+}): void {
+  replaceState(filters)
+}
+
 const panelOpen = computed({
   get: () => createOpen.value || urlState.value.taskId != null,
   set: (open: boolean) => {
@@ -194,7 +208,11 @@ const completedQuery = useInfiniteQuery({
   queryKey: computed(() =>
     queryKeys.tasks.list({
       view: 'completed',
-      filters: { ...taskListFilters(urlState.value), overlay: visibleTodoIds.value, expanded: true },
+      filters: {
+        ...taskListFilters(urlState.value),
+        overlay: visibleTodoIds.value,
+        expanded: true,
+      },
     }),
   ),
   enabled: computed(() => completedRequested.value && urlState.value.view === 'all'),
@@ -254,8 +272,7 @@ const completedItems = computed(() => flattenPages(completedQuery.data.value?.pa
 const items = computed(() => {
   if (overlayConstrains.value && visibleTodoIds.value.length === 0) return []
   const fetched = fetchedItems.value.filter((item) => filter.isVisible(item.collection_id))
-  const allFetched =
-    urlState.value.view === 'all' ? [...fetched, ...completedItems.value] : fetched
+  const allFetched = urlState.value.view === 'all' ? [...fetched, ...completedItems.value] : fetched
   if (heldKeys.value.size === 0) return allFetched
   const seen = new Set(allFetched.map((item) => occurrenceRowKey(item)))
   const extras: TaskOccurrenceOut[] = []
@@ -279,7 +296,12 @@ const hasActiveFilters = computed(() => {
     state.calendarIds.length > 0 ||
     state.tags.length > 0 ||
     state.priorities.length > 0 ||
-    state.overdue
+    state.overdue ||
+    state.q.length > 0 ||
+    state.startAfter !== '' ||
+    state.startBefore !== '' ||
+    state.dueAfter !== '' ||
+    state.dueBefore !== ''
   )
 })
 
@@ -449,19 +471,23 @@ watch(
 
 <template>
   <div ref="layoutRef" class="flex h-full min-h-0 min-w-0 flex-1 flex-col">
-    <ContentToolbar class="h-auto min-h-(--toolbar-height) flex-col items-stretch overflow-visible py-2">
+    <ContentToolbar
+      class="h-auto min-h-(--toolbar-height) flex-col items-stretch overflow-visible py-2"
+    >
       <TaskFilters
         :view="urlState.view"
         :calendar-ids="urlState.calendarIds"
         :tags="urlState.tags"
         :priorities="urlState.priorities"
         :overdue="urlState.overdue"
+        :q="urlState.q"
+        :start-after="urlState.startAfter"
+        :start-before="urlState.startBefore"
+        :due-after="urlState.dueAfter"
+        :due-before="urlState.dueBefore"
         :sort-keys="sortConfig.keys"
         @update:view="onView"
-        @update:calendar-ids="replaceState({ calendarIds: $event })"
-        @update:tags="replaceState({ tags: $event })"
-        @update:priorities="replaceState({ priorities: $event })"
-        @update:overdue="replaceState({ overdue: $event })"
+        @apply-filters="applyTaskFilters"
         @update:sort-keys="onSortKeys"
         @select-preset="onSelectPreset"
       />

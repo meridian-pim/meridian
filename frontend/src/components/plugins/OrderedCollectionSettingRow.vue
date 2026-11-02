@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { useQuery } from '@tanstack/vue-query'
+import { useI18n } from 'vue-i18n'
 
 import { fetchAddressbooks, fetchCalendars } from '@/api/collections'
 import type { PluginSettingOut } from '@/api/plugins'
@@ -10,13 +11,18 @@ import { Button } from '@/components/ui/button'
 
 const props = defineProps<{
   setting: PluginSettingOut
+  draftValue?: number[]
   saving?: boolean
+  showSave?: boolean
+  restorePending?: boolean
 }>()
 
 const emit = defineEmits<{
   save: [value: number[]]
   restore: []
+  draft: [value: number[]]
 }>()
+const { t } = useI18n()
 
 const calendars = useQuery({
   queryKey: computed(() =>
@@ -46,6 +52,16 @@ watch(
   },
   { immediate: true },
 )
+
+watch(
+  () => props.draftValue,
+  (value) => {
+    if (value && JSON.stringify(value) !== JSON.stringify(draft.value)) draft.value = [...value]
+  },
+  { deep: true },
+)
+
+watch(draft, (value) => emit('draft', [...value]), { deep: true, immediate: true })
 
 const calendarNames = computed(
   () => new Map((calendars.data.value?.items ?? []).map((item) => [item.id, item.name])),
@@ -129,7 +145,7 @@ function calendarName(id: number): string {
         v-for="(calendarId, index) in draft"
         :key="calendarId"
         class="border-border-subtle bg-surface flex items-center gap-2 rounded-md border p-2"
-        draggable="true"
+        :draggable="!saving"
         @dragstart="onDragStart($event, index)"
         @dragover.prevent
         @drop="onDrop($event, index)"
@@ -137,13 +153,14 @@ function calendarName(id: number): string {
       >
         <span class="text-content-muted cursor-grab select-none" aria-hidden="true">⠿</span>
         <span class="min-w-0 flex-1 truncate text-sm">
-          <span class="text-content-muted mr-2">{{ index + 1 }}.</span>{{ calendarName(calendarId) }}
+          <span class="text-content-muted mr-2">{{ index + 1 }}.</span
+          >{{ calendarName(calendarId) }}
         </span>
         <Button
           type="button"
           size="sm"
           variant="outline"
-          :disabled="index === 0"
+          :disabled="saving || index === 0"
           :aria-label="`将${calendarName(calendarId)}上移`"
           @click="move(index, -1)"
         >
@@ -153,7 +170,7 @@ function calendarName(id: number): string {
           type="button"
           size="sm"
           variant="outline"
-          :disabled="index === draft.length - 1"
+          :disabled="saving || index === draft.length - 1"
           :aria-label="`将${calendarName(calendarId)}下移`"
           @click="move(index, 1)"
         >
@@ -163,6 +180,7 @@ function calendarName(id: number): string {
           type="button"
           size="sm"
           variant="ghost"
+          :disabled="saving"
           :aria-label="`移除${calendarName(calendarId)}`"
           @click="removeAt(index)"
         >
@@ -184,12 +202,14 @@ function calendarName(id: number): string {
           :collections="calendars.data.value?.items"
           hide-label
           class="min-w-48 flex-1"
+          :disabled="saving"
         />
-        <Button type="button" variant="outline" :disabled="!canAdd" @click="addSelected">
+        <Button type="button" variant="outline" :disabled="saving || !canAdd" @click="addSelected">
           添加到末尾
         </Button>
       </template>
       <Button
+        v-if="showSave !== false"
         type="button"
         size="sm"
         :disabled="saving || !isDirty"
@@ -202,10 +222,10 @@ function calendarName(id: number): string {
         type="button"
         size="sm"
         variant="outline"
-        :disabled="saving"
+        :disabled="saving || restorePending"
         @click="emit('restore')"
       >
-        恢复默认
+        {{ restorePending ? t('admin.settings.restorePending') : t('admin.action.restoreDefault') }}
       </Button>
     </div>
   </section>

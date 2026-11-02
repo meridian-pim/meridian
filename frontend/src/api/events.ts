@@ -19,6 +19,8 @@ export interface EventListParams {
   end: string
   calendars?: string[]
   tags_any?: string[]
+  q?: string
+  priority?: components['schemas']['PriorityBandIn'][]
   cursor?: string
   limit?: number
 }
@@ -40,6 +42,8 @@ export async function fetchEventOccurrences(
         end: params.end,
         calendars: params.calendars,
         tags_any: params.tags_any,
+        q: params.q,
+        priority: params.priority,
         cursor,
         limit: params.limit ?? 200,
       },

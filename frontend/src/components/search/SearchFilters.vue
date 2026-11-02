@@ -1,318 +1,235 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { useQuery } from '@tanstack/vue-query'
 import { useI18n } from 'vue-i18n'
-import { ChevronDown } from '@lucide/vue'
+import { ListFilter, Search } from '@lucide/vue'
 
-import { fetchTags } from '@/api/tags'
+import { fetchCalendars } from '@/api/collections'
 import { queryKeys } from '@/api/queryKeys'
+import { fetchTags } from '@/api/tags'
+import FilterPopover from '@/components/common/FilterPopover.vue'
+import MultiSelectFilter, {
+  type MultiSelectOption,
+} from '@/components/common/MultiSelectFilter.vue'
+import { PRIORITY_BANDS, type PriorityBand } from '@/components/tasks/priority'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
 import {
   SEARCH_KINDS,
   isFirstPartySearchKind,
   isPluginSearchKind,
-  type SearchPriorityOp,
-  type SearchStatus,
   type SearchUrlKind,
+  type SearchUrlState,
 } from '@/components/search/urlState'
-import { PRIORITY_BANDS, type PriorityBand } from '@/components/tasks/priority'
-import { Button } from '@/components/ui/button'
-import {
-  DropdownMenu,
-  DropdownMenuCheckboxItem,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu'
-import { Input } from '@/components/ui/input'
-import { orderTagNames } from '@/lib/tags'
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select'
 
 const props = withDefaults(
   defineProps<{
+    state: SearchUrlState
     pluginKinds?: readonly string[]
   }>(),
   { pluginKinds: () => [] },
 )
 
-const kinds = defineModel<SearchUrlKind[]>('kinds', { default: () => [] })
-const tags = defineModel<string[]>('tags', { default: () => [] })
-const after = defineModel<string>('after', { default: '' })
-const before = defineModel<string>('before', { default: '' })
-const status = defineModel<SearchStatus>('status', { default: '' })
-const priorityOp = defineModel<SearchPriorityOp>('priorityOp', { default: 'eq' })
-const priorityBand = defineModel<PriorityBand | ''>('priorityBand', { default: '' })
-const priorityBandTo = defineModel<PriorityBand | ''>('priorityBandTo', { default: '' })
-
+const emit = defineEmits<{ apply: [state: SearchUrlState] }>()
 const { t } = useI18n()
+const open = ref(false)
+const queryInput = ref<{ $el: HTMLInputElement } | null>(null)
+const draft = ref<SearchUrlState>(copyState(props.state))
 
+function copyState(state: SearchUrlState): SearchUrlState {
+  return {
+    ...state,
+    kinds: [...state.kinds],
+    calendarIds: [...state.calendarIds],
+    tags: [...state.tags],
+    statuses: [...state.statuses],
+    priorityBands: [...state.priorityBands],
+  }
+}
+
+watch(open, (value) => {
+  if (value) draft.value = copyState(props.state)
+})
+
+const calendarsQuery = useQuery({
+  queryKey: queryKeys.collections.calendar,
+  queryFn: ({ signal }) => fetchCalendars(signal),
+})
 const tagsQuery = useQuery({
   queryKey: queryKeys.tags.all,
   queryFn: ({ signal }) => fetchTags(signal),
 })
-
-const tagItems = computed(() => tagsQuery.data.value?.items ?? [])
-const tagsOpen = ref(false)
-const tagQuery = ref('')
-
-watch(tagsOpen, (open) => {
-  if (!open) tagQuery.value = ''
-})
-
-const visibleTags = computed(() => {
-  const q = tagQuery.value.trim().toLowerCase()
-  const selected = new Set(tags.value)
-  const hit = (name: string, display: string) =>
-    !q || name.toLowerCase().includes(q) || display.toLowerCase().includes(q)
-  return tagItems.value.filter(
-    (item) => selected.has(item.name) || hit(item.name, item.display_name),
-  )
-})
-
 const catalog = computed(() => {
-  const extra: string[] = []
-  const seen = new Set<string>(SEARCH_KINDS)
+  const values: string[] = [...SEARCH_KINDS]
   for (const kind of props.pluginKinds) {
-    if (!isPluginSearchKind(kind) || seen.has(kind)) continue
-    seen.add(kind)
-    extra.push(kind)
+    if (isPluginSearchKind(kind) && !values.includes(kind)) values.push(kind)
   }
-  return [...SEARCH_KINDS, ...extra]
+  return values
 })
+const kindOptions = computed<MultiSelectOption<SearchUrlKind>[]>(() =>
+  catalog.value.map((value) => ({
+    value,
+    label: isFirstPartySearchKind(value)
+      ? t(`app.search.kind.${value}`)
+      : t('app.search.pluginKind', { kind: value }),
+    searchText: value,
+  })),
+)
+const calendarOptions = computed<MultiSelectOption<number>[]>(() =>
+  (calendarsQuery.data.value?.items ?? []).map((item) => ({ value: item.id, label: item.name })),
+)
+const tagOptions = computed<MultiSelectOption<string>[]>(() =>
+  (tagsQuery.data.value?.items ?? []).map((item) => ({
+    value: item.name,
+    label: `#${item.display_name}`,
+    searchText: item.name,
+  })),
+)
+const statusOptions = computed<MultiSelectOption<'todo' | 'done'>[]>(() => [
+  { value: 'todo', label: t('app.search.statusTodo') },
+  { value: 'done', label: t('app.search.statusDone') },
+])
+const priorityOptions = computed<MultiSelectOption<PriorityBand>[]>(() =>
+  PRIORITY_BANDS.map((value) => ({ value, label: t(`app.tasks.priority.${value}`) })),
+)
+const hasFilters = computed(
+  () =>
+    props.state.q !== '' ||
+    props.state.kinds.length > 0 ||
+    props.state.calendarIds.length > 0 ||
+    props.state.tags.length > 0 ||
+    props.state.after !== '' ||
+    props.state.before !== '' ||
+    props.state.statuses.length > 0 ||
+    props.state.priorityBands.length > 0 ||
+    props.state.status !== '' ||
+    props.state.priorityBand !== '',
+)
 
-function isKindOn(kind: string): boolean {
-  return kinds.value.length === 0 || kinds.value.includes(kind)
+function apply(): void {
+  const allKindsSelected = draft.value.kinds.length === catalog.value.length
+  emit('apply', {
+    ...draft.value,
+    q: draft.value.q.trim(),
+    kinds: allKindsSelected ? [] : [...draft.value.kinds],
+    calendarIds: [...draft.value.calendarIds].sort((a, b) => a - b),
+    tags: [...draft.value.tags].sort((a, b) => a.localeCompare(b)),
+    statuses: [...draft.value.statuses],
+    priorityBands: PRIORITY_BANDS.filter((band) => draft.value.priorityBands.includes(band)),
+    status: '',
+    priorityOp: 'eq',
+    priorityBand: '',
+    priorityBandTo: '',
+  })
 }
 
-function toggleKind(kind: string): void {
-  const current = kinds.value
-  if (current.length === 1 && current[0] === kind) {
-    kinds.value = []
-    return
+function clear(): void {
+  draft.value = {
+    q: '',
+    kinds: [],
+    calendarIds: [],
+    tags: [],
+    after: '',
+    before: '',
+    statuses: [],
+    priorityBands: [],
+    status: '',
+    priorityOp: 'eq',
+    priorityBand: '',
+    priorityBandTo: '',
   }
-  kinds.value = catalog.value.filter((item) => item === kind)
+  emit('apply', copyState(draft.value))
 }
 
-function kindLabel(kind: string): string {
-  if (isFirstPartySearchKind(kind)) return t(`app.search.kind.${kind}`)
-  return t('app.search.pluginKind', { kind })
+function cancel(): void {
+  draft.value = copyState(props.state)
 }
 
-function toggleTag(name: string, checked: boolean): void {
-  const next = new Set(tags.value)
-  if (checked) next.add(name)
-  else next.delete(name)
-  tags.value = [...next].sort((a, b) => a.localeCompare(b))
+async function focusSearch(): Promise<void> {
+  open.value = true
+  await nextTick()
+  queryInput.value?.$el.focus()
 }
 
-function onTagChecked(name: string, checked: boolean | 'indeterminate'): void {
-  toggleTag(name, checked === true)
-}
-
-function clearTags(): void {
-  tags.value = []
-}
-
-function asString(value: unknown): string {
-  return typeof value === 'string' ? value : String(value ?? '')
-}
-
-function onPriorityOp(value: unknown): void {
-  const next = asString(value)
-  if (next !== 'eq' && next !== 'gt' && next !== 'lt' && next !== 'range') return
-  priorityOp.value = next
-  if (next !== 'range') priorityBandTo.value = ''
-}
-
-function onPriorityBand(value: unknown): void {
-  const next = asString(value)
-  priorityBand.value = next === 'all' || !next ? '' : (next as PriorityBand)
-}
-
-function onPriorityBandTo(value: unknown): void {
-  const next = asString(value)
-  priorityBandTo.value = next === 'all' || !next ? '' : (next as PriorityBand)
-}
-
-const tagLabel = computed(() => {
-  if (tags.value.length === 0) return t('app.search.allTags')
-  const ordered = orderTagNames(
-    tags.value,
-    tagItems.value.map((item) => item.name),
-  )
-  return ordered.map((tag) => `#${tag}`).join(', ')
-})
-
-const PRIORITY_OPS: { value: SearchPriorityOp; key: string }[] = [
-  { value: 'eq', key: 'priorityOpEq' },
-  { value: 'gt', key: 'priorityOpGt' },
-  { value: 'lt', key: 'priorityOpLt' },
-  { value: 'range', key: 'priorityOpRange' },
-]
+defineExpose({ focusSearch })
 </script>
 
 <template>
-  <div class="flex min-w-0 flex-col gap-2" data-testid="search-filters">
-    <div class="flex min-w-0 flex-wrap items-center gap-2">
-      <span class="text-content-muted shrink-0 text-xs font-medium">
-        {{ t('app.search.filterGroup.kind') }}
-      </span>
-      <div
-        class="flex flex-wrap items-center gap-1"
-        role="group"
-        :aria-label="t('app.search.kindFilter')"
-      >
-        <Button
-          v-for="kind in catalog"
-          :key="kind"
-          type="button"
-          size="sm"
-          :variant="isKindOn(kind) ? 'default' : 'outline'"
-          :aria-pressed="isKindOn(kind)"
-          @click="toggleKind(kind)"
-        >
-          {{ kindLabel(kind) }}
-        </Button>
-      </div>
-    </div>
-
-    <div class="flex min-w-0 flex-wrap items-center gap-2">
-      <span class="text-content-muted shrink-0 text-xs font-medium">
-        {{ t('app.search.filterGroup.tags') }}
-      </span>
-      <DropdownMenu v-model:open="tagsOpen">
-        <DropdownMenuTrigger as-child>
-          <Button type="button" size="sm" variant="outline" class="max-w-48 shrink-0">
-            <span class="truncate">{{ tagLabel }}</span>
-            <ChevronDown class="size-4" />
-          </Button>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent class="w-56" align="end">
-          <div class="p-1" @click.stop>
-            <Input
-              v-model="tagQuery"
-              type="search"
-              :placeholder="t('app.search.tagSearch')"
-              :aria-label="t('app.search.tagFilter')"
-              @keydown.stop
-              @click.stop
-            />
-          </div>
-          <DropdownMenuCheckboxItem
-            v-for="item in visibleTags"
-            :key="item.name"
-            :model-value="tags.includes(item.name)"
-            @update:model-value="onTagChecked(item.name, $event)"
-          >
-            #{{ item.display_name }}
-          </DropdownMenuCheckboxItem>
-          <DropdownMenuSeparator v-if="tags.length > 0" />
-          <DropdownMenuItem v-if="tags.length > 0" @select="clearTags">
-            {{ t('common.action.clear') }}
-          </DropdownMenuItem>
-        </DropdownMenuContent>
-      </DropdownMenu>
-    </div>
-
-    <div class="flex min-w-0 flex-wrap items-center gap-2">
-      <span class="text-content-muted shrink-0 text-xs font-medium">
-        {{ t('app.search.filterGroup.time') }}
-      </span>
-      <label class="flex items-center gap-1 text-sm">
-        <span class="text-content-muted shrink-0">{{ t('app.search.after') }}</span>
-        <Input v-model="after" type="date" class="h-8 w-[9.75rem]" />
+  <FilterPopover
+    v-model:open="open"
+    :title="t('app.search.title')"
+    :active="hasFilters"
+    can-clear
+    content-class="w-[min(30rem,calc(100vw-1.5rem))]"
+    @apply="apply"
+    @cancel="cancel"
+    @clear="clear"
+  >
+    <template #trigger>
+      <Button type="button" size="sm" variant="outline" class="relative shrink-0">
+        <Search class="mr-2 size-4" />
+        {{ t('app.search.button') }}
+        <ListFilter class="ml-2 size-4 opacity-60" />
+        <span
+          v-if="hasFilters"
+          class="bg-danger absolute -top-0.5 -right-0.5 size-1.5 rounded-full"
+        />
+      </Button>
+    </template>
+    <div class="grid gap-3 pb-3">
+      <label class="grid gap-1.5 text-sm">
+        <span>{{ t('app.filters.text') }}</span>
+        <Input
+          ref="queryInput"
+          v-model="draft.q"
+          type="search"
+          :placeholder="t('app.search.placeholder')"
+          autocomplete="off"
+        />
       </label>
-      <label class="flex items-center gap-1 text-sm">
-        <span class="text-content-muted shrink-0">{{ t('app.search.before') }}</span>
-        <Input v-model="before" type="date" class="h-8 w-[9.75rem]" />
-      </label>
-    </div>
-
-    <div class="flex min-w-0 flex-wrap items-center gap-2">
-      <span class="text-content-muted shrink-0 text-xs font-medium">
-        {{ t('app.search.filterGroup.status') }}
-      </span>
-      <div
-        class="flex flex-wrap items-center gap-1"
-        role="group"
-        :aria-label="t('app.search.status')"
-      >
-        <Button
-          type="button"
-          size="sm"
-          :variant="status === '' ? 'default' : 'outline'"
-          :aria-pressed="status === ''"
-          @click="status = ''"
-        >
-          {{ t('app.search.statusAll') }}
-        </Button>
-        <Button
-          type="button"
-          size="sm"
-          :variant="status === 'todo' ? 'default' : 'outline'"
-          :aria-pressed="status === 'todo'"
-          @click="status = 'todo'"
-        >
-          {{ t('app.search.statusTodo') }}
-        </Button>
-        <Button
-          type="button"
-          size="sm"
-          :variant="status === 'done' ? 'default' : 'outline'"
-          :aria-pressed="status === 'done'"
-          @click="status = 'done'"
-        >
-          {{ t('app.search.statusDone') }}
-        </Button>
+      <MultiSelectFilter
+        v-model="draft.kinds"
+        :options="kindOptions"
+        :label="t('app.search.kindFilter')"
+        :all-label="t('app.search.allKinds')"
+        :searchable="catalog.length > SEARCH_KINDS.length"
+      />
+      <MultiSelectFilter
+        v-model="draft.calendarIds"
+        :options="calendarOptions"
+        :label="t('app.search.calendarFilter')"
+        :all-label="t('app.search.allCalendars')"
+        :searchable="true"
+      />
+      <MultiSelectFilter
+        v-model="draft.tags"
+        :options="tagOptions"
+        :label="t('app.search.tagFilter')"
+        :all-label="t('app.search.allTags')"
+        :searchable="true"
+      />
+      <div class="grid grid-cols-2 gap-2">
+        <label class="grid gap-1.5 text-sm">
+          <span>{{ t('app.search.after') }}</span>
+          <Input v-model="draft.after" type="date" />
+        </label>
+        <label class="grid gap-1.5 text-sm">
+          <span>{{ t('app.search.before') }}</span>
+          <Input v-model="draft.before" type="date" />
+        </label>
       </div>
+      <MultiSelectFilter
+        v-model="draft.statuses"
+        :options="statusOptions"
+        :label="t('app.search.status')"
+        :all-label="t('app.search.statusAll')"
+      />
+      <MultiSelectFilter
+        v-model="draft.priorityBands"
+        :options="priorityOptions"
+        :label="t('app.search.priority')"
+        :all-label="t('app.search.priorityAll')"
+      />
     </div>
-
-    <div class="flex min-w-0 flex-wrap items-center gap-2">
-      <span class="text-content-muted shrink-0 text-xs font-medium">
-        {{ t('app.search.filterGroup.priority') }}
-      </span>
-      <Select :model-value="priorityOp" @update:model-value="onPriorityOp">
-        <SelectTrigger size="sm" :aria-label="t('app.search.priority')">
-          <SelectValue />
-        </SelectTrigger>
-        <SelectContent>
-          <SelectItem v-for="item in PRIORITY_OPS" :key="item.value" :value="item.value">
-            {{ t(`app.search.${item.key}`) }}
-          </SelectItem>
-        </SelectContent>
-      </Select>
-      <Select :model-value="priorityBand || 'all'" @update:model-value="onPriorityBand">
-        <SelectTrigger size="sm" :aria-label="t('app.search.priority')">
-          <SelectValue />
-        </SelectTrigger>
-        <SelectContent>
-          <SelectItem value="all">{{ t('app.search.priorityAll') }}</SelectItem>
-          <SelectItem v-for="band in PRIORITY_BANDS" :key="band" :value="band">
-            {{ t(`app.tasks.priority.${band}`) }}
-          </SelectItem>
-        </SelectContent>
-      </Select>
-      <Select
-        v-if="priorityOp === 'range'"
-        :model-value="priorityBandTo || 'all'"
-        @update:model-value="onPriorityBandTo"
-      >
-        <SelectTrigger size="sm" :aria-label="t('app.search.priorityTo')">
-          <SelectValue />
-        </SelectTrigger>
-        <SelectContent>
-          <SelectItem value="all">{{ t('app.search.priorityAll') }}</SelectItem>
-          <SelectItem v-for="band in PRIORITY_BANDS" :key="band" :value="band">
-            {{ t(`app.tasks.priority.${band}`) }}
-          </SelectItem>
-        </SelectContent>
-      </Select>
-    </div>
-  </div>
+  </FilterPopover>
 </template>

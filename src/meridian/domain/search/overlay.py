@@ -289,11 +289,12 @@ def _keep_add_hit(hit: SearchHit, applied: OverlayOccurrenceOut, params: SearchQ
 
 
 def _status_ok(hit: SearchHit, applied: OverlayOccurrenceOut | None, params: SearchQuery) -> bool:
-    if params.status is None:
+    statuses = params.statuses or (() if params.status is None else (params.status,))
+    if not statuses:
         return True
     status = applied.status if applied is not None else hit.extra.get("status")
     current = status if isinstance(status, str) else ""
-    return current.casefold() == params.status.casefold()
+    return any(current.casefold() == value.casefold() for value in statuses)
 
 
 def _time_ok(hit: SearchHit, params: SearchQuery) -> bool:
@@ -307,6 +308,16 @@ def _time_ok(hit: SearchHit, params: SearchQuery) -> bool:
 def _priority_ok(priority: int | None, params: SearchQuery) -> bool:
     if params.priority is not None and priority != params.priority:
         return False
+    if params.priority_bands:
+        band_match = any(
+            (band == "high" and priority is not None and 1 <= priority <= 4)
+            or (band == "medium" and priority == 5)
+            or (band == "low" and priority is not None and 6 <= priority <= 9)
+            or (band == "none" and (priority is None or priority == 0))
+            for band in params.priority_bands
+        )
+        if not band_match:
+            return False
     lo, hi = params.priority_min, params.priority_max
     if lo is None and hi is None:
         return True

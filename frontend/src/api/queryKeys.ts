@@ -82,7 +82,7 @@ export const queryKeys = {
   },
   trash: {
     all: ['trash'] as const,
-    list: (params: { type?: string | null }) => ['trash', params] as const,
+    list: (params: Record<string, unknown>) => ['trash', params] as const,
   },
   highlights: {
     all: ['highlights'] as const,

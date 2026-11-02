@@ -8,6 +8,8 @@ export type UnsavedGuardOptions = {
   isDirty: () => boolean
   /** 返回 true 表示已经写入成功，可以继续原来的离开动作。 */
   save: () => Promise<boolean>
+  /** 放弃离开前清理仍会复用的组件草稿。 */
+  discard?: () => void
 }
 
 type ConfirmLeave = (options: UnsavedGuardOptions) => Promise<boolean>
@@ -29,6 +31,7 @@ export function useUnsavedPrompt(): { confirmLeave: ConfirmLeave } {
     })
     if (choice === 'cancel') return false
     if (choice === 'save') return options.save()
+    options.discard?.()
     // 三按钮里「取消」已是安全出口。再开第二层「确定放弃」会先关第一层，
     // Reka DismissableLayer 把第二层立刻当成取消，人永远停在编辑页。
     return true
