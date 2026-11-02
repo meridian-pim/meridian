@@ -72,6 +72,7 @@ function indentXmlTags(xml: string): string {
   let out = ''
   const tokens = xml.split(/(<[^>]+>)/g)
   for (const token of tokens) {
+    // nosemgrep: eslint.detect-possible-timing-attacks, nodejs_scan.javascript-crypto-rule-node_timing_attack
     if (token === '') continue
     if (!token.startsWith('<')) {
       out += token

@@ -35,6 +35,7 @@ export function occurrenceDueKey(
   timeZone: string,
 ): string | null {
   if (item.undated) return null
+  // nosemgrep: nodejs_scan.javascript-dos-rule-regex_dos
   const iso = item.due ?? item.instance_start
   if (!iso) return null
   if (item.is_all_day) {
