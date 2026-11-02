@@ -268,6 +268,7 @@ class EventService:
                     due_utc=_as_dt(meta["due_utc"]),
                     etag=_as_str(meta["etag"]),
                     component_type=_component_type(meta["component_type"]),
+                    instance_start_local=row.instance_start_local,
                 )
             )
         return out
@@ -356,6 +357,7 @@ def _wrap_overlay_none(item: OverlayOccurrenceIn) -> OverlayOccurrenceOut:
         overlay_rev=0,
         view_etag=view_etag(item.etag, 0),
         patch={},
+        instance_start_local=item.instance_start_local,
     )
 
 

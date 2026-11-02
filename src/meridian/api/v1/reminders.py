@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Response
 
 from meridian.api.deps import ApiSession, ApiUser
 from meridian.api.schemas.reminders import ReminderSettingsIn, ReminderSettingsOut
@@ -17,6 +17,18 @@ async def get_reminder_settings(session: ApiSession, user: ApiUser) -> ReminderS
     return ReminderSettingsOut.model_validate(
         await ReminderService().get_settings(session, user.id)
     )
+
+
+@router.post(
+    "/test",
+    status_code=204,
+    summary="发送提醒测试消息",
+    response_class=Response,
+)
+async def send_test_reminder(session: ApiSession, user: ApiUser) -> Response:
+    """将一条测试提醒排入当前用户启用的提供商队列。"""
+    await ReminderService().send_test(session, user.id)
+    return Response(status_code=204)
 
 
 @router.put("/settings", summary="更新提醒提供商与类型设置")

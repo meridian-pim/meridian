@@ -490,6 +490,12 @@ const enUS: typeof zhCN = {
         browserPermissionHint:
           'Browser notifications are enabled by default. Meridian requests permission when you open the app; some browsers may ignore this request.',
         noProviders: 'There are no reminder providers available.',
+        sendTest: 'Send test reminder',
+        sendingTest: 'Sending…',
+        testQueued: 'Test reminder queued for enabled providers.',
+        testHint: 'The test reminder will be sent to providers enabled in the saved settings.',
+        testSaveFirst: 'Save your reminder settings before sending a test reminder.',
+        testEnableFirst: 'Enable and save at least one reminder provider first.',
         typesTitle: 'Reminder types',
         typesHint:
           'Disabling a type stops browser notifications, in-page messages, and every other provider.',

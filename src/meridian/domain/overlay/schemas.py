@@ -52,6 +52,7 @@ class OverlayOccurrenceIn:
     due_utc: datetime | None = None
     etag: str | None = None
     component_type: str = "VEVENT"
+    instance_start_local: datetime | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -75,3 +76,4 @@ class OverlayOccurrenceOut:
     overlay_rev: int
     view_etag: str
     patch: dict[str, object] = field(default_factory=dict)
+    instance_start_local: datetime | None = None

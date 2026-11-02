@@ -1244,6 +1244,26 @@ export interface paths {
         patch: operations["update_reminder_settings_api_v1_reminders_settings_patch"];
         trace?: never;
     };
+    "/api/v1/reminders/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 发送提醒测试消息
+         * @description 将一条测试提醒排入当前用户启用的提供商队列。
+         */
+        post: operations["send_test_reminder_api_v1_reminders_test_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/plugins": {
         parameters: {
             query?: never;
@@ -1913,6 +1933,12 @@ export interface components {
         AdminComponentType: "VEVENT" | "VTODO" | "VJOURNAL" | "VCARD";
         /** AdminCountsOut */
         AdminCountsOut: {
+            /** Users */
+            users: number;
+            /** Active Users */
+            active_users: number;
+            /** Administrators */
+            administrators: number;
             /** Resources */
             resources: number;
             /** Tombstones */
@@ -2423,6 +2449,27 @@ export interface components {
             /** Restart Strategy */
             restart_strategy: string;
         };
+        /** AdminServerConfigOut */
+        AdminServerConfigOut: {
+            /** Database Configured */
+            database_configured: boolean;
+            /** App Secret Configured */
+            app_secret_configured: boolean;
+            /** Auto Migrate */
+            auto_migrate: boolean;
+            /** Scheduler Enabled */
+            scheduler_enabled: boolean;
+            /** Db Preflight */
+            db_preflight: boolean;
+            /** Log Level */
+            log_level: string;
+            /** Log Format */
+            log_format: string;
+            /** Dev Watermark */
+            dev_watermark: boolean;
+            /** Plugins Directory Configured */
+            plugins_directory_configured: boolean;
+        };
         /** AdminSettingOut */
         AdminSettingOut: {
             /** Key */
@@ -2528,6 +2575,12 @@ export interface components {
             pending_restart: string[];
             /** Restart Strategy */
             restart_strategy: string;
+            /**
+             * Started At
+             * Format: date-time
+             */
+            started_at: string;
+            server_config: components["schemas"]["AdminServerConfigOut"];
             database: components["schemas"]["AdminDatabaseOut"];
             migrations: components["schemas"]["AdminMigrationsOut"];
             counts: components["schemas"]["AdminCountsOut"];
@@ -3399,7 +3452,7 @@ export interface components {
         };
         /**
          * EventOccurrenceOut
-         * @description 窗口内展开后的事件实例（列表项）。
+         * @description 窗口内展开后的事件实例；全天 ``instance_start`` / ``instance_end`` 返回民用日期。
          */
         EventOccurrenceOut: {
             /** Id */
@@ -4449,7 +4502,7 @@ export interface components {
         };
         /**
          * TaskOccurrenceOut
-         * @description 窗口内展开后的待办实例（列表项）。无日期待办的起止时间为空。
+         * @description 窗口内待办实例；无日期项起止时间为空，全天项的起止与 due 使用民用日期。
          */
         TaskOccurrenceOut: {
             /** Id */
@@ -20224,6 +20277,144 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description 请求过频或登录锁定 */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": {
+                     *         "code": "rate_limited",
+                     *         "message": "请求过于频繁",
+                     *         "detail": {}
+                     *       }
+                     *     }
+                     */
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            detail: Record<string, never>;
+                        };
+                    };
+                };
+            };
+        };
+    };
+    send_test_reminder_api_v1_reminders_test_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 非法请求（invalid_payload / unknown_setting） */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": {
+                     *         "code": "invalid_payload",
+                     *         "message": "没有可更新的字段",
+                     *         "detail": {}
+                     *       }
+                     *     }
+                     */
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            detail: Record<string, never>;
+                        };
+                    };
+                };
+            };
+            /** @description 未登录或凭据无效 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": {
+                     *         "code": "authentication_failed",
+                     *         "message": "未登录",
+                     *         "detail": {}
+                     *       }
+                     *     }
+                     */
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            detail: Record<string, never>;
+                        };
+                    };
+                };
+            };
+            /** @description 资源不存在 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": {
+                     *         "code": "not_found",
+                     *         "message": "资源不存在",
+                     *         "detail": {}
+                     *       }
+                     *     }
+                     */
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            detail: Record<string, never>;
+                        };
+                    };
+                };
+            };
+            /** @description If-Match 不匹配 */
+            412: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": {
+                     *         "code": "precondition_failed",
+                     *         "message": "etag 不匹配",
+                     *         "detail": {}
+                     *       }
+                     *     }
+                     */
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            detail: Record<string, never>;
+                        };
+                    };
                 };
             };
             /** @description 请求过频或登录锁定 */

@@ -158,7 +158,7 @@ test:
         npm run typecheck
         npm run lint
         # CI runner 会暴露宿主全部 CPU；限制 jsdom 测试并发，避免 worker 数超过可用内存。
-        npm run test -- --maxWorkers=4
+        npm run test -- --maxWorkers=2
         # 生产构建只在默认分支 / tag；MR 只跑测试。
         if [ "${CI_PIPELINE_SOURCE}" != "merge_request_event" ]; then
           npm run build

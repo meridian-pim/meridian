@@ -78,6 +78,7 @@ def apply_patch_to_occurrence(
     priority = occurrence.priority
     due_utc = occurrence.due_utc
     instance_start = occurrence.instance_start
+    instance_start_local = occurrence.instance_start_local
     instance_end = occurrence.instance_end
     if "summary" in patch and isinstance(patch["summary"], str):
         summary = patch["summary"]
@@ -99,6 +100,7 @@ def apply_patch_to_occurrence(
         parsed = _as_datetime(patch["dtstart"])
         if parsed is not None:
             instance_start = parsed
+            instance_start_local = parsed.replace(tzinfo=None)
     if "dtend" in patch:
         parsed = _as_datetime(patch["dtend"])
         if parsed is not None:
@@ -119,6 +121,7 @@ def apply_patch_to_occurrence(
         due_utc=due_utc,
         etag=occurrence.etag,
         component_type=occurrence.component_type,
+        instance_start_local=instance_start_local,
     )
 
 
@@ -230,6 +233,7 @@ def _to_out(
         overlay_rev=overlay_rev,
         view_etag=view_etag(occurrence.etag, overlay_rev),
         patch=patch,
+        instance_start_local=occurrence.instance_start_local,
     )
 
 
@@ -260,6 +264,7 @@ def _occurrence_from_add(row: OverlayRow) -> OverlayOccurrenceIn | None:
         due_utc=_as_datetime(row.patch.get("due")),
         etag=None,
         component_type=kind,
+        instance_start_local=start.replace(tzinfo=None),
     )
 
 

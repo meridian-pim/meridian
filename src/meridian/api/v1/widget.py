@@ -246,8 +246,10 @@ async def _widget_events(
         unknown_ids = set(collection_ids) - calendars_by_id.keys()
         if unknown_ids:
             raise NotFoundError("一个或多个日历不存在")
-        generated = {row.id for row in rows if row.source_type == SourceType.GENERATED}
-        collection_ids = [item for item in collection_ids if item not in generated]
+        # 默认聚合继续排除派生日历；显式选择时尊重用户指定的日历列表。
+        if selected_calendar_ids is None:
+            generated = {row.id for row in rows if row.source_type == SourceType.GENERATED}
+            collection_ids = [item for item in collection_ids if item not in generated]
     if not collection_ids:
         return []
     occurrences = await _event_service(request).list_occurrence_views(
@@ -272,6 +274,7 @@ async def _widget_events(
         limit=_WIDGET_CAP,
         cursor=None,
         item_model=EventOccurrenceOut,
+        all_day_as_date=False,
     )
     return list(page.items)
 
@@ -317,6 +320,7 @@ async def _list_widget_tasks(
         cursor=None,
         exclude_statuses=frozenset({"COMPLETED"}),
         item_model=TaskOccurrenceOut,
+        all_day_as_date=False,
     )
     keys = await _default_task_sort_keys(session, user.id)
     return _widget_tasks(
@@ -366,6 +370,7 @@ async def _widget_dates(
         limit=_WIDGET_CAP,
         cursor=None,
         item_model=EventOccurrenceOut,
+        all_day_as_date=False,
     )
     kinds = await load_generated_kinds(
         session, [item_id for item in page.items if isinstance(item_id := item.id, int)]

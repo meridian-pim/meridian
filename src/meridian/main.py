@@ -1,14 +1,15 @@
 """FastAPI 应用装配。"""
 
-from __future__ import annotations
+from __future__ import annotations  # noqa: I001
 
+from collections.abc import AsyncIterator, Awaitable, Callable
+from contextlib import asynccontextmanager
+from datetime import UTC, datetime
+from pathlib import Path
 import platform
 import socket
 import sys
 import uuid
-from collections.abc import AsyncIterator, Awaitable, Callable
-from contextlib import asynccontextmanager
-from pathlib import Path
 
 from fastapi import FastAPI, Request, Response
 from fastapi.encoders import jsonable_encoder
@@ -65,6 +66,7 @@ class VersionInfoOut(BaseModel):
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+    app.state.started_at = datetime.now(UTC)
     settings: Settings = app.state.settings
     import meridian.jobs.tasks  # noqa: F401
     from meridian.domain.app_settings.runtime import RuntimeSettings
