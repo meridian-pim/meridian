@@ -9,6 +9,7 @@ export async function loginViaUi(
   password = E2E_PASSWORD,
 ): Promise<void> {
   await page.goto('/login')
+  // nosemgrep: nodejs_scan.javascript-dos-rule-regex_dos
   if (!/\/login(?:[/?#]|$)/.test(page.url())) return
   await page.getByLabel('用户名').fill(username)
   await page.getByLabel('密码').fill(password)

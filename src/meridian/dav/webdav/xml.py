@@ -126,6 +126,7 @@ def parse_xml(data: bytes) -> etree._Element:
         load_dtd=False,
     )
     try:
+        # nosemgrep: bandit.B320
         root = etree.fromstring(data, parser=parser)
     except etree.XMLSyntaxError as exc:
         raise InvalidPayloadError("无法解析 XML") from exc

@@ -83,6 +83,7 @@ function parseByDay(raw: string | undefined): Weekday[] | 'complex' {
 
 function parsePositiveInt(raw: string | undefined, fallback: number): number | null {
   if (raw === undefined || raw === '') return fallback
+  // nosemgrep: nodejs_scan.javascript-dos-rule-regex_dos
   if (!/^\d+$/.test(raw)) return null
   const value = Number.parseInt(raw, 10)
   if (!Number.isFinite(value) || value < 1) return null

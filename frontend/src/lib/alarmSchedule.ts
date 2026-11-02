@@ -18,6 +18,7 @@ export function alarmTriggerAt(
     const absolute = alarm.at ? Date.parse(alarm.at) : NaN
     return Number.isFinite(absolute) ? absolute : null
   }
+  // nosemgrep: nodejs_scan.javascript-dos-rule-regex_dos
   const value = alarm.related === 'END' ? occurrence.end : occurrence.start
   if (!value) return null
   const iso = /^\d{4}-\d{2}-\d{2}$/.test(value)

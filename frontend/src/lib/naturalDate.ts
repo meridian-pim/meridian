@@ -141,6 +141,7 @@ function parseMdYmd(input: string, now: Date): Date | null {
  * 解析自然语言日期。空白或无法识别时返回 null，不抛。
  */
 export function parseNaturalDate(input: string, options: ParseNaturalDateOptions = {}): string | null {
+  // nosemgrep: nodejs_scan.javascript-dos-rule-regex_dos
   const raw = input.trim().toLowerCase().replace(/\s+/g, '')
   if (!raw) return null
 
