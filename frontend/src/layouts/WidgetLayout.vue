@@ -10,7 +10,6 @@ import { useRoute } from 'vue-router'
 
 import { readWidgetBearer } from '@/api/client'
 import { createWidgetSession } from '@/api/widget'
-import AutomationSecurityBanner from '@/components/common/AutomationSecurityBanner.vue'
 import { useUiStore } from '@/stores/ui'
 import type { Theme } from '@/stores/ui'
 import { useWidgetAuthStore } from '@/stores/widgetAuth'
@@ -58,7 +57,6 @@ onMounted(() => {
     class="widget-root bg-surface text-content flex h-dvh min-h-0 flex-col overflow-hidden text-[13px]"
     data-testid="widget-root"
   >
-    <AutomationSecurityBanner />
     <div class="min-h-0 flex-1">
       <RouterView />
     </div>

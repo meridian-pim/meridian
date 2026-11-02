@@ -6,7 +6,6 @@ import { ArrowLeft } from '@lucide/vue'
 
 import { fetchAdminSettings, fetchAdminSystem, isDavDebugEnabled } from '@/api/admin'
 import { queryKeys } from '@/api/queryKeys'
-import AutomationSecurityBanner from '@/components/common/AutomationSecurityBanner.vue'
 import AppBreadcrumb from '@/components/shell/AppBreadcrumb.vue'
 import AppSidebar from '@/components/shell/AppSidebar.vue'
 import AppTopbar from '@/components/shell/AppTopbar.vue'
@@ -85,9 +84,9 @@ const sidebarOpen = computed({
 const shellOffset = computed(() => {
   const pending = systemQuery.data.value?.pending_restart ?? []
   if (props.variant === 'admin' && pending.length > 0) {
-    return 'calc(var(--automation-warning-height) + var(--topbar-height) + var(--safe-top) + var(--toolbar-height))'
+    return 'calc(var(--topbar-height) + var(--safe-top) + var(--toolbar-height))'
   }
-  return 'calc(var(--automation-warning-height) + var(--topbar-height) + var(--safe-top))'
+  return 'calc(var(--topbar-height) + var(--safe-top))'
 })
 
 useHotkeys(
@@ -136,10 +135,9 @@ useHotkeys(
 <template>
   <div
     class="bg-surface flex h-dvh flex-col overflow-hidden"
-    :style="{ '--shell-offset': shellOffset, '--automation-warning-height': '2.25rem' }"
+    :style="{ '--shell-offset': shellOffset }"
   >
     <SkipLink />
-    <AutomationSecurityBanner />
     <!--
       Topbar must live inside the sidebar provider: the hamburger and mobile
       tab bar call useSidebar(). The provider is a column so the 52px topbar

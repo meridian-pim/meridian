@@ -209,8 +209,6 @@ const enUS: typeof zhCN = {
           'Scripts run inside the Meridian service process. There is currently no sandbox or security isolation, and scripts have the same operating system permissions as the service process. Run only scripts you fully trust.',
         acknowledge: 'I understand and want to continue',
       },
-      shellWarning: 'Experimental: automation has no security isolation.',
-      warningTitle: 'Automation security notice',
       enable: 'Enabled',
       disable: 'Disabled',
       toggleRule: 'Toggle “{name}”',

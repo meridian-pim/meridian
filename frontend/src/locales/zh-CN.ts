@@ -212,8 +212,6 @@ export default {
           '脚本会在 Meridian 服务进程中执行。目前没有沙箱或安全隔离，脚本拥有与服务进程相同的操作系统权限。请只运行你完全信任的脚本。',
         acknowledge: '我已了解，继续使用',
       },
-      shellWarning: '自动化为实验性功能，当前未做安全隔离。',
-      warningTitle: '自动化安全提醒',
       enable: '已启用',
       disable: '已停用',
       toggleRule: '切换“{name}”的启用状态',

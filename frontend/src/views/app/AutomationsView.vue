@@ -65,7 +65,6 @@ import { useAuthStore } from '@/stores/auth'
 
 type ComponentSelection = 'both' | 'VEVENT' | 'VTODO' | 'none'
 
-const ACKNOWLEDGEMENT_KEY = 'meridian.automation.warning.acknowledged.v1'
 const TRIGGER_TYPES: AutomationTriggerType[] = [
   'manual',
   'webhook',
@@ -133,14 +132,11 @@ const timezoneDraft = ref('UTC')
 const matchDraft = ref('{}')
 const scriptDraft = ref('')
 
-const firstUseWarningOpen = ref(false)
-const acknowledgementKey = ref<string | null>(null)
+const securityWarningOpen = ref(false)
 watch(
-  () => auth.user?.id,
+  currentUserId,
   (userId) => {
-    if (userId == null) return
-    acknowledgementKey.value = ACKNOWLEDGEMENT_KEY + ':' + userId
-    firstUseWarningOpen.value = localStorage.getItem(acknowledgementKey.value) !== 'acknowledged'
+    securityWarningOpen.value = userId !== null
   },
   { immediate: true },
 )
@@ -149,16 +145,8 @@ const issuedSecret = ref('')
 const issuedSecretRuleName = ref('')
 const secretDialogOpen = ref(false)
 
-function acknowledgeFirstUse(): void {
-  if (acknowledgementKey.value) {
-    localStorage.setItem(acknowledgementKey.value, 'acknowledged')
-  }
-  firstUseWarningOpen.value = false
-}
-
-function onFirstUseWarningOpenChange(open: boolean): void {
-  firstUseWarningOpen.value = open
-  if (!open) acknowledgeFirstUse()
+function onSecurityWarningOpenChange(open: boolean): void {
+  securityWarningOpen.value = open
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -840,8 +828,8 @@ async function copySecret(): Promise<void> {
       </DialogContent>
     </Dialog>
 
-    <AlertDialog :open="firstUseWarningOpen" @update:open="onFirstUseWarningOpenChange">
-      <AlertDialogContent class="z-overlay sm:max-w-xl">
+    <AlertDialog :open="securityWarningOpen" @update:open="onSecurityWarningOpenChange">
+      <AlertDialogContent class="sm:max-w-xl">
         <AlertDialogHeader>
           <AlertDialogTitle>{{ t('app.automations.firstUse.title') }}</AlertDialogTitle>
           <AlertDialogDescription>
@@ -849,7 +837,7 @@ async function copySecret(): Promise<void> {
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
-          <AlertDialogAction @click="acknowledgeFirstUse">
+          <AlertDialogAction>
             {{ t('app.automations.firstUse.acknowledge') }}
           </AlertDialogAction>
         </AlertDialogFooter>
