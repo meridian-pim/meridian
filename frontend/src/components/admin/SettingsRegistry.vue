@@ -18,6 +18,7 @@ import { apiErrorMessage } from '@/components/admin/errors'
 import {
   draftFromSetting,
   groupSettings,
+  isSettingOverridden,
   needsApplyPrompt,
   parseSettingDraft,
   restoreDefaultWrite,
@@ -124,8 +125,13 @@ async function onRestore(setting: AdminSettingOut): Promise<void> {
     destructive: true,
   })
   if (!ok) return
-  pendingUnsets.value.add(setting.key)
-  drafts.value[setting.key] = settingDraft({ ...setting, value: setting.default })
+  if (isSettingOverridden(setting)) {
+    pendingUnsets.value.add(setting.key)
+    drafts.value[setting.key] = settingDraft({ ...setting, value: setting.default })
+    return
+  }
+  pendingUnsets.value.delete(setting.key)
+  drafts.value[setting.key] = serverDrafts.value[setting.key] ?? settingDraft(setting)
 }
 
 function settingWithDraft(setting: AdminSettingOut): AdminSettingOut {
