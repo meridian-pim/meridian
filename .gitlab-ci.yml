@@ -14,8 +14,8 @@
 # 策略：
 # - MR：跑测试（含 lint / typecheck）和 GitLab SAST；合并前流水线须成功
 # - 纯文档 MR：跳过测试，运行轻量成功任务，满足项目的必需流水线门禁
-# - 合并到默认分支：测试 + GitLab SAST + 构建（前端生产构建 + 镜像）
-# - tag：测试 + 构建（前端生产构建 + 镜像）
+# - 默认分支：测试 + GitLab SAST
+# - vX.Y.Z 受保护发行 tag：测试 + 构建并推送 Docker 镜像
 
 include:
   - template: Jobs/SAST.gitlab-ci.yml
@@ -94,10 +94,8 @@ workflow:
     changes: *code-changes
   - if: $CI_COMMIT_TAG
 
-.build-rules: &build-rules
-  - if: $CI_COMMIT_TAG
-  - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
-    changes: *code-changes
+.release-rules: &release-rules
+  - if: '$CI_COMMIT_REF_PROTECTED == "true" && $CI_COMMIT_TAG =~ /^v\d+\.\d+\.\d+$/'
 
 # ---------------------------------------------------------------------------
 test:
@@ -159,10 +157,6 @@ test:
         npm run lint
         # CI runner 会暴露宿主全部 CPU；限制 jsdom 测试并发，避免 worker 数超过可用内存。
         npm run test -- --maxWorkers=2
-        # 生产构建只在默认分支 / tag；MR 只跑测试。
-        if [ "${CI_PIPELINE_SOURCE}" != "merge_request_event" ]; then
-          npm run build
-        fi
       )
     - make gen-types
     - git diff --exit-code -- frontend/src/api/generated/schema.d.ts
@@ -199,7 +193,7 @@ build-image:
   resource_group: meridian-ci
   timeout: 1h
   interruptible: true
-  rules: *build-rules
+  rules: *release-rules
   variables:
     GIT_DEPTH: "0"
   before_script:
@@ -222,17 +216,8 @@ build-image:
   script:
     - |
       set -eu
-      if [ -n "${CI_COMMIT_TAG:-}" ]; then
-        VERSION="$CI_COMMIT_TAG"
-        OFFSET=0
-      else
-        VERSION="$(git describe --tags --abbrev=0 2>/dev/null || echo dev)"
-        if [ "$VERSION" != "dev" ]; then
-          OFFSET="$(git rev-list --count "${VERSION}..HEAD" 2>/dev/null || echo 0)"
-        else
-          OFFSET=0
-        fi
-      fi
+      VERSION="$CI_COMMIT_TAG"
+      OFFSET=0
       BUILD_TIME="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
       echo "stamping VERSION=${VERSION} OFFSET=${OFFSET} COMMIT=${CI_COMMIT_SHA} TIME=${BUILD_TIME}"
       docker build \
@@ -259,11 +244,7 @@ build-image:
     - docker push "$IMAGE:$CI_COMMIT_SHORT_SHA"
     - |
       set -eu
-      if [ "${CI_COMMIT_BRANCH:-}" = "$CI_DEFAULT_BRANCH" ]; then
-        docker tag "$IMAGE:$CI_COMMIT_SHA" "$IMAGE:latest"
-        docker push "$IMAGE:latest"
-      fi
-      if [ -n "${CI_COMMIT_TAG:-}" ]; then
-        docker tag "$IMAGE:$CI_COMMIT_SHA" "$IMAGE:$CI_COMMIT_TAG"
-        docker push "$IMAGE:$CI_COMMIT_TAG"
-      fi
+      docker tag "$IMAGE:$CI_COMMIT_SHA" "$IMAGE:$CI_COMMIT_TAG"
+      docker push "$IMAGE:$CI_COMMIT_TAG"
+      docker tag "$IMAGE:$CI_COMMIT_SHA" "$IMAGE:latest"
+      docker push "$IMAGE:latest"
