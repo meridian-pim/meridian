@@ -411,6 +411,10 @@ const enUS: typeof zhCN = {
         readable: 'Keep text readable',
       },
       calendarOverlapModeSaved: 'Event display mode saved',
+      calendarSnapMinutesTitle: 'Calendar drag interval',
+      calendarSnapMinutesHint:
+        'Calendar drag, resize, and drag-to-create snap to this interval. Enter 1–30 minutes. Changes apply immediately and stay in this browser.',
+      calendarSnapMinutesLabel: 'Interval (minutes)',
       tagDisplay: {
         title: 'Tag display limits',
         hint: 'Choose how many tags to show in the calendar and task list. Calendar tags wrap when space is tight, then fall back to colored dots. Applies immediately and stays on this device.',
