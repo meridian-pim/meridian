@@ -158,7 +158,12 @@ const statusLabel = computed(() => {
   if (key === 'COMPLETED') return t('app.calendar.editor.statusCompleted')
   return key || ''
 })
-const timeLine = computed(() => rangeText.value)
+const timeLine = computed(() => {
+  if (taskTimeRole.value && !props.arg.event.allDay) {
+    return formatCalendarRange(eventStartIso.value, null, false, props.timeZone, locale.value)
+  }
+  return rangeText.value
+})
 const live = computed(
   () =>
     !cancelled.value &&
