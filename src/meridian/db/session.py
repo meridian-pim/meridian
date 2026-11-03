@@ -10,6 +10,7 @@ from __future__ import annotations
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
+from sqlalchemy.engine import URL
 from sqlalchemy.engine.url import make_url
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
@@ -17,6 +18,7 @@ from sqlalchemy.ext.asyncio import (
     async_sessionmaker,
     create_async_engine,
 )
+from sqlalchemy.pool import NullPool
 
 from meridian.core.config import Settings
 
@@ -42,10 +44,13 @@ def create_engine(
 
 def create_bootstrap_engine(settings: Settings) -> AsyncEngine:
     """启动期短命引擎：只为读 ``app_settings`` 快照，不用连接池。"""
-    from sqlalchemy.pool import NullPool
+    return create_unpooled_engine(settings.sqlalchemy_url)
 
+
+def create_unpooled_engine(database_url: str | URL) -> AsyncEngine:
+    """创建不使用连接池的引擎，连接在关闭时直接归还数据库。"""
     return create_async_engine(
-        settings.sqlalchemy_url,
+        database_url,
         poolclass=NullPool,
         pool_pre_ping=True,
     )

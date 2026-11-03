@@ -13,14 +13,14 @@ import traceback
 import uuid
 from datetime import timedelta
 
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from meridian.core.clock import get_clock
 from meridian.core.config import Settings
 from meridian.core.errors import NotFoundError, UnknownJobError
 from meridian.core.job_registry import JOBS, JobDescriptor
 from meridian.core.logging import bind_request_context, clear_request_context, get_logger
-from meridian.db.session import session_scope
+from meridian.db.session import create_unpooled_engine, session_scope
 from meridian.domain.app_settings.service import AppSettingsService, cached_snapshot
 from meridian.domain.jobs.service import JobService
 from meridian.jobs.context import JobContext
@@ -69,6 +69,11 @@ class JobWorker:
         bind_worker_deps(settings, factory)
         self._settings = settings
         self._factory = factory
+        engine = factory.kw.get("bind")
+        if not isinstance(engine, AsyncEngine):
+            raise TypeError("JobWorker 的 session factory 必须绑定到 AsyncEngine")
+        # 锁连接独立于应用连接池，避免长任务占住连接后使小连接池无法处理任务自身的 SQL。
+        self._lock_engine = create_unpooled_engine(engine.url)
         self._worker_id = worker_id()
         self._stopping = False
         self._in_flight: dict[int, int] = {}
@@ -143,6 +148,7 @@ class JobWorker:
         self._reaper_task = None
         if _active_worker is self:
             _active_worker = None
+        await self._lock_engine.dispose()
         log.info("meridian.jobs.worker.stopped", worker_id=self._worker_id)
 
     async def _poll_loop(self) -> None:
@@ -313,27 +319,29 @@ class JobWorker:
                 descriptor=job_desc,
             )
             handler = get_handler(job_name)
-            # advisory locks 绑定在连接上：占用 lock_session 直到 handler 结束。
+            # 锁连接来自 NullPool，handler 的业务会话仍使用应用连接池。
             async with (
-                session_scope(self._factory) as lock_session,
+                self._lock_engine.connect() as lock_connection,
                 execution_locks(
-                    lock_session,
+                    lock_connection,
                     job_desc,
                     payload,
                     worker_concurrency=cached_snapshot().jobs.worker_concurrency,
                 ) as lock_attempt,
             ):
                 if not lock_attempt.acquired:
-                    item = await service.get_queue_item(lock_session, queue_id)
-                    run = await service.get_run(lock_session, run_id)
+                    await lock_connection.commit()
                     if lock_attempt.reason in {"global_exclusive", "max_concurrent_runs"}:
-                        await service.wait_for_capacity(
-                            lock_session,
-                            item,
-                            run,
-                            reason=lock_attempt.reason,
-                            key=lock_attempt.key or job_name,
-                        )
+                        async with session_scope(self._factory) as session:
+                            item = await service.get_queue_item(session, queue_id)
+                            run = await service.get_run(session, run_id)
+                            await service.wait_for_capacity(
+                                session,
+                                item,
+                                run,
+                                reason=lock_attempt.reason,
+                                key=lock_attempt.key or job_name,
+                            )
                         log.info(
                             "meridian.jobs.worker.waiting",
                             job=job_name,
@@ -342,7 +350,10 @@ class JobWorker:
                         )
                     else:
                         delay = int(cached_snapshot().jobs.lock_retry_seconds)
-                        await service.skip_busy(lock_session, item, run, delay_seconds=delay)
+                        async with session_scope(self._factory) as session:
+                            item = await service.get_queue_item(session, queue_id)
+                            run = await service.get_run(session, run_id)
+                            await service.skip_busy(session, item, run, delay_seconds=delay)
                         log.info(
                             "meridian.jobs.worker.skipped",
                             job=job_name,
@@ -351,9 +362,9 @@ class JobWorker:
                         )
                     return
 
-                # Session-level advisory locks survive COMMIT; close the implicit transaction
-                # before the handler so long tasks do not remain idle in transaction.
-                await lock_session.commit()
+                # Session-level advisory locks survive COMMIT; keep the same physical connection
+                # checked out so the matching unlock cannot run on another pooled connection.
+                await lock_connection.commit()
                 timeout_seconds = job_desc.timeout_seconds
                 if timeout_seconds is None and not job_desc.parallel:
                     timeout_seconds = cached_snapshot().jobs.default_timeout_seconds

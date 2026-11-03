@@ -41,6 +41,8 @@ APScheduler 的 cron tick **只负责入队**，不再直接跑 `occurrence_wind
   worker 配置（见第 6 节）。不必 `--apply`，下一拍 poll / reaper 即用新值。
 - cron tick 仍抢 PostgreSQL advisory lock（`jobs/lock.py` 的
   `pg_try_advisory_lock`），避免多进程 **重复入队**；领取本身靠 SKIP LOCKED。
+- 执行期 advisory lock 通过不使用连接池的专用连接持有，避免提交事务后锁换到另一条连接，
+  也不占用任务 handler 的应用连接池；专用连接数量最多等于 `jobs.worker_concurrency`。
 - 描述符默认允许与其他任务并行（`parallel=True`），但同一任务类型默认最多
   同时执行 1 个（`max_concurrent_runs=1`）。超出任务自身并发上限的队列项进入
   `waiting`；名额释放后转为 `pending`，再由 worker 领取。`parallel=False` 的任务

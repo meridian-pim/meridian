@@ -1,8 +1,9 @@
 """PostgreSQL session-level advisory lock。
 
 调度 tick 与 worker 执行期共用资源锁；worker 还用共享/排它锁表达并行策略。
-session 级锁绑定在连接上，必须在同一根连接上持有临界区并在回池前解锁。
-长 handler 开始前会提交隐式事务，避免留下 idle-in-transaction；连接仍由锁会话持有。
+session 级锁绑定在物理连接上，必须由同一连接持有并在归还连接池前解锁。
+执行期使用显式 AsyncConnection，在 handler 前提交事务但继续占有连接，避免长任务留下
+idle-in-transaction，也避免提交后从连接池换到另一条连接而泄漏 advisory lock。
 """
 
 from __future__ import annotations
@@ -12,7 +13,7 @@ from contextlib import asynccontextmanager
 from dataclasses import dataclass
 
 from sqlalchemy import text
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.ext.asyncio import AsyncConnection, AsyncSession
 
 from meridian.core.job_registry import JobDescriptor, resolve_concurrency_key
 from meridian.core.logging import get_logger
@@ -31,32 +32,40 @@ def lock_name(job: str) -> str:
     return f"{LOCK_NAMESPACE}.{job}"
 
 
-async def try_acquire_advisory_lock(session: AsyncSession, job: str) -> bool:
+async def try_acquire_advisory_lock(session: AsyncSession | AsyncConnection, job: str) -> bool:
     """尝试获取 ``hashtext('meridian.jobs.<job>')`` 对应的 session 级锁。"""
     result = await session.execute(_TRY, {"lock_name": lock_name(job)})
     return bool(result.scalar())
 
 
-async def release_advisory_lock(session: AsyncSession, job: str) -> None:
-    """释放本连接上的 advisory lock。失败只记日志，避免掩盖任务本身的异常。"""
+async def release_advisory_lock(session: AsyncSession | AsyncConnection, job: str) -> None:
+    """释放本连接上的 advisory lock；解锁异常时废弃连接以避免锁泄漏。"""
     try:
-        await session.execute(_UNLOCK, {"lock_name": lock_name(job)})
+        result = await session.execute(_UNLOCK, {"lock_name": lock_name(job)})
+        if not result.scalar():
+            log.error("meridian.jobs.lock.not_held", job=job)
     except Exception:
         log.exception("meridian.jobs.lock.release_failed", job=job)
+        await session.invalidate()
 
 
-async def try_acquire_shared_advisory_lock(session: AsyncSession, job: str) -> bool:
+async def try_acquire_shared_advisory_lock(
+    session: AsyncSession | AsyncConnection, job: str
+) -> bool:
     """尝试获取共享 session 级 advisory lock。"""
     result = await session.execute(_TRY_SHARED, {"lock_name": lock_name(job)})
     return bool(result.scalar())
 
 
-async def release_shared_advisory_lock(session: AsyncSession, job: str) -> None:
-    """释放本连接上的共享 advisory lock。"""
+async def release_shared_advisory_lock(session: AsyncSession | AsyncConnection, job: str) -> None:
+    """释放本连接上的共享 advisory lock；异常时废弃连接以避免锁泄漏。"""
     try:
-        await session.execute(_UNLOCK_SHARED, {"lock_name": lock_name(job)})
+        result = await session.execute(_UNLOCK_SHARED, {"lock_name": lock_name(job)})
+        if not result.scalar():
+            log.error("meridian.jobs.lock.not_held", job=job, shared=True)
     except Exception:
         log.exception("meridian.jobs.lock.release_failed", job=job, shared=True)
+        await session.invalidate()
 
 
 @asynccontextmanager
@@ -83,7 +92,7 @@ class ExecutionLockAttempt:
 
 @asynccontextmanager
 async def execution_locks(
-    session: AsyncSession,
+    session: AsyncSession | AsyncConnection,
     descriptor: JobDescriptor,
     payload: Mapping[str, object],
     *,
