@@ -103,9 +103,7 @@ class JobRegistry:
                 f"{descriptor.name} 的 after_condition 必须是 always / success / failure"
             )
         if descriptor.after is None and descriptor.after_condition != "always":
-            raise JobRegistryError(
-                f"{descriptor.name} 未设置 after，不能设置 after_condition"
-            )
+            raise JobRegistryError(f"{descriptor.name} 未设置 after，不能设置 after_condition")
         if descriptor.max_attempts < 1:
             raise JobRegistryError(f"{descriptor.name} 的 max_attempts 必须 ≥ 1")
         if any(delay < 1 for delay in descriptor.backoff_seconds):
@@ -193,9 +191,7 @@ class JobRegistry:
         """检查 After 引用的任务存在且依赖图无环。"""
         for descriptor in self._descriptors.values():
             if descriptor.after is not None and descriptor.after not in self._descriptors:
-                raise JobRegistryError(
-                    f"{descriptor.name} 依赖未登记任务 {descriptor.after}"
-                )
+                raise JobRegistryError(f"{descriptor.name} 依赖未登记任务 {descriptor.after}")
 
         visited: set[str] = set()
         visiting: set[str] = set()

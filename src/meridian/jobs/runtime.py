@@ -83,6 +83,7 @@ class JobWorker:
         """启动时回收他进程僵尸，再拉起领取、心跳与 reaper 循环。"""
         global _active_worker
         import meridian.jobs.tasks  # noqa: F401
+
         JOBS.validate_dependencies()
 
         self._stopping = False
@@ -341,9 +342,7 @@ class JobWorker:
                         )
                     else:
                         delay = int(cached_snapshot().jobs.lock_retry_seconds)
-                        await service.skip_busy(
-                            lock_session, item, run, delay_seconds=delay
-                        )
+                        await service.skip_busy(lock_session, item, run, delay_seconds=delay)
                         log.info(
                             "meridian.jobs.worker.skipped",
                             job=job_name,
