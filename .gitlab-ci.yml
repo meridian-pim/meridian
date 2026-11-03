@@ -240,8 +240,7 @@ build-image:
         --env EXPECTED="$CI_COMMIT_SHA"
         "$IMAGE:$CI_COMMIT_SHA"
         -c "import os; from meridian.domain.app_settings.build_info import COMMIT_ID; from meridian.domain.app_settings.version_info import get_version_info; expected=os.environ['EXPECTED']; assert COMMIT_ID==expected, COMMIT_ID; info=get_version_info(); assert info.commit_id==expected, info; print('build stamp ok:', info)"
-    - docker push "$IMAGE:$CI_COMMIT_SHA"
-    - docker push "$IMAGE:$CI_COMMIT_SHORT_SHA"
+    # SHA 标签只用于当前 job 内验证，不推送；GitLab 项目级 Registry 策略保留最近 10 个发行版本标签。
     - |
       set -eu
       docker tag "$IMAGE:$CI_COMMIT_SHA" "$IMAGE:$CI_COMMIT_TAG"
