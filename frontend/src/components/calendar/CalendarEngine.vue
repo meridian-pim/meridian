@@ -137,6 +137,16 @@ useMutationObserver(
 const scheme = computed<ColorScheme>(() => (isDark.value ? 'dark' : 'light'))
 const { colors: tagColors } = useTagColors()
 
+/** FullCalendar 会把相同起止时刻扩成默认的一小时；给单点定时待办一个 1ms 区间保留真实锚点。 */
+function fullCalendarEventEnd(event: CalendarEvent): string | undefined {
+  if (event.kind !== 'task' || !event.taskTimeRole || event.allDay === true) return event.end
+  const startTime = Date.parse(event.start)
+  if (!Number.isFinite(startTime)) {
+    throw new RangeError(`单点待办开始时间无效: ${event.start}`)
+  }
+  return new Date(startTime + 1).toISOString()
+}
+
 const fcEvents = computed<EventInput[]>(() =>
   props.events.map((event) => {
     const color = event.color
@@ -153,7 +163,7 @@ const fcEvents = computed<EventInput[]>(() =>
       id: event.id,
       title: event.title,
       start: event.start,
-      end: event.end,
+      end: fullCalendarEventEnd(event),
       allDay: event.allDay,
       color,
       startEditable: props.editable && !timeLocked,
