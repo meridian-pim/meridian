@@ -17,7 +17,12 @@ import { errorMessage, validationFields } from '@/components/settings/formErrors
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { useToast } from '@/composables/useToast'
 import { useAuthStore } from '@/stores/auth'
-import { useUiStore, type Theme } from '@/stores/ui'
+import {
+  CALENDAR_SNAP_MINUTES_MAX,
+  CALENDAR_SNAP_MINUTES_MIN,
+  useUiStore,
+  type Theme,
+} from '@/stores/ui'
 
 const { t } = useI18n()
 const auth = useAuthStore()
@@ -27,6 +32,7 @@ const route = useRoute()
 const section = computed(() => String(route.meta.settingsSection ?? 'appearance'))
 const overlapModePending = ref(false)
 const overlapModeErrors = ref<Record<string, string>>({})
+const calendarSnapMinutesDraft = ref(String(ui.calendarSnapMinutes))
 
 const themes: { value: Theme; labelKey: string }[] = [
   { value: 'auto', labelKey: 'app.settings.theme.auto' },
@@ -85,6 +91,22 @@ function updateTagCount(view: 'calendar' | 'list', value: string | number): void
   if (!Number.isSafeInteger(count) || count < 1) return
   if (view === 'calendar') ui.setCalendarTagCount(count)
   else ui.setListTagCount(count)
+}
+
+function updateCalendarSnapMinutes(value: string | number): void {
+  calendarSnapMinutesDraft.value = String(value)
+  const minutes = Number(value)
+  if (
+    Number.isInteger(minutes) &&
+    minutes >= CALENDAR_SNAP_MINUTES_MIN &&
+    minutes <= CALENDAR_SNAP_MINUTES_MAX
+  ) {
+    ui.setCalendarSnapMinutes(minutes)
+  }
+}
+
+function resetCalendarSnapMinutesDraft(): void {
+  calendarSnapMinutesDraft.value = String(ui.calendarSnapMinutes)
 }
 </script>
 
@@ -154,6 +176,32 @@ function updateTagCount(view: 'calendar' | 'list', value: string | number): void
       >
         {{ overlapModeErrors.calendar_overlap_mode }}
       </p>
+    </fieldset>
+
+    <fieldset v-if="section === 'appearance'" class="flex flex-col gap-3">
+      <legend class="text-content text-base font-medium">
+        {{ t('app.settings.calendarSnapMinutesTitle') }}
+      </legend>
+      <p id="settings-calendar-snap-minutes-hint" class="text-content-muted text-xs">
+        {{ t('app.settings.calendarSnapMinutesHint') }}
+      </p>
+      <div class="flex flex-wrap items-center gap-3">
+        <Label for="settings-calendar-snap-minutes">
+          {{ t('app.settings.calendarSnapMinutesLabel') }}
+        </Label>
+        <Input
+          id="settings-calendar-snap-minutes"
+          type="number"
+          min="1"
+          max="30"
+          step="1"
+          class="w-24"
+          :model-value="calendarSnapMinutesDraft"
+          aria-describedby="settings-calendar-snap-minutes-hint"
+          @update:model-value="updateCalendarSnapMinutes"
+          @blur="resetCalendarSnapMinutesDraft"
+        />
+      </div>
     </fieldset>
 
     <fieldset

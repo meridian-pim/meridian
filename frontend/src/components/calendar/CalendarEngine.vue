@@ -66,6 +66,7 @@ const props = withDefaults(
     date?: string
     weekStart?: number
     overlapMode?: CalendarOverlapMode
+    snapMinutes?: number
     tagLimit?: number | null
     editable?: boolean
     selectable?: boolean
@@ -76,6 +77,7 @@ const props = withDefaults(
     view: 'week',
     weekStart: 1,
     overlapMode: 'overlay',
+    snapMinutes: 5,
     tagLimit: 2,
     editable: true,
     selectable: true,
@@ -724,7 +726,7 @@ const calendarOptions = computed<CalendarOptions>(() => ({
   slotDuration: zoomLevel.value.slotDuration,
   slotLabelInterval: zoomLevel.value.slotLabelInterval,
   slotMinHeight: zoomLevel.value.slotMinHeight,
-  snapDuration: '00:15:00',
+  snapDuration: `00:${String(props.snapMinutes).padStart(2, '0')}:00`,
   eventMinHeight: isNarrow.value ? 32 : 22,
   ...overlapOptions.value,
   longPressDelay: 400,

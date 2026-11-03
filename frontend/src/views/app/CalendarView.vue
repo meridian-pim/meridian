@@ -1539,6 +1539,7 @@ const showEmpty = computed(
             :time-zone="timeZone"
             :week-start="weekStart"
             :overlap-mode="calendarOverlapMode"
+            :snap-minutes="ui.calendarSnapMinutes"
             :tag-limit="ui.calendarTagLimit"
             :editable="collections.length > 0"
             :selectable="true"

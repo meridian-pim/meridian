@@ -7,6 +7,10 @@ export const THEME_STORAGE_KEY = 'meridian.theme'
 export const SIDEBAR_STORAGE_KEY = 'meridian.sidebarCollapsed'
 export const CALENDAR_TASKS_STORAGE_KEY = 'meridian.calendarShowTasks'
 export const CALENDAR_TIME_RECORDS_STORAGE_KEY = 'meridian.calendarShowTimeRecords'
+export const CALENDAR_SNAP_MINUTES_STORAGE_KEY = 'meridian.calendarSnapMinutes'
+export const CALENDAR_SNAP_MINUTES_DEFAULT = 5
+export const CALENDAR_SNAP_MINUTES_MIN = 1
+export const CALENDAR_SNAP_MINUTES_MAX = 30
 export const TAG_DISPLAY_PREFS_STORAGE_KEY = 'meridian.tagDisplayPrefs'
 
 type TagDisplayPreference = {
@@ -80,6 +84,18 @@ function readCalendarShowTimeRecords(): boolean {
   return localStorage.getItem(CALENDAR_TIME_RECORDS_STORAGE_KEY) === 'true'
 }
 
+function readCalendarSnapMinutes(): number {
+  const stored = Number(localStorage.getItem(CALENDAR_SNAP_MINUTES_STORAGE_KEY))
+  if (
+    Number.isInteger(stored) &&
+    stored >= CALENDAR_SNAP_MINUTES_MIN &&
+    stored <= CALENDAR_SNAP_MINUTES_MAX
+  ) {
+    return stored
+  }
+  return CALENDAR_SNAP_MINUTES_DEFAULT
+}
+
 /**
  * UI 偏好。只持久化界面设置 —— 业务数据一律不缓存到 localStorage，
  * 否则会和服务端的 ETag / 版本语义打架。
@@ -90,6 +106,7 @@ export const useUiStore = defineStore('ui', () => {
   const sidebarCollapsed = ref(readSidebarCollapsed())
   const calendarShowTasks = ref(readCalendarShowTasks())
   const calendarShowTimeRecords = ref(readCalendarShowTimeRecords())
+  const calendarSnapMinutes = ref(readCalendarSnapMinutes())
   const tagDisplayPreferences = ref(readTagDisplayPreferences())
   const calendarTagCount = computed(() => tagDisplayPreferences.value.calendar.count)
   const calendarTagsUnlimited = computed(() => tagDisplayPreferences.value.calendar.unlimited)
@@ -184,6 +201,19 @@ export const useUiStore = defineStore('ui', () => {
     localStorage.setItem(CALENDAR_TIME_RECORDS_STORAGE_KEY, String(show))
   }
 
+  /** 设置日历拖动的吸附步进并保存在本机。 */
+  function setCalendarSnapMinutes(minutes: number): void {
+    if (
+      !Number.isInteger(minutes) ||
+      minutes < CALENDAR_SNAP_MINUTES_MIN ||
+      minutes > CALENDAR_SNAP_MINUTES_MAX
+    ) {
+      throw new RangeError('日历拖动步进必须是 1 到 30 之间的整数分钟')
+    }
+    calendarSnapMinutes.value = minutes
+    localStorage.setItem(CALENDAR_SNAP_MINUTES_STORAGE_KEY, String(minutes))
+  }
+
   function persistTagDisplayPreferences(): void {
     localStorage.setItem(
       TAG_DISPLAY_PREFS_STORAGE_KEY,
@@ -257,6 +287,7 @@ export const useUiStore = defineStore('ui', () => {
     sidebarCollapsed,
     calendarShowTasks,
     calendarShowTimeRecords,
+    calendarSnapMinutes,
     calendarTagCount,
     calendarTagsUnlimited,
     calendarTagLimit,
@@ -277,6 +308,7 @@ export const useUiStore = defineStore('ui', () => {
     toggleSidebarCollapsed,
     setCalendarShowTasks,
     setCalendarShowTimeRecords,
+    setCalendarSnapMinutes,
     setCalendarTagCount,
     setCalendarTagsUnlimited,
     setListTagCount,
