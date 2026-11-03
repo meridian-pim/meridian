@@ -87,7 +87,7 @@ const title = computed(() => {
 
 const subtitle = computed(() => {
   if (queueItem.value) {
-    return `${queueItem.value.state} · ${formatDateTime(queueItem.value.created_at, locale.value)}`
+    return `${queueStateLabel(queueItem.value.state)} · ${formatDateTime(queueItem.value.created_at, locale.value)}`
   }
   if (runItem.value) {
     return [
@@ -105,6 +105,19 @@ const errorText = computed(() => {
   if (runItem.value) return runItem.value.error
   return null
 })
+
+const waitingReason = computed(() => {
+  if (!queueItem.value || queueItem.value.state !== 'waiting') return null
+  const reason = queueItem.value.waiting_reason
+  if (!reason) return null
+  const knownReasons = ['global_exclusive', 'max_concurrent_runs']
+  return knownReasons.includes(reason) ? t(`admin.jobs.waitingReasons.${reason}`) : reason
+})
+
+function queueStateLabel(state: string): string {
+  const states = ['pending', 'waiting', 'running', 'done', 'failed', 'cancelled']
+  return states.includes(state) ? t(`admin.jobs.queueStates.${state}`) : state
+}
 
 function formatJson(value: unknown): string {
   return JSON.stringify(value, null, 2)
@@ -129,6 +142,12 @@ function onOpenChange(open: boolean): void {
       />
       <p v-else-if="pending" class="text-content-muted text-sm">{{ t('admin.common.loading') }}</p>
       <div v-else-if="queueItem || runItem" class="flex flex-col gap-4">
+        <section v-if="queueItem?.state === 'waiting'" class="flex flex-col gap-1">
+          <h3 class="text-content text-sm font-medium">{{ t('admin.jobs.waitingReason') }}</h3>
+          <p class="text-content-muted text-sm">
+            {{ waitingReason || t('admin.jobs.waitingReasonUnavailable') }}
+          </p>
+        </section>
         <section class="flex min-h-0 flex-col gap-2">
           <div class="flex items-center justify-between gap-2">
             <h3 class="text-content text-sm font-medium">{{ t('admin.jobs.error') }}</h3>

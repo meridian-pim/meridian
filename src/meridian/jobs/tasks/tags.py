@@ -126,6 +126,7 @@ register(
         description="重命名、合并或删除标签：按块重写存活资源的 CATEGORIES，最后改 tags 行",
         timeout_seconds=3600,
         max_attempts=3,
+        max_concurrent_runs=4,
         concurrency_key=JOB_NAME,
         concurrency_key_payload_fields=("user_id",),
         resumable=False,

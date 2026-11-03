@@ -91,6 +91,7 @@ class ExternalKind(StrEnum):
 
 class JobState(StrEnum):
     PENDING = "pending"
+    WAITING = "waiting"
     RUNNING = "running"
     DONE = "done"
     FAILED = "failed"
@@ -113,6 +114,7 @@ class JobTrigger(StrEnum):
     HOOK = "hook"
     RETRY = "retry"
     STARTUP = "startup"
+    AFTER = "after"
 
 
 class SyncRunOutcome(StrEnum):

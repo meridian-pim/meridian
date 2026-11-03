@@ -10,7 +10,11 @@ from dataclasses import dataclass
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from meridian.core.errors import InvalidSettingError
-from meridian.core.job_registry import cron_job_descriptors, interval_job_descriptors
+from meridian.core.job_registry import (
+    MAX_JOB_WORKER_CONCURRENCY,
+    cron_job_descriptors,
+    interval_job_descriptors,
+)
 from meridian.core.settings_registry import (
     OnChange,
     SettingDescriptor,
@@ -39,12 +43,22 @@ WORKER_DESCRIPTORS: tuple[SettingDescriptor, ...] = (
     SettingDescriptor(
         key="jobs.worker_concurrency",
         type=SettingType.INT,
-        default=1,
+        default=MAX_JOB_WORKER_CONCURRENCY,
         minimum=1,
-        maximum=16,
+        maximum=MAX_JOB_WORKER_CONCURRENCY,
         on_change=OnChange.NONE,
         description="本进程同时执行的任务数上限",
         notes="下一拍 poll 即按新值领取；不必 --apply。",
+    ),
+    SettingDescriptor(
+        key="jobs.default_timeout_seconds",
+        type=SettingType.INT,
+        default=3600,
+        minimum=1,
+        maximum=604800,
+        on_change=OnChange.NONE,
+        description="未声明超时时非并行任务的默认时限（秒）",
+        notes="并行任务未声明 timeout_seconds 时不设时限；非并行任务使用本值。",
     ),
     SettingDescriptor(
         key="jobs.heartbeat_stale_seconds",
@@ -148,6 +162,7 @@ class JobSettings:
     external_sync_dispatch_max_attempts: int
     worker_poll_seconds: int
     worker_concurrency: int
+    default_timeout_seconds: int
     heartbeat_stale_seconds: int
     shutdown_grace_seconds: int
     reaper_interval_seconds: int
@@ -177,6 +192,7 @@ class JobSettings:
             ),
             worker_poll_seconds=values.integer("jobs.worker_poll_seconds"),
             worker_concurrency=values.integer("jobs.worker_concurrency"),
+            default_timeout_seconds=values.integer("jobs.default_timeout_seconds"),
             heartbeat_stale_seconds=values.integer("jobs.heartbeat_stale_seconds"),
             shutdown_grace_seconds=values.integer("jobs.shutdown_grace_seconds"),
             reaper_interval_seconds=values.integer("jobs.reaper_interval_seconds"),

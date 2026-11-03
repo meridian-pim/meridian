@@ -21,7 +21,7 @@ from meridian.core.job_registry import JOBS, JobDescriptor
 from meridian.db.models.jobs import JobQueueItem, JobRun
 from meridian.db.types import JobRunStatus, JobState, JobTrigger
 
-_ACTIVE_STATES = (JobState.PENDING, JobState.RUNNING)
+_ACTIVE_STATES = (JobState.PENDING, JobState.WAITING, JobState.RUNNING)
 _TERMINAL_STATES = (JobState.DONE, JobState.FAILED, JobState.CANCELLED)
 _MAX_DURATION_MS = 2_147_483_647
 _TRIGGER_KEY = "_trigger"
@@ -126,10 +126,11 @@ class JobService:
         run_after: datetime | None = None,
         priority: int = 0,
         max_attempts: int | None = None,
+        after_queue_id: int | None = None,
         actor_id: int | None = None,
         enqueued_by: str | None = None,
     ) -> JobQueueItem:
-        """插入 pending 队列项。同一 ``dedupe_key`` 已有 pending/running 则返回该行（幂等，不抛）。
+        """插入 pending 队列项。活跃 dedupe_key 与 After 父子项均幂等。
 
         调用方 payload 不得含 ``_trigger`` / ``_actor_id`` / ``_resume``，值须 JSON 可序列化。
         只 flush。并发下撞部分唯一索引时回滚嵌套 savepoint 再 SELECT 已有行。
@@ -138,6 +139,10 @@ class JobService:
         trigger_value = _as_trigger(trigger)
         if payload is not None:
             _validate_enqueue_payload(name, payload)
+        if after_queue_id is not None:
+            existing_after = await self._after_child(session, after_queue_id, name)
+            if existing_after is not None:
+                return existing_after
         body: dict[str, object] = dict(payload) if payload is not None else {}
         body[_TRIGGER_KEY] = trigger_value
         if actor_id is not None:
@@ -154,6 +159,7 @@ class JobService:
             job_name=name,
             payload=body,
             dedupe_key=dedupe_key,
+            after_queue_id=after_queue_id,
             state=JobState.PENDING,
             priority=priority,
             run_after=now if run_after is None else run_after,
@@ -170,6 +176,10 @@ class JobService:
         except IntegrityError:
             if item in session:
                 session.expunge(item)
+            if after_queue_id is not None:
+                raced_after = await self._after_child(session, after_queue_id, name)
+                if raced_after is not None:
+                    return raced_after
             if dedupe_key is None:
                 raise
             raced = await self._active_by_dedupe(session, dedupe_key)
@@ -280,8 +290,11 @@ class JobService:
         if stats is not None:
             run.stats = dict(stats)
         item.state = JobState.DONE
+        item.waiting_reason = None
+        item.waiting_key = None
         _clear_lock(item)
         item.updated_at = now
+        await self._enqueue_after(session, item, outcome="success")
         await session.flush()
 
     async def fail(
@@ -309,6 +322,7 @@ class JobService:
         item.updated_at = now
         if item.attempts >= item.max_attempts:
             item.state = JobState.FAILED
+            await self._enqueue_after(session, item, outcome="failure")
             _clear_lock(item)
         else:
             item.state = JobState.PENDING
@@ -332,20 +346,82 @@ class JobService:
         run.duration_ms = _duration_ms(run.started_at, now)
         run.error = "busy"
         item.state = JobState.PENDING
+        item.waiting_reason = None
+        item.waiting_key = None
         item.attempts = max(item.attempts - 1, 0)
         item.run_after = now + timedelta(seconds=delay_seconds)
         _clear_lock(item)
         item.updated_at = now
         await session.flush()
 
+    async def wait_for_capacity(
+        self,
+        session: AsyncSession,
+        item: JobQueueItem,
+        run: JobRun,
+        *,
+        reason: str,
+        key: str,
+    ) -> None:
+        """同类容量或全局互斥未满足时进入 waiting，不消耗尝试次数。"""
+        if run.status != JobRunStatus.RUNNING:
+            return
+        now = get_clock().now()
+        run.status = JobRunStatus.SKIPPED
+        run.finished_at = now
+        run.duration_ms = _duration_ms(run.started_at, now)
+        run.error = reason
+        item.state = JobState.WAITING
+        item.attempts = max(item.attempts - 1, 0)
+        item.waiting_reason = reason
+        item.waiting_key = key
+        _clear_lock(item)
+        item.updated_at = now
+        await session.flush()
+
+    async def promote_waiting(self, session: AsyncSession, queue_id: int) -> bool:
+        """把已获得执行容量的 waiting 项安全转回 pending。"""
+        stmt = (
+            select(JobQueueItem)
+            .where(JobQueueItem.id == queue_id, JobQueueItem.state == JobState.WAITING)
+            .with_for_update(skip_locked=True)
+        )
+        item = await session.scalar(stmt)
+        if not isinstance(item, JobQueueItem):
+            return False
+        now = get_clock().now()
+        item.state = JobState.PENDING
+        item.run_after = now
+        item.waiting_reason = None
+        item.waiting_key = None
+        item.updated_at = now
+        await session.flush()
+        return True
+
+    async def list_waiting(
+        self, session: AsyncSession, *, limit: int = 100, offset: int = 0
+    ) -> list[JobQueueItem]:
+        """按优先级返回 waiting 项，供 worker 探测可用容量。"""
+        stmt = (
+            select(JobQueueItem)
+            .where(JobQueueItem.state == JobState.WAITING)
+            .order_by(JobQueueItem.priority.desc(), JobQueueItem.run_after, JobQueueItem.id)
+            .offset(offset)
+            .limit(limit)
+        )
+        return list((await session.scalars(stmt)).all())
+
     async def request_cancel(self, session: AsyncSession, queue_id: int) -> JobQueueItem:
-        """pending 立即 cancelled；running 只打 ``cancel_requested_at``；已终态原样返回。只 flush。"""
+        """pending / waiting 立即 cancelled；running 只打取消请求；已终态原样返回。只 flush。"""
         item = await self.get_queue_item(session, queue_id)
         if item.state in _TERMINAL_STATES:
             return item
         now = get_clock().now()
-        if item.state == JobState.PENDING:
+        if item.state in {JobState.PENDING, JobState.WAITING}:
             item.state = JobState.CANCELLED
+            item.waiting_reason = None
+            item.waiting_key = None
+            await self._enqueue_after(session, item, outcome="cancelled")
         elif item.state == JobState.RUNNING:
             item.cancel_requested_at = now
         item.updated_at = now
@@ -363,8 +439,11 @@ class JobService:
         run.finished_at = now
         run.duration_ms = _duration_ms(run.started_at, now)
         item.state = JobState.CANCELLED
+        item.waiting_reason = None
+        item.waiting_key = None
         _clear_lock(item)
         item.updated_at = now
+        await self._enqueue_after(session, item, outcome="cancelled")
         await session.flush()
 
     async def reap_stale(
@@ -463,7 +542,7 @@ class JobService:
         return item
 
     async def retry(self, session: AsyncSession, queue_id: int) -> JobQueueItem:
-        """把 failed/cancelled/done 的同一行重置为 pending。仍在 pending/running 则 ``InvalidJobError``。只 flush。"""
+        """把终态的同一行重置为 pending。pending/waiting/running 都不可重试。只 flush。"""
         item = await self.get_queue_item(session, queue_id)
         if item.state in _ACTIVE_STATES:
             raise InvalidJobError(
@@ -477,6 +556,8 @@ class JobService:
         item.run_after = now
         item.last_error = None
         item.cancel_requested_at = None
+        item.waiting_reason = None
+        item.waiting_key = None
         _clear_lock(item)
         item.updated_at = now
         try:
@@ -484,7 +565,7 @@ class JobService:
                 await session.flush()
         except IntegrityError as exc:
             raise JobConflictError(
-                "已有相同 dedupe_key 的 pending/running 任务",
+                "已有相同 dedupe_key 的活动任务",
                 dedupe_key=item.dedupe_key,
             ) from exc
         return item
@@ -579,6 +660,38 @@ class JobService:
             return None
         return item
 
+    async def _after_child(
+        self, session: AsyncSession, after_queue_id: int, job_name: str
+    ) -> JobQueueItem | None:
+        stmt = select(JobQueueItem).where(
+            JobQueueItem.after_queue_id == after_queue_id,
+            JobQueueItem.job_name == job_name,
+        )
+        item = await session.scalar(stmt)
+        return item if isinstance(item, JobQueueItem) else None
+
+    async def _enqueue_after(
+        self,
+        session: AsyncSession,
+        item: JobQueueItem,
+        *,
+        outcome: str,
+    ) -> None:
+        """在前置任务终态事务中为匹配的 After 描述符入队一次。"""
+        for descriptor in JOBS.descriptors(include_hidden=True):
+            if descriptor.after != item.job_name:
+                continue
+            if descriptor.after_condition != "always" and descriptor.after_condition != outcome:
+                continue
+            await self.enqueue(
+                session,
+                descriptor.name,
+                trigger=JobTrigger.AFTER,
+                dedupe_key=f"after:{item.id}:{descriptor.name}",
+                after_queue_id=item.id,
+                enqueued_by=f"after:{item.id}",
+            )
+
     async def _interrupt_run(self, session: AsyncSession, run: JobRun, *, now: datetime) -> None:
         if run.status != JobRunStatus.RUNNING:
             return
@@ -600,5 +713,6 @@ class JobService:
             item.state = JobState.FAILED
             if not item.last_error:
                 item.last_error = "interrupted"
+            await self._enqueue_after(session, item, outcome="failure")
             _clear_lock(item)
         item.updated_at = now

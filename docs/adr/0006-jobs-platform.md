@@ -109,3 +109,24 @@ APScheduler `IntervalTrigger` 入队，旋钮由 `interval_job_descriptors` 生�
 `resolve_concurrency_key(descriptor, payload)`，按
 `concurrency_key_payload_fields`（Phase 6 为 `source_id`）拼成
 `external_sync:{id}`。tick 没有 per-source payload，继续锁静态 key。
+
+## 补充：任务并行策略、时限与自动接力
+
+- 日期：2026-11-03
+
+`JobDescriptor` 增加任务级并行策略、同类并发上限、可选超时和单个前置任务：
+
+- `parallel=True` 默认允许与其他任务类型同时执行；`max_concurrent_runs=1` 默认仍将
+  同一任务类型限制为单个运行实例，可配置提高但不超过全局 worker 并发上限。默认
+  `jobs.worker_concurrency` 调整为 4。
+- `parallel=False` 任务全局互斥。显式 `timeout_seconds` 优先；没有显式时，并行任务
+  不设超时，非并行任务使用 `jobs.default_timeout_seconds`（默认 3600 秒）。
+- 达到并发限制的队列项处于 `waiting`，可运行后转为 `pending`。自动接力任务只在
+  前置队列项最终结束时入队一次；中间重试不触发。单个 `after` 前置任务支持
+  `always` / `success` / `failure` 条件，取消只匹配 `always`。
+- `concurrency_key` 资源锁仍按 `jobs.lock_retry_seconds` 延迟后回到 `pending`；`waiting`
+  用于全局互斥和同类任务并发容量冲突。
+
+超时通过 `asyncio` 取消请求实现，是协作式取消，不能强杀阻塞代码或不响应取消的
+coroutine。它能限制合作良好的任务占用时间，但不能替代进程隔离。该任务平台改造也
+不包含 ClassIsland 插件的提醒 SSE 路由；因此不会修复该插件 SSE 长连接相关问题。

@@ -132,8 +132,12 @@ class AdminJobDescriptorOut(BaseModel):
     resumable: bool
     default_cron: str | None
     default_interval_seconds: int | None
-    timeout_seconds: int
+    timeout_seconds: int | None
     max_attempts: int
+    parallel: bool
+    max_concurrent_runs: int
+    after: str | None
+    after_condition: str
     enabled: bool | None = None
     last_run: AdminJobRunOut | None = None
     next_run_at: datetime | None = None
@@ -145,6 +149,7 @@ class AdminJobQueueItemOut(BaseModel):
     state: str
     payload: dict[str, Any]
     dedupe_key: str | None
+    after_queue_id: int | None
     priority: int
     run_after: datetime
     attempts: int
@@ -152,6 +157,7 @@ class AdminJobQueueItemOut(BaseModel):
     locked_by: str | None
     locked_at: datetime | None
     cancel_requested_at: datetime | None
+    waiting_reason: str | None
     last_error: str | None
     enqueued_by: str | None
     created_at: datetime
@@ -160,6 +166,7 @@ class AdminJobQueueItemOut(BaseModel):
 
 class AdminJobQueueCountsOut(BaseModel):
     pending: int = 0
+    waiting: int = 0
     running: int = 0
     done: int = 0
     failed: int = 0

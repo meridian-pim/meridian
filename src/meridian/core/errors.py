@@ -136,7 +136,7 @@ class UnknownJobError(MeridianError):
 
 
 class JobConflictError(MeridianError):
-    """retry 时同一 ``dedupe_key`` 仍有 pending/running 项（enqueue 本身幂等返回已有行，不抛此错）。"""
+    """retry 时同一 ``dedupe_key`` 仍有活动项（enqueue 本身幂等返回已有行，不抛此错）。"""
 
     code = "job_conflict"
 

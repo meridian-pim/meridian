@@ -180,7 +180,9 @@ def build_parser() -> argparse.ArgumentParser:
     jobs_sub = jobs.add_subparsers(dest="jobs_command", required=True)
 
     jobs_list = jobs_sub.add_parser("list", help="列出队列项")
-    jobs_list.add_argument("--state", help="按状态过滤：pending/running/done/failed/cancelled")
+    jobs_list.add_argument(
+        "--state", help="按状态过滤：pending/waiting/running/done/failed/cancelled"
+    )
     jobs_list.add_argument("--job", dest="job_name", help="按任务名过滤")
     jobs_list.add_argument("--all", action="store_true", help="包含 hidden 任务的队列项")
 
@@ -371,10 +373,12 @@ def _write_setting_block(entry: SettingEntry) -> None:
 
 def _write_queue_list_line(item: JobQueueItem) -> None:
     dedupe = "" if item.dedupe_key is None else item.dedupe_key
+    waiting_reason = "" if item.waiting_reason is None else item.waiting_reason
     sys.stdout.write(
         f"queue_id={item.id}  job={item.job_name}  state={item.state}  "
         f"attempts={item.attempts}/{item.max_attempts}  "
-        f"run_after={_cli_ts(item.run_after)}  dedupe_key={dedupe}\n"
+        f"run_after={_cli_ts(item.run_after)}  dedupe_key={dedupe}  "
+        f"waiting_reason={waiting_reason}\n"
     )
 
 
@@ -396,6 +400,8 @@ def _write_queue_show(item: JobQueueItem) -> None:
     sys.stdout.write(f"priority={item.priority}\n")
     sys.stdout.write(f"run_after={_cli_ts(item.run_after)}\n")
     sys.stdout.write(f"dedupe_key={_cli_optional(item.dedupe_key)}\n")
+    sys.stdout.write(f"after_queue_id={_cli_optional(item.after_queue_id)}\n")
+    sys.stdout.write(f"waiting_reason={_cli_optional(item.waiting_reason)}\n")
     sys.stdout.write(f"enqueued_by={_cli_optional(item.enqueued_by)}\n")
     sys.stdout.write(f"locked_by={_cli_optional(item.locked_by)}\n")
     sys.stdout.write(f"locked_at={_cli_ts(item.locked_at)}\n")
@@ -461,7 +467,7 @@ async def _fetch_ready(base_url: str) -> dict[str, object] | None:
     return body
 
 
-async def _queue_depth(session: AsyncSession) -> tuple[int, int]:
+async def _queue_depth(session: AsyncSession) -> tuple[int, int, int]:
     from sqlalchemy import func, select
 
     from meridian.db.models.jobs import JobQueueItem
@@ -470,10 +476,13 @@ async def _queue_depth(session: AsyncSession) -> tuple[int, int]:
     pending = await session.scalar(
         select(func.count()).select_from(JobQueueItem).where(JobQueueItem.state == JobState.PENDING)
     )
+    waiting = await session.scalar(
+        select(func.count()).select_from(JobQueueItem).where(JobQueueItem.state == JobState.WAITING)
+    )
     running = await session.scalar(
         select(func.count()).select_from(JobQueueItem).where(JobQueueItem.state == JobState.RUNNING)
     )
-    return int(pending or 0), int(running or 0)
+    return int(pending or 0), int(waiting or 0), int(running or 0)
 
 
 async def _reindex(slug: str | None, *, highlights: bool = False) -> int:
@@ -836,7 +845,7 @@ async def _status() -> int:
                 database = raw_db
             pending_restart = _format_pending_restart(ready.get("pending_restart"))
 
-        pending, running = await _queue_depth(session)
+        pending, waiting, running = await _queue_depth(session)
         supervised = "yes" if _is_likely_supervised() else "no"
 
         sys.stdout.write("name=meridian\n")
@@ -850,6 +859,7 @@ async def _status() -> int:
         sys.stdout.write(f"supervised={supervised}\n")
         sys.stdout.write(f"scheduler_enabled={settings.scheduler_enabled}\n")
         sys.stdout.write(f"queue_pending={pending}\n")
+        sys.stdout.write(f"queue_waiting={waiting}\n")
         sys.stdout.write(f"queue_running={running}\n")
         running_runs = (
             await session.scalars(

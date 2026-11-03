@@ -304,7 +304,7 @@ def _make_tick(
                     enabled = getattr(runtime.jobs, f"{flat}_enabled", True)
                     if not enabled:
                         return
-                key = descriptor.concurrency_key or name
+                key = f"resource.{descriptor.concurrency_key or name}"
                 async with job_lock(session, key) as acquired:
                     if not acquired:
                         log.info("meridian.jobs.skipped", job=name, reason="lock_not_acquired")

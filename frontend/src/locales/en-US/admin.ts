@@ -321,7 +321,21 @@ export default {
     includeHidden: 'Show hidden jobs',
     counts: 'Queue counts',
     countsLine:
-      'pending {pending} · running {running} · done {done} · failed {failed} · cancelled {cancelled}',
+      'pending {pending} · waiting {waiting} · running {running} · done {done} · failed {failed} · cancelled {cancelled}',
+    queueStates: {
+      pending: 'Pending',
+      waiting: 'Waiting',
+      running: 'Running',
+      done: 'Done',
+      failed: 'Failed',
+      cancelled: 'Cancelled',
+    },
+    waitingReason: 'Waiting reason',
+    waitingReasonUnavailable: 'This queue item is waiting for an available concurrency slot.',
+    waitingReasons: {
+      global_exclusive: 'Waiting for other jobs to finish',
+      max_concurrent_runs: 'The concurrent run limit for this job has been reached',
+    },
     run: 'Run',
     job: 'Job',
     state: 'State',
