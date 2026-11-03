@@ -668,6 +668,7 @@ CREATE TABLE job_queue (
     job_name             TEXT        NOT NULL,
     payload              JSONB       NOT NULL DEFAULT '{}',
     dedupe_key           TEXT,
+    after_queue_id       BIGINT REFERENCES job_queue(id) ON DELETE SET NULL,
     state                TEXT        NOT NULL DEFAULT 'pending',
     priority             INTEGER     NOT NULL DEFAULT 0,
     run_after            TIMESTAMPTZ NOT NULL DEFAULT NOW(),
@@ -676,22 +677,33 @@ CREATE TABLE job_queue (
     locked_by            TEXT,
     locked_at            TIMESTAMPTZ,
     cancel_requested_at  TIMESTAMPTZ,
+    waiting_reason       TEXT,
+    waiting_key          TEXT,
     last_error           TEXT,
     enqueued_by          TEXT,
     created_at           TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at           TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     CONSTRAINT ck_job_queue_state
-        CHECK (state IN ('pending','running','done','failed','cancelled'))
+        CHECK (state IN ('pending','waiting','running','done','failed','cancelled'))
 );
 
--- 同一 dedupe_key 在 pending/running 时只允许一条（NULL 不参与 unique）
+-- 同一 dedupe_key 在 pending/waiting/running 时只允许一条（NULL 不参与 unique）
 CREATE UNIQUE INDEX uq_job_queue_dedupe_active
     ON job_queue (dedupe_key)
-    WHERE dedupe_key IS NOT NULL AND state IN ('pending', 'running');
+    WHERE dedupe_key IS NOT NULL AND state IN ('pending', 'waiting', 'running');
+
+-- 每个父队列项对同一任务只触发一个 After 子项，包括子项终态后。
+CREATE UNIQUE INDEX uq_job_queue_after_dependency
+    ON job_queue (after_queue_id, job_name)
+    WHERE after_queue_id IS NOT NULL;
 
 CREATE INDEX ix_job_queue_claim
     ON job_queue (state, priority DESC, run_after, id)
     WHERE state = 'pending';
+
+CREATE INDEX ix_job_queue_waiting
+    ON job_queue (state, priority DESC, run_after, id)
+    WHERE state = 'waiting';
 
 CREATE TABLE job_runs (
     id             BIGSERIAL PRIMARY KEY,
@@ -711,7 +723,7 @@ CREATE TABLE job_runs (
     actor_id       BIGINT      REFERENCES users(id),
     worker_id      TEXT,
     CONSTRAINT ck_job_runs_trigger
-        CHECK (trigger IN ('cron','manual','on_change','hook','retry','startup')),
+        CHECK (trigger IN ('cron','manual','on_change','hook','retry','startup','after')),
     CONSTRAINT ck_job_runs_status
         CHECK (status IN ('running','succeeded','failed','interrupted','cancelled','skipped'))
 );
@@ -722,8 +734,8 @@ CREATE INDEX ix_job_runs_running ON job_runs (status) WHERE status = 'running';
 
 `state` / `trigger` / `status` 用 TEXT + CHECK，不用 PostgreSQL ENUM，避免改枚举要重写类型。
 
-`job_runs.status = skipped`：执行期 `concurrency_key` 未抢到 advisory lock，
-不消耗 `attempts`，队列项回 `pending`。
+`job_runs.status = skipped`：执行期资源锁冲突会延迟回到 `pending`；全局互斥或同类
+并发上限冲突会进入 `waiting`。两种情况都不消耗 `attempts`。
 
 ## 12a. 只读日历覆盖层
 
@@ -809,7 +821,7 @@ CREATE EXTENSION IF NOT EXISTS btree_gin;  -- GIN 复合索引中混用标量列
 | `external_sync_runs` | 保留 90 天（``sync.run_history_retention_days``） | 每源每轮一条，只含计数与错误摘要 |
 | `app_settings` | 永久保留（行数 = 被改过的键） | 未改过的键不占行；删行即恢复默认 |
 | `job_runs` | 可按时间清；**本阶段未做自动清理** | 运行历史给 CLI / 日后管理页看；量不大 |
-| `job_queue` | 终态行可留作历史，或日后另清 | pending/running 是活队列；done/failed/cancelled 不是投影，不必跟 tombstone 窗口绑在一起 |
+| `job_queue` | 终态行可留作历史，或日后另清 | pending/waiting/running 是活队列；done/failed/cancelled 不是投影，不必跟 tombstone 窗口绑在一起 |
 
 清理由 `jobs/tasks/cleanup.py` 执行，窗口长度走注册表 `retention.*`、
 `dav.debug_log_retention_days`、`dav.client_stats_retention_days` 与

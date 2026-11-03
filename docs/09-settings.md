@@ -95,7 +95,7 @@ uv run meridian config unset KEY [--apply]
 
 布尔接受 `true`/`false`、`1`/`0`、`yes`/`no`、`on`/`off`（大小写不敏感）。
 
-## 5. 注册表（77 项）
+## 5. 注册表（78 项）
 
 「说明」来自描述符 `description`；「改了会怎样」来自 `notes`，并补上生效方式。
 范围约束写在说明里，供 Phase 9 做输入校验。
@@ -148,11 +148,12 @@ uv run meridian config unset KEY [--apply]
 | `jobs.external_sync_dispatch_interval_seconds` | int | `60` | reschedule_jobs | false | 否 | external_sync.dispatch 的入队间隔（秒）（1–86400） | `--apply` 才重排本进程 APScheduler；多 worker 时只改本进程 |
 | `jobs.external_sync_dispatch_max_attempts` | int | `3` | none | false | 是 | external_sync.dispatch 的最大尝试次数（1–20） | 下一趟入队用新上限；已在队列里的项仍用入队时写进 `job_queue.max_attempts` 的值 |
 | `jobs.worker_poll_seconds` | int | `2` | none | false | 是 | worker 领取循环的轮询间隔（秒）（1–60） | 下一拍 poll 即按新值休眠；不必 `--apply` |
-| `jobs.worker_concurrency` | int | `1` | none | false | 是 | 本进程同时执行的任务数上限（1–16） | 下一拍 poll 即按新值领取；不必 `--apply` |
+| `jobs.worker_concurrency` | int | `4` | none | false | 是 | 本进程同时执行的任务数上限（1–4），并限制单个任务类型可配置的最大并发数 | 下一拍 poll 即按新值领取；旧配置若大于 4 会被视为无效并使用默认值 4 |
+| `jobs.default_timeout_seconds` | int | `3600` | none | false | 是 | 未声明超时的非并行任务的默认超时（秒）（1–604800）；并行任务未声明超时时不设超时 | 下一轮执行按新值生效；超时通过 asyncio 协作式取消，不能强杀不响应取消的代码 |
 | `jobs.heartbeat_stale_seconds` | int | `60` | none | false | 是 | 超过此时长未心跳的 running 视为僵尸（5–3600） | 启动 reaper 与心跳间隔都读此键；下一拍即生效 |
 | `jobs.shutdown_grace_seconds` | int | `30` | none | false | 是 | 停机时等待在飞任务结束的宽限（秒）（1–600） | 下次 `stop()` 读快照；不必 `--apply` |
 | `jobs.reaper_interval_seconds` | int | `30` | none | false | 是 | 周期回收他进程僵尸 run 的间隔（秒）（1–3600） | 下一拍 reaper 即按新值休眠；启动时也会 reap。不必 `--apply` |
-| `jobs.lock_retry_seconds` | int | `5` | none | false | 是 | concurrency_key 未抢到时回队的延迟（秒）（1–600） | 执行期 advisory lock 未抢到则 run 记 skipped、attempts 不消耗。不必 `--apply` |
+| `jobs.lock_retry_seconds` | int | `5` | none | false | 是 | 执行期 `concurrency_key` 资源锁冲突后回到 `pending` 的延迟（秒）（1–600） | 资源锁未抢到则 run 记 skipped、attempts 不消耗；全局互斥或同类并发上限冲突使用 `waiting` |
 | `collections.default_calendar_slug` | str | `calendar` | none | false | 是 | 新用户默认日历集合的 URL slug | slug/name 只影响**新**用户 |
 | `collections.default_calendar_name` | str | `Calendar` | none | false | 是 | 新用户默认日历集合的显示名 | 同上 |
 | `collections.default_contacts_slug` | str | `contacts` | none | false | 是 | 新用户默认联系人集合的 URL slug | 同上 |
@@ -218,8 +219,8 @@ MCP 鉴权走 `mcp_tokens` 表与 `meridian mcp-token`，不再使用环境变�
 
 ## 8. 插件设置（不进主注册表）
 
-第 5 节 77 项表是一等 `REGISTRY` / `RuntimeSettings`。插件描述符只挂在
-`PluginContext` 上，**不要** `register()` 进主注册表，也**不要**算进 77。
+第 5 节 78 项表是一等 `REGISTRY` / `RuntimeSettings`。插件描述符只挂在
+`PluginContext` 上，**不要** `register()` 进主注册表，也**不要**算进 78。
 
 | 通道 | 存哪 | 键 | 谁改 |
 |---|---|---|---|

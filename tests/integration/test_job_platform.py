@@ -164,6 +164,7 @@ def _ensure_test_jobs() -> None:
                 title="platform lock",
                 description="hidden concurrency_key probe",
                 concurrency_key="test.platform_lock",
+                max_concurrent_runs=2,
                 hidden=True,
             )
         )
@@ -202,6 +203,7 @@ def _ensure_test_jobs() -> None:
                 description="hidden payload concurrency_key probe",
                 concurrency_key="test.payload_lock",
                 concurrency_key_payload_fields=("source_id",),
+                max_concurrent_runs=2,
                 hidden=True,
             )
         )

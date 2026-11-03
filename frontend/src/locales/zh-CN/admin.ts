@@ -313,7 +313,21 @@ export default {
     includeHidden: '显示隐藏任务',
     counts: '队列计数',
     countsLine:
-      'pending {pending} · running {running} · done {done} · failed {failed} · cancelled {cancelled}',
+      '待处理 {pending} · 等待中 {waiting} · 运行中 {running} · 已完成 {done} · 失败 {failed} · 已取消 {cancelled}',
+    queueStates: {
+      pending: '待处理',
+      waiting: '等待中',
+      running: '运行中',
+      done: '已完成',
+      failed: '失败',
+      cancelled: '已取消',
+    },
+    waitingReason: '等待原因',
+    waitingReasonUnavailable: '队列项正在等待可用的并发名额。',
+    waitingReasons: {
+      global_exclusive: '正在等待其他任务结束',
+      max_concurrent_runs: '同类任务已达到并发上限',
+    },
     run: '运行',
     job: '任务',
     state: '状态',

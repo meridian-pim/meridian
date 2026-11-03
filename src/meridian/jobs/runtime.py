@@ -13,19 +13,19 @@ import traceback
 import uuid
 from datetime import timedelta
 
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from meridian.core.clock import get_clock
 from meridian.core.config import Settings
 from meridian.core.errors import NotFoundError, UnknownJobError
-from meridian.core.job_registry import JOBS, JobDescriptor, resolve_concurrency_key
+from meridian.core.job_registry import JOBS, JobDescriptor
 from meridian.core.logging import bind_request_context, clear_request_context, get_logger
-from meridian.db.session import session_scope
+from meridian.db.session import create_unpooled_engine, session_scope
 from meridian.domain.app_settings.service import AppSettingsService, cached_snapshot
 from meridian.domain.jobs.service import JobService
 from meridian.jobs.context import JobContext
 from meridian.jobs.handlers import get_handler
-from meridian.jobs.lock import job_lock
+from meridian.jobs.lock import execution_locks
 from meridian.plugins.names import plugin_id_from_job_name
 
 log = get_logger(__name__)
@@ -69,6 +69,11 @@ class JobWorker:
         bind_worker_deps(settings, factory)
         self._settings = settings
         self._factory = factory
+        engine = factory.kw.get("bind")
+        if not isinstance(engine, AsyncEngine):
+            raise TypeError("JobWorker 的 session factory 必须绑定到 AsyncEngine")
+        # 锁连接独立于应用连接池，避免长任务占住连接后使小连接池无法处理任务自身的 SQL。
+        self._lock_engine = create_unpooled_engine(engine.url)
         self._worker_id = worker_id()
         self._stopping = False
         self._in_flight: dict[int, int] = {}
@@ -83,6 +88,8 @@ class JobWorker:
         """启动时回收他进程僵尸，再拉起领取、心跳与 reaper 循环。"""
         global _active_worker
         import meridian.jobs.tasks  # noqa: F401
+
+        JOBS.validate_dependencies()
 
         self._stopping = False
         async with session_scope(self._factory) as session:
@@ -141,6 +148,7 @@ class JobWorker:
         self._reaper_task = None
         if _active_worker is self:
             _active_worker = None
+        await self._lock_engine.dispose()
         log.info("meridian.jobs.worker.stopped", worker_id=self._worker_id)
 
     async def _poll_loop(self) -> None:
@@ -154,6 +162,7 @@ class JobWorker:
                 await asyncio.sleep(poll)
                 continue
             try:
+                await self._wake_waiting(runtime.jobs.worker_concurrency)
                 claimed = await self._try_claim()
             except Exception:
                 log.exception("meridian.jobs.worker.claim_failed")
@@ -171,6 +180,54 @@ class JobWorker:
             )
             self._in_flight_tasks.add(task)
             task.add_done_callback(self._on_execute_done)
+
+    async def _wake_waiting(self, worker_concurrency: int) -> None:
+        """有执行名额时，将全局和同类容量已恢复的 waiting 项转回 pending。"""
+        service = JobService()
+        offset = 0
+        page_size = 100
+        while True:
+            async with session_scope(self._factory) as session:
+                rows = await service.list_waiting(session, limit=page_size, offset=offset)
+                candidates = [(row.id, row.job_name, dict(row.payload)) for row in rows]
+                if not candidates:
+                    return
+
+                for queue_id, job_name, payload in candidates:
+                    try:
+                        descriptor = JOBS.get(job_name)
+                    except UnknownJobError:
+                        promoted = await service.promote_waiting(session, queue_id)
+                        if promoted:
+                            log.warning(
+                                "meridian.jobs.worker.waking_unknown_job",
+                                queue_id=queue_id,
+                                job=job_name,
+                            )
+                            return
+                        continue
+
+                    async with execution_locks(
+                        session,
+                        descriptor,
+                        payload,
+                        worker_concurrency=worker_concurrency,
+                        include_resource_lock=False,
+                    ) as lock_attempt:
+                        if not lock_attempt.acquired:
+                            continue
+                        promoted = await service.promote_waiting(session, queue_id)
+                    if promoted:
+                        log.info(
+                            "meridian.jobs.worker.waiting_promoted",
+                            queue_id=queue_id,
+                            job=job_name,
+                        )
+                        return
+
+            if len(candidates) < page_size:
+                return
+            offset += len(candidates)
 
     async def _heartbeat_loop(self) -> None:
         while not self._stopping:
@@ -262,41 +319,76 @@ class JobWorker:
                 descriptor=job_desc,
             )
             handler = get_handler(job_name)
-            # advisory lock 绑在连接上：占用 lock_session 直到 handler 结束。
-            key = resolve_concurrency_key(job_desc, payload)
+            # 锁连接来自 NullPool，handler 的业务会话仍使用应用连接池。
             async with (
-                session_scope(self._factory) as lock_session,
-                job_lock(lock_session, key) as acquired,
+                self._lock_engine.connect() as lock_connection,
+                execution_locks(
+                    lock_connection,
+                    job_desc,
+                    payload,
+                    worker_concurrency=cached_snapshot().jobs.worker_concurrency,
+                ) as lock_attempt,
             ):
-                if not acquired:
-                    item = await service.get_queue_item(lock_session, queue_id)
-                    run = await service.get_run(lock_session, run_id)
-                    delay = int(cached_snapshot().jobs.lock_retry_seconds)
-                    await service.skip_busy(lock_session, item, run, delay_seconds=delay)
-                    log.info(
-                        "meridian.jobs.worker.skipped",
-                        job=job_name,
-                        run_id=run_id,
-                        reason="lock_not_acquired",
-                    )
-                    return
-                timeout_cm = asyncio.timeout(job_desc.timeout_seconds)
-                try:
-                    async with timeout_cm:
-                        await handler(ctx)
-                except TimeoutError:
-                    if timeout_cm.expired():
-                        await self._fail_run(service, queue_id, run_id, "timed out", job_desc)
-                        log.warning(
-                            "meridian.jobs.worker.timed_out",
+                if not lock_attempt.acquired:
+                    await lock_connection.commit()
+                    if lock_attempt.reason in {"global_exclusive", "max_concurrent_runs"}:
+                        async with session_scope(self._factory) as session:
+                            item = await service.get_queue_item(session, queue_id)
+                            run = await service.get_run(session, run_id)
+                            await service.wait_for_capacity(
+                                session,
+                                item,
+                                run,
+                                reason=lock_attempt.reason,
+                                key=lock_attempt.key or job_name,
+                            )
+                        log.info(
+                            "meridian.jobs.worker.waiting",
                             job=job_name,
                             run_id=run_id,
+                            reason=lock_attempt.reason,
                         )
-                        return
-                    error = traceback.format_exc()
-                    await self._fail_run(service, queue_id, run_id, error, job_desc)
-                    log.exception("meridian.jobs.worker.failed", job=job_name, run_id=run_id)
+                    else:
+                        delay = int(cached_snapshot().jobs.lock_retry_seconds)
+                        async with session_scope(self._factory) as session:
+                            item = await service.get_queue_item(session, queue_id)
+                            run = await service.get_run(session, run_id)
+                            await service.skip_busy(session, item, run, delay_seconds=delay)
+                        log.info(
+                            "meridian.jobs.worker.skipped",
+                            job=job_name,
+                            run_id=run_id,
+                            reason=lock_attempt.reason,
+                        )
                     return
+
+                # Session-level advisory locks survive COMMIT; keep the same physical connection
+                # checked out so the matching unlock cannot run on another pooled connection.
+                await lock_connection.commit()
+                timeout_seconds = job_desc.timeout_seconds
+                if timeout_seconds is None and not job_desc.parallel:
+                    timeout_seconds = cached_snapshot().jobs.default_timeout_seconds
+                try:
+                    if timeout_seconds is None:
+                        await handler(ctx)
+                    else:
+                        timeout_cm = asyncio.timeout(timeout_seconds)
+                        try:
+                            async with timeout_cm:
+                                await handler(ctx)
+                        except TimeoutError:
+                            if timeout_cm.expired():
+                                await self._fail_run(
+                                    service, queue_id, run_id, "timed out", job_desc
+                                )
+                                log.warning(
+                                    "meridian.jobs.worker.timed_out",
+                                    job=job_name,
+                                    run_id=run_id,
+                                    timeout_seconds=timeout_seconds,
+                                )
+                                return
+                            raise
                 except Exception:
                     error = traceback.format_exc()
                     await self._fail_run(service, queue_id, run_id, error, job_desc)

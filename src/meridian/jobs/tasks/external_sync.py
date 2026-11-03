@@ -63,6 +63,7 @@ register(
         description="拉取一个外部 CalDAV 源并写入本地镜像集合",
         timeout_seconds=3600,
         max_attempts=3,
+        max_concurrent_runs=4,
         concurrency_key="external_sync",
         concurrency_key_payload_fields=("source_id",),
     )

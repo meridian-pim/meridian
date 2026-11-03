@@ -1,6 +1,6 @@
 """任务描述符注册表。
 
-本模块只覆盖任务元数据（名称、默认定时、超时、重试），不含执行实现、队列或 worker。
+本模块只覆盖任务元数据（定时、超时、并行策略、依赖与重试），不含执行实现、队列或 worker。
 具体任务在 ``jobs/tasks/*.py`` 里 ``register``；本模块禁止 import domain / db / jobs.tasks。
 """
 
@@ -9,6 +9,7 @@ from __future__ import annotations
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass
+from typing import Literal
 
 from meridian.core.errors import UnknownJobError
 from meridian.core.settings_registry import OnChange, SettingDescriptor, SettingType
@@ -17,6 +18,7 @@ _NAME_RE = re.compile(r"^[a-z][a-z0-9]*(?:[._][a-z][a-z0-9]*)*$")
 _SETTINGS_PREFIX_RE = re.compile(r"^[a-z][a-z0-9_]*$")
 _PLUGIN_SETTING_NAME_RE = re.compile(r"^[a-z][a-z0-9_]*$")
 _RESERVED_PAYLOAD_KEYS = frozenset({"_trigger", "_actor_id", "_resume"})
+MAX_JOB_WORKER_CONCURRENCY = 4
 
 _CRON_TIME_NOTES = (
     "时刻按 scheduler.tzid 解释；改 hour/minute 后 --apply 才重排本进程 APScheduler。"
@@ -34,14 +36,20 @@ class JobRegistryError(RuntimeError):
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class JobDescriptor:
+    """任务声明式配置；未显式设置时允许并行且不设置运行超时。"""
+
     name: str
     title: str
     description: str
     default_cron: str | None = None
     default_interval_seconds: int | None = None
-    timeout_seconds: int = 3600
+    timeout_seconds: int | None = None
     max_attempts: int = 3
     backoff_seconds: tuple[int, ...] = (30, 120, 600)
+    parallel: bool = True
+    max_concurrent_runs: int = 1
+    after: str | None = None
+    after_condition: Literal["always", "success", "failure"] = "always"
     concurrency_key: str | None = None
     concurrency_key_payload_fields: tuple[str, ...] = ()
     resumable: bool = False
@@ -70,8 +78,32 @@ class JobRegistry:
             )
         if descriptor.name in self._descriptors:
             raise JobRegistryError(f"重复登记任务 {descriptor.name}")
-        if descriptor.timeout_seconds < 1:
+        if descriptor.timeout_seconds is not None and (
+            isinstance(descriptor.timeout_seconds, bool)
+            or not isinstance(descriptor.timeout_seconds, int)
+            or descriptor.timeout_seconds < 1
+        ):
             raise JobRegistryError(f"{descriptor.name} 的 timeout_seconds 必须 ≥ 1")
+        if not isinstance(descriptor.parallel, bool):
+            raise JobRegistryError(f"{descriptor.name} 的 parallel 必须是布尔值")
+        if (
+            isinstance(descriptor.max_concurrent_runs, bool)
+            or not isinstance(descriptor.max_concurrent_runs, int)
+            or not 1 <= descriptor.max_concurrent_runs <= MAX_JOB_WORKER_CONCURRENCY
+        ):
+            raise JobRegistryError(
+                f"{descriptor.name} 的 max_concurrent_runs 必须在 1–{MAX_JOB_WORKER_CONCURRENCY} 之间"
+            )
+        if descriptor.after is not None and _NAME_RE.fullmatch(descriptor.after) is None:
+            raise JobRegistryError(f"{descriptor.name} 的 after 不是合法任务名")
+        if descriptor.after == descriptor.name:
+            raise JobRegistryError(f"{descriptor.name} 不能依赖自身")
+        if descriptor.after_condition not in {"always", "success", "failure"}:
+            raise JobRegistryError(
+                f"{descriptor.name} 的 after_condition 必须是 always / success / failure"
+            )
+        if descriptor.after is None and descriptor.after_condition != "always":
+            raise JobRegistryError(f"{descriptor.name} 未设置 after，不能设置 after_condition")
         if descriptor.max_attempts < 1:
             raise JobRegistryError(f"{descriptor.name} 的 max_attempts 必须 ≥ 1")
         if any(delay < 1 for delay in descriptor.backoff_seconds):
@@ -154,6 +186,30 @@ class JobRegistry:
             for item in self.descriptors(include_hidden=True)
             if item.default_interval_seconds is not None
         )
+
+    def validate_dependencies(self) -> None:
+        """检查 After 引用的任务存在且依赖图无环。"""
+        for descriptor in self._descriptors.values():
+            if descriptor.after is not None and descriptor.after not in self._descriptors:
+                raise JobRegistryError(f"{descriptor.name} 依赖未登记任务 {descriptor.after}")
+
+        visited: set[str] = set()
+        visiting: set[str] = set()
+
+        def visit(name: str) -> None:
+            if name in visited:
+                return
+            if name in visiting:
+                raise JobRegistryError(f"任务 After 依赖存在循环，涉及 {name}")
+            visiting.add(name)
+            predecessor = self._descriptors[name].after
+            if predecessor is not None:
+                visit(predecessor)
+            visiting.remove(name)
+            visited.add(name)
+
+        for name in self._descriptors:
+            visit(name)
 
 
 JOBS = JobRegistry()

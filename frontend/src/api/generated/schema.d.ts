@@ -2141,9 +2141,17 @@ export interface components {
             /** Default Interval Seconds */
             default_interval_seconds: number | null;
             /** Timeout Seconds */
-            timeout_seconds: number;
+            timeout_seconds: number | null;
             /** Max Attempts */
             max_attempts: number;
+            /** Parallel */
+            parallel: boolean;
+            /** Max Concurrent Runs */
+            max_concurrent_runs: number;
+            /** After */
+            after: string | null;
+            /** After Condition */
+            after_condition: string;
             /** Enabled */
             enabled?: boolean | null;
             last_run?: components["schemas"]["AdminJobRunOut"] | null;
@@ -2168,6 +2176,11 @@ export interface components {
              * @default 0
              */
             pending: number;
+            /**
+             * Waiting
+             * @default 0
+             */
+            waiting: number;
             /**
              * Running
              * @default 0
@@ -2203,6 +2216,8 @@ export interface components {
             };
             /** Dedupe Key */
             dedupe_key: string | null;
+            /** After Queue Id */
+            after_queue_id: number | null;
             /** Priority */
             priority: number;
             /**
@@ -2220,6 +2235,8 @@ export interface components {
             locked_at: string | null;
             /** Cancel Requested At */
             cancel_requested_at: string | null;
+            /** Waiting Reason */
+            waiting_reason: string | null;
             /** Last Error */
             last_error: string | null;
             /** Enqueued By */

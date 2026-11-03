@@ -33,7 +33,7 @@ import {
 import { confirm } from '@/composables/useConfirm'
 import { useToast } from '@/composables/useToast'
 
-const QUEUE_STATES = ['pending', 'running', 'done', 'failed', 'cancelled'] as const
+const QUEUE_STATES = ['pending', 'waiting', 'running', 'done', 'failed', 'cancelled'] as const
 const RUN_STATUSES = [
   'running',
   'succeeded',
@@ -91,6 +91,7 @@ const queueRows = computed(() => [...(jobsQuery.data.value?.items ?? []), ...ext
 const runRows = computed(() => [...(jobsQuery.data.value?.runs.items ?? []), ...extraRuns.value])
 const descriptors = computed(() => jobsQuery.data.value?.descriptors ?? [])
 const counts = computed(() => jobsQuery.data.value?.queue_counts)
+const waitingCount = computed(() => counts.value?.waiting ?? 0)
 const jobsPending = computed(() => jobsQuery.isPending.value)
 const jobsError = computed(() => jobsQuery.isError.value)
 const jobsFetching = computed(() => jobsQuery.isFetching.value)
@@ -227,10 +228,42 @@ function truncateError(value: string | null): string {
   return `${value.slice(0, 80)}…`
 }
 
+function queueStateLabel(state: string): string {
+  if ((QUEUE_STATES as readonly string[]).includes(state)) {
+    return t(`admin.jobs.queueStates.${state}`)
+  }
+  return state
+}
+
+function waitingReason(item: AdminJobQueueItemOut): string | null {
+  const reason = item.waiting_reason
+  if (!reason) return null
+  const knownReasons = ['global_exclusive', 'max_concurrent_runs']
+  return knownReasons.includes(reason)
+    ? t(`admin.jobs.waitingReasons.${reason}`)
+    : reason
+}
+
 const queueColumns = computed<DataTableColumnDef<AdminJobQueueItemOut>[]>(() => [
   { accessorKey: 'id', header: '#', meta: { tabular: true } },
   { accessorKey: 'job_name', header: t('admin.jobs.job') },
-  { accessorKey: 'state', header: t('admin.jobs.state') },
+  {
+    accessorKey: 'state',
+    header: t('admin.jobs.state'),
+    cell: ({ row }) => {
+      const reason = row.original.state === 'waiting' ? waitingReason(row.original) : null
+      return h('div', { class: 'min-w-0' }, [
+        h('span', queueStateLabel(row.original.state)),
+        reason
+          ? h(
+              'p',
+              { class: 'text-content-muted max-w-56 truncate text-xs', title: reason },
+              `${t('admin.jobs.waitingReason')}: ${reason}`,
+            )
+          : null,
+      ])
+    },
+  },
   { accessorKey: 'attempts', header: t('admin.jobs.attempts'), meta: { tabular: true } },
   {
     accessorKey: 'created_at',
@@ -267,7 +300,7 @@ function queueActions(item: AdminJobQueueItemOut): DataTableRowAction[] {
       onSelect: () => openQueueDetail(item),
     },
   ]
-  if (item.state === 'pending' || item.state === 'running') {
+  if (item.state === 'pending' || item.state === 'waiting' || item.state === 'running') {
     actions.push({
       id: 'cancel',
       label: t('admin.action.cancel'),
@@ -346,7 +379,9 @@ const runColumns = computed<DataTableColumnDef<AdminJobRunOut>[]>(() => [
           </SelectTrigger>
           <SelectContent>
             <SelectItem value="all">{{ t('admin.history.all') }}</SelectItem>
-            <SelectItem v-for="item in QUEUE_STATES" :key="item" :value="item">{{ item }}</SelectItem>
+            <SelectItem v-for="item in QUEUE_STATES" :key="item" :value="item">
+              {{ queueStateLabel(item) }}
+            </SelectItem>
           </SelectContent>
         </Select>
       </div>
@@ -385,6 +420,7 @@ const runColumns = computed<DataTableColumnDef<AdminJobRunOut>[]>(() => [
           {{
             t('admin.jobs.countsLine', {
               pending: counts.pending,
+              waiting: waitingCount,
               running: counts.running,
               done: counts.done,
               failed: counts.failed,

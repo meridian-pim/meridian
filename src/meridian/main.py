@@ -69,6 +69,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     app.state.started_at = datetime.now(UTC)
     settings: Settings = app.state.settings
     import meridian.jobs.tasks  # noqa: F401
+    from meridian.core.job_registry import JOBS
     from meridian.domain.app_settings.runtime import RuntimeSettings
     from meridian.domain.app_settings.service import (
         AppSettingsService,
@@ -133,6 +134,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         apply_plugin_search_live()
     else:
         app.state.plugins = get_loaded_plugins()
+    JOBS.validate_dependencies()
     try:
         from meridian.domain.plugin_settings.service import PluginSettingsService
 

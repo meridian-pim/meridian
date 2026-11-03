@@ -20,7 +20,7 @@ HTTP `/api/v1/admin/jobs` 与 `/admin/jobs` 供管理页使用；详情见 §11�
 cron tick / meridian jobs run / config set --apply / queue_after_commit
         │
         ▼ 只入队
-   job_queue（pending）
+   job_queue（pending / waiting）
         │
         ▼  worker：FOR UPDATE SKIP LOCKED 领取
    job_runs（running → succeeded / failed / …）
@@ -38,13 +38,24 @@ APScheduler 的 cron tick **只负责入队**，不再直接跑 `occurrence_wind
 - 领取：`JobService.claim` 用 `FOR UPDATE SKIP LOCKED`，按 `priority DESC`、
   `run_after`、`id`。
 - 轮询间隔 / 并发 / 心跳超时 / 停机宽限 / reaper 间隔 / 锁重试走注册表
-  worker 六键（见第 6 节）。不必 `--apply`，下一拍 poll / reaper 即用新值。
+  worker 配置（见第 6 节）。不必 `--apply`，下一拍 poll / reaper 即用新值。
 - cron tick 仍抢 PostgreSQL advisory lock（`jobs/lock.py` 的
   `pg_try_advisory_lock`），避免多进程 **重复入队**；领取本身靠 SKIP LOCKED。
-- worker `_execute` **另外**在整个 handler 期间持有
-  `pg_try_advisory_lock`，锁名是 `concurrency_key`（缺省 = `name`）。
-  未抢到：run 记 `skipped`，队列项回 `pending`，不消耗 `attempts`，
-  `run_after` 推迟 `jobs.lock_retry_seconds`（默认 5）。
+- 执行期 advisory lock 通过不使用连接池的专用连接持有，避免提交事务后锁换到另一条连接，
+  也不占用任务 handler 的应用连接池；专用连接数量最多等于 `jobs.worker_concurrency`。
+- 描述符默认允许与其他任务并行（`parallel=True`），但同一任务类型默认最多
+  同时执行 1 个（`max_concurrent_runs=1`）。超出任务自身并发上限的队列项进入
+  `waiting`；名额释放后转为 `pending`，再由 worker 领取。`parallel=False` 的任务
+  使用全局互斥，因其他任务正在运行而受阻时进入 `waiting`；其他任务结束后转为
+  `pending`。它运行时阻止其他任务并行执行。
+- 执行期间仍持有 `concurrency_key` 锁（缺省按任务名，可按 payload 派生），用于
+  同一业务资源互斥。资源锁冲突仍记录 `skipped` 并将队列项延迟放回 `pending`，不
+  消耗任务尝试次数；延迟由 `jobs.lock_retry_seconds` 控制。
+- handler 的超时由 `asyncio.timeout` 实现，是协作式取消：超时时会请求 coroutine
+  取消，但不能强杀不响应取消的代码或阻塞线程。遇到这类代码时，任务可能继续占用
+  worker 槽位和数据库资源；若所有 worker 都被占住，其他任务也无法开始。
+- 本次只调整宿主后台任务平台，不包含 ClassIsland 插件的提醒 SSE 端点，因此不修复
+  该端点长连接导致的数据库事务/连接占用问题。
 - 启动时跑一次 reaper，之后按 `jobs.reaper_interval_seconds`（默认 30）周期跑。
   传入本进程 `exclude_worker_id` 时，回收 **所有** `worker_id` 为空或不等于本进程的
   running 行，**不看心跳**（SIGKILL 后立刻重启也能清掉旧进程的在飞行）。
@@ -65,12 +76,13 @@ APScheduler 的 cron tick **只负责入队**，不再直接跑 `occurrence_wind
 | 状态 | 含义 |
 |---|---|
 | `pending` | 等到 `run_after` 即可被领取 |
+| `waiting` | 同类任务达到并发上限，或全局互斥条件暂不可运行；条件释放后转为 `pending` |
 | `running` | 已被某个 worker 锁住 |
 | `done` | 成功结束 |
 | `failed` | 超过 `max_attempts`，不再回队 |
-| `cancelled` | 被取消（pending 立即；running 协作落地后） |
+| `cancelled` | 被取消（pending / waiting 立即；running 协作落地后） |
 
-`dedupe_key` 在 `pending` / `running` 上有部分唯一索引
+`dedupe_key` 在活动队列项（`pending` / `waiting` / `running`）上有部分唯一索引
 （`uq_job_queue_dedupe_active`）。`NULL` 不参与 unique。同一业务键不会排两趟：
 后一次入队拿到已有那一行（幂等）。cron 用 `cron:<name>`；CLI 手动跑默认
 `manual:<name>`。
@@ -90,6 +102,7 @@ APScheduler 的 cron tick **只负责入队**，不再直接跑 `occurrence_wind
 | `hook` | 提交后钩子 |
 | `retry` | 预留 |
 | `startup` | 预留 |
+| `after` | 前置任务到达终态后自动接力入队 |
 
 | `status` | 含义 |
 |---|---|
@@ -98,7 +111,7 @@ APScheduler 的 cron tick **只负责入队**，不再直接跑 `occurrence_wind
 | `failed` | 本次尝试失败（队列项可能已回队） |
 | `interrupted` | 心跳超时或停机被收割 |
 | `cancelled` | 协作取消落地 |
-| `skipped` | 执行期 advisory lock 未抢到；队列项已回 pending，attempts 未消耗 |
+| `skipped` | 执行期资源锁未抢到；队列项延迟回到 `pending`，attempts 未消耗 |
 
 进度、断点、统计在 `progress` / `checkpoint` / `stats`（JSONB）。
 `actor_id` 可空，指向 `users`。
@@ -113,7 +126,11 @@ JobDescriptor(
     name, title, description,
     default_cron=None,                 # 有则 APScheduler 按注册表 hour/minute 入队
     default_interval_seconds=None,     # 有则按间隔入队；不能与 default_cron 同时设
-    timeout_seconds=3600,
+    parallel=True,                     # 是否允许与其他任务类型并行
+    max_concurrent_runs=1,             # 同一任务类型最多同时运行数，受 worker 上限约束
+    timeout_seconds=None,              # 未设时：parallel 用无超时；exclusive 用全局默认超时
+    after=None,                        # 可选的单个前置任务名称
+    after_condition="always",          # always / success / failure
     max_attempts=3,
     backoff_seconds=(30, 120, 600),
     concurrency_key=None,              # 缺省 = name
@@ -123,6 +140,20 @@ JobDescriptor(
     settings_prefix=None,
 )
 ```
+
+`timeout_seconds` 显式设置时优先使用该值；未设置时，并行任务默认不设超时，
+`parallel=False` 的任务使用 `jobs.default_timeout_seconds`（默认 3600 秒）。这项
+超时是 `asyncio` 协作式取消，不是进程级强制终止；不会响应取消的 coroutine 或阻塞
+代码可能继续占用 worker。
+
+`parallel=True` 允许该任务与其他任务类型并行，不会自动提高同类并发数；要提高同类
+并发，需设置 `max_concurrent_runs`，其有效上限是 `jobs.worker_concurrency`。设为
+`parallel=False` 后，该任务与所有其他任务全局互斥。
+
+`after` 每个描述符只能指定一个前置任务。前置任务的每个队列项只在最终到达终态时
+触发一次下游入队：成功条件对应 `done`，失败条件对应重试耗尽后的 `failed`；中间
+失败重试不会提前触发。`after_condition="always"` 对成功、最终失败和取消都触发；
+`success` / `failure` 分别只匹配成功 / 最终失败，取消不匹配这两种条件。
 
 `name` 允许 `cleanup` 与 `system.restart`（分段 `[a-z][a-z0-9_.]*`）。
 未知 name → `UnknownJobError`（`code=unknown_job`）。
@@ -173,7 +204,8 @@ cleanup purge 在删掉过期审计行之后写一条 `AuditLog`（`action=jobs.
 插件任务名是 `plugin.<id>.<job>`（内置示例 `plugin.example.tick`），登记进同一个
 `JOBS` 与同一条 PostgreSQL 队列，不另起 broker。`GET /api/v1/admin/jobs` 能列到。
 插件禁用则 `job_enabled` 为假、`next_run_at` 为 `None`，下一拍不入队。示例默认
-`default_cron=None`（只可手动入队）。见 [ADR 0013](adr/0013-plugin-runtime.md)。
+`default_cron=None`（只可手动入队）。任务级并行、超时和 `after` 规则也适用于通过
+宿主 `JobDescriptor` 注册的插件任务。见 [ADR 0013](adr/0013-plugin-runtime.md)。
 
 手动跑单个外部源：`meridian jobs run external_sync --payload '{"source_id": 1}'`，
 或 `POST /api/v1/external-sources/{id}/sync`。凭证轮换：`meridian external rekey --old-secret`。
@@ -195,16 +227,17 @@ cleanup purge 在删掉过期审计行之后写一条 `AuditLog`（`action=jobs.
 | `jobs.<name>_interval_seconds` | 见上表 | 间隔任务的入队周期 |
 | `jobs.<name>_max_attempts` | `3` | 写入队列项的尝试上限 |
 | `jobs.worker_poll_seconds` | `2` | 领取循环休眠 |
-| `jobs.worker_concurrency` | `1` | 本进程同时执行的任务数 |
+| `jobs.worker_concurrency` | `4` | 本进程同时执行的任务数上限（1–4），也是单个任务类型并发数的上限 |
+| `jobs.default_timeout_seconds` | `3600` | 未声明超时的非并行任务使用的全局超时；未声明超时的并行任务不设超时 |
 | `jobs.heartbeat_stale_seconds` | `60` | 超过此时长未心跳视为僵尸 |
 | `jobs.shutdown_grace_seconds` | `30` | 停机等待在飞任务的宽限 |
 | `jobs.reaper_interval_seconds` | `30` | 周期 reaper 间隔 |
-| `jobs.lock_retry_seconds` | `5` | 执行期锁未抢到时回队延迟 |
+| `jobs.lock_retry_seconds` | `5` | 执行期 `concurrency_key` 资源锁未抢到时，队列项回到 `pending` 的延迟 |
 
 `on_change=reschedule_jobs` 挂在 cron 的 `_hour` / `_minute` **以及**间隔任务的
 `_interval_seconds`。改了并 `--apply` 才重排**本进程** APScheduler；不 `--apply`
 则下一拍快照已是新时刻，tick 仍按旧周期触发。`_enabled` / `_max_attempts` 与
-worker 六键都是 `none`：下一拍即用；已在队列里的项仍用入队时写进
+worker 配置都是 `none`：下一拍即用；已在队列里的项仍用入队时写进
 `job_queue.max_attempts` 的值。
 
 `scheduler.enabled` / `scheduler.tzid` 走 `rebuild_scheduler`，不是
@@ -235,6 +268,7 @@ worker 六键都是 `none`：下一拍即用；已在队列里的项仍用入队
 `meridian jobs cancel ID` 的 ID 是**队列项** id。
 
 - `pending`：立即标 `cancelled`，不会被领取。
+- `waiting`：立即标 `cancelled`，不会等待并发名额。
 - `running`：只打 `cancel_requested_at`。handler 必须在 checkpoint 处
   `await ctx.should_cancel()`；为真则退出，worker 把 run 与队列项都标
   `cancelled`。不在 checkpoint 合作的长任务，取消要等到它自己结束或被收割。
@@ -280,9 +314,9 @@ uv run meridian restart
 - `show`：先当 run id；没有再当队列项 id
 - `run`：入队，打印 `queue_id`；默认 `dedupe_key=manual:<name>`
 - `cancel` / `retry`：队列项 id。`retry` 把 `failed` / `cancelled` / `done`
-  重置为 `pending`；仍在 pending/running 则报错
+  重置为 `pending`；仍在 pending/waiting/running 则报错
 - `status`：版本、`base_url`、数据库、`pending_restart`、`restart_strategy`、
-  是否像受托管、调度器进程旗标、`queue_pending` / `queue_running`，以及
+  是否像受托管、调度器进程旗标、`queue_pending` / `queue_waiting` / `queue_running`，以及
   `running job=NAME run_id=ID` 行
 - `restart`：入队 `system.restart`
 
@@ -303,6 +337,8 @@ uv run meridian restart
 
 SPA：`/admin/jobs` 用 Dialog 看详情（先 GET 再展示）。hidden 描述符是否可见与列表
 `include_hidden` 一致：详情默认对 hidden job 返回 404，除非 `include_hidden=true`。
+任务描述符响应的 `timeout_seconds` 现为 nullable；`null` 表示采用 parallel 对应的默认规则。
+队列项新增 `waiting_reason` 与 `after_queue_id`，队列计数新增 `waiting`。
 
 `GET /ready` 数据库可达时 200，JSON 含：
 

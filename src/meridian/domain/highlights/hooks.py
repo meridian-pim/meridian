@@ -14,7 +14,7 @@ from meridian.domain.app_settings.runtime import RuntimeSettings
 async def enqueue_contact_reconcile(
     session: AsyncSession, *, resource_id: int, runtime: RuntimeSettings
 ) -> None:
-    """入队单联系人对账。同一 contact 已有 pending/running 则复用该行。"""
+    """入队单联系人对账。同一 contact 已有活动项则复用该行。"""
     import meridian.jobs.tasks  # noqa: F401
     from meridian.domain.jobs.service import JobService
 
