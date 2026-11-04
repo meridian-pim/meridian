@@ -3939,6 +3939,12 @@ export interface components {
             errors: string[];
         };
         JsonTemporal: string;
+        /**
+         * LocalePreference
+         * @description 用户界面语言偏好。
+         * @enum {string}
+         */
+        LocalePreference: "auto" | "zh-CN" | "en-US";
         /** LoginIn */
         LoginIn: {
             /**
@@ -3970,6 +3976,8 @@ export interface components {
             week_start?: number | null;
             /** @description 日历重叠显示模式，随当前用户资料跨设备同步。 */
             calendar_overlap_mode?: components["schemas"]["CalendarOverlapMode"] | null;
+            /** @description 界面语言偏好：auto 跟随浏览器，也可固定为简体中文或英语。 */
+            locale_preference?: components["schemas"]["LocalePreference"] | null;
             /**
              * Time Reminder Lead Minutes
              * @description 关联事件计划结束前提醒的分钟数。0=只在超时后提醒。
@@ -5000,6 +5008,7 @@ export interface components {
             /** Week Start */
             week_start: number;
             calendar_overlap_mode: components["schemas"]["CalendarOverlapMode"];
+            locale_preference: components["schemas"]["LocalePreference"];
             /** Time Reminder Lead Minutes */
             time_reminder_lead_minutes: number;
         };
@@ -5120,6 +5129,7 @@ export interface components {
             now: string;
             /** Tzid */
             tzid: string;
+            locale_preference: components["schemas"]["LocalePreference"];
             /** Writable */
             writable: boolean;
             /** Next Event Id */

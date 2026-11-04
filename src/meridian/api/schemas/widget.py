@@ -6,6 +6,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from meridian.api.schemas.events import EventOccurrenceOut
 from meridian.api.schemas.tasks import TaskOccurrenceOut
+from meridian.domain.users.service import LocalePreference
 
 
 class WidgetSessionIn(BaseModel):
@@ -23,6 +24,7 @@ class WidgetTodayOut(BaseModel):
     date: str
     now: str
     tzid: str
+    locale_preference: LocalePreference
     writable: bool
     next_event_id: int | str | None
     current_event_ids: list[int | str]

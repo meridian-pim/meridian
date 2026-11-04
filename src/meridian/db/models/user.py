@@ -41,6 +41,10 @@ class User(TimestampMixin, SoftDeleteMixin, Base):
             "calendar_overlap_mode IN ('overlay', 'separate', 'readable')",
             name="ck_users_calendar_overlap_mode",
         ),
+        CheckConstraint(
+            "locale_preference IN ('auto', 'zh-CN', 'en-US')",
+            name="ck_users_locale_preference",
+        ),
     )
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
@@ -57,6 +61,12 @@ class User(TimestampMixin, SoftDeleteMixin, Base):
         nullable=False,
         default="overlay",
         server_default=text("'overlay'"),
+    )
+    locale_preference: Mapped[str] = mapped_column(
+        Text,
+        nullable=False,
+        default="auto",
+        server_default=text("'auto'"),
     )
     time_reminder_lead_minutes: Mapped[int] = mapped_column(
         SmallInteger, nullable=False, server_default=text("10")

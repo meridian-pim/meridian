@@ -5,10 +5,19 @@ import { RouterLink, useRoute } from 'vue-router'
 
 import { ApiError } from '@/api/client'
 import { updateMe, type AuthSessionOut } from '@/api/me'
-import type { CalendarOverlapMode } from '@/api/types'
+import type { CalendarOverlapMode, LocalePreference } from '@/api/types'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import {
+  Select,
+  SelectContent,
+  SelectGroup,
+  SelectItem,
+  SelectLabel,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
 import SettingsPasswordForm from '@/components/settings/SettingsPasswordForm.vue'
 import HighlightsSettingsPanel from '@/components/settings/HighlightsSettingsPanel.vue'
 import OverviewPrefsForm from '@/components/settings/OverviewPrefsForm.vue'
@@ -32,6 +41,7 @@ const toasts = useToast()
 const route = useRoute()
 const section = computed(() => String(route.meta.settingsSection ?? 'appearance'))
 const overlapModePending = ref(false)
+const localePreferencePending = ref(false)
 const overlapModeErrors = ref<Record<string, string>>({})
 const calendarSnapMinutesDraft = ref(String(ui.calendarSnapMinutes))
 
@@ -47,9 +57,18 @@ const overlapModes: { value: CalendarOverlapMode; labelKey: string }[] = [
   { value: 'readable', labelKey: 'app.settings.calendarOverlapModeOption.readable' },
 ]
 
+const localePreferences = [
+  { value: 'auto', labelKey: 'app.settings.localeOption.auto' },
+  { value: 'zh-CN', labelKey: 'app.settings.localeOption.zhCN' },
+  { value: 'en-US', labelKey: 'app.settings.localeOption.enUS' },
+] as const satisfies readonly { value: LocalePreference; labelKey: string }[]
+
 const selectedOverlapMode = computed<CalendarOverlapMode>(() => {
   return auth.user?.calendar_overlap_mode ?? 'overlay'
 })
+const selectedLocalePreference = computed<LocalePreference>(
+  () => auth.user?.locale_preference ?? 'auto',
+)
 
 const sections = ['appearance', 'today', 'highlights', 'account', 'reminders', 'plugins'] as const
 
@@ -84,6 +103,28 @@ async function saveOverlapMode(value: unknown): Promise<void> {
     }
   } finally {
     overlapModePending.value = false
+  }
+}
+
+async function saveLocalePreference(value: unknown): Promise<void> {
+  const preference = localePreferences.find((item) => item.value === value)?.value
+  if (
+    !preference ||
+    preference === selectedLocalePreference.value ||
+    localePreferencePending.value
+  ) {
+    return
+  }
+
+  localePreferencePending.value = true
+  try {
+    const session: AuthSessionOut = await updateMe({ locale_preference: preference })
+    auth.applySession(session)
+    toasts.success(t('app.settings.localeSaved'))
+  } catch (error) {
+    toasts.error(errorMessage(error, t('common.error.generic')))
+  } finally {
+    localePreferencePending.value = false
   }
 }
 
@@ -145,6 +186,41 @@ function resetCalendarSnapMinutesDraft(): void {
         </button>
       </div>
       <p class="text-content-muted mt-2 text-xs">{{ t('app.settings.appearanceHint') }}</p>
+    </div>
+
+    <div v-if="section === 'appearance'" class="flex flex-col gap-2">
+      <div class="flex max-w-md flex-col gap-2">
+        <Label for="settings-locale-preference">
+          {{ t('app.settings.localePreference') }}
+        </Label>
+        <Select
+          :model-value="selectedLocalePreference"
+          :disabled="localePreferencePending"
+          @update:model-value="saveLocalePreference"
+        >
+          <SelectTrigger
+            id="settings-locale-preference"
+            class="w-full"
+            aria-describedby="settings-locale-preference-hint"
+          >
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectGroup>
+              <SelectLabel>{{ t('app.settings.localePreference') }}</SelectLabel>
+              <SelectItem v-for="item in localePreferences" :key="item.value" :value="item.value">
+                {{ t(item.labelKey) }}
+              </SelectItem>
+            </SelectGroup>
+          </SelectContent>
+        </Select>
+        <p id="settings-locale-preference-hint" class="text-content-muted text-xs">
+          {{ t('app.settings.localePreferenceHint') }}
+        </p>
+        <p v-if="localePreferencePending" class="text-content-muted text-xs" aria-live="polite">
+          {{ t('app.settings.localeSaving') }}
+        </p>
+      </div>
     </div>
 
     <fieldset v-if="section === 'appearance'" class="flex flex-col gap-3">

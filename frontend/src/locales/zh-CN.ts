@@ -404,6 +404,16 @@ export default {
       },
       appearance: '外观',
       appearanceHint: '立即生效',
+      localePreference: '界面语言',
+      localePreferenceHint:
+        '语言偏好会同步到你的账号，并应用于应用界面和小组件。选择“跟随浏览器”可沿用浏览器语言。',
+      localeOption: {
+        auto: '跟随浏览器',
+        zhCN: '简体中文',
+        enUS: '英语（美国）',
+      },
+      localeSaving: '正在保存语言偏好…',
+      localeSaved: '语言偏好已保存',
       calendarOverlapMode: '日程重叠显示',
       calendarOverlapModeHint: '选择时间重叠时日程的显示方式。修改后立即应用，并同步到你的账号。',
       calendarOverlapModeOption: {

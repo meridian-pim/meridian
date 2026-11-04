@@ -403,6 +403,16 @@ const enUS: typeof zhCN = {
       },
       appearance: 'Appearance',
       appearanceHint: 'Applies immediately',
+      localePreference: 'Interface language',
+      localePreferenceHint:
+        'This preference syncs to your account and applies to the app and widget. Choose “Follow browser” to use your browser language.',
+      localeOption: {
+        auto: 'Follow browser',
+        zhCN: 'Simplified Chinese',
+        enUS: 'English (United States)',
+      },
+      localeSaving: 'Saving language preference…',
+      localeSaved: 'Language preference saved',
       calendarOverlapMode: 'Overlapping events',
       calendarOverlapModeHint:
         'Choose how events appear when their times overlap. Changes apply immediately and sync to your account.',

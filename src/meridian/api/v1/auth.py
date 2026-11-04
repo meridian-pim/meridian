@@ -43,6 +43,7 @@ def user_out(user: Any) -> UserOut:
         default_tzid=user.default_tzid,
         week_start=user.week_start,
         calendar_overlap_mode=user.calendar_overlap_mode,
+        locale_preference=user.locale_preference,
         time_reminder_lead_minutes=user.time_reminder_lead_minutes,
     )
 
@@ -233,6 +234,7 @@ async def patch_me(
         default_tzid=fields.get("default_tzid", UNSET),
         week_start=fields.get("week_start", UNSET),
         calendar_overlap_mode=fields.get("calendar_overlap_mode", UNSET),
+        locale_preference=fields.get("locale_preference", UNSET),
         time_reminder_lead_minutes=fields.get("time_reminder_lead_minutes", UNSET),
     )
     await AuditService().record(

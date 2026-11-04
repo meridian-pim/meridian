@@ -34,6 +34,14 @@ class CalendarOverlapMode(StrEnum):
     READABLE = "readable"
 
 
+class LocalePreference(StrEnum):
+    """用户界面语言偏好。"""
+
+    AUTO = "auto"
+    ZH_CN = "zh-CN"
+    EN_US = "en-US"
+
+
 class _Unset:
     __slots__ = ()
 
@@ -229,9 +237,10 @@ class UserService:
         default_tzid: str | _Unset | None = UNSET,
         week_start: int | _Unset | None = UNSET,
         calendar_overlap_mode: CalendarOverlapMode | str | _Unset | None = UNSET,
+        locale_preference: LocalePreference | str | _Unset | None = UNSET,
         time_reminder_lead_minutes: int | _Unset | None = UNSET,
     ) -> User:
-        """更新当前用户资料与日历重叠显示偏好。
+        """更新当前用户资料与界面偏好。
 
         省略的字段保持不变。``email`` 为 ``None`` 或空串时清除邮箱
         （与外部源 PATCH「省略=保持、空串=清除」一致）。
@@ -265,6 +274,11 @@ class UserService:
             if calendar_overlap_mode is None:
                 raise InvalidPayloadError("calendar_overlap_mode 不能为空")
             user.calendar_overlap_mode = _require_calendar_overlap_mode(str(calendar_overlap_mode))
+            changed = True
+        if not isinstance(locale_preference, _Unset):
+            if locale_preference is None:
+                raise InvalidPayloadError("locale_preference 不能为空")
+            user.locale_preference = _require_locale_preference(str(locale_preference))
             changed = True
         if not isinstance(time_reminder_lead_minutes, _Unset):
             if time_reminder_lead_minutes is None:
@@ -653,6 +667,17 @@ def _require_calendar_overlap_mode(value: str) -> str:
         raise InvalidPayloadError(
             f"calendar_overlap_mode 必须是以下值之一：{allowed}",
             calendar_overlap_mode=value,
+        ) from exc
+
+
+def _require_locale_preference(value: str) -> str:
+    try:
+        return LocalePreference(value).value
+    except ValueError as exc:
+        allowed = ", ".join(preference.value for preference in LocalePreference)
+        raise InvalidPayloadError(
+            f"locale_preference 必须是以下值之一：{allowed}",
+            locale_preference=value,
         ) from exc
 
 
