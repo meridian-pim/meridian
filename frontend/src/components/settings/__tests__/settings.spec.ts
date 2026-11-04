@@ -163,6 +163,12 @@ describe('settings profile chrome', () => {
           meta: { settingsSection: 'today' },
         },
         {
+          path: '/app/settings/highlights',
+          name: 'app-settings-highlights',
+          component: SettingsView,
+          meta: { settingsSection: 'highlights' },
+        },
+        {
           path: '/app/settings/account',
           name: 'app-settings-account',
           component: SettingsView,
