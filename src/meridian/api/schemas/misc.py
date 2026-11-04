@@ -209,3 +209,45 @@ class HighlightOccurrenceOut(BaseModel):
     instance_start: str
     instance_end: str
     tags: list[str]
+
+
+class HighlightEventTemplate(BaseModel):
+    """一种重要日期的日历标题与详情模板。"""
+
+    summary_template: str = Field(min_length=1, max_length=4_096)
+    description_template: str = Field(max_length=4_096)
+
+
+class HighlightEventTemplates(BaseModel):
+    """生日、纪念日和自定义重要日期的模板。"""
+
+    birthday: HighlightEventTemplate
+    anniversary: HighlightEventTemplate
+    custom: HighlightEventTemplate
+
+
+class HighlightSettingsValues(BaseModel):
+    """当前用户的 Highlights 年份范围与事件模板。"""
+
+    past_window_years: int = Field(ge=0, le=50)
+    future_window_years: int = Field(ge=0, le=50)
+    templates: HighlightEventTemplates
+
+
+class HighlightSettingsIn(HighlightSettingsValues):
+    """保存用户 Highlights 设置的请求体。"""
+
+
+class HighlightTemplateVariableOut(BaseModel):
+    """Highlights 模板变量及其含义。"""
+
+    name: str
+    description: str
+
+
+class HighlightSettingsOut(BaseModel):
+    """当前用户 Highlights 设置、可恢复默认值和模板变量。"""
+
+    values: HighlightSettingsValues
+    defaults: HighlightSettingsValues
+    variables: list[HighlightTemplateVariableOut]

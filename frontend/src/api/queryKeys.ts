@@ -87,6 +87,7 @@ export const queryKeys = {
   highlights: {
     all: ['highlights'] as const,
     window: (params: { start: string; end: string }) => ['highlights', params] as const,
+    settings: ['highlights', 'settings'] as const,
   },
   taskSortPresets: {
     all: ['taskSortPresets'] as const,

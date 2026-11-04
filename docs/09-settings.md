@@ -22,8 +22,9 @@
 
 多账号下注册表仍全局一份，表上**没有** `user_id`，不为每个用户复制。
 users 行上的时区、周起始日仍读那一行。日历重叠显示模式因明确要求随账号跨设备同步，
-以 users.calendar_overlap_mode 类型化字段保存；不要因此另做通用 user_settings，
-其它产品旋钮仍进全局注册表。
+以 users.calendar_overlap_mode 类型化字段保存；不要因此另做通用 user_settings。
+Highlights 另有专属的用户级窗口与模板配置，保存在 `users.highlight_settings`；
+`highlights.past_window_years` / `highlights.future_window_years` 作为未覆盖用户的默认值。
 
 `app_settings` 只存**被显式改过**的键。未出现的键回落到描述符的 `default`。
 升级新增配置项不需要数据迁移。
@@ -116,8 +117,8 @@ uv run meridian config unset KEY [--apply]
 | `occurrence.past_window_days` | int | `365` | reindex_occurrences | false | 否 | 展开过去多少天的 occurrence（0–36500） | 下一拍读到新窗口。已有资源的投影要 `--apply` 才立刻重建，否则等每日 occurrence 窗口任务 |
 | `occurrence.future_window_days` | int | `730` | reindex_occurrences | false | 否 | 展开未来多少天的 occurrence（1–36500） | 同上 |
 | `occurrence.max_per_resource` | int | `10000` | reindex_occurrences | false | 否 | 单个资源最多展开多少条 occurrence（1–1000000） | 同上 |
-| `highlights.past_window_years` | int | `1` | regenerate_highlights | false | 否 | 生成过去多少年（0–50） | `--apply` 立即入队全量对账，否则下一轮每日对账 |
-| `highlights.future_window_years` | int | `5` | regenerate_highlights | false | 否 | 生成未来多少年（0–50） | 同上 |
+| `highlights.past_window_years` | int | `1` | regenerate_highlights | false | 否 | 用户未覆盖时，生成过去多少年（0–50） | `--apply` 立即入队全量对账，否则下一轮每日对账 |
+| `highlights.future_window_years` | int | `5` | regenerate_highlights | false | 否 | 用户未覆盖时，生成未来多少年（0–50） | 同上 |
 | `retention.sync_journal_days` | int | `90` | run_cleanup | false | 否 | 同步日志保留天数（1–36500） | 下一拍读到新窗口。真正删行要 `--apply` 或等每日 cleanup |
 | `retention.tombstone_days` | int | `90` | run_cleanup | false | 否 | 墓碑记录保留天数（1–36500） | 同上。必须 ≥ `sync_journal_days`，否则会出现「客户端还在问、日志已经没了」的空档 |
 | `retention.audit_log_days` | int | `180` | run_cleanup | false | 否 | 审计日志保留天数（1–36500） | 同上 |
@@ -184,6 +185,15 @@ uv run meridian config unset KEY [--apply]
 | `mcp.allowed_origins` | str | `""` | none | false | 是 | MCP Streamable HTTP 允许的 Origin 头（逗号分隔） | 空则关闭 Origin 校验。下一请求即用 |
 
 任务平台说明见 [10-jobs.md](10-jobs.md)。
+
+### 用户级 Highlights 设置
+
+每位用户可在「设置 → 重要日期」单独配置 Highlights 生成过去 / 未来 0–50 年的窗口，
+并分别编辑生日、纪念日和自定义日期的标题与详情模板。用户未保存过设置时，年份窗口
+采用上方 `highlights.*` 默认值。保存后会立即排入该用户的完整日历对账任务。
+
+模板使用受限的 Jinja 语法，支持条件语句和安全过滤器；可用变量由
+`HIGHLIGHT_TEMPLATE_VARIABLES` 提供。默认标题为「姓名 日期名称 [周年数]」，未知或为零的周年数会省略。
 
 ## 6. 不进注册表的常量
 

@@ -396,6 +396,7 @@ const enUS: typeof zhCN = {
       section: {
         appearance: 'Appearance',
         today: 'Today view',
+        highlights: 'Important dates',
         account: 'Account',
         reminders: 'Reminders',
         plugins: 'Plugins',
@@ -442,6 +443,49 @@ const enUS: typeof zhCN = {
         noCalendars: 'No calendars yet',
         allDisabled: 'All today sections are turned off',
         openSettings: 'Open settings',
+      },
+      highlights: {
+        title: 'Important dates',
+        description:
+          'Configure your Highlights calendar range and the titles and details for birthdays, anniversaries, and custom dates.',
+        windowTitle: 'Calendar date range',
+        windowHint:
+          'Choose how many years of past and future important dates to generate. Changes queue a background update for your Highlights calendar.',
+        pastYears: 'Past years',
+        futureYears: 'Future years',
+        windowRange: 'Set a whole number from 0–50 years. 0 disables events in that direction.',
+        templatesTitle: 'Event templates',
+        templatesHint:
+          'Set a calendar title and description for each date type. Use the variables below to insert contact and date information.',
+        birthday: 'Birthday',
+        anniversary: 'Anniversary',
+        custom: 'Custom date',
+        summaryTemplate: 'Event title template',
+        summaryHint:
+          'Default example: Xiao Ming Birthday [30周年]. The bracketed part is omitted if no start year is available or the count is zero.',
+        descriptionTemplate: 'Event details template',
+        descriptionHint:
+          'This is written to the calendar event details. Leave it empty to show no details.',
+        variablesTitle: 'Available template variables',
+        variablesHint:
+          'Insert variables with double braces. Conditional statements can include optional information. Templates are rendered safely on the server.',
+        variable: {
+          name: 'Contact display name',
+          event_name: 'Date name, such as birthday, anniversary, or custom label',
+          event_date: 'Date shown in the calendar, formatted as YYYY-MM-DD',
+          event_year: 'Year of this occurrence',
+          origin_year: 'Birth or start year; empty when unknown',
+          origin_label: 'Meaning of the start year',
+          elapsed_years: 'Whole years elapsed; empty when unknown',
+          occurrence: 'Anniversary count, such as 30 years; empty when unknown',
+          leap_day_note: 'Leap day adjustment note; empty when not applicable',
+        },
+        example: 'Default title example: Xiao Ming Birthday [30周年]',
+        save: 'Save settings',
+        saving: 'Saving…',
+        saved: 'Important date settings saved. The calendar is updating.',
+        restoreDefaults: 'Restore defaults',
+        unsaved: 'You have unsaved changes',
       },
       profile: 'Profile',
       username: 'Username',

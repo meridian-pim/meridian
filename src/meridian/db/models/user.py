@@ -17,6 +17,7 @@ from sqlalchemy import (
     func,
     text,
 )
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from meridian.db.base import Base, SoftDeleteMixin, TimestampMixin
@@ -62,6 +63,9 @@ class User(TimestampMixin, SoftDeleteMixin, Base):
     )
     session_epoch: Mapped[int] = mapped_column(
         SmallInteger, nullable=False, server_default=text("0")
+    )
+    highlight_settings: Mapped[dict[str, object]] = mapped_column(
+        JSONB, nullable=False, server_default="{}"
     )
 
     dav_credentials: Mapped[list[DavCredential]] = relationship(back_populates="user")

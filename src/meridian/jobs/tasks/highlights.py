@@ -9,6 +9,7 @@ from __future__ import annotations
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from meridian.core.errors import InvalidJobError
 from meridian.core.job_registry import JobDescriptor, register
 from meridian.core.logging import get_logger
 from meridian.db.models.user import User
@@ -31,6 +32,20 @@ def _contact_resource_id(payload: dict[str, object]) -> int | None:
     return None
 
 
+def _user_id(payload: dict[str, object]) -> int | None:
+    """解析配置变更任务的目标用户；显式但非法的值作为任务错误暴露。"""
+    if "user_id" not in payload:
+        return None
+    raw = payload["user_id"]
+    if isinstance(raw, bool):
+        raise InvalidJobError("Highlights user_id 不能是布尔值")
+    if isinstance(raw, int) and raw > 0:
+        return raw
+    if isinstance(raw, str) and raw.isdigit() and int(raw) > 0:
+        return int(raw)
+    raise InvalidJobError("Highlights user_id 必须是正整数")
+
+
 async def run_highlights(session: AsyncSession, runtime: RuntimeSettings) -> None:
     """全量对账（CLI / 测试直接调用）。调用方持有 session；只 flush。"""
     from meridian.domain.highlights.service import HighlightsService
@@ -45,6 +60,12 @@ async def run(ctx: JobContext) -> None:
     if contact_id is not None:
         async with session_scope(ctx.factory) as session:
             await HighlightsService(ctx.runtime).reconcile_contact(session, contact_id)
+        return
+
+    user_id = _user_id(ctx.payload)
+    if user_id is not None:
+        async with session_scope(ctx.factory) as session:
+            await HighlightsService(ctx.runtime).reconcile_user(session, user_id)
         return
 
     async with session_scope(ctx.factory) as session:

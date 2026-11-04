@@ -82,11 +82,15 @@ def test_birthday_with_year_ages_do_not_rewrite() -> None:
     event_2025 = _by_year(targets, 2025)
     event_2026 = _by_year(targets, 2026)
     assert event_2025.uid == f"birthday-{CONTACT_UID}-2025"
-    assert event_2025.summary == "🎂 Alice 15 岁生日"
-    assert event_2025.description == "生于 2010"
+    assert event_2025.summary == "Alice 生日 [15周年]"
+    assert event_2025.description == (
+        "Alice的生日，日期为 2025-03-15。\n出生年份：2010 年。\n本次为 15周年。"
+    )
     assert event_2026.uid == f"birthday-{CONTACT_UID}-2026"
-    assert event_2026.summary == "🎂 Alice 16 岁生日"
-    assert event_2026.description == "生于 2010"
+    assert event_2026.summary == "Alice 生日 [16周年]"
+    assert event_2026.description == (
+        "Alice的生日，日期为 2026-03-15。\n出生年份：2010 年。\n本次为 16周年。"
+    )
     assert event_2025.summary not in event_2026.summary
     assert event_2026.uid != event_2025.uid
 
@@ -98,9 +102,9 @@ def test_no_year_birthday_one_per_window_year() -> None:
     years = window_years(today=TODAY, past_years=1, future_years=5)
     assert tuple(item.year for item in targets) == years
     for item in targets:
-        assert item.summary == "🎂 Alice 生日"
+        assert item.summary == "Alice 生日"
         assert "岁" not in item.summary
-        assert item.description == ""
+        assert item.description == f"Alice的生日，日期为 {item.day.isoformat()}。"
         assert item.day == date(item.year, 6, 20)
         assert item.uid == f"birthday-{CONTACT_UID}-{item.year}"
 
@@ -116,12 +120,17 @@ def test_feb29_leap_and_nonleap() -> None:
     leap = _by_year(targets, 2024)
     nonleap = _by_year(targets, 2026)
     assert leap.day == date(2024, 2, 29)
-    assert leap.description == "生于 2000"
+    assert leap.description == (
+        "Alice的生日，日期为 2024-02-29。\n出生年份：2000 年。\n本次为 24周年。"
+    )
     assert "实际日期为 2 月 29 日" not in leap.description
     assert nonleap.day == date(2026, 2, 28)
-    assert "生于 2000" in nonleap.description
+    assert "出生年份：2000 年" in nonleap.description
     assert "实际日期为 2 月 29 日" in nonleap.description
-    assert nonleap.description == "生于 2000\n实际日期为 2 月 29 日"
+    assert nonleap.description == (
+        "Alice的生日，日期为 2026-02-28。\n出生年份：2000 年。"
+        "\n本次为 26周年。\n实际日期为 2 月 29 日"
+    )
 
 
 def test_custom_label_slug() -> None:
@@ -180,14 +189,14 @@ def test_skip_years_before_origin() -> None:
     years = tuple(item.year for item in targets)
     assert 2025 not in years
     assert years[0] == 2026
-    assert _by_year(targets, 2026).summary == "🎂 Alice 0 岁生日"
+    assert _by_year(targets, 2026).summary == "Alice 生日"
     anniversary = _targets(
         [DateInput(kind="anniversary", label=None, year=2026, month=9, day=2)],
         past_years=1,
         future_years=0,
     )
     assert tuple(item.year for item in anniversary) == (2026,)
-    assert anniversary[0].summary == "💍 Alice 0 周年"
+    assert anniversary[0].summary == "Alice 纪念日"
 
 
 def test_placeholder_year_not_used_as_age() -> None:
@@ -201,7 +210,7 @@ def test_placeholder_year_not_used_as_age() -> None:
         assert item.day.year != PLACEHOLDER_YEAR
         assert str(PLACEHOLDER_YEAR) not in item.summary
         assert "岁" not in item.summary
-        assert item.description == ""
+        assert item.description == f"Alice的生日，日期为 {item.day.isoformat()}。"
 
 
 def test_unknown_kind_skipped() -> None:
@@ -223,20 +232,22 @@ def test_custom_copy_nth_year_and_fallbacks() -> None:
         past_years=0,
         future_years=1,
     )
-    assert _by_year(with_year, 2026).summary == "📌 签证到期"
-    assert _by_year(with_year, 2027).summary == "📌 签证到期 第1年"
-    assert _by_year(with_year, 2026).description == "始于 2026"
+    assert _by_year(with_year, 2026).summary == "Alice 签证到期"
+    assert _by_year(with_year, 2027).summary == "Alice 签证到期 [1周年]"
+    assert _by_year(with_year, 2026).description == (
+        "Alice的签证到期，日期为 2026-05-01。\n起始年份：2026 年。"
+    )
     no_year = _targets(
         [DateInput(kind="custom", label=None, year=None, month=5, day=1)],
         past_years=0,
         future_years=0,
         display_name="",
     )
-    assert no_year[0].summary == "📌 重要日期"
+    assert no_year[0].summary == "联系人 重要日期"
     anniversary = _targets(
         [DateInput(kind="anniversary", label=None, year=None, month=5, day=2)],
         past_years=0,
         future_years=0,
         display_name="",
     )
-    assert anniversary[0].summary == "💍 联系人 纪念日"
+    assert anniversary[0].summary == "联系人 纪念日"

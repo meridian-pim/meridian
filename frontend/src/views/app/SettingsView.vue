@@ -10,6 +10,7 @@ import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import SettingsPasswordForm from '@/components/settings/SettingsPasswordForm.vue'
+import HighlightsSettingsPanel from '@/components/settings/HighlightsSettingsPanel.vue'
 import OverviewPrefsForm from '@/components/settings/OverviewPrefsForm.vue'
 import ReminderSettingsPanel from '@/components/settings/ReminderSettingsPanel.vue'
 import SettingsProfileForm from '@/components/settings/SettingsProfileForm.vue'
@@ -50,7 +51,7 @@ const selectedOverlapMode = computed<CalendarOverlapMode>(() => {
   return auth.user?.calendar_overlap_mode ?? 'overlay'
 })
 
-const sections = ['appearance', 'today', 'account', 'reminders', 'plugins'] as const
+const sections = ['appearance', 'today', 'highlights', 'account', 'reminders', 'plugins'] as const
 
 function sectionRoute(sectionName: (typeof sections)[number]): string {
   return sectionName === 'plugins' ? 'app-plugin-settings' : `app-settings-${sectionName}`
@@ -268,6 +269,8 @@ function resetCalendarSnapMinutesDraft(): void {
     </fieldset>
 
     <OverviewPrefsForm v-if="section === 'today'" />
+
+    <HighlightsSettingsPanel v-if="section === 'highlights'" />
 
     <ReminderSettingsPanel v-if="section === 'reminders'" />
 
