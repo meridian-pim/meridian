@@ -196,7 +196,7 @@ async def test_change_birthday_replaces_events(
     assert sorted(years) == list(WINDOW_YEARS)
     assert len(years) == len(set(years))
     event_2026 = _by_year(live, contact_uid, 2026)
-    assert parse(event_2026.raw_data).summary == "🎂 Alice 15 岁生日"
+    assert parse(event_2026.raw_data).summary == "Alice 生日 [15周年]"
 
 
 async def test_delete_bday_removes_events(
@@ -273,7 +273,7 @@ async def test_rename_updates_summary_keeps_uid(
     after = _by_year(await _live(db_session, highlights), contact_uid, 2026)
     assert after.uid == uid_2026
     assert after.href == href_2026
-    assert parse(after.raw_data).summary == "🎂 Alicia 16 岁生日"
+    assert parse(after.raw_data).summary == "Alicia 生日 [16周年]"
 
 
 async def test_no_year_birthday_has_no_age(
@@ -296,7 +296,7 @@ async def test_no_year_birthday_has_no_age(
     assert {row.uid for row in live} == _expected_uids(contact_uid)
     for row in live:
         summary = parse(row.raw_data).summary
-        assert summary == "🎂 Alice 生日"
+        assert summary == "Alice 生日"
         assert "岁" not in (summary or "")
 
 
@@ -320,13 +320,13 @@ async def test_age_per_year_not_rewritten(
     event_2026 = _by_year(live, contact_uid, 2026)
     assert event_2025.uid != event_2026.uid
     assert event_2025.href != event_2026.href
-    assert "15 岁" in (parse(event_2025.raw_data).summary or "")
-    assert "16 岁" in (parse(event_2026.raw_data).summary or "")
+    assert "15周年" in (parse(event_2025.raw_data).summary or "")
+    assert "16周年" in (parse(event_2026.raw_data).summary or "")
 
     await svc.reconcile_contact(db_session, created.resource_id)
     again = _by_year(await _live(db_session, highlights), contact_uid, 2025)
-    assert parse(again.raw_data).summary == "🎂 Alice 15 岁生日"
-    assert "16 岁" not in (parse(again.raw_data).summary or "")
+    assert parse(again.raw_data).summary == "Alice 生日 [15周年]"
+    assert "16周年" not in (parse(again.raw_data).summary or "")
 
 
 async def test_feb29_leap_and_nonleap_dtstart(

@@ -4,9 +4,10 @@ from __future__ import annotations
 
 import math
 from collections.abc import Iterable, Mapping, Sequence
+from functools import lru_cache
 from typing import Any
 
-from jinja2 import StrictUndefined, nodes
+from jinja2 import StrictUndefined, Template, nodes
 from jinja2.exceptions import TemplateError
 from jinja2.sandbox import SandboxedEnvironment
 
@@ -166,6 +167,16 @@ def validate_template(template: str, *, allowed_variables: Sequence[str]) -> Non
             raise ReminderTemplateError("提醒模板不能访问私有属性")
 
 
+@lru_cache(maxsize=512)
+def _compiled_template(template: str, allowed_variables: tuple[str, ...]) -> Template:
+    """校验并缓存有限数量的安全模板，避免逐条事件重复解析。"""
+    validate_template(template, allowed_variables=allowed_variables)
+    try:
+        return _ENV.from_string(template)
+    except TemplateError as exc:
+        raise ReminderTemplateError(f"提醒模板语法错误：{exc}") from exc
+
+
 def _plain_value(value: Any, *, depth: int, counter: list[int]) -> Any:
     """将模板变量压缩为有限深度的普通 JSON 值。"""
     counter[0] += 1
@@ -214,7 +225,9 @@ def render_template(
     allowed_variables: Sequence[str],
 ) -> str:
     """在受限沙箱中渲染已声明变量，并限制输出大小。"""
-    validate_template(template, allowed_variables=allowed_variables)
+    if not isinstance(template, str) or len(template) > _MAX_TEMPLATE_LENGTH:
+        validate_template(template, allowed_variables=allowed_variables)
+    compiled = _compiled_template(template, tuple(allowed_variables))
     if len(variables) > _MAX_TEMPLATE_VARIABLES:
         raise ReminderTemplateError("提醒模板变量数量超出限制")
     if set(variables) - set(allowed_variables):
@@ -226,7 +239,7 @@ def render_template(
         if name in variables
     }
     try:
-        rendered = _ENV.from_string(template).render(safe_context)
+        rendered = compiled.render(safe_context)
     except (TemplateError, ArithmeticError, TypeError, ValueError) as exc:
         raise ReminderTemplateError(f"提醒模板渲染失败：{exc}") from exc
     if len(rendered) > _MAX_RENDERED_LENGTH:

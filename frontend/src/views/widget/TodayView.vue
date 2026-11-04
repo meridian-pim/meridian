@@ -9,6 +9,7 @@ import { isApiError } from '@/api/client'
 import { queryKeys } from '@/api/queryKeys'
 import { completeTask } from '@/api/tasks'
 import { fetchWidgetToday } from '@/api/widget'
+import { resolveLocalePreference } from '@/i18n'
 import BoardColumn from '@/components/widget/BoardColumn.vue'
 import DateRow from '@/components/widget/DateRow.vue'
 import EventRow from '@/components/widget/EventRow.vue'
@@ -68,7 +69,9 @@ const chromeHidden = computed(() => route.query.chrome === '0')
 const forceReadonly = computed(() => route.query.interactive === '0')
 
 const todayQuery = useQuery({
-  queryKey: computed(() => queryKeys.widget.today({ days: days.value, sections: fetchSections.value })),
+  queryKey: computed(() =>
+    queryKeys.widget.today({ days: days.value, sections: fetchSections.value }),
+  ),
   queryFn: ({ signal }) =>
     fetchWidgetToday({ days: days.value, sections: fetchSections.value, signal }),
   refetchInterval: POLL_MS,
@@ -81,10 +84,22 @@ const todayQuery = useQuery({
 })
 
 const data = computed(() => todayQuery.data.value as WidgetToday | undefined)
+watch(
+  () => data.value?.locale_preference,
+  (preference) => {
+    if (preference == null) return
+    const resolved = resolveLocalePreference(preference)
+    locale.value = resolved
+    document.documentElement.lang = resolved
+  },
+  { immediate: true },
+)
 const tzid = computed(() => data.value?.tzid || 'UTC')
 const boardDate = computed(() => data.value?.date ?? todayInZone(tzid.value, clock.value))
 const writable = computed(() => Boolean(data.value?.writable) && !forceReadonly.value)
-const signedOut = computed(() => isApiError(todayQuery.error.value) && todayQuery.error.value.status === 401)
+const signedOut = computed(
+  () => isApiError(todayQuery.error.value) && todayQuery.error.value.status === 401,
+)
 const offline = computed(() => todayQuery.isError.value && data.value != null && !signedOut.value)
 
 const allDayEvents = computed(() => (data.value?.events ?? []).filter((item) => item.is_all_day))
@@ -140,9 +155,7 @@ const completeMutation = useMutation({
       queryClient.setQueryData<WidgetToday>(key, {
         ...previous,
         tasks: previous.tasks.map((row) =>
-          row.id === item.id
-            ? { ...row, status: 'COMPLETED', percent_complete: 100 }
-            : row,
+          row.id === item.id ? { ...row, status: 'COMPLETED', percent_complete: 100 } : row,
         ),
       })
     }
@@ -210,10 +223,7 @@ onUnmounted(() => {
       @copy-link="onCopyLink"
     />
 
-    <p
-      v-if="offline"
-      class="text-warning absolute top-1 left-2 text-[10px]"
-    >
+    <p v-if="offline" class="text-warning absolute top-1 left-2 text-[10px]">
       {{ t('widget.status.offline') }}
     </p>
 
@@ -223,7 +233,9 @@ onUnmounted(() => {
       <header
         class="border-border-subtle flex shrink-0 flex-col justify-center border-b px-3 py-2 @min-[900px]:row-span-2 @min-[900px]:border-r @min-[900px]:border-b-0"
       >
-        <div class="flex items-baseline justify-between gap-2 @min-[900px]:flex-col @min-[900px]:items-stretch">
+        <div
+          class="flex items-baseline justify-between gap-2 @min-[900px]:flex-col @min-[900px]:items-stretch"
+        >
           <span class="flex items-center gap-1 text-base font-medium @min-[900px]:text-lg">
             {{ dateLabel }}
             <component
@@ -257,7 +269,9 @@ onUnmounted(() => {
           class="min-h-0 shrink-0 @min-[480px]:flex-1 @min-[480px]:shrink @min-[900px]:border-border-subtle @min-[900px]:border-r"
           :title="t('widget.sections.events')"
         >
-          <p v-if="signedOut" class="text-content-muted px-2 py-2 text-sm">{{ t('widget.empty.signedOut') }}</p>
+          <p v-if="signedOut" class="text-content-muted px-2 py-2 text-sm">
+            {{ t('widget.empty.signedOut') }}
+          </p>
           <template v-else>
             <p
               v-if="allDayEvents.length === 0 && timedEvents.length === 0"
@@ -292,7 +306,9 @@ onUnmounted(() => {
             class="min-h-0 shrink-0 @min-[480px]:flex-1 @min-[480px]:shrink"
             :title="t('widget.sections.tasks')"
           >
-            <p v-if="signedOut" class="text-content-muted px-2 py-2 text-sm">{{ t('widget.empty.signedOut') }}</p>
+            <p v-if="signedOut" class="text-content-muted px-2 py-2 text-sm">
+              {{ t('widget.empty.signedOut') }}
+            </p>
             <p
               v-else-if="(data?.tasks.length ?? 0) === 0"
               class="text-content-muted px-2 py-2 text-sm"
@@ -315,7 +331,9 @@ onUnmounted(() => {
             class="min-h-0 shrink-0 @min-[480px]:flex-1 @min-[480px]:shrink"
             :title="t('widget.sections.dates')"
           >
-            <p v-if="signedOut" class="text-content-muted px-2 py-2 text-sm">{{ t('widget.empty.signedOut') }}</p>
+            <p v-if="signedOut" class="text-content-muted px-2 py-2 text-sm">
+              {{ t('widget.empty.signedOut') }}
+            </p>
             <p
               v-else-if="(data?.dates.length ?? 0) === 0"
               class="text-content-muted px-2 py-2 text-sm"

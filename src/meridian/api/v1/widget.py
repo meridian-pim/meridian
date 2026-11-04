@@ -466,6 +466,7 @@ async def widget_today(
         date=clock.today_in(tzid).isoformat(),
         now=now.isoformat(),
         tzid=tzid,
+        locale_preference=user.locale_preference,
         writable=writable,
         next_event_id=next_event_id,
         current_event_ids=current_event_ids,

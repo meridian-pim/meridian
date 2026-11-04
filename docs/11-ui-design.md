@@ -1082,13 +1082,14 @@ await wrapper.get('[role="checkbox"]').trigger("click");
 
 ### 13.1 范围
 
-中文为主，英文预留。`vue-i18n`，locale 文件在 `src/locales/`：
+使用 `vue-i18n`，locale 文件在 `src/locales/`：
 
 - `zh-CN.ts`：完整，是唯一的真值来源；
-- `en-US.ts`：键结构相同，值可以先与中文一致或缺失（`fallbackLocale: 'zh-CN'`）。
+- `en-US.ts`：键结构与中文保持一致，由 TypeScript 类型检查。
 
-第一版不做语言切换 UI，locale 跟随 `navigator.language`，
-不匹配时回落 `zh-CN`。
+用户语言偏好保存在账号资料中：`auto` 跟随 `navigator.language`，也可固定为
+`zh-CN` 或 `en-US`。浏览器语言不匹配时，`auto` 回落 `zh-CN`。已登录账号的偏好
+应用于主界面、管理界面和小组件；修改后立即生效并同步到其他设备。
 
 ### 13.2 键命名
 

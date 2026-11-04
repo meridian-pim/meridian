@@ -641,6 +641,30 @@ export interface paths {
         patch: operations["patch_comment_api_v1_comments__target_type___target_ref___comment_id__patch"];
         trace?: never;
     };
+    "/api/v1/highlights/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 读取当前用户的 Highlights 设置
+         * @description 返回当前用户的日期窗口、事件模板和可用变量。
+         */
+        get: operations["get_highlights_settings_api_v1_highlights_settings_get"];
+        /**
+         * 保存当前用户的 Highlights 设置
+         * @description 保存当前用户的日期窗口与标题/详情模板，并排入日历重算任务。
+         */
+        put: operations["update_highlights_settings_api_v1_highlights_settings_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/highlights": {
         parameters: {
             query?: never;
@@ -3713,6 +3737,25 @@ export interface components {
             detail?: components["schemas"]["ValidationError"][];
         };
         /**
+         * HighlightEventTemplate
+         * @description 一种重要日期的日历标题与详情模板。
+         */
+        HighlightEventTemplate: {
+            /** Summary Template */
+            summary_template: string;
+            /** Description Template */
+            description_template: string;
+        };
+        /**
+         * HighlightEventTemplates
+         * @description 生日、纪念日和自定义重要日期的模板。
+         */
+        HighlightEventTemplates: {
+            birthday: components["schemas"]["HighlightEventTemplate"];
+            anniversary: components["schemas"]["HighlightEventTemplate"];
+            custom: components["schemas"]["HighlightEventTemplate"];
+        };
+        /**
          * HighlightOccurrenceOut
          * @description Highlights 窗口内的一条派生事件实例。
          */
@@ -3729,6 +3772,48 @@ export interface components {
             instance_end: string;
             /** Tags */
             tags: string[];
+        };
+        /**
+         * HighlightSettingsIn
+         * @description 保存用户 Highlights 设置的请求体。
+         */
+        HighlightSettingsIn: {
+            /** Past Window Years */
+            past_window_years: number;
+            /** Future Window Years */
+            future_window_years: number;
+            templates: components["schemas"]["HighlightEventTemplates"];
+        };
+        /**
+         * HighlightSettingsOut
+         * @description 当前用户 Highlights 设置、可恢复默认值和模板变量。
+         */
+        HighlightSettingsOut: {
+            values: components["schemas"]["HighlightSettingsValues"];
+            defaults: components["schemas"]["HighlightSettingsValues"];
+            /** Variables */
+            variables: components["schemas"]["HighlightTemplateVariableOut"][];
+        };
+        /**
+         * HighlightSettingsValues
+         * @description 当前用户的 Highlights 年份范围与事件模板。
+         */
+        HighlightSettingsValues: {
+            /** Past Window Years */
+            past_window_years: number;
+            /** Future Window Years */
+            future_window_years: number;
+            templates: components["schemas"]["HighlightEventTemplates"];
+        };
+        /**
+         * HighlightTemplateVariableOut
+         * @description Highlights 模板变量及其含义。
+         */
+        HighlightTemplateVariableOut: {
+            /** Name */
+            name: string;
+            /** Description */
+            description: string;
         };
         /** @enum {string} */
         HistoryActorType: "user" | "system" | "agent" | "external";
@@ -3854,6 +3939,12 @@ export interface components {
             errors: string[];
         };
         JsonTemporal: string;
+        /**
+         * LocalePreference
+         * @description 用户界面语言偏好。
+         * @enum {string}
+         */
+        LocalePreference: "auto" | "zh-CN" | "en-US";
         /** LoginIn */
         LoginIn: {
             /**
@@ -3885,6 +3976,8 @@ export interface components {
             week_start?: number | null;
             /** @description 日历重叠显示模式，随当前用户资料跨设备同步。 */
             calendar_overlap_mode?: components["schemas"]["CalendarOverlapMode"] | null;
+            /** @description 界面语言偏好：auto 跟随浏览器，也可固定为简体中文或英语。 */
+            locale_preference?: components["schemas"]["LocalePreference"] | null;
             /**
              * Time Reminder Lead Minutes
              * @description 关联事件计划结束前提醒的分钟数。0=只在超时后提醒。
@@ -4915,6 +5008,7 @@ export interface components {
             /** Week Start */
             week_start: number;
             calendar_overlap_mode: components["schemas"]["CalendarOverlapMode"];
+            locale_preference: components["schemas"]["LocalePreference"];
             /** Time Reminder Lead Minutes */
             time_reminder_lead_minutes: number;
         };
@@ -5035,6 +5129,7 @@ export interface components {
             now: string;
             /** Tzid */
             tzid: string;
+            locale_preference: components["schemas"]["LocalePreference"];
             /** Writable */
             writable: boolean;
             /** Next Event Id */
@@ -13096,6 +13191,299 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CommentOut"];
+                };
+            };
+            /** @description 非法请求（invalid_payload / unknown_setting） */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": {
+                     *         "code": "invalid_payload",
+                     *         "message": "没有可更新的字段",
+                     *         "detail": {}
+                     *       }
+                     *     }
+                     */
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            detail: Record<string, never>;
+                        };
+                    };
+                };
+            };
+            /** @description 未登录或凭据无效 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": {
+                     *         "code": "authentication_failed",
+                     *         "message": "未登录",
+                     *         "detail": {}
+                     *       }
+                     *     }
+                     */
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            detail: Record<string, never>;
+                        };
+                    };
+                };
+            };
+            /** @description 资源不存在 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": {
+                     *         "code": "not_found",
+                     *         "message": "资源不存在",
+                     *         "detail": {}
+                     *       }
+                     *     }
+                     */
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            detail: Record<string, never>;
+                        };
+                    };
+                };
+            };
+            /** @description If-Match 不匹配 */
+            412: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": {
+                     *         "code": "precondition_failed",
+                     *         "message": "etag 不匹配",
+                     *         "detail": {}
+                     *       }
+                     *     }
+                     */
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            detail: Record<string, never>;
+                        };
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description 请求过频或登录锁定 */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": {
+                     *         "code": "rate_limited",
+                     *         "message": "请求过于频繁",
+                     *         "detail": {}
+                     *       }
+                     *     }
+                     */
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            detail: Record<string, never>;
+                        };
+                    };
+                };
+            };
+        };
+    };
+    get_highlights_settings_api_v1_highlights_settings_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HighlightSettingsOut"];
+                };
+            };
+            /** @description 非法请求（invalid_payload / unknown_setting） */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": {
+                     *         "code": "invalid_payload",
+                     *         "message": "没有可更新的字段",
+                     *         "detail": {}
+                     *       }
+                     *     }
+                     */
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            detail: Record<string, never>;
+                        };
+                    };
+                };
+            };
+            /** @description 未登录或凭据无效 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": {
+                     *         "code": "authentication_failed",
+                     *         "message": "未登录",
+                     *         "detail": {}
+                     *       }
+                     *     }
+                     */
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            detail: Record<string, never>;
+                        };
+                    };
+                };
+            };
+            /** @description 资源不存在 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": {
+                     *         "code": "not_found",
+                     *         "message": "资源不存在",
+                     *         "detail": {}
+                     *       }
+                     *     }
+                     */
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            detail: Record<string, never>;
+                        };
+                    };
+                };
+            };
+            /** @description If-Match 不匹配 */
+            412: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": {
+                     *         "code": "precondition_failed",
+                     *         "message": "etag 不匹配",
+                     *         "detail": {}
+                     *       }
+                     *     }
+                     */
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            detail: Record<string, never>;
+                        };
+                    };
+                };
+            };
+            /** @description 请求过频或登录锁定 */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": {
+                     *         "code": "rate_limited",
+                     *         "message": "请求过于频繁",
+                     *         "detail": {}
+                     *       }
+                     *     }
+                     */
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            detail: Record<string, never>;
+                        };
+                    };
+                };
+            };
+        };
+    };
+    update_highlights_settings_api_v1_highlights_settings_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HighlightSettingsIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HighlightSettingsOut"];
                 };
             };
             /** @description 非法请求（invalid_payload / unknown_setting） */

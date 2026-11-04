@@ -10,11 +10,16 @@ from fastapi import APIRouter, Query, Request
 from meridian.api.deps import ApiSession, ApiUser
 from meridian.api.pagination import clamp_limit, decode_cursor, encode_cursor
 from meridian.api.schemas.common import PageOut
-from meridian.api.schemas.misc import HighlightOccurrenceOut
+from meridian.api.schemas.misc import (
+    HighlightOccurrenceOut,
+    HighlightSettingsIn,
+    HighlightSettingsOut,
+)
 from meridian.core.errors import InvalidPayloadError
 from meridian.domain.app_settings.runtime import RuntimeSettings
 from meridian.domain.collections.service import CollectionService
 from meridian.domain.events.service import EventService
+from meridian.domain.highlights.service import HighlightsService
 from meridian.domain.tags.service import TagService
 
 router = APIRouter(prefix="/highlights", tags=["highlights"])
@@ -22,6 +27,35 @@ router = APIRouter(prefix="/highlights", tags=["highlights"])
 
 def _occ_key(row: Any) -> tuple[datetime, int, str]:
     return (row.instance_start, int(row.resource_id), row.recurrence_id or "")
+
+
+@router.get("/settings", summary="读取当前用户的 Highlights 设置")
+async def get_highlights_settings(
+    request: Request,
+    session: ApiSession,
+    user: ApiUser,
+) -> HighlightSettingsOut:
+    """返回当前用户的日期窗口、事件模板和可用变量。"""
+    runtime: RuntimeSettings = request.state.runtime
+    settings = await HighlightsService(runtime).get_user_settings(session, user.id)
+    return HighlightSettingsOut.model_validate(settings)
+
+
+@router.put("/settings", summary="保存当前用户的 Highlights 设置")
+async def update_highlights_settings(
+    body: HighlightSettingsIn,
+    request: Request,
+    session: ApiSession,
+    user: ApiUser,
+) -> HighlightSettingsOut:
+    """保存当前用户的日期窗口与标题/详情模板，并排入日历重算任务。"""
+    runtime: RuntimeSettings = request.state.runtime
+    settings = await HighlightsService(runtime).update_user_settings(
+        session,
+        user.id,
+        body.model_dump(),
+    )
+    return HighlightSettingsOut.model_validate(settings)
 
 
 @router.get(

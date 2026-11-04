@@ -25,11 +25,13 @@ def test_user_out_json_keeps_nullable_email() -> None:
         default_tzid="Asia/Shanghai",
         week_start=1,
         calendar_overlap_mode="overlay",
+        locale_preference="auto",
         time_reminder_lead_minutes=10,
     ).model_dump(mode="json")
     assert dumped["email"] is None
     assert dumped["week_start"] == 1
     assert dumped["calendar_overlap_mode"] == "overlay"
+    assert dumped["locale_preference"] == "auto"
     assert dumped["time_reminder_lead_minutes"] == 10
 
 
