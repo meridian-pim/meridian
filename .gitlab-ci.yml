@@ -1,9 +1,10 @@
 # 先跑与 GitHub CI 同构的检查，通过后再打生产镜像推到本实例 Registry。
 # 镜像名由 GitLab 注入，例如 registry.example.com/hexianglong/meridian
 #
-# 拉基础镜像走 1ms.run（Docker Hub / GHCR）；npm → npmmirror；PyPI → 清华。
+# Docker Hub 基础镜像走 1ms.run；uv 使用官方 GHCR，因为代理未提供已 pin 的摘要。
+# npm → npmmirror；PyPI → 清华。
 # test job 用 cimg/python:*-node（预装 Python / Node / uv / git / make），免每次 apt。
-# 可在 GitLab CI/CD Variables 里覆盖下面 DOCKERHUB_MIRROR / GHCR_MIRROR 等。
+# 可在 GitLab CI/CD Variables 里覆盖下面 DOCKERHUB_MIRROR 等。
 #
 # 打镜像：DinD 只听 TCP。本 Runner 会把宿主机 docker.sock 挂进 job，
 # dockerd 再绑 unix socket 会直接退出；检测到 sock 就改用它（与流水线 307 相同）。
@@ -35,7 +36,6 @@ variables:
   IMAGE: $CI_REGISTRY_IMAGE
 
   DOCKERHUB_MIRROR: docker.1ms.run
-  GHCR_MIRROR: ghcr.1ms.run
   DOCKER_REGISTRY_MIRROR: https://docker.1ms.run
   PYPI_INDEX: https://pypi.tuna.tsinghua.edu.cn/simple
   NPM_CONFIG_REGISTRY: https://registry.npmmirror.com
@@ -44,7 +44,7 @@ variables:
   PYTHON_CI_IMAGE: "${DOCKERHUB_MIRROR}/cimg/python:3.13-node@sha256:cd854cff87e44dbe6018a703dc839a65dadbf538610b610a7589898a53bd33fc"
   NODE_IMAGE: "${DOCKERHUB_MIRROR}/node:22-bookworm-slim@sha256:83f487e0a63425e5b4d146fb5e5be574bcbe1b7b843d3ebafdd95eaf7767a7e5"
   PYTHON_IMAGE: "${DOCKERHUB_MIRROR}/python:3.13-slim@sha256:9d2e5553305c7c7b0097999bb17187c69b921ccd6bc9d40e4bb5ebe652c00285"
-  UV_IMAGE: "${GHCR_MIRROR}/astral-sh/uv:0.12.10@sha256:2bb3ebca0a796a155094a27773d290c4b074572e6107f171d88d086682fd2500"
+  UV_IMAGE: "ghcr.io/astral-sh/uv:0.12.10@sha256:2bb3ebca0a796a155094a27773d290c4b074572e6107f171d88d086682fd2500"
   DOCKER_CLI_IMAGE: "${DOCKERHUB_MIRROR}/library/docker:27-cli@sha256:851f91d241214e7c6db86513b270d58776379aacc5eb9c4a87e5b47115e3065c"
   DIND_IMAGE: "${DOCKERHUB_MIRROR}/library/docker:27-dind@sha256:aa3df78ecf320f5fafdce71c659f1629e96e9de0968305fe1de670e0ca9176ce"
   POSTGRES_IMAGE: "${DOCKERHUB_MIRROR}/postgres:17-alpine@sha256:18cfe3ef5e6815560c98237d6216d1e5119702fb0f3894c8785dd58b8bbe5d73"
