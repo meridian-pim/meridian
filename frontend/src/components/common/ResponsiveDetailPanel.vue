@@ -141,7 +141,7 @@ function requestClose(): void {
 }
 .detail-panel-enter-from:not([data-split='true']),
 .detail-panel-leave-to:not([data-split='true']) {
-  transform: translateX(100%);
+  transform: translateX(var(--motion-panel-offset));
 }
 .detail-panel-enter-from[data-split='true'],
 .detail-panel-leave-to[data-split='true'] {

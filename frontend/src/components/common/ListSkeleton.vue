@@ -15,7 +15,11 @@ const { t } = useI18n()
 </script>
 
 <template>
-  <div class="flex flex-col" aria-busy="true" :aria-label="t('common.loading')">
+  <div
+    class="animate-in fade-in-0 slide-in-from-bottom-1 duration-base flex flex-col"
+    aria-busy="true"
+    :aria-label="t('common.loading')"
+  >
     <div v-for="index in rows" :key="index" class="flex h-10 items-center gap-3 px-4">
       <Skeleton class="size-4 shrink-0 rounded-full" />
       <Skeleton class="h-3 w-1/3" />

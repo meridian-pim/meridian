@@ -10,7 +10,13 @@ defineProps<{
 </script>
 
 <template>
-  <div :class="refreshing && 'pointer-events-none opacity-60'" :aria-busy="refreshing">
+  <div
+    class="duration-base"
+    :class="
+      refreshing ? 'pointer-events-none opacity-60' : 'animate-in fade-in-0 slide-in-from-bottom-1'
+    "
+    :aria-busy="refreshing"
+  >
     <slot />
   </div>
 </template>

@@ -438,6 +438,25 @@ const enUS: typeof zhCN = {
         light: 'Light',
         dark: 'Dark',
       },
+      brandColor: 'Accent color',
+      brandColorHint:
+        'Choose a preset designed to keep good contrast in light and dark themes. Applies immediately and stays in this browser.',
+      brandColorOption: {
+        blue: 'Blue',
+        violet: 'Violet',
+        teal: 'Teal',
+        green: 'Green',
+        amber: 'Amber',
+        rose: 'Rose',
+      },
+      motionLevel: 'Interface motion',
+      motionLevelHint:
+        'Adjust motion duration and distance. Applies immediately and stays in this browser. System reduced-motion settings take precedence.',
+      motionLevelOption: {
+        minimal: 'Minimal',
+        balanced: 'Balanced',
+        expressive: 'Expressive',
+      },
       overview: {
         title: 'Today view',
         hint: 'Configure events, tasks, and important dates separately. Turning all off hides the today content. Applies immediately and stays on this device.',

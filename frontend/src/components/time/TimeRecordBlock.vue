@@ -9,6 +9,7 @@ import { Badge } from '@/components/ui/badge'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { tagBadgeStyle } from '@/lib/tags'
 import { cn } from '@/lib/utils'
+import { useUiStore } from '@/stores/ui'
 
 const props = defineProps<{
   title: string
@@ -42,8 +43,18 @@ const emit = defineEmits<{
 }>()
 
 const { t } = useI18n()
+const ui = useUiStore()
 const reduced = usePreferredReducedMotion()
 const motionOff = computed(() => reduced.value === 'reduce')
+const blockMotionDuration = computed(() => {
+  if (motionOff.value || ui.motionLevel === 'minimal') return 0
+  return ui.motionLevel === 'expressive' ? 0.29 : 0.18
+})
+const blockLayoutTransition = computed(() => {
+  if (motionOff.value || blockMotionDuration.value === 0 || props.dragging) return undefined
+  const duration = `${blockMotionDuration.value * 1000}ms`
+  return `height ${duration} linear, top ${duration} linear`
+})
 const planned = computed(() => props.variant === 'planned')
 const isTask = computed(() => props.kind === 'task')
 const eventColor = computed(() => props.color || 'var(--color-brand)')
@@ -80,7 +91,7 @@ const blockStyle = computed(() => {
     '--meridian-event-color': eventColor.value,
     backgroundColor: `color-mix(in oklch, var(--meridian-event-color) ${fill.value}%, transparent)`,
     boxShadow: shadows.length ? shadows.join(', ') : undefined,
-    transition: motionOff.value ? undefined : 'height 1s linear, top 1s linear',
+    transition: blockLayoutTransition.value,
   }
 })
 
@@ -125,7 +136,7 @@ function onContext(event: MouseEvent): void {
         :data-testid="planned ? 'time-planned' : draft ? 'time-draft' : undefined"
         :initial="motionOff ? false : { opacity: 0 }"
         :animate="{ opacity: past ? 0.9 : 1 }"
-        :transition="{ duration: 0.18 }"
+        :transition="{ duration: blockMotionDuration }"
         :class="
           cn(
             'absolute flex items-stretch overflow-hidden rounded-md text-left text-xs',

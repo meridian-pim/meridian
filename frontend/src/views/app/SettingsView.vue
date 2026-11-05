@@ -31,6 +31,8 @@ import {
   CALENDAR_SNAP_MINUTES_MAX,
   CALENDAR_SNAP_MINUTES_MIN,
   useUiStore,
+  type BrandColor,
+  type MotionLevel,
   type Theme,
 } from '@/stores/ui'
 
@@ -49,6 +51,21 @@ const themes: { value: Theme; labelKey: string }[] = [
   { value: 'auto', labelKey: 'app.settings.theme.auto' },
   { value: 'light', labelKey: 'app.settings.theme.light' },
   { value: 'dark', labelKey: 'app.settings.theme.dark' },
+]
+
+const brandColors: { value: BrandColor; labelKey: string }[] = [
+  { value: 'blue', labelKey: 'app.settings.brandColorOption.blue' },
+  { value: 'violet', labelKey: 'app.settings.brandColorOption.violet' },
+  { value: 'teal', labelKey: 'app.settings.brandColorOption.teal' },
+  { value: 'green', labelKey: 'app.settings.brandColorOption.green' },
+  { value: 'amber', labelKey: 'app.settings.brandColorOption.amber' },
+  { value: 'rose', labelKey: 'app.settings.brandColorOption.rose' },
+]
+
+const motionLevels: { value: MotionLevel; labelKey: string }[] = [
+  { value: 'minimal', labelKey: 'app.settings.motionLevelOption.minimal' },
+  { value: 'balanced', labelKey: 'app.settings.motionLevelOption.balanced' },
+  { value: 'expressive', labelKey: 'app.settings.motionLevelOption.expressive' },
 ]
 
 const overlapModes: { value: CalendarOverlapMode; labelKey: string }[] = [
@@ -128,6 +145,16 @@ async function saveLocalePreference(value: unknown): Promise<void> {
   }
 }
 
+function setBrandColor(value: unknown): void {
+  const color = brandColors.find((item) => item.value === value)?.value
+  if (color) ui.setBrandColor(color)
+}
+
+function setMotionLevel(value: unknown): void {
+  const level = motionLevels.find((item) => item.value === value)?.value
+  if (level) ui.setMotionLevel(level)
+}
+
 function updateTagCount(view: 'calendar' | 'list', value: string | number): void {
   const count = Number(value)
   if (!Number.isSafeInteger(count) || count < 1) return
@@ -187,6 +214,67 @@ function resetCalendarSnapMinutesDraft(): void {
       </div>
       <p class="text-content-muted mt-2 text-xs">{{ t('app.settings.appearanceHint') }}</p>
     </div>
+
+    <fieldset v-if="section === 'appearance'" class="flex flex-col gap-3">
+      <legend class="text-content text-base font-medium">
+        {{ t('app.settings.brandColor') }}
+      </legend>
+      <p id="settings-brand-color-hint" class="text-content-muted text-xs">
+        {{ t('app.settings.brandColorHint') }}
+      </p>
+      <ToggleGroup
+        type="single"
+        variant="outline"
+        size="sm"
+        :spacing="1"
+        :model-value="ui.brandColor"
+        :aria-label="t('app.settings.brandColor')"
+        aria-describedby="settings-brand-color-hint"
+        data-testid="settings-brand-color"
+        class="w-full flex-wrap"
+        @update:model-value="setBrandColor"
+      >
+        <ToggleGroupItem
+          v-for="item in brandColors"
+          :key="item.value"
+          :value="item.value"
+          :aria-label="t(item.labelKey)"
+          class="gap-2"
+        >
+          <span
+            class="size-3 shrink-0 rounded-full ring-1 ring-black/15 dark:ring-white/25"
+            :style="{ backgroundColor: `var(--brand-option-${item.value})` }"
+            aria-hidden="true"
+          />
+          <span>{{ t(item.labelKey) }}</span>
+        </ToggleGroupItem>
+      </ToggleGroup>
+    </fieldset>
+
+    <fieldset v-if="section === 'appearance'" class="flex flex-col gap-3">
+      <legend class="text-content text-base font-medium">
+        {{ t('app.settings.motionLevel') }}
+      </legend>
+      <p id="settings-motion-level-hint" class="text-content-muted text-xs">
+        {{ t('app.settings.motionLevelHint') }}
+      </p>
+      <ToggleGroup
+        type="single"
+        variant="outline"
+        size="sm"
+        :spacing="1"
+        :model-value="ui.motionLevel"
+        :aria-label="t('app.settings.motionLevel')"
+        aria-describedby="settings-motion-level-hint"
+        data-testid="settings-motion-level"
+        class="flex-wrap"
+        @update:model-value="setMotionLevel"
+      >
+        <ToggleGroupItem v-for="item in motionLevels" :key="item.value" :value="item.value">
+          {{ t(item.labelKey) }}
+        </ToggleGroupItem>
+      </ToggleGroup>
+    </fieldset>
 
     <div v-if="section === 'appearance'" class="flex flex-col gap-2">
       <div class="flex max-w-md flex-col gap-2">

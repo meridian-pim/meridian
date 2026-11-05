@@ -49,6 +49,15 @@
 }
 
 @layer theme {
+  :root {
+    --brand-option-blue: oklch(52% 0.16 250);
+    --brand-option-violet: oklch(52% 0.16 285);
+    --brand-option-teal: oklch(52% 0.12 190);
+    --brand-option-green: oklch(52% 0.13 150);
+    --brand-option-amber: oklch(52% 0.14 70);
+    --brand-option-rose: oklch(52% 0.16 10);
+  }
+
   .dark {
     --color-surface: oklch(21% 0.01 250);
     --color-surface-sunken: oklch(17% 0.01 250);
@@ -67,8 +76,60 @@
     --color-warning: oklch(80% 0.14 75);
     --color-readonly: oklch(70% 0.02 250);
 
+    --brand-option-blue: oklch(70% 0.14 250);
+    --brand-option-violet: oklch(70% 0.14 285);
+    --brand-option-teal: oklch(70% 0.12 190);
+    --brand-option-green: oklch(70% 0.14 150);
+    --brand-option-amber: oklch(70% 0.14 70);
+    --brand-option-rose: oklch(70% 0.14 10);
+
     --shadow-raised: 0 1px 2px oklch(0% 0 0 / 30%), 0 2px 8px oklch(0% 0 0 / 20%);
     --shadow-overlay: 0 8px 24px oklch(0% 0 0 / 45%), 0 2px 6px oklch(0% 0 0 / 30%);
+  }
+
+  :root[data-brand-color='violet'] {
+    --color-brand: var(--brand-option-violet);
+    --color-brand-contrast: oklch(100% 0 0);
+  }
+  :root.dark[data-brand-color='violet'] {
+    --color-brand: var(--brand-option-violet);
+    --color-brand-contrast: oklch(18% 0.01 250);
+  }
+
+  :root[data-brand-color='teal'] {
+    --color-brand: var(--brand-option-teal);
+    --color-brand-contrast: oklch(100% 0 0);
+  }
+  :root.dark[data-brand-color='teal'] {
+    --color-brand: var(--brand-option-teal);
+    --color-brand-contrast: oklch(18% 0.01 250);
+  }
+
+  :root[data-brand-color='green'] {
+    --color-brand: var(--brand-option-green);
+    --color-brand-contrast: oklch(100% 0 0);
+  }
+  :root.dark[data-brand-color='green'] {
+    --color-brand: var(--brand-option-green);
+    --color-brand-contrast: oklch(18% 0.01 250);
+  }
+
+  :root[data-brand-color='amber'] {
+    --color-brand: var(--brand-option-amber);
+    --color-brand-contrast: oklch(100% 0 0);
+  }
+  :root.dark[data-brand-color='amber'] {
+    --color-brand: var(--brand-option-amber);
+    --color-brand-contrast: oklch(18% 0.01 250);
+  }
+
+  :root[data-brand-color='rose'] {
+    --color-brand: var(--brand-option-rose);
+    --color-brand-contrast: oklch(100% 0 0);
+  }
+  :root.dark[data-brand-color='rose'] {
+    --color-brand: var(--brand-option-rose);
+    --color-brand-contrast: oklch(18% 0.01 250);
   }
 }
 
@@ -91,6 +152,10 @@
   --duration-fast: 120ms;
   --duration-base: 180ms;
   --duration-slow: 240ms;
+  --default-transition-duration: var(--duration-fast);
+  --motion-distance: 4px;
+  --motion-scale: 0.98;
+  --motion-panel-offset: 100%;
 
   /* 布局固定尺寸，AppShell / AdminShell 共用 */
   --topbar-height: 3.25rem; /* 52px */
@@ -103,6 +168,54 @@
 
   --safe-top: env(safe-area-inset-top, 0px);
   --safe-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+:root[data-motion-level='minimal'] {
+  --duration-fast: 60ms;
+  --duration-base: 90ms;
+  --duration-slow: 120ms;
+  --motion-distance: 0px;
+  --motion-scale: 1;
+  --motion-panel-offset: 0%;
+}
+
+:root[data-motion-level='expressive'] {
+  --duration-fast: 160ms;
+  --duration-base: 230ms;
+  --duration-slow: 290ms;
+  --motion-distance: 8px;
+  --motion-scale: 0.96;
+}
+
+/* 让普通 transition 和 tw-animate-css 的入场动画都使用用户选择的时长。 */
+:root[data-motion-level] .animate-in,
+:root[data-motion-level] .animate-out,
+:root[data-motion-level] [class*='animate-in'],
+:root[data-motion-level] [class*='animate-out'],
+:root[data-motion-level] [class*='animate-collapsible'],
+:root[data-motion-level] [class*='animate-accordion'] {
+  --tw-animation-duration: var(--duration-base);
+  --tw-enter-scale: var(--motion-scale);
+  --tw-exit-scale: var(--motion-scale);
+}
+
+/* 干脆档保留显隐反馈，把弹层的位移和缩放收回到原位。 */
+:root[data-motion-level='minimal'] .animate-in,
+:root[data-motion-level='minimal'] .animate-out,
+:root[data-motion-level='minimal'] [class*='animate-in'],
+:root[data-motion-level='minimal'] [class*='animate-out'] {
+  --tw-enter-translate-x: 0px;
+  --tw-enter-translate-y: 0px;
+  --tw-enter-scale: 1;
+  --tw-exit-translate-x: 0px;
+  --tw-exit-translate-y: 0px;
+  --tw-exit-scale: 1;
+}
+
+:root[data-motion-level='minimal'] .animate-spin,
+:root[data-motion-level='minimal'] .animate-pulse,
+:root[data-motion-level='minimal'] .widget-next-breath {
+  animation: none;
 }
 
 /* shadcn-vue 期望的变量名，全部别名到上面的 Meridian token */

@@ -20,7 +20,12 @@ import listPlugin from '@fullcalendar/vue3/list'
 import zhCnLocale from '@fullcalendar/vue3/locales/zh-cn'
 import classicTheme from '@fullcalendar/vue3/themes/classic'
 import timeGridPlugin from '@fullcalendar/vue3/timegrid'
-import { useMutationObserver, useMediaQuery, useResizeObserver } from '@vueuse/core'
+import {
+  useMutationObserver,
+  useMediaQuery,
+  usePreferredReducedMotion,
+  useResizeObserver,
+} from '@vueuse/core'
 import { computed, nextTick, onMounted, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
@@ -98,6 +103,7 @@ const emit = defineEmits<{
 
 const { t } = useI18n()
 const controller = useCalendarController()
+const reducedMotion = usePreferredReducedMotion()
 const rootEl = ref<HTMLElement | null>(null)
 const fcRef = ref<{
   getApi: () => {
@@ -116,6 +122,7 @@ const canZoomIn = computed(() => zoomCanIn(zoomIndex.value))
 const canZoomOut = computed(() => zoomCanOut(zoomIndex.value))
 const timeGridZoom = computed(() => props.view === 'week' || props.view === 'day')
 let lastView: CalendarViewName | undefined
+let lastActiveStart: number | undefined
 let suppressDateEmit = false
 let suppressSelectEmit = false
 
@@ -246,6 +253,14 @@ function onSelect(info: DateSelectInfo): void {
 
 function onDatesSet(info: DatesSetInfo): void {
   const view = fromFcView(info.view.type)
+  if (
+    lastActiveStart !== undefined &&
+    lastView === view &&
+    lastActiveStart !== info.start.getTime()
+  ) {
+    animateCalendarPage(info, lastActiveStart)
+  }
+  lastActiveStart = info.start.getTime()
   const current = controller.getDate() ?? info.view.currentStart
   const nextDate = resolveUrlDateFromDatesSet({
     isInitial: lastView === undefined,
@@ -266,6 +281,33 @@ function onDatesSet(info: DatesSetInfo): void {
   if (suppressDateEmit) return
   if (nextDate !== props.date) emit('update:date', nextDate)
   void nextTick(() => scrollNearNowIfToday())
+}
+
+function animateCalendarPage(info: DatesSetInfo, previousStart: number): void {
+  if (
+    document.documentElement.dataset.motionLevel === 'minimal' ||
+    reducedMotion.value === 'reduce'
+  ) {
+    return
+  }
+  const viewHarness = rootEl.value?.querySelector<HTMLElement>('.fc-view-harness')
+  if (!viewHarness || typeof viewHarness.animate !== 'function') return
+
+  const styles = getComputedStyle(viewHarness)
+  const duration = Number.parseFloat(styles.getPropertyValue('--duration-base'))
+  const distance = Number.parseFloat(styles.getPropertyValue('--motion-distance'))
+  const direction = info.start.getTime() > previousStart ? 1 : -1
+  viewHarness.getAnimations().forEach((animation) => animation.cancel())
+  viewHarness.animate(
+    [
+      { opacity: 0.84, transform: `translateX(${direction * distance}px)` },
+      { opacity: 1, transform: 'translateX(0)' },
+    ],
+    {
+      duration: Number.isFinite(duration) ? duration : 180,
+      easing: 'cubic-bezier(0.2, 0, 0, 1)',
+    },
+  )
 }
 
 function eventClass(info: EventDisplayInfo): string {
@@ -823,6 +865,6 @@ defineExpose({
 .meridian-event.meridian-event-highlighted {
   box-shadow: inset 0 0 0 2px var(--color-brand) !important;
   background-color: color-mix(in oklch, var(--meridian-event-color) 22%, transparent) !important;
-  animation: meridian-event-highlight-in 180ms var(--ease-enter);
+  animation: meridian-event-highlight-in var(--duration-base) var(--ease-enter);
 }
 </style>
