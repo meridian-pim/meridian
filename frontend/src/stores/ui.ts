@@ -2,8 +2,14 @@ import { defineStore } from 'pinia'
 import { computed, onScopeDispose, ref } from 'vue'
 
 export type Theme = 'light' | 'dark' | 'auto'
+export const BRAND_COLORS = ['blue', 'violet', 'teal', 'green', 'amber', 'rose'] as const
+export type BrandColor = (typeof BRAND_COLORS)[number]
+export const MOTION_LEVELS = ['minimal', 'balanced', 'expressive'] as const
+export type MotionLevel = (typeof MOTION_LEVELS)[number]
 
 export const THEME_STORAGE_KEY = 'meridian.theme'
+export const BRAND_COLOR_STORAGE_KEY = 'meridian.brandColor'
+export const MOTION_LEVEL_STORAGE_KEY = 'meridian.motionLevel'
 export const SIDEBAR_STORAGE_KEY = 'meridian.sidebarCollapsed'
 export const CALENDAR_TASKS_STORAGE_KEY = 'meridian.calendarShowTasks'
 export const CALENDAR_TIME_RECORDS_STORAGE_KEY = 'meridian.calendarShowTimeRecords'
@@ -72,6 +78,16 @@ function readStoredTheme(): Theme {
   return 'auto'
 }
 
+function readStoredBrandColor(): BrandColor {
+  const stored = localStorage.getItem(BRAND_COLOR_STORAGE_KEY)
+  return BRAND_COLORS.find((color) => color === stored) ?? 'blue'
+}
+
+function readStoredMotionLevel(): MotionLevel {
+  const stored = localStorage.getItem(MOTION_LEVEL_STORAGE_KEY)
+  return MOTION_LEVELS.find((level) => level === stored) ?? 'balanced'
+}
+
 function readSidebarCollapsed(): boolean {
   return localStorage.getItem(SIDEBAR_STORAGE_KEY) === 'true'
 }
@@ -102,6 +118,8 @@ function readCalendarSnapMinutes(): number {
  */
 export const useUiStore = defineStore('ui', () => {
   const theme = ref<Theme>(readStoredTheme())
+  const brandColor = ref<BrandColor>(readStoredBrandColor())
+  const motionLevel = ref<MotionLevel>(readStoredMotionLevel())
   /** 桌面侧栏是否收成 56px 图标栏。手机 Sheet 开合不走这里。 */
   const sidebarCollapsed = ref(readSidebarCollapsed())
   const calendarShowTasks = ref(readCalendarShowTasks())
@@ -134,6 +152,14 @@ export const useUiStore = defineStore('ui', () => {
     document.documentElement.style.colorScheme = dark ? 'dark' : 'light'
   }
 
+  function applyBrandColor(): void {
+    document.documentElement.dataset.brandColor = brandColor.value
+  }
+
+  function applyMotionLevel(): void {
+    document.documentElement.dataset.motionLevel = motionLevel.value
+  }
+
   function stopMediaListener(): void {
     if (mediaQuery && mediaHandler) {
       mediaQuery.removeEventListener('change', mediaHandler)
@@ -152,6 +178,8 @@ export const useUiStore = defineStore('ui', () => {
 
   function startThemeSync(): void {
     applyTheme()
+    applyBrandColor()
+    applyMotionLevel()
     syncMediaListener()
   }
 
@@ -168,6 +196,22 @@ export const useUiStore = defineStore('ui', () => {
   function setTheme(next: Theme): void {
     applyThemeChoice(next)
     localStorage.setItem(THEME_STORAGE_KEY, next)
+  }
+
+  /** 设置主题强调色并保存在本机。 */
+  function setBrandColor(next: BrandColor): void {
+    if (!BRAND_COLORS.includes(next)) throw new TypeError('不支持的主题色。')
+    brandColor.value = next
+    applyBrandColor()
+    localStorage.setItem(BRAND_COLOR_STORAGE_KEY, next)
+  }
+
+  /** 设置界面动画程度并保存在本机。 */
+  function setMotionLevel(next: MotionLevel): void {
+    if (!MOTION_LEVELS.includes(next)) throw new TypeError('不支持的动画程度。')
+    motionLevel.value = next
+    applyMotionLevel()
+    localStorage.setItem(MOTION_LEVEL_STORAGE_KEY, next)
   }
 
   /** 预览主题：改 DOM，不写 localStorage（给 /widget `?theme=` 用）。 */
@@ -215,10 +259,7 @@ export const useUiStore = defineStore('ui', () => {
   }
 
   function persistTagDisplayPreferences(): void {
-    localStorage.setItem(
-      TAG_DISPLAY_PREFS_STORAGE_KEY,
-      JSON.stringify(tagDisplayPreferences.value),
-    )
+    localStorage.setItem(TAG_DISPLAY_PREFS_STORAGE_KEY, JSON.stringify(tagDisplayPreferences.value))
   }
 
   function setTagCount(view: keyof TagDisplayPreferences, count: number): void {
@@ -284,6 +325,8 @@ export const useUiStore = defineStore('ui', () => {
 
   return {
     theme,
+    brandColor,
+    motionLevel,
     sidebarCollapsed,
     calendarShowTasks,
     calendarShowTimeRecords,
@@ -300,6 +343,8 @@ export const useUiStore = defineStore('ui', () => {
     expandedFormSections,
     applyTheme,
     setTheme,
+    setBrandColor,
+    setMotionLevel,
     previewTheme,
     cycleTheme,
     startThemeSync,

@@ -438,6 +438,24 @@ export default {
         light: '浅色',
         dark: '深色',
       },
+      brandColor: '主题色',
+      brandColorHint: '选择一组兼顾浅色和深色主题对比度的预设色。立即生效并保存在本机。',
+      brandColorOption: {
+        blue: '蓝色',
+        violet: '紫色',
+        teal: '青绿色',
+        green: '绿色',
+        amber: '琥珀色',
+        rose: '玫瑰色',
+      },
+      motionLevel: '界面动画',
+      motionLevelHint:
+        '调整界面动效的时长和幅度。立即生效并保存在本机；系统开启“减少动态效果”时优先遵循系统设置。',
+      motionLevelOption: {
+        minimal: '干脆（几乎没有）',
+        balanced: '均衡',
+        expressive: '华丽',
+      },
       overview: {
         title: '今日视图',
         hint: '分别调整日程、待办与重要日期；全部关闭则今日页不显示内容。立即生效，保存在本机。',
