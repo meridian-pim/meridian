@@ -7,6 +7,8 @@
 「怎么做」。产品需求见 [00-product.md](00-product.md) 第二十三至二十六节，
 任务清单见 [plan/phase-08-user-web-ui.md](plan/phase-08-user-web-ui.md) 与
 [plan/phase-09-admin-web-ui.md](plan/phase-09-admin-web-ui.md)。
+通用的视觉基线、交互约定和当前前端技术栈见 [13-ui-foundation.md](13-ui-foundation.md)；
+本文进一步规定 Meridian 各页面的具体布局和业务交互。
 `/widget` 的看板布局、嵌入与鉴权 UX 以 [12-widget-ui.md](12-widget-ui.md) 为准
 （本文 5.4 只定隔离）；取舍见 [ADR 0011](adr/0011-widget-dashboard-and-url-token.md)。
 
@@ -50,7 +52,7 @@ Phase 8 只有一条判据：
 | 客户端状态    | Pinia（仅 UI 偏好与登录身份）                                        | 不缓存业务数据                                           |
 | 表格          | `@tanstack/vue-table`（经 shadcn Data Table）                        | 仅 `/admin`                                              |
 | Toast         | `vue-sonner`                                                         | shadcn 的 Toast 已废弃                                   |
-| 动效          | `tw-animate-css` + Reka `data-state`                                 | `motion-v` 未采用，见 8.4                                |
+| 动效          | `tw-animate-css` + Reka `data-state`；局部使用 `motion-v`             | 时间记录条淡入，边界见 8.4                              |
 | 日期时间      | `@internationalized/date` + 原生 `Intl`                              | 不引 moment / dayjs                                      |
 | i18n          | `vue-i18n`                                                           | 第 13 节                                                 |
 | 测试          | Vitest + `@vue/test-utils`；Playwright                               |                                                          |
@@ -491,7 +493,7 @@ shadcn-vue 生成的 Dialog 默认带 `slide-in-from-left-1/2` +
 
 ### 8.3 什么不该动
 
-- **列表数据变化不做逐项入场动画**。加载完直接在那里。
+- **列表数据变化不做逐项入场动画**。加载完直接在那里；时间轴记录条的淡入是局部例外。
 - **日历翻月不做过渡**。翻月是导航，要的是快。
 - **数字不做滚动计数**。
 - **不做视差、不做骨架的 shimmer 扫光**（用 `animate-pulse` 的透明度呼吸即可）。
@@ -499,17 +501,9 @@ shadcn-vue 生成的 Dialog 默认带 `slide-in-from-left-1/2` +
 
 ### 8.4 `motion-v` 的使用边界
 
-**当前状态：没装，两处动画都不做。** 第 2 节的表里它一直挂着「仅用于列表重排」，
-但 Phase 8 落地时两个实现者先后走到这里，都判断为「为两个细微动画引入一个运行时
-依赖」不划算 —— 这与第 2 节「新增依赖需要理由」和 8.3「列表数据变化不做逐项入场
-动画」是一致的。勾选完成用透明度变化表达即可。
-
-将来真要加，只允许用在这两处：
-
-1. 任务列表勾选完成后的重排（`layout` 动画）；
-2. 联系人列表筛选时的进出场。
-
-并且要在第 2 节的依赖表里补一行说明理由。
+**当前只在 `components/time/TimeRecordBlock.vue` 使用**，让时间轴记录条以透明度淡入，
+并按「过去」状态调整透明度。它不用于一般列表的逐项入场、任务重排或 Reka UI 弹层。
+新增用途前先确认动画能帮助用户理解状态变化，并更新第 2 节的依赖表与本节。
 
 **不要**把 `motion-v` 加在 Reka UI 已经用 `data-state` 驱动的节点上，
 两套动画会打架。
@@ -522,7 +516,9 @@ shadcn-vue 生成的 Dialog 默认带 `slide-in-from-left-1/2` +
 }
 ```
 
-这不是可选项。实现时统一在 `main.css` 里加全局覆盖，不要每个组件各写各的。
+这不是可选项。CSS 动画与过渡由 `main.css` 统一覆盖；JavaScript 驱动的动画也必须
+读取减弱动效偏好，并关闭不必要的进场和持续变化。组件不要各自堆叠 `motion-reduce`
+类；`TimeRecordBlock` 是处理 JS 动画和持续提示的参考。
 
 ---
 
