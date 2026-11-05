@@ -33,6 +33,21 @@ function onKey(event: KeyboardEvent): void {
   if (event.key === 'Escape') close()
 }
 
+function refreshWidget(): void {
+  emit('refresh')
+  close()
+}
+
+function openApp(): void {
+  emit('openApp')
+  close()
+}
+
+function copyLink(): void {
+  emit('copyLink')
+  close()
+}
+
 onMounted(() => {
   document.addEventListener('mousedown', onDocumentPointer)
   document.addEventListener('keydown', onKey)
@@ -72,10 +87,7 @@ function pickTheme(theme: Theme): void {
           type="button"
           class="hover:bg-surface-sunken w-full px-3 py-1.5 text-left"
           role="menuitem"
-          @click="
-            emit('refresh')
-            close()
-          "
+          @click="refreshWidget"
         >
           {{ t('widget.menu.refresh') }}
         </button>
@@ -108,10 +120,7 @@ function pickTheme(theme: Theme): void {
           type="button"
           class="hover:bg-surface-sunken w-full px-3 py-1.5 text-left"
           role="menuitem"
-          @click="
-            emit('openApp')
-            close()
-          "
+          @click="openApp"
         >
           {{ t('widget.menu.openApp') }}
         </button>
@@ -119,10 +128,7 @@ function pickTheme(theme: Theme): void {
           type="button"
           class="hover:bg-surface-sunken w-full px-3 py-1.5 text-left"
           role="menuitem"
-          @click="
-            emit('copyLink')
-            close()
-          "
+          @click="copyLink"
         >
           {{ t('widget.menu.copyLink') }}
         </button>
