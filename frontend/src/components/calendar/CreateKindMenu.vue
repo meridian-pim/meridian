@@ -57,37 +57,72 @@ function onDismiss(): void {
 
 <template>
   <Teleport to="body">
-    <div
-      v-if="open"
-      class="fixed inset-0 z-overlay"
-      data-testid="create-kind-menu-backdrop"
-      @click="onDismiss"
-      @contextmenu.prevent="onDismiss"
-    />
-    <div
-      v-if="open"
-      ref="menuRef"
-      data-testid="create-kind-menu"
-      class="border-border-subtle bg-popover text-popover-foreground fixed z-overlay min-w-36 rounded-md border p-1 shadow-md"
-      :style="{ left: `${posX}px`, top: `${posY}px` }"
-      role="menu"
-    >
-      <button
-        type="button"
-        role="menuitem"
-        class="hover:bg-accent flex w-full rounded-sm px-2 py-1.5 text-left text-sm"
-        @click="pick('event')"
+    <Transition name="create-kind-backdrop">
+      <div
+        v-if="open"
+        class="fixed inset-0 z-overlay duration-base"
+        data-testid="create-kind-menu-backdrop"
+        :style="{ pointerEvents: open ? 'auto' : 'none' }"
+        @click="onDismiss"
+        @contextmenu.prevent="onDismiss"
+      />
+    </Transition>
+    <Transition name="create-kind-menu">
+      <div
+        v-if="open"
+        ref="menuRef"
+        data-testid="create-kind-menu"
+        class="border-border-subtle bg-popover text-popover-foreground fixed z-overlay min-w-36 rounded-md border p-1 shadow-md duration-base"
+        :style="{ left: `${posX}px`, top: `${posY}px`, pointerEvents: open ? 'auto' : 'none' }"
+        role="menu"
       >
-        {{ t('app.calendar.createKind.event') }}
-      </button>
-      <button
-        type="button"
-        role="menuitem"
-        class="hover:bg-accent flex w-full rounded-sm px-2 py-1.5 text-left text-sm"
-        @click="pick('task')"
-      >
-        {{ t('app.calendar.createKind.task') }}
-      </button>
-    </div>
+        <button
+          type="button"
+          role="menuitem"
+          class="hover:bg-accent flex w-full rounded-sm px-2 py-1.5 text-left text-sm"
+          @click="pick('event')"
+        >
+          {{ t('app.calendar.createKind.event') }}
+        </button>
+        <button
+          type="button"
+          role="menuitem"
+          class="hover:bg-accent flex w-full rounded-sm px-2 py-1.5 text-left text-sm"
+          @click="pick('task')"
+        >
+          {{ t('app.calendar.createKind.task') }}
+        </button>
+      </div>
+    </Transition>
   </Teleport>
 </template>
+
+<style scoped>
+.create-kind-backdrop-enter-active,
+.create-kind-backdrop-leave-active {
+  transition: opacity var(--duration-base) var(--ease-enter);
+}
+
+.create-kind-backdrop-enter-from,
+.create-kind-backdrop-leave-to {
+  opacity: 0;
+}
+
+.create-kind-menu-enter-active {
+  transition:
+    opacity var(--duration-base) var(--ease-enter),
+    transform var(--duration-base) var(--ease-enter);
+}
+
+.create-kind-menu-leave-active {
+  transition:
+    opacity var(--duration-base) var(--ease-exit),
+    transform var(--duration-base) var(--ease-exit);
+}
+
+.create-kind-menu-enter-from,
+.create-kind-menu-leave-to {
+  opacity: 0;
+  transform: translateY(var(--motion-distance)) scale(var(--motion-scale));
+}
+</style>

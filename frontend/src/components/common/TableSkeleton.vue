@@ -15,7 +15,11 @@ const { t } = useI18n()
 </script>
 
 <template>
-  <div class="w-full" aria-busy="true" :aria-label="t('common.loading')">
+  <div
+    class="animate-in fade-in-0 slide-in-from-bottom-1 duration-base w-full"
+    aria-busy="true"
+    :aria-label="t('common.loading')"
+  >
     <div class="bg-surface-sunken sticky top-0 flex h-10 items-center gap-4 px-2">
       <Skeleton v-for="col in columns" :key="`h-${col}`" class="h-3 flex-1" />
     </div>
