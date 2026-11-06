@@ -18,20 +18,28 @@ class ExternalSourceRepository:
         stmt = select(ExternalSource).where(ExternalSource.id == source_id).with_for_update()
         return cast(ExternalSource | None, await session.scalar(stmt))
 
-    async def list_for_user(self, session: AsyncSession, user_id: int) -> list[ExternalSource]:
+    async def list_for_user(
+        self, session: AsyncSession, user_id: int, *, kind: str | None = None
+    ) -> list[ExternalSource]:
         stmt = (
             select(ExternalSource)
             .where(ExternalSource.user_id == user_id, ExternalSource.deleted_at.is_(None))
             .order_by(ExternalSource.id)
         )
+        if kind is not None:
+            stmt = stmt.where(ExternalSource.kind == kind)
         return list((await session.scalars(stmt)).all())
 
-    async def list_enabled(self, session: AsyncSession) -> list[ExternalSource]:
+    async def list_enabled(
+        self, session: AsyncSession, *, kind: str | None = None
+    ) -> list[ExternalSource]:
         stmt = (
             select(ExternalSource)
             .where(ExternalSource.enabled.is_(True), ExternalSource.deleted_at.is_(None))
             .order_by(ExternalSource.id)
         )
+        if kind is not None:
+            stmt = stmt.where(ExternalSource.kind == kind)
         return list((await session.scalars(stmt)).all())
 
     async def add(self, session: AsyncSession, source: ExternalSource) -> ExternalSource:

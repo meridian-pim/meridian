@@ -159,8 +159,23 @@ class ResourceService:
             and meta.source == ChangeSource.SYNC
         )
 
-    def _assert_write_allowed(self, collection: _CollectionSnap, meta: WriteMeta) -> None:
-        if self._is_system_generated(collection, meta) or self._is_external_sync(collection, meta):
+    def _assert_write_allowed(
+        self,
+        collection: _CollectionSnap,
+        meta: WriteMeta,
+        *,
+        allow_feed_sync: bool = False,
+    ) -> None:
+        if (
+            self._is_system_generated(collection, meta)
+            or self._is_external_sync(collection, meta)
+            or (
+                allow_feed_sync
+                and collection.source_type == SourceType.LOCAL
+                and meta.actor_type == ActorType.EXTERNAL
+                and meta.source == ChangeSource.SYNC
+            )
+        ):
             return
         if collection.source_type != SourceType.LOCAL:
             raise ReadOnlyCollectionError(
@@ -305,7 +320,7 @@ class ResourceService:
             raise InvalidPayloadError("非法 href", href=href)
 
         collection = await self._snap_collection(session, collection_id)
-        self._assert_write_allowed(collection, meta)
+        self._assert_write_allowed(collection, meta, allow_feed_sync=True)
         default_tzid = await self._default_tzid(session, collection.user_id)
 
         payload = as_bytes(raw_data)
@@ -339,6 +354,30 @@ class ResourceService:
                 "组件类型不受此集合支持",
                 component_type=parsed.component_type,
                 collection_type=collection.type,
+            )
+
+        feed_sync = (
+            collection.source_type == SourceType.LOCAL
+            and meta.actor_type == ActorType.EXTERNAL
+            and meta.source == ChangeSource.SYNC
+        )
+        if feed_sync:
+            if (
+                external_source_id is None
+                or external_source_id != meta.actor_id
+                or not external_href
+                or external_etag is None
+            ):
+                raise InvalidPayloadError("ICS 同步缺少有效的来源标识")
+        elif (
+            existing is not None
+            and existing.external_source_id is not None
+            and collection.source_type == SourceType.LOCAL
+        ):
+            external_source_id = existing.external_source_id
+            external_href = existing.external_href
+            external_etag = (
+                existing.external_etag if existing.content_hash == parsed.digest else None
             )
 
         if (
@@ -605,7 +644,7 @@ class ResourceService:
         if resource is None or resource.deleted_at is not None:
             raise NotFoundError("资源不存在", resource_id=resource_id)
         collection = await self._snap_collection(session, resource.collection_id)
-        self._assert_write_allowed(collection, meta)
+        self._assert_write_allowed(collection, meta, allow_feed_sync=True)
         if hard and not self._is_system_generated(collection, meta):
             raise PermissionDeniedError("仅系统通道允许硬删除", resource_id=resource_id)
         _check_match(resource.etag, meta.if_match)

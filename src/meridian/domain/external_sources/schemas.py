@@ -27,6 +27,23 @@ class ExternalSourceView:
 
 
 @dataclass(frozen=True, slots=True)
+class IcsSubscriptionView:
+    """供用户管理 ICS 订阅的安全摘要，不含加密或完整 URL。"""
+
+    id: int
+    name: str
+    url: str
+    collection_id: int
+    sync_interval_seconds: int
+    enabled: bool
+    last_sync_at: datetime | None
+    last_success_at: datetime | None
+    last_error: str | None
+    consecutive_failures: int
+    stopped: bool
+
+
+@dataclass(frozen=True, slots=True)
 class ExternalCollectionView:
     id: int
     source_id: int

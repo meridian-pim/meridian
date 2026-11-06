@@ -12,13 +12,15 @@ from meridian.formats.vcard.serialize import serialize as serialize_vcard
 from meridian.formats.vcard.structure import parse_card
 
 
-def split_ics(raw: bytes) -> list[tuple[str, bytes]]:
-    """Return (uid, ics-bytes) per UID. Single-UID calendars keep the original bytes."""
+def split_ics(raw: bytes, *, allow_empty: bool = False) -> list[tuple[str, bytes]]:
+    """按 UID 拆分日历；可选允许无事件的空日历。"""
     tree = parse_tree(raw)
     if tree.name != "VCALENDAR":
         raise InvalidPayloadError("根组件必须是 VCALENDAR")
     mains = find_main_components(tree)
     if not mains:
+        if allow_empty:
+            return []
         raise InvalidPayloadError("缺少 VEVENT / VTODO / VJOURNAL")
     grouped: dict[str, list[CalComponent]] = defaultdict(list)
     for component in mains:

@@ -28,14 +28,22 @@ def _parse_source_id(payload: dict[str, object]) -> int:
     raise InvalidJobError("source_id 必须是整数", source_id=raw)
 
 
+def _parse_force(payload: dict[str, object]) -> bool:
+    raw = payload.get("force", False)
+    if not isinstance(raw, bool):
+        raise InvalidJobError("force 必须是布尔值", force=raw)
+    return raw
+
+
 async def run(ctx: JobContext) -> None:
     source_id = _parse_source_id(ctx.payload)
+    force = _parse_force(ctx.payload)
     await ctx.report(0, 1, "starting")
     result = await SyncEngine(
         ctx.factory,
         runtime=ctx.runtime,
         app_secret=get_settings().app_secret,
-    ).sync_source(source_id)
+    ).sync_source(source_id, force=force)
     if result.error:
         log.warning(
             "meridian.sync.remote_error",
@@ -59,8 +67,8 @@ async def run(ctx: JobContext) -> None:
 register(
     JobDescriptor(
         name="external_sync",
-        title="外部 CalDAV 同步",
-        description="拉取一个外部 CalDAV 源并写入本地镜像集合",
+        title="外部日历源同步",
+        description="拉取一个外部 CalDAV 或 ICS 源并写入本地日历",
         timeout_seconds=3600,
         max_attempts=3,
         max_concurrent_runs=4,

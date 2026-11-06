@@ -4,11 +4,11 @@
 View 与对外 dataclass 不含 password / encrypted_credentials。
 """
 
-from __future__ import annotations
+from __future__ import annotations  # noqa: I001 - 遵循仓库 AGENTS 的 from 导入顺序
 
-import re
 from collections.abc import Sequence
 from datetime import datetime, timedelta
+import re
 
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -18,18 +18,25 @@ from meridian.core.errors import ConflictError, InvalidPayloadError, NotFoundErr
 from meridian.core.logging import get_logger
 from meridian.db.models.collection import DavCollection
 from meridian.db.models.external import ExternalCollection, ExternalSource
-from meridian.db.types import CollectionType, ExternalKind, SourceType
+from meridian.db.types import ActorType, ChangeSource, CollectionType, ExternalKind, SourceType
 from meridian.domain.app_settings.runtime import RuntimeSettings
 from meridian.domain.collections.service import CollectionService
 from meridian.domain.external_sources.repository import ExternalSourceRepository
 from meridian.domain.external_sources.schemas import (
     ExternalCollectionView,
     ExternalSourceView,
+    IcsSubscriptionView,
     RemoteCollectionHint,
     to_collection_view,
     to_view,
 )
 from meridian.sync.credentials import decrypt_secret, encrypt_secret
+from meridian.sync.ics_feed import (
+    IcsFeedError,
+    ics_url_origin,
+    normalize_ics_url,
+    redact_ics_url,
+)
 
 log = get_logger(__name__)
 
@@ -38,6 +45,7 @@ _MAX_BACKOFF_SHIFT = 31
 _MAX_SLUG_ATTEMPTS = 10_000
 _DEFAULT_BACKOFF_MAX = 86400
 _USERINFO_RE = re.compile(r"(://[^/\s:@]+):([^@/\s]+)@")
+_URL_RE = re.compile(r"(?i)\b(?:https?|webcal)://[^\s<>\"']+")
 _SECRET_QUERY_RE = re.compile(
     r"(?i)([?&](?:password|passwd|pwd|pass|secret|token|access_token)=)[^&\s#]*"
 )
@@ -177,7 +185,186 @@ class ExternalSourceService:
         """
         max_failures = _max_failures(runtime)
         rows = await self._repo.list_for_user(session, user_id)
-        return [to_view(row, max_failures=max_failures) for row in rows]
+        return [
+            to_view(row, max_failures=max_failures) for row in rows if row.kind != ExternalKind.ICS
+        ]
+
+    async def create_ics_subscription(
+        self,
+        session: AsyncSession,
+        *,
+        user_id: int,
+        name: str,
+        url: str,
+        collection_id: int,
+        runtime: RuntimeSettings,
+        app_secret: str,
+        sync_interval_seconds: int | None = None,
+        conflict_policy: str = "skip",
+    ) -> IcsSubscriptionView:
+        """创建周期 ICS 订阅；完整 URL 只以密文保存。"""
+        stripped_name = name.strip()
+        if not stripped_name:
+            raise InvalidPayloadError("订阅名称不能为空")
+        try:
+            normalized_url = normalize_ics_url(url)
+        except IcsFeedError as exc:
+            raise InvalidPayloadError(str(exc)) from None
+        policy = _validate_conflict_policy(conflict_policy)
+        collection = await self._collections.get_owned(session, user_id, collection_id)
+        if collection.type != CollectionType.CALENDAR:
+            raise InvalidPayloadError("ICS 订阅必须写入日历集合")
+        self._collections.assert_writable(collection)
+        interval = (
+            runtime.sync.default_interval_seconds
+            if sync_interval_seconds is None
+            else _validate_interval(sync_interval_seconds)
+        )
+        source = ExternalSource(
+            user_id=user_id,
+            name=stripped_name,
+            kind=ExternalKind.ICS,
+            base_url=ics_url_origin(normalized_url),
+            encrypted_url=encrypt_secret(normalized_url, app_secret=app_secret),
+            target_collection_id=collection.id,
+            conflict_policy=policy,
+            sync_interval_seconds=interval,
+            enabled=True,
+            consecutive_failures=0,
+        )
+        await self._repo.add(session, source)
+        return _to_ics_view(
+            source,
+            url=normalized_url,
+            max_failures=_max_failures(runtime),
+        )
+
+    async def list_ics_subscriptions(
+        self,
+        session: AsyncSession,
+        *,
+        user_id: int,
+        runtime: RuntimeSettings,
+        app_secret: str,
+    ) -> list[IcsSubscriptionView]:
+        """列出用户的 ICS 订阅摘要，不返回完整 URL。"""
+        rows = await self._repo.list_for_user(session, user_id, kind=ExternalKind.ICS)
+        return [
+            _to_ics_view(
+                row,
+                url=_decrypt_ics_url(row, app_secret=app_secret),
+                max_failures=_max_failures(runtime),
+            )
+            for row in rows
+        ]
+
+    async def get_ics_subscription(
+        self,
+        session: AsyncSession,
+        *,
+        user_id: int,
+        source_id: int,
+        runtime: RuntimeSettings,
+        app_secret: str,
+    ) -> IcsSubscriptionView:
+        """读取当前用户的单个 ICS 订阅安全摘要。"""
+        source = await self._repo.get(session, source_id)
+        if (
+            source is None
+            or source.deleted_at is not None
+            or source.user_id != user_id
+            or source.kind != ExternalKind.ICS
+        ):
+            raise NotFoundError("ICS 订阅不存在", source_id=source_id)
+        return _to_ics_view(
+            source,
+            url=_decrypt_ics_url(source, app_secret=app_secret),
+            max_failures=_max_failures(runtime),
+        )
+
+    async def update_ics_subscription(
+        self,
+        session: AsyncSession,
+        *,
+        user_id: int,
+        source_id: int,
+        runtime: RuntimeSettings,
+        app_secret: str,
+        name: str | _Unset = _UNSET,
+        enabled: bool | _Unset = _UNSET,
+        sync_interval_seconds: int | _Unset = _UNSET,
+    ) -> IcsSubscriptionView:
+        """更新 ICS 订阅名称、启用状态或同步间隔。"""
+        source = await self._require_ics_for_update(session, user_id, source_id)
+        if not isinstance(name, _Unset):
+            stripped = name.strip() if isinstance(name, str) else ""
+            if not stripped:
+                raise InvalidPayloadError("订阅名称不能为空")
+            source.name = stripped
+        if not isinstance(sync_interval_seconds, _Unset):
+            if not isinstance(sync_interval_seconds, int):
+                raise InvalidPayloadError("同步间隔必须为正整数")
+            source.sync_interval_seconds = _validate_interval(sync_interval_seconds)
+        if not isinstance(enabled, _Unset):
+            if not isinstance(enabled, bool):
+                raise InvalidPayloadError("enabled 必须为布尔值")
+            source.enabled = enabled
+            if enabled:
+                source.consecutive_failures = 0
+                source.last_error = None
+        await session.flush()
+        return _to_ics_view(
+            source,
+            url=_decrypt_ics_url(source, app_secret=app_secret),
+            max_failures=_max_failures(runtime),
+        )
+
+    async def unsubscribe_ics(
+        self,
+        session: AsyncSession,
+        *,
+        user_id: int,
+        source_id: int,
+        delete_events: bool,
+        runtime: RuntimeSettings,
+    ) -> None:
+        """退订单个 ICS 源，并按用户选择删除或解除事件来源关联。"""
+        from sqlalchemy import select
+
+        from meridian.db.models.resource import DavResource
+        from meridian.domain.resources.schemas import WriteMeta
+        from meridian.domain.resources.service import ResourceService
+
+        source = await self._require_ics_for_update(session, user_id, source_id)
+        managed = list(
+            (
+                await session.scalars(
+                    select(DavResource)
+                    .where(DavResource.external_source_id == source.id)
+                    .with_for_update()
+                )
+            ).all()
+        )
+        if delete_events:
+            resources = ResourceService(runtime)
+            meta = WriteMeta(
+                actor_type=ActorType.EXTERNAL,
+                actor_id=source.id,
+                source=ChangeSource.SYNC,
+            )
+            for resource in managed:
+                if resource.deleted_at is None:
+                    await resources.delete(session, resource_id=resource.id, meta=meta)
+        for resource in managed:
+            resource.external_source_id = None
+            resource.external_href = None
+            resource.external_etag = None
+        source.enabled = False
+        source.deleted_at = get_clock().now()
+        source.encrypted_url = None
+        source.remote_etag = None
+        source.remote_last_modified = None
+        await session.flush()
 
     async def soft_delete(
         self,
@@ -528,7 +715,12 @@ class ExternalSourceService:
         self, session: AsyncSession, user_id: int, source_id: int
     ) -> ExternalSource:
         source = await self._repo.get(session, source_id)
-        if source is None or source.deleted_at is not None or source.user_id != user_id:
+        if (
+            source is None
+            or source.deleted_at is not None
+            or source.user_id != user_id
+            or source.kind == ExternalKind.ICS
+        ):
             raise NotFoundError("外部源不存在", source_id=source_id)
         return source
 
@@ -536,8 +728,26 @@ class ExternalSourceService:
         self, session: AsyncSession, user_id: int, source_id: int
     ) -> ExternalSource:
         source = await self._repo.get_for_update(session, source_id)
-        if source is None or source.deleted_at is not None or source.user_id != user_id:
+        if (
+            source is None
+            or source.deleted_at is not None
+            or source.user_id != user_id
+            or source.kind == ExternalKind.ICS
+        ):
             raise NotFoundError("外部源不存在", source_id=source_id)
+        return source
+
+    async def _require_ics_for_update(
+        self, session: AsyncSession, user_id: int, source_id: int
+    ) -> ExternalSource:
+        source = await self._repo.get_for_update(session, source_id)
+        if (
+            source is None
+            or source.deleted_at is not None
+            or source.user_id != user_id
+            or source.kind != ExternalKind.ICS
+        ):
+            raise NotFoundError("ICS 订阅不存在", source_id=source_id)
         return source
 
     async def _require_live_for_update(
@@ -561,9 +771,44 @@ def _parse_kind(kind: str) -> str:
 
 
 def _validate_interval(value: int) -> int:
-    if isinstance(value, bool) or value < 1:
+    if not isinstance(value, int) or isinstance(value, bool) or value < 1 or value > 2_147_483_647:
         raise InvalidPayloadError("同步间隔必须为正整数", sync_interval_seconds=value)
     return value
+
+
+def _validate_conflict_policy(value: str) -> str:
+    if value not in {"skip", "overwrite", "duplicate"}:
+        raise InvalidPayloadError("非法 UID 冲突策略", on_conflict=value)
+    return value
+
+
+def _decrypt_ics_url(source: ExternalSource, *, app_secret: str) -> str:
+    if source.encrypted_url is None:
+        raise InvalidPayloadError("ICS 订阅地址密文缺失", source_id=source.id)
+    return decrypt_secret(source.encrypted_url, app_secret=app_secret)
+
+
+def _to_ics_view(
+    source: ExternalSource,
+    *,
+    url: str,
+    max_failures: int,
+) -> IcsSubscriptionView:
+    if source.target_collection_id is None:
+        raise InvalidPayloadError("ICS 订阅目标日历缺失", source_id=source.id)
+    return IcsSubscriptionView(
+        id=source.id,
+        name=source.name,
+        url=redact_ics_url(url),
+        collection_id=source.target_collection_id,
+        sync_interval_seconds=source.sync_interval_seconds,
+        enabled=source.enabled,
+        last_sync_at=source.last_sync_at,
+        last_success_at=source.last_success_at,
+        last_error=source.last_error,
+        consecutive_failures=source.consecutive_failures,
+        stopped=source.consecutive_failures >= max_failures,
+    )
 
 
 def _normalize_username(username: str | None) -> str | None:
@@ -591,7 +836,8 @@ def _backoff_max_seconds(runtime: RuntimeSettings) -> int:
 
 
 def _sanitize_error(message: str) -> str:
-    redacted = _USERINFO_RE.sub(r"\1:***@", message)
+    redacted = _URL_RE.sub("[订阅地址已隐藏]", message)
+    redacted = _USERINFO_RE.sub(r"\1:***@", redacted)
     redacted = _SECRET_QUERY_RE.sub(r"\1***", redacted)
     stripped = redacted.strip()
     if len(stripped) <= _MAX_ERROR_LEN:

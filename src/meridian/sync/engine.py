@@ -4,15 +4,16 @@
 首次全量与后续增量走同一套代码：空 sync-token 即全量 listing。
 """
 
-from __future__ import annotations
+from __future__ import annotations  # noqa: I001 - 遵循仓库 AGENTS 的 from 导入顺序
 
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
+import hashlib
 
-import httpx
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+import httpx
 
 from meridian.core.clock import get_clock
 from meridian.core.errors import (
@@ -23,19 +24,31 @@ from meridian.core.errors import (
     ResourceTooLargeError,
     UnsupportedComponentError,
 )
-from meridian.core.ids import is_valid_href, new_href
+from meridian.core.ids import is_valid_href, new_href, new_rest_href, new_uid
 from meridian.core.logging import get_logger
 from meridian.dav.webdav.xml import NS_DAV
+from meridian.db.models.collection import DavCollection
+from meridian.db.models.resource import DavResource
 from meridian.db.session import session_scope
-from meridian.db.types import ActorType, ChangeSource, SyncRunOutcome
+from meridian.db.types import (
+    ActorType,
+    ChangeSource,
+    CollectionType,
+    ExternalKind,
+    SourceType,
+    SyncRunOutcome,
+)
 from meridian.domain.app_settings.runtime import RuntimeSettings
 from meridian.domain.external_sources.repository import ExternalSourceRepository
 from meridian.domain.external_sources.runs import ExternalSyncRunService
 from meridian.domain.external_sources.schemas import RemoteCollectionHint
 from meridian.domain.external_sources.service import ExternalSourceService
+from meridian.domain.imex.split import split_ics
 from meridian.domain.resources.repository import ResourceRepository
 from meridian.domain.resources.schemas import WriteMeta
 from meridian.domain.resources.service import ResourceService
+from meridian.formats.ical.serialize import serialize as serialize_ical
+from meridian.formats.ical.structure import find_main_components, parse_tree
 from meridian.sync.client import (
     CalDavClient,
     DavClientError,
@@ -44,7 +57,9 @@ from meridian.sync.client import (
     build_propfind,
     build_sync_collection,
 )
+from meridian.sync.credentials import decrypt_secret
 from meridian.sync.discovery import RemoteCalendar, discover_calendars
+from meridian.sync.ics_feed import IcsFeedError, fetch_ics_feed
 from meridian.sync.multistatus import MsResponse, MultiStatus, href_filename
 
 log = get_logger(__name__)
@@ -81,9 +96,15 @@ class SyncRunResult:
 class _SourceSnap:
     id: int
     user_id: int
+    kind: str
     base_url: str
     username: str | None
     password: str | None
+    feed_url: str | None
+    target_collection_id: int | None
+    conflict_policy: str
+    remote_etag: str | None
+    remote_last_modified: str | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -141,14 +162,14 @@ class SyncEngine:
         self._runs = ExternalSyncRunService()
         self._repo = ResourceRepository()
 
-    async def sync_source(self, source_id: int) -> SyncRunResult:
+    async def sync_source(self, source_id: int, *, force: bool = False) -> SyncRunResult:
         """同步一个外部源。远端错误记入 last_error 后返回，不抛给 job。
 
         more_pending=True 表示触及单轮上限或服务端 truncated，调用方应立即再入队；
         此时不要 record_success。触及本引擎资源/字节上限时不要推进 remote_sync_token；
         服务端 truncated 则应保存新 token 以便续传。
         """
-        loaded = await self._load_source(source_id)
+        loaded = await self._load_source(source_id, force=force)
         if isinstance(loaded, SyncRunResult):
             return loaded
         snap = loaded
@@ -156,33 +177,38 @@ class SyncEngine:
         state = _RunState()
         timeout = float(self._runtime.sync.request_timeout_seconds)
         try:
-            async with CalDavClient(
-                base_url=snap.base_url,
-                username=snap.username,
-                password=snap.password,
-                timeout_seconds=timeout,
-            ) as client:
-                remotes = await discover_calendars(client, snap.base_url)
-                mapped = await self._reconcile(snap, remotes)
-                log.info(
-                    "meridian.sync.start",
-                    source_id=snap.id,
-                    collections=len(mapped),
-                )
-                remote_by_href = {cal.href: cal for cal in remotes}
-                for collection in mapped:
-                    if state.hit_local_cap:
-                        break
-                    await self._sync_collection(
-                        client,
-                        snap=snap,
-                        mapped=collection,
-                        remotes=remote_by_href,
-                        state=state,
+            if snap.kind == ExternalKind.ICS:
+                await self._sync_ics_feed(snap, state, force=force, timeout_seconds=timeout)
+            else:
+                async with CalDavClient(
+                    base_url=snap.base_url,
+                    username=snap.username,
+                    password=snap.password,
+                    timeout_seconds=timeout,
+                ) as client:
+                    remotes = await discover_calendars(client, snap.base_url)
+                    mapped = await self._reconcile(snap, remotes)
+                    log.info(
+                        "meridian.sync.start",
+                        source_id=snap.id,
+                        collections=len(mapped),
                     )
+                    remote_by_href = {cal.href: cal for cal in remotes}
+                    for collection in mapped:
+                        if state.hit_local_cap:
+                            break
+                        await self._sync_collection(
+                            client,
+                            snap=snap,
+                            mapped=collection,
+                            remotes=remote_by_href,
+                            state=state,
+                        )
         except (DavClientError, DavTimeoutError) as exc:
             state.error = _format_remote_error(exc)
-        except InvalidPayloadError as exc:
+        except IcsFeedError as exc:
+            state.error = str(exc)
+        except MeridianError as exc:
             state.error = exc.message
 
         if state.error is not None:
@@ -216,7 +242,9 @@ class SyncEngine:
             updated_count=state.updated,
         )
 
-    async def _load_source(self, source_id: int) -> _SourceSnap | SyncRunResult:
+    async def _load_source(
+        self, source_id: int, *, force: bool = False
+    ) -> _SourceSnap | SyncRunResult:
         async with session_scope(self._factory) as session:
             row = await self._source_rows.get(session, source_id)
             if row is None or row.deleted_at is not None:
@@ -229,7 +257,7 @@ class SyncEngine:
                     skipped_malformed=0,
                     error="外部源不存在",
                 )
-            if not row.enabled:
+            if not row.enabled and not force:
                 return SyncRunResult(
                     source_id=source_id,
                     more_pending=False,
@@ -239,16 +267,263 @@ class SyncEngine:
                     skipped_malformed=0,
                     error="外部源未启用",
                 )
-            password = await self._sources.decrypt_password(
-                session, row, app_secret=self._app_secret
-            )
+            feed_url: str | None = None
+            password: str | None = None
+            if row.kind == ExternalKind.ICS:
+                if row.encrypted_url is not None:
+                    try:
+                        feed_url = decrypt_secret(row.encrypted_url, app_secret=self._app_secret)
+                    except InvalidPayloadError:
+                        feed_url = None
+            else:
+                password = await self._sources.decrypt_password(
+                    session, row, app_secret=self._app_secret
+                )
             return _SourceSnap(
                 id=row.id,
                 user_id=row.user_id,
+                kind=str(row.kind),
                 base_url=row.base_url,
                 username=row.username,
                 password=password,
+                feed_url=feed_url,
+                target_collection_id=row.target_collection_id,
+                conflict_policy=row.conflict_policy,
+                remote_etag=row.remote_etag,
+                remote_last_modified=row.remote_last_modified,
             )
+
+    async def _sync_ics_feed(
+        self,
+        snap: _SourceSnap,
+        state: _RunState,
+        *,
+        force: bool,
+        timeout_seconds: float,
+    ) -> None:
+        """拉取并以完整远端快照对账单个 ICS 订阅。"""
+        if not snap.feed_url:
+            raise InvalidPayloadError("ICS 订阅地址无法解密")
+        if snap.target_collection_id is None:
+            raise InvalidPayloadError("ICS 订阅目标日历缺失")
+        response = await fetch_ics_feed(
+            snap.feed_url,
+            timeout_seconds=timeout_seconds,
+            max_bytes=self._runtime.sync.max_bytes_per_run,
+            etag=snap.remote_etag,
+            last_modified=snap.remote_last_modified,
+        )
+        state.bytes_fetched = len(response.body)
+        if response.not_modified:
+            await self._record_ics_not_modified(
+                snap,
+                response_etag=response.etag,
+                response_last_modified=response.last_modified,
+                force=force,
+            )
+            return
+        await self._apply_ics_snapshot(
+            snap,
+            response.body,
+            response_etag=response.etag,
+            response_last_modified=response.last_modified,
+            state=state,
+            force=force,
+        )
+
+    async def _record_ics_not_modified(
+        self,
+        snap: _SourceSnap,
+        *,
+        response_etag: str | None,
+        response_last_modified: str | None,
+        force: bool,
+    ) -> None:
+        if snap.target_collection_id is None:
+            raise InvalidPayloadError("ICS 订阅目标日历缺失")
+        async with session_scope(self._factory) as session:
+            source = await self._source_rows.get_for_update(session, snap.id)
+            if (
+                source is None
+                or source.deleted_at is not None
+                or source.kind != ExternalKind.ICS
+                or (not source.enabled and not force)
+                or source.target_collection_id != snap.target_collection_id
+            ):
+                raise NotFoundError("ICS 订阅已停用或不存在", source_id=snap.id)
+            collection = await session.get(DavCollection, snap.target_collection_id)
+            if (
+                collection is None
+                or collection.deleted_at is not None
+                or collection.user_id != snap.user_id
+                or collection.type != CollectionType.CALENDAR
+                or collection.source_type != SourceType.LOCAL
+            ):
+                raise NotFoundError(
+                    "ICS 订阅目标日历不存在", collection_id=snap.target_collection_id
+                )
+            source.remote_etag = response_etag
+            source.remote_last_modified = response_last_modified
+
+    async def _apply_ics_snapshot(
+        self,
+        snap: _SourceSnap,
+        payload: bytes,
+        *,
+        response_etag: str | None,
+        response_last_modified: str | None,
+        state: _RunState,
+        force: bool,
+    ) -> None:
+        if snap.target_collection_id is None:
+            raise InvalidPayloadError("ICS 订阅目标日历缺失")
+        pieces = split_ics(payload, allow_empty=True)
+        if len(pieces) > self._runtime.sync.max_resources_per_run:
+            raise InvalidPayloadError(
+                "ICS 资源数超过单轮同步上限",
+                count=len(pieces),
+                limit=self._runtime.sync.max_resources_per_run,
+            )
+        if snap.conflict_policy not in {"skip", "overwrite", "duplicate"}:
+            raise InvalidPayloadError("ICS 订阅的 UID 冲突策略无效")
+
+        created = updated = deleted = skipped = 0
+        async with session_scope(self._factory) as session:
+            source = await self._source_rows.get_for_update(session, snap.id)
+            if (
+                source is None
+                or source.deleted_at is not None
+                or source.kind != ExternalKind.ICS
+                or (not source.enabled and not force)
+                or source.target_collection_id != snap.target_collection_id
+            ):
+                raise NotFoundError("ICS 订阅已停用或不存在", source_id=snap.id)
+            collection = await session.get(DavCollection, snap.target_collection_id)
+            if (
+                collection is None
+                or collection.deleted_at is not None
+                or collection.user_id != snap.user_id
+                or collection.type != CollectionType.CALENDAR
+                or collection.source_type != SourceType.LOCAL
+            ):
+                raise NotFoundError(
+                    "ICS 订阅目标日历不存在", collection_id=snap.target_collection_id
+                )
+
+            existing_rows = await self._repo.list_for_external_source(
+                session,
+                snap.id,
+                for_update=True,
+            )
+            existing_by_href: dict[str, DavResource] = {}
+            for row in existing_rows:
+                if row.external_href is None:
+                    continue
+                previous = existing_by_href.get(row.external_href)
+                if previous is None or row.collection_id == snap.target_collection_id:
+                    existing_by_href[row.external_href] = row
+            present: set[str] = set()
+            operation_count = 0
+            resource_service = ResourceService(self._runtime)
+            meta = WriteMeta(
+                actor_type=ActorType.EXTERNAL,
+                actor_id=snap.id,
+                source=ChangeSource.SYNC,
+            )
+
+            for remote_uid, body in pieces:
+                external_href = _ics_external_href(snap.id, remote_uid)
+                existing = existing_by_href.get(external_href)
+                conflict: DavResource | None = None
+                stored_body = body
+                moved = False
+                if existing is not None and existing.collection_id != snap.target_collection_id:
+                    if existing.deleted_at is None:
+                        await resource_service.move(
+                            session,
+                            resource_id=existing.id,
+                            dest_collection_id=snap.target_collection_id,
+                            meta=meta,
+                        )
+                        moved = True
+                    else:
+                        existing = None
+                if existing is not None:
+                    if snap.conflict_policy == "duplicate":
+                        stored_body = _retarget_ical_uid(body, existing.uid or new_uid())
+                    elif existing.uid != remote_uid:
+                        stored_body = _retarget_ical_uid(body, remote_uid)
+                else:
+                    conflict = await self._repo.get_live_by_uid(
+                        session, snap.target_collection_id, remote_uid
+                    )
+                    if conflict is not None:
+                        if snap.conflict_policy == "skip":
+                            skipped += 1
+                            continue
+                        if snap.conflict_policy == "overwrite":
+                            existing = conflict
+                        else:
+                            stored_body = _retarget_ical_uid(body, new_uid())
+
+                target_href = (
+                    existing.href if existing is not None else new_rest_href(addressbook=False)
+                )
+                result = await resource_service.put(
+                    session,
+                    collection_id=snap.target_collection_id,
+                    href=target_href,
+                    raw_data=stored_body,
+                    external_source_id=snap.id,
+                    external_href=external_href,
+                    external_etag=hashlib.sha256(body).hexdigest(),
+                    meta=meta,
+                    loaded=existing,
+                    skip_lookup=True,
+                )
+                if not result.idempotent or moved:
+                    operation_count += 1
+                    if operation_count > self._runtime.sync.max_resources_per_run:
+                        raise InvalidPayloadError(
+                            "ICS 变更数超过单轮同步上限",
+                            limit=self._runtime.sync.max_resources_per_run,
+                        )
+                    if result.created:
+                        created += 1
+                    else:
+                        updated += 1
+                present.add(external_href)
+
+            for row in existing_rows:
+                if (
+                    row.external_href is not None
+                    and row.external_href not in present
+                    and row.deleted_at is None
+                ):
+                    operation_count += 1
+                    if operation_count > self._runtime.sync.max_resources_per_run:
+                        raise InvalidPayloadError(
+                            "ICS 变更数超过单轮同步上限",
+                            limit=self._runtime.sync.max_resources_per_run,
+                        )
+                    await resource_service.delete(session, resource_id=row.id, meta=meta)
+                    deleted += 1
+
+            source.remote_etag = response_etag
+            source.remote_last_modified = response_last_modified
+
+        state.created += created
+        state.updated += updated
+        state.deleted += deleted
+        state.written += created + updated
+        log.info(
+            "meridian.sync.ics.done",
+            source_id=snap.id,
+            created=created,
+            updated=updated,
+            deleted=deleted,
+            skipped=skipped,
+        )
 
     async def _reconcile(
         self, snap: _SourceSnap, remotes: Sequence[RemoteCalendar]
@@ -805,3 +1080,15 @@ def _format_remote_error(exc: MeridianError) -> str:
     if isinstance(path, str) and path:
         bits.append(f"path={path}")
     return " ".join(bits)
+
+
+def _ics_external_href(source_id: int, uid: str) -> str:
+    digest = hashlib.sha256(uid.encode("utf-8")).hexdigest()
+    return f"ics:{source_id}:{digest}"
+
+
+def _retarget_ical_uid(payload: bytes, uid: str) -> bytes:
+    tree = parse_tree(payload)
+    for component in find_main_components(tree):
+        component.replace("UID", uid)
+    return serialize_ical(tree).encode("utf-8")

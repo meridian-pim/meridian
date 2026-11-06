@@ -66,14 +66,43 @@ class ResourceRepository:
         return cast(DavResource | None, await session.scalar(stmt))
 
     async def get_by_external_href(
-        self, session: AsyncSession, collection_id: int, external_href: str
+        self,
+        session: AsyncSession,
+        collection_id: int,
+        external_href: str,
+        *,
+        include_deleted: bool = False,
+        for_update: bool = False,
     ) -> DavResource | None:
         stmt = select(DavResource).where(
             DavResource.collection_id == collection_id,
             DavResource.external_href == external_href,
-            DavResource.deleted_at.is_(None),
         )
+        if not include_deleted:
+            stmt = stmt.where(DavResource.deleted_at.is_(None))
+        if for_update:
+            stmt = stmt.with_for_update()
         return cast(DavResource | None, await session.scalar(stmt))
+
+    async def list_for_external_source(
+        self,
+        session: AsyncSession,
+        source_id: int,
+        *,
+        collection_id: int | None = None,
+        for_update: bool = False,
+    ) -> list[DavResource]:
+        """列出源管理的资源，包含已软删项以支持远端恢复。"""
+        stmt = (
+            select(DavResource)
+            .where(DavResource.external_source_id == source_id)
+            .order_by(DavResource.id)
+        )
+        if collection_id is not None:
+            stmt = stmt.where(DavResource.collection_id == collection_id)
+        if for_update:
+            stmt = stmt.with_for_update()
+        return list((await session.scalars(stmt)).all())
 
     async def list_live(
         self, session: AsyncSession, collection_id: int | None = None
