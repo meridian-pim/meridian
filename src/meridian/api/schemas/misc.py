@@ -82,12 +82,14 @@ class ResourceAckOut(BaseModel):
 class ImportResultOut(BaseModel):
     """导入 .ics / .vcf 的计数与逐条错误。"""
 
+    collection_id: int
     created: int
     skipped: int
     overwritten: int
     duplicated: int
     failed: int
     errors: list[str]
+    truncated: bool = False
 
 
 class TrashEntryOut(BaseModel):
