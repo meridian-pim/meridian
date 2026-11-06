@@ -172,4 +172,7 @@ export const queryKeys = {
     all: ['external-sources'] as const,
     collections: (sourceId: number) => ['external-sources', sourceId, 'collections'] as const,
   },
+  icsSubscriptions: {
+    all: ['ics-subscriptions'] as const,
+  },
 } as const
