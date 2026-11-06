@@ -20,16 +20,16 @@ meridian restart
 meridian external rekey
 """
 
-from __future__ import annotations
+from __future__ import annotations  # noqa: I001 - 遵循仓库 AGENTS 的 from 导入顺序
 
+from collections.abc import Awaitable, Callable, Sequence
+from datetime import datetime
+from typing import TYPE_CHECKING
 import argparse
 import asyncio
 import getpass
 import json
 import sys
-from collections.abc import Awaitable, Callable, Sequence
-from datetime import datetime
-from typing import TYPE_CHECKING
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -888,7 +888,7 @@ async def _external_dispatch(args: argparse.Namespace) -> int:
 
 
 async def _external_rekey(session: AsyncSession, settings: Settings, *, old_secret: str) -> int:
-    from sqlalchemy import select
+    from sqlalchemy import or_, select
 
     from meridian.core.errors import InvalidPayloadError
     from meridian.core.logging import get_logger
@@ -898,19 +898,38 @@ async def _external_rekey(session: AsyncSession, settings: Settings, *, old_secr
     log = get_logger(__name__)
     sources = (
         await session.scalars(
-            select(ExternalSource).where(ExternalSource.encrypted_credentials.is_not(None))
+            select(ExternalSource).where(
+                or_(
+                    ExternalSource.encrypted_credentials.is_not(None),
+                    ExternalSource.encrypted_url.is_not(None),
+                )
+            )
         )
     ).all()
     rekeyed = 0
     failed = 0
     for source in sources:
-        blob = source.encrypted_credentials
-        if blob is None:
-            continue
         try:
-            source.encrypted_credentials = reencrypt_secret(
-                blob, old_secret=old_secret, new_secret=settings.app_secret
+            encrypted_credentials = (
+                reencrypt_secret(
+                    source.encrypted_credentials,
+                    old_secret=old_secret,
+                    new_secret=settings.app_secret,
+                )
+                if source.encrypted_credentials is not None
+                else None
             )
+            encrypted_url = (
+                reencrypt_secret(
+                    source.encrypted_url,
+                    old_secret=old_secret,
+                    new_secret=settings.app_secret,
+                )
+                if source.encrypted_url is not None
+                else None
+            )
+            source.encrypted_credentials = encrypted_credentials
+            source.encrypted_url = encrypted_url
             await session.flush()
         except InvalidPayloadError:
             failed += 1

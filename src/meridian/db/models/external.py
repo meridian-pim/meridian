@@ -28,6 +28,17 @@ if TYPE_CHECKING:
 
 class ExternalSource(TimestampMixin, SoftDeleteMixin, Base):
     __tablename__ = "external_sources"
+    __table_args__ = (
+        CheckConstraint(
+            "conflict_policy IN ('skip', 'overwrite', 'duplicate')",
+            name="conflict_policy",
+        ),
+        Index(
+            "ix_external_sources_target_collection_id",
+            "target_collection_id",
+            postgresql_where=text("deleted_at IS NULL"),
+        ),
+    )
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
     user_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("users.id"), nullable=False)
@@ -36,6 +47,15 @@ class ExternalSource(TimestampMixin, SoftDeleteMixin, Base):
     base_url: Mapped[str] = mapped_column(Text, nullable=False)
     username: Mapped[str | None] = mapped_column(Text)
     encrypted_credentials: Mapped[bytes | None] = mapped_column(LargeBinary)
+    encrypted_url: Mapped[bytes | None] = mapped_column(LargeBinary)
+    target_collection_id: Mapped[int | None] = mapped_column(
+        BigInteger, ForeignKey("dav_collections.id")
+    )
+    conflict_policy: Mapped[str] = mapped_column(
+        Text, nullable=False, server_default=text("'skip'")
+    )
+    remote_etag: Mapped[str | None] = mapped_column(Text)
+    remote_last_modified: Mapped[str | None] = mapped_column(Text)
     sync_interval_seconds: Mapped[int] = mapped_column(
         Integer, nullable=False, server_default=text("3600")
     )

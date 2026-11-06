@@ -87,6 +87,7 @@ class ContactDateKind(StrEnum):
 class ExternalKind(StrEnum):
     CALDAV = "caldav"
     CARDDAV = "carddav"
+    ICS = "ics"
 
 
 class JobState(StrEnum):
