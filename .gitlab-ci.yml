@@ -94,6 +94,47 @@ workflow:
     changes: *code-changes
   - if: $CI_COMMIT_TAG
 
+# 离线浏览器场景只在离线功能、其数据接口或该任务配置发生变化时运行。
+# MR 按目标分支的完整 diff 判断，确保一次推送多个提交时不会漏掉前面的相关改动。
+.offline-browser-code-changes: &offline-browser-code-changes
+  - ".gitlab-ci.yml"
+  - "frontend/vite-offline.ts"
+  - "frontend/package.json"
+  - "frontend/package-lock.json"
+  - "frontend/playwright.config.ts"
+  - "frontend/e2e/offline.spec.ts"
+  - "frontend/e2e/helpers/{api,auth,ui,unique}.ts"
+  - "frontend/src/App.vue"
+  - "frontend/src/api/{client,queryKeys}.ts"
+  - "frontend/src/api/{collections,contacts,events,highlights,me,setup,system,tags,tasks,time,types}.ts"
+  - "frontend/src/api/generated/schema.d.ts"
+  - "frontend/src/components/settings/SyncSettingsPanel.vue"
+  - "frontend/src/components/shell/AppTopbar.vue"
+  - "frontend/src/components/ui/checkbox/**"
+  - "frontend/src/composables/useLiveInvalidation.ts"
+  - "frontend/src/lib/datetime.ts"
+  - "frontend/src/lib/offline*.ts"
+  - "frontend/src/lib/pageCache.ts"
+  - "frontend/src/lib/query.ts"
+  - "frontend/src/lib/sessionGuard.ts"
+  - "frontend/src/locales/{en-US,zh-CN}.ts"
+  - "frontend/src/router/app.routes.ts"
+  - "frontend/src/router/index.ts"
+  - "frontend/src/main.ts"
+  - "frontend/src/stores/auth.ts"
+  - "frontend/src/views/app/{CalendarView,ContactsView,OverviewView,SettingsView,TasksView,TimeView}.vue"
+  - "frontend/vite.config.ts"
+  - "src/meridian/api/schemas/auth.py"
+  - "src/meridian/api/deps.py"
+  - "src/meridian/api/v1/{addressbooks,auth,calendars,contacts,events,highlights,live,tags,tasks,time_records}.py"
+  - "src/meridian/api/v1/setup.py"
+  - "src/meridian/db/migrations/versions/0037_user_sync_settings.py"
+  - "src/meridian/db/models/user.py"
+  - "src/meridian/domain/app_settings/version_info.py"
+  - "src/meridian/domain/{collections,contacts,events,highlights,tasks,time_records,users}/service.py"
+  - "src/meridian/main.py"
+  - "src/meridian/web/static.py"
+
 .release-rules: &release-rules
   - if: '$CI_COMMIT_REF_PROTECTED == "true" && $CI_COMMIT_TAG =~ /^v\d+\.\d+\.\d+$/'
 
@@ -168,6 +209,11 @@ offline-browser:
   extends: test
   # 浏览器下载受云端网络速度影响，单独留足时间完成安装和真实断网验证。
   timeout: 90m
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+      changes: *offline-browser-code-changes
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+      changes: *offline-browser-code-changes
   script:
     - uv sync --frozen --all-groups
     - cd frontend && npm ci && npx playwright install --with-deps --only-shell chromium && cd ..
