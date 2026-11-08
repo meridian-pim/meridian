@@ -7,6 +7,8 @@
 「怎么做」。产品需求见 [00-product.md](00-product.md) 第二十三至二十六节，
 任务清单见 [plan/phase-08-user-web-ui.md](plan/phase-08-user-web-ui.md) 与
 [plan/phase-09-admin-web-ui.md](plan/phase-09-admin-web-ui.md)。
+通用的视觉基线、交互约定和当前前端技术栈见 [13-ui-foundation.md](13-ui-foundation.md)；
+本文进一步规定 Meridian 各页面的具体布局和业务交互。
 `/widget` 的看板布局、嵌入与鉴权 UX 以 [12-widget-ui.md](12-widget-ui.md) 为准
 （本文 5.4 只定隔离）；取舍见 [ADR 0011](adr/0011-widget-dashboard-and-url-token.md)。
 
@@ -544,7 +546,9 @@ Vue / CSS / `tw-animate-css` 能力；FullCalendar 的日历分页通过 Web Ani
 }
 ```
 
-这不是可选项。实现时统一在 `main.css` 里加全局覆盖，不要每个组件各写各的。
+这不是可选项。CSS 动画与过渡由 `main.css` 统一覆盖；JavaScript 驱动的动画也必须
+读取减弱动效偏好，并关闭不必要的进场和持续变化。组件不要各自堆叠 `motion-reduce`
+类；`TimeRecordBlock` 是处理 JS 动画和持续提示的参考。
 
 ---
 
