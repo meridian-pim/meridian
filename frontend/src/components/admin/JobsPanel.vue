@@ -8,6 +8,7 @@ import {
   enqueueAdminJob,
   fetchAdminJobs,
   retryAdminJob,
+  type AdminJobDescriptorOut,
   type AdminJobQueueItemOut,
   type AdminJobRunOut,
   type AdminJobsQuery,
@@ -103,6 +104,47 @@ const jobOptions = computed(() => {
   }
   return names
 })
+
+const descriptorColumns = computed<DataTableColumnDef<AdminJobDescriptorOut>[]>(() => [
+  {
+    accessorKey: 'title',
+    header: t('admin.common.name'),
+    cell: ({ row }) =>
+      h('div', { class: 'min-w-0' }, [
+        h('p', { class: 'font-medium' }, row.original.title),
+        h('p', { class: 'text-content-muted font-mono text-xs' }, row.original.name),
+      ]),
+  },
+  { accessorKey: 'description', header: t('admin.common.description') },
+  {
+    accessorKey: 'last_run.started_at',
+    header: t('admin.jobs.lastRun'),
+    meta: { tabular: true },
+    cell: ({ row }) => formatDateTime(row.original.last_run?.started_at, locale.value),
+  },
+  {
+    accessorKey: 'next_run_at',
+    header: t('admin.jobs.nextRun'),
+    meta: { tabular: true },
+    cell: ({ row }) => formatDateTime(row.original.next_run_at, locale.value),
+  },
+  {
+    id: 'run',
+    cell: ({ row }) =>
+      row.original.name === 'system.restart'
+        ? null
+        : h(
+            Button,
+            {
+              type: 'button',
+              size: 'sm',
+              variant: 'outline',
+              onClick: () => onRun(row.original.name),
+            },
+            () => t('admin.jobs.run'),
+          ),
+  },
+])
 
 async function loadMoreQueue(): Promise<void> {
   const cursor = queueCursor.value
@@ -239,9 +281,7 @@ function waitingReason(item: AdminJobQueueItemOut): string | null {
   const reason = item.waiting_reason
   if (!reason) return null
   const knownReasons = ['global_exclusive', 'max_concurrent_runs']
-  return knownReasons.includes(reason)
-    ? t(`admin.jobs.waitingReasons.${reason}`)
-    : reason
+  return knownReasons.includes(reason) ? t(`admin.jobs.waitingReasons.${reason}`) : reason
 }
 
 const queueColumns = computed<DataTableColumnDef<AdminJobQueueItemOut>[]>(() => [
@@ -293,13 +333,7 @@ const queueColumns = computed<DataTableColumnDef<AdminJobQueueItemOut>[]>(() => 
 ])
 
 function queueActions(item: AdminJobQueueItemOut): DataTableRowAction[] {
-  const actions: DataTableRowAction[] = [
-    {
-      id: 'detail',
-      label: t('admin.jobs.viewDetail'),
-      onSelect: () => openQueueDetail(item),
-    },
-  ]
+  const actions: DataTableRowAction[] = []
   if (item.state === 'pending' || item.state === 'waiting' || item.state === 'running') {
     actions.push({
       id: 'cancel',
@@ -308,7 +342,7 @@ function queueActions(item: AdminJobQueueItemOut): DataTableRowAction[] {
       onSelect: () => void onCancel(item),
     })
   }
-  if (item.state === 'failed' || item.state === 'cancelled') {
+  if (item.state === 'done' || item.state === 'failed' || item.state === 'cancelled') {
     actions.push({
       id: 'retry',
       label: t('admin.action.retry'),
@@ -373,7 +407,10 @@ const runColumns = computed<DataTableColumnDef<AdminJobRunOut>[]>(() => [
       </div>
       <div class="flex flex-col gap-1">
         <Label>{{ t('admin.jobs.state') }}</Label>
-        <Select :model-value="stateFilter" @update:model-value="stateFilter = String($event ?? 'all')">
+        <Select
+          :model-value="stateFilter"
+          @update:model-value="stateFilter = String($event ?? 'all')"
+        >
           <SelectTrigger class="w-36">
             <SelectValue />
           </SelectTrigger>
@@ -396,7 +433,9 @@ const runColumns = computed<DataTableColumnDef<AdminJobRunOut>[]>(() => [
           </SelectTrigger>
           <SelectContent>
             <SelectItem value="all">{{ t('admin.history.all') }}</SelectItem>
-            <SelectItem v-for="item in RUN_STATUSES" :key="item" :value="item">{{ item }}</SelectItem>
+            <SelectItem v-for="item in RUN_STATUSES" :key="item" :value="item">{{
+              item
+            }}</SelectItem>
           </SelectContent>
         </Select>
       </div>
@@ -431,30 +470,17 @@ const runColumns = computed<DataTableColumnDef<AdminJobRunOut>[]>(() => [
       </section>
       <section>
         <h2 class="text-content text-base font-medium">{{ t('admin.jobs.descriptors') }}</h2>
-        <ul class="mt-3 divide-y border-border-subtle overflow-hidden rounded-lg border">
-          <li v-for="item in descriptors" :key="item.name" class="flex flex-wrap items-center gap-3 px-4 py-3">
-            <div class="min-w-0 flex-1">
-              <p class="text-sm font-medium">{{ item.title }}</p>
-              <p class="text-content-muted font-mono text-xs">{{ item.name }}</p>
-              <p class="text-content-muted mt-1 text-xs">{{ item.description }}</p>
-              <p class="text-content-muted mt-1 text-xs tabular-nums">
-                {{ t('admin.jobs.lastRun') }}:
-                {{ formatDateTime(item.last_run?.started_at, locale) }}
-                · {{ t('admin.jobs.nextRun') }}:
-                {{ formatDateTime(item.next_run_at, locale) }}
-              </p>
-            </div>
-            <Button
-              v-if="item.name !== 'system.restart'"
-              type="button"
-              size="sm"
-              variant="outline"
-              @click="onRun(item.name)"
-            >
-              {{ t('admin.jobs.run') }}
-            </Button>
-          </li>
-        </ul>
+        <div class="mt-3">
+          <DataTable
+            :columns="descriptorColumns"
+            :data="descriptors"
+            :get-row-id="(row) => row.name"
+            :loading="jobsPending"
+            :empty-description="t('admin.jobs.emptyDescriptors')"
+            :empty-action-label="t('admin.common.emptyRefresh')"
+            @empty-action="jobsQuery.refetch()"
+          />
+        </div>
       </section>
       <section>
         <h2 class="text-content mb-3 text-base font-medium">{{ t('admin.jobs.queue') }}</h2>

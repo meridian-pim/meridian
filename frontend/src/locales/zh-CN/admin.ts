@@ -9,7 +9,7 @@ export default {
     externalSync: '外部同步',
     history: '全局历史',
     jobs: '后台任务',
-    logs: '错误日志',
+    logs: '查看日志',
     plugins: '插件',
     debug: 'DAV 调试',
   },
@@ -293,6 +293,7 @@ export default {
     descriptors: '任务描述符',
     queue: '队列',
     runs: '运行历史',
+    emptyDescriptors: '没有已注册的后台任务',
     lastRun: '上次执行',
     nextRun: '下次执行',
     duration: '耗时',
@@ -349,7 +350,7 @@ export default {
     payload: '载荷',
   },
   logs: {
-    title: '错误日志',
+    title: '查看日志',
     empty: '还没有错误日志。达到 logging.error_log_level 的事件会出现在这里。',
     level: '级别',
     allLevels: '全部级别',
@@ -436,6 +437,8 @@ export default {
     stopped: '已停止',
     lastError: '最后错误',
     collections: '远端集合',
+    collectionsEmpty: '这个同步源没有远端集合',
+    remoteHref: '远端路径',
     remoteName: '远端名称',
     testOk: '连接成功，发现 {n} 个日历',
     testFail: '连接失败',
@@ -544,6 +547,8 @@ export default {
   plugins: {
     title: '插件',
     empty: '还没有发现任何插件。内置插件和插件目录加载后会出现在这里。',
+    id: '插件 ID',
+    versionLabel: '版本',
     version: '版本 {version}',
     origin: {
       inTree: '内置',

@@ -35,6 +35,7 @@ const listError = computed(() => listQuery.isError.value)
       v-else
       :items="items"
       :pending="pending"
+      paginated
       show-enabled-toggle
       settings-route-name="admin-plugin-settings"
       :empty-description="t('admin.plugins.empty')"

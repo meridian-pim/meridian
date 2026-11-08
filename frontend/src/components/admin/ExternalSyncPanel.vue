@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, reactive, ref } from 'vue'
+import { computed, h, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query'
 
@@ -12,6 +12,7 @@ import {
   patchExternalCollection,
   patchExternalSource,
   testExternalConnection,
+  type ExternalCollectionOut,
   type ExternalSourceOut,
 } from '@/api/admin'
 import { queryKeys } from '@/api/queryKeys'
@@ -66,6 +67,7 @@ const listPending = computed(() => listQuery.isPending.value)
 const listError = computed(() => listQuery.isError.value)
 const listFetching = computed(() => listQuery.isFetching.value)
 const collectionItems = computed(() => collectionsQuery.data.value?.items ?? [])
+const collectionsPending = computed(() => collectionsQuery.isPending.value)
 
 const collectionsQuery = useQuery({
   queryKey: computed(() =>
@@ -80,6 +82,39 @@ const collectionsQuery = useQuery({
 function invalidate(): void {
   void queryClient.invalidateQueries({ queryKey: queryKeys.externalSources.all })
 }
+
+const collectionColumns = computed<DataTableColumnDef<ExternalCollectionOut>[]>(() => [
+  {
+    accessorKey: 'remote_display_name',
+    header: t('admin.sync.remoteName'),
+    cell: ({ row }) => row.original.remote_display_name || row.original.remote_href,
+  },
+  {
+    accessorKey: 'remote_href',
+    header: t('admin.sync.remoteHref'),
+    cell: ({ row }) =>
+      h(
+        'span',
+        { class: 'block max-w-96 truncate font-mono text-xs', title: row.original.remote_href },
+        row.original.remote_href,
+      ),
+  },
+  {
+    accessorKey: 'last_error',
+    header: t('admin.sync.lastError'),
+    cell: ({ row }) => row.original.last_error ?? '—',
+  },
+  {
+    accessorKey: 'enabled',
+    header: t('admin.sync.enabled'),
+    cell: ({ row }) =>
+      h(Switch, {
+        modelValue: row.original.enabled,
+        'onUpdate:modelValue': (value: unknown) =>
+          void onToggleCollection(row.original.id, value === true),
+      }),
+  },
+])
 
 const columns = computed<DataTableColumnDef<ExternalSourceOut>[]>(() => [
   { accessorKey: 'name', header: t('admin.common.name') },
@@ -276,7 +311,9 @@ async function onToggleCollection(id: number, enabled: boolean): Promise<void> {
   if (selectedId.value == null) return
   try {
     await patchExternalCollection(selectedId.value, id, enabled)
-    void queryClient.invalidateQueries({ queryKey: queryKeys.externalSources.collections(selectedId.value) })
+    void queryClient.invalidateQueries({
+      queryKey: queryKeys.externalSources.collections(selectedId.value),
+    })
   } catch (error) {
     toasts.error(apiErrorMessage(error, t('common.error.generic')))
   }
@@ -310,26 +347,27 @@ async function onToggleCollection(id: number, enabled: boolean): Promise<void> {
       <h2 class="text-content text-base font-medium">
         {{ t('admin.sync.collections') }} · {{ selected.name }}
       </h2>
-      <ul class="border-border-subtle mt-3 divide-y overflow-hidden rounded-lg border">
-        <li
-          v-for="item in collectionItems"
-          :key="item.id"
-          class="flex items-center gap-3 px-4 py-3 text-sm"
-        >
-          <div class="min-w-0 flex-1">
-            <p>{{ item.remote_display_name || item.remote_href }}</p>
-            <p class="text-content-muted font-mono text-xs">{{ item.remote_href }}</p>
-            <p v-if="item.last_error" class="text-danger mt-1 text-xs">{{ item.last_error }}</p>
-          </div>
-          <Switch :model-value="item.enabled" @update:model-value="onToggleCollection(item.id, $event)" />
-        </li>
-      </ul>
+      <div class="mt-3">
+        <DataTable
+          :columns="collectionColumns"
+          :data="collectionItems"
+          :get-row-id="(row) => String(row.id)"
+          :loading="collectionsPending"
+          :empty-description="t('admin.sync.collectionsEmpty')"
+          :empty-action-label="t('admin.common.emptyRefresh')"
+          @empty-action="collectionsQuery.refetch()"
+        />
+      </div>
     </section>
     <Dialog v-model:open="editorOpen">
       <DialogContent class="z-overlay sm:max-w-xl">
         <DialogHeader>
           <DialogTitle>
-            {{ editing ? t('admin.sync.editTitle', { name: editing.name }) : t('admin.sync.createTitle') }}
+            {{
+              editing
+                ? t('admin.sync.editTitle', { name: editing.name })
+                : t('admin.sync.createTitle')
+            }}
           </DialogTitle>
           <DialogDescription>{{ t('admin.sync.title') }}</DialogDescription>
         </DialogHeader>
@@ -341,7 +379,11 @@ async function onToggleCollection(id: number, enabled: boolean): Promise<void> {
           </div>
           <div class="flex flex-col gap-1">
             <Label for="sync-url">{{ t('admin.sync.baseUrl') }}</Label>
-            <Input id="sync-url" v-model="form.base_url" :aria-invalid="Boolean(fieldError.base_url)" />
+            <Input
+              id="sync-url"
+              v-model="form.base_url"
+              :aria-invalid="Boolean(fieldError.base_url)"
+            />
             <p v-if="fieldError.base_url" class="text-danger text-xs">{{ fieldError.base_url }}</p>
           </div>
           <div class="flex flex-col gap-1">
@@ -351,19 +393,29 @@ async function onToggleCollection(id: number, enabled: boolean): Promise<void> {
           <div class="flex flex-col gap-1">
             <Label for="sync-password">{{ t('admin.sync.password') }}</Label>
             <Input id="sync-password" v-model="form.password" type="password" />
-            <p v-if="editing" class="text-content-muted text-xs">{{ t('admin.sync.passwordKeep') }}</p>
+            <p v-if="editing" class="text-content-muted text-xs">
+              {{ t('admin.sync.passwordKeep') }}
+            </p>
           </div>
           <div class="flex flex-col gap-1">
             <Label for="sync-interval">{{ t('admin.sync.interval') }}</Label>
             <Input id="sync-interval" v-model="form.sync_interval_seconds" type="number" />
           </div>
           <label v-if="editing" class="inline-flex items-center gap-2 text-sm">
-            <Checkbox :model-value="form.enabled" @update:model-value="form.enabled = $event === true" />
+            <Checkbox
+              :model-value="form.enabled"
+              @update:model-value="form.enabled = $event === true"
+            />
             {{ t('admin.sync.enabled') }}
           </label>
         </div>
         <DialogFooter>
-          <Button type="button" variant="outline" :disabled="testing" @click="testMutation.mutate()">
+          <Button
+            type="button"
+            variant="outline"
+            :disabled="testing"
+            @click="testMutation.mutate()"
+          >
             {{ t('admin.action.testConnection') }}
           </Button>
           <Button type="button" :disabled="saving" @click="submit">

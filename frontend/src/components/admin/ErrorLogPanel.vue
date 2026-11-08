@@ -46,11 +46,17 @@ const { t, locale } = useI18n()
 const levelFilter = ref('all')
 const sourceFilter = ref('all')
 const pluginId = ref('')
-const since = ref<string | undefined>()
+const since = ref<string | undefined>(initialSince())
 const until = ref<string | undefined>()
 const q = ref('')
 
 const selected = ref<ErrorLogOut | null>(null)
+
+function initialSince(): string {
+  const date = new Date()
+  date.setDate(date.getDate() - 2)
+  return date.toISOString()
+}
 
 const rangeInvalid = computed(() => {
   if (!since.value || !until.value) return false
@@ -120,8 +126,7 @@ const columns = computed<DataTableColumnDef<ErrorLogOut>[]>(() => [
   {
     accessorKey: 'level',
     header: t('admin.logs.level'),
-    cell: ({ row }) =>
-      h('span', { class: levelClass(row.original.level) }, row.original.level),
+    cell: ({ row }) => h('span', { class: levelClass(row.original.level) }, row.original.level),
   },
   {
     accessorKey: 'source',
@@ -166,10 +171,8 @@ const columns = computed<DataTableColumnDef<ErrorLogOut>[]>(() => [
   {
     id: 'detail',
     cell: ({ row }) =>
-      h(
-        Button,
-        { size: 'xs', onClick: () => (selected.value = row.original) },
-        () => t('admin.logs.viewDetail'),
+      h(Button, { size: 'xs', onClick: () => (selected.value = row.original) }, () =>
+        t('admin.logs.viewDetail'),
       ),
   },
 ])
@@ -180,7 +183,10 @@ const columns = computed<DataTableColumnDef<ErrorLogOut>[]>(() => [
     <div class="mb-3 flex flex-wrap gap-3">
       <div class="flex flex-col gap-1">
         <Label for="error-log-level">{{ t('admin.logs.level') }}</Label>
-        <Select :model-value="levelFilter" @update:model-value="levelFilter = String($event ?? 'all')">
+        <Select
+          :model-value="levelFilter"
+          @update:model-value="levelFilter = String($event ?? 'all')"
+        >
           <SelectTrigger id="error-log-level" class="w-36">
             <SelectValue />
           </SelectTrigger>
@@ -245,7 +251,9 @@ const columns = computed<DataTableColumnDef<ErrorLogOut>[]>(() => [
         />
       </div>
     </div>
-    <p v-if="rangeInvalid" class="text-danger mb-3 text-xs">{{ t('admin.logs.untilAfterSince') }}</p>
+    <p v-if="rangeInvalid" class="text-danger mb-3 text-xs">
+      {{ t('admin.logs.untilAfterSince') }}
+    </p>
     <ErrorState
       v-else-if="listError"
       :message="apiErrorMessage(listQuery.error.value, t('common.error.generic'))"
@@ -255,6 +263,7 @@ const columns = computed<DataTableColumnDef<ErrorLogOut>[]>(() => [
       <DataTable
         :columns="columns"
         :data="rows"
+        :searchable="false"
         :get-row-id="(row) => String(row.id)"
         :has-more="listHasMore"
         :loading-more="listLoadingMore"
@@ -268,9 +277,7 @@ const columns = computed<DataTableColumnDef<ErrorLogOut>[]>(() => [
     <Dialog :open="selected != null" @update:open="closeDetail">
       <DialogContent class="sm:max-w-3xl max-h-[90dvh] overflow-y-auto">
         <DialogHeader v-if="selected">
-          <DialogTitle>
-            {{ selected.level }} · {{ selected.event }}
-          </DialogTitle>
+          <DialogTitle> {{ selected.level }} · {{ selected.event }} </DialogTitle>
           <DialogDescription>
             {{ formatDateTime(selected.created_at, locale) }} ·
             {{ t(`admin.logs.sourceValue.${selected.source}`) }}
@@ -285,19 +292,16 @@ const columns = computed<DataTableColumnDef<ErrorLogOut>[]>(() => [
             </div>
             <pre
               class="bg-surface-sunken text-content max-h-80 overflow-auto rounded-md p-3 font-mono text-xs whitespace-pre-wrap break-all"
-            >{{ selected.message }}</pre>
+              >{{ selected.message }}</pre>
           </section>
           <section class="mt-4 flex min-h-0 flex-col gap-2">
             <div class="flex items-center justify-between gap-2">
               <h3 class="text-content text-sm font-medium">{{ t('admin.logs.fields') }}</h3>
-              <CopyButton
-                :value="formatJson(selected.fields)"
-                :label="t('admin.action.copy')"
-              />
+              <CopyButton :value="formatJson(selected.fields)" :label="t('admin.action.copy')" />
             </div>
             <pre
               class="bg-surface-sunken text-content max-h-80 overflow-auto rounded-md p-3 font-mono text-xs whitespace-pre-wrap break-all"
-            >{{ formatJson(selected.fields) }}</pre>
+              >{{ formatJson(selected.fields) }}</pre>
           </section>
           <dl class="text-content-muted mt-4 grid gap-1 text-xs sm:grid-cols-2">
             <div>

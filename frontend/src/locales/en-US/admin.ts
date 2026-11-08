@@ -9,7 +9,7 @@ export default {
     externalSync: 'External sync',
     history: 'History',
     jobs: 'Jobs',
-    logs: 'Error logs',
+    logs: 'View logs',
     plugins: 'Plugins',
     debug: 'DAV debug',
   },
@@ -301,6 +301,7 @@ export default {
     descriptors: 'Job descriptors',
     queue: 'Queue',
     runs: 'Run history',
+    emptyDescriptors: 'No registered background jobs',
     lastRun: 'Last run',
     nextRun: 'Next run',
     duration: 'Duration',
@@ -358,7 +359,7 @@ export default {
     payload: 'Payload',
   },
   logs: {
-    title: 'Error logs',
+    title: 'View logs',
     empty: 'No error log entries yet. Events at or above logging.error_log_level appear here.',
     level: 'Level',
     allLevels: 'All levels',
@@ -445,6 +446,8 @@ export default {
     stopped: 'Stopped',
     lastError: 'Last error',
     collections: 'Remote collections',
+    collectionsEmpty: 'This source has no remote collections',
+    remoteHref: 'Remote path',
     remoteName: 'Remote name',
     testOk: 'Connected, found {n} calendars',
     testFail: 'Connection failed',
@@ -558,6 +561,8 @@ export default {
     title: 'Plugins',
     empty:
       'No plugins discovered yet. In-tree plugins and the plugins directory show up here after they load.',
+    id: 'Plugin ID',
+    versionLabel: 'Version',
     version: 'version {version}',
     origin: {
       inTree: 'Built-in',

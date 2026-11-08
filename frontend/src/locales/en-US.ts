@@ -800,6 +800,17 @@ const enUS: typeof zhCN = {
   table: {
     actions: 'Row actions',
     openActions: 'Open actions menu',
+    search: 'Search this list',
+    searchPlaceholder: 'Search loaded records…',
+    loadedRows: '{count} loaded',
+    noMatches: 'No matching records',
+    pageSize: 'Rows per page',
+    pageSummary: 'Showing {start}–{end} · {loaded} loaded',
+    pageOf: 'Page {page} / {count}',
+    jumpToPage: 'Jump to page',
+    jump: 'Go',
+    previousPage: 'Previous page',
+    nextPage: 'Next page',
   },
 }
 

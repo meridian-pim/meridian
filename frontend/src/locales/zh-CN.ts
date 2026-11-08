@@ -786,5 +786,16 @@ export default {
   table: {
     actions: '行操作',
     openActions: '打开操作菜单',
+    search: '搜索当前列表',
+    searchPlaceholder: '搜索已加载记录…',
+    loadedRows: '已加载 {count} 条',
+    noMatches: '没有匹配的记录',
+    pageSize: '每页行数',
+    pageSummary: '显示 {start}–{end} 条 · 已加载 {loaded} 条',
+    pageOf: '第 {page} / {count} 页',
+    jumpToPage: '跳转到页码',
+    jump: '跳转',
+    previousPage: '上一页',
+    nextPage: '下一页',
   },
 }
