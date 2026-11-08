@@ -16,7 +16,6 @@ import {
   type PluginSummaryOut,
 } from '@/api/plugins'
 import { nextSettingDrafts, visiblePluginSettings } from '@/components/plugins/pluginSettings'
-import { Switch } from '@/components/ui/switch'
 import { createQueryClient } from '@/lib/query'
 import { adminRoutes } from '@/router/admin.routes'
 import { appRoutes } from '@/router/app.routes'
@@ -186,10 +185,7 @@ describe('admin plugin settings', { timeout: 15_000 }, () => {
     await vi.waitFor(() => {
       expect(wrapper.text()).toContain('Demo Plugin')
     })
-    await wrapper
-      .get('[data-testid="plugin-enabled-demo"]')
-      .getComponent(Switch)
-      .vm.$emit('update:modelValue', false)
+    await wrapper.get('[role="switch"][aria-label="启用"]').trigger('click')
     await flushPromises()
     expect(patchAdminPluginEnabledMock).toHaveBeenCalledWith('demo', { enabled: false })
     wrapper.unmount()
