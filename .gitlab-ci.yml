@@ -166,9 +166,11 @@ test:
 # 生产构建 + 真实后端 + 浏览器断网，验证 Service Worker 和离线快照的协作。
 offline-browser:
   extends: test
+  # 浏览器下载受云端网络速度影响，单独留足时间完成安装和真实断网验证。
+  timeout: 90m
   script:
     - uv sync --frozen --all-groups
-    - cd frontend && npm ci && npx playwright install --with-deps chromium && cd ..
+    - cd frontend && npm ci && npx playwright install --with-deps --only-shell chromium && cd ..
     - cd frontend && npm run build-only -- --outDir ../src/meridian/web/dist --emptyOutDir && cd ..
     - uv run meridian migrate
     - uv run meridian create-user --username e2e --password e2e-password --admin
