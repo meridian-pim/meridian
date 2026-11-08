@@ -239,6 +239,7 @@ class UserService:
         calendar_overlap_mode: CalendarOverlapMode | str | _Unset | None = UNSET,
         locale_preference: LocalePreference | str | _Unset | None = UNSET,
         time_reminder_lead_minutes: int | _Unset | None = UNSET,
+        sync_settings: dict[str, object] | _Unset | None = UNSET,
     ) -> User:
         """更新当前用户资料与界面偏好。
 
@@ -287,6 +288,11 @@ class UserService:
                     time_reminder_lead_minutes=time_reminder_lead_minutes,
                 )
             user.time_reminder_lead_minutes = _require_reminder_lead(time_reminder_lead_minutes)
+            changed = True
+        if not isinstance(sync_settings, _Unset):
+            if sync_settings is None:
+                raise InvalidPayloadError("sync_settings 不能为空")
+            user.sync_settings = sync_settings
             changed = True
         if not changed:
             raise InvalidPayloadError("没有可更新的字段")

@@ -2,13 +2,55 @@
 
 from __future__ import annotations
 
-from pydantic import BaseModel, ConfigDict, Field
+from typing import Self
+
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from meridian.domain.users.service import (
     MIN_PASSWORD_LENGTH,
     CalendarOverlapMode,
     LocalePreference,
 )
+
+
+class SyncWindow(BaseModel):
+    """离线下载窗口，分别配置过去和未来的天数。"""
+
+    model_config = ConfigDict(extra="forbid")
+    before: int = Field(ge=0, le=365)
+    after: int = Field(ge=0, le=365)
+
+
+class SyncSettings(BaseModel):
+    """跨设备保存的离线页面与数据下载偏好。"""
+
+    model_config = ConfigDict(extra="forbid")
+    page_cache: bool = False
+    data_cache: bool = False
+    events: SyncWindow = Field(default_factory=lambda: SyncWindow(before=3, after=5))
+    tasks: SyncWindow = Field(default_factory=lambda: SyncWindow(before=3, after=5))
+    event_details: SyncWindow = Field(default_factory=lambda: SyncWindow(before=1, after=2))
+    task_details: SyncWindow = Field(default_factory=lambda: SyncWindow(before=1, after=2))
+    contact_details: bool = False
+
+    @model_validator(mode="after")
+    def validate_cache_dependency(self) -> Self:
+        """数据缓存依赖页面缓存，以保证离线时能打开界面。"""
+        if self.data_cache and not self.page_cache:
+            raise ValueError("启用数据缓存前必须启用页面缓存")
+        return self
+
+
+class SyncSettingsUpdate(SyncSettings):
+    """替换整份同步设置；所有字段必填，避免部分更新丢失已保存偏好。"""
+
+    page_cache: bool
+    data_cache: bool
+    events: SyncWindow
+    tasks: SyncWindow
+    event_details: SyncWindow
+    task_details: SyncWindow
+    contact_details: bool
 
 
 class UserOut(BaseModel):
@@ -22,6 +64,7 @@ class UserOut(BaseModel):
     calendar_overlap_mode: CalendarOverlapMode
     locale_preference: LocalePreference
     time_reminder_lead_minutes: int
+    sync_settings: SyncSettings = Field(default_factory=SyncSettings)
 
 
 class LoginIn(BaseModel):
@@ -39,6 +82,9 @@ class MeUpdateIn(BaseModel):
     """部分更新当前用户。省略 = 保持；``email`` 空串或 null = 清除。"""
 
     model_config = ConfigDict(extra="forbid")
+    sync_settings: SyncSettingsUpdate | None = Field(
+        default=None, description="完整替换同步设置，必须提供全部字段。"
+    )
     display_name: str | None = Field(default=None, max_length=255)
     email: str | None = None  # omit = keep; empty string / null = clear
     default_tzid: str | None = Field(default=None, max_length=64)

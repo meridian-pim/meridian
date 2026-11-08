@@ -45,6 +45,7 @@ def user_out(user: Any) -> UserOut:
         calendar_overlap_mode=user.calendar_overlap_mode,
         locale_preference=user.locale_preference,
         time_reminder_lead_minutes=user.time_reminder_lead_minutes,
+        sync_settings=getattr(user, "sync_settings", None) or {},
     )
 
 
@@ -236,6 +237,7 @@ async def patch_me(
         calendar_overlap_mode=fields.get("calendar_overlap_mode", UNSET),
         locale_preference=fields.get("locale_preference", UNSET),
         time_reminder_lead_minutes=fields.get("time_reminder_lead_minutes", UNSET),
+        sync_settings=fields.get("sync_settings", UNSET),
     )
     await AuditService().record(
         session,

@@ -74,6 +74,9 @@ class User(TimestampMixin, SoftDeleteMixin, Base):
     session_epoch: Mapped[int] = mapped_column(
         SmallInteger, nullable=False, server_default=text("0")
     )
+    sync_settings: Mapped[dict[str, object]] = mapped_column(
+        JSONB, nullable=False, server_default="{}"
+    )
     highlight_settings: Mapped[dict[str, object]] = mapped_column(
         JSONB, nullable=False, server_default="{}"
     )

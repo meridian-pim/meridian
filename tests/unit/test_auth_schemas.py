@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 from pydantic import ValidationError
 
-from meridian.api.schemas.auth import ChangePasswordIn, LoginIn, MeUpdateIn, UserOut
+from meridian.api.schemas.auth import ChangePasswordIn, LoginIn, MeUpdateIn, SyncSettings, UserOut
 
 pytestmark = pytest.mark.unit
 
@@ -50,3 +50,18 @@ def test_me_update_and_password_forbid_extra() -> None:
         ChangePasswordIn.model_validate(
             {"current_password": "old-secret", "new_password": "new-secret-1", "x": 1}
         )
+
+
+def test_sync_settings_defaults_and_requires_page_cache() -> None:
+    settings = SyncSettings()
+    assert not settings.page_cache and not settings.data_cache
+    assert (settings.events.before, settings.events.after) == (3, 5)
+    assert (settings.task_details.before, settings.task_details.after) == (1, 2)
+    assert not settings.contact_details
+    with pytest.raises(ValidationError):
+        SyncSettings.model_validate({"data_cache": True})
+    with pytest.raises(ValidationError):
+        SyncSettings.model_validate({"events": {"before": -1, "after": 0}})
+    with pytest.raises(ValidationError):
+        MeUpdateIn.model_validate({"sync_settings": {"page_cache": True}})
+    assert MeUpdateIn.model_validate({"sync_settings": settings.model_dump()}).sync_settings

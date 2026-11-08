@@ -5,6 +5,7 @@ import type { components } from '@/api/generated/schema'
 /** 当前账号的日历事件重叠排布偏好。 */
 export type CalendarOverlapMode = components['schemas']['CalendarOverlapMode']
 export type LocalePreference = components['schemas']['LocalePreference']
+export type SyncSettings = components['schemas']['SyncSettings']
 
 export interface CurrentUser {
   id: number
@@ -17,6 +18,7 @@ export interface CurrentUser {
   week_start: number
   calendar_overlap_mode: CalendarOverlapMode
   locale_preference?: LocalePreference
+  sync_settings?: SyncSettings
   /** 关联事件计划结束前提醒的分钟数。缺省按 10。 */
   time_reminder_lead_minutes?: number
 }

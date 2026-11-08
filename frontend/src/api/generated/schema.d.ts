@@ -4154,6 +4154,8 @@ export interface components {
          * @description 部分更新当前用户。省略 = 保持；``email`` 空串或 null = 清除。
          */
         MeUpdateIn: {
+            /** @description 完整替换同步设置，必须提供全部字段。 */
+            sync_settings?: components["schemas"]["SyncSettingsUpdate"] | null;
             /** Display Name */
             display_name?: string | null;
             /** Email */
@@ -4710,6 +4712,57 @@ export interface components {
             state: string;
         };
         /**
+         * SyncSettings
+         * @description 跨设备保存的离线页面与数据下载偏好。
+         */
+        SyncSettings: {
+            /**
+             * Page Cache
+             * @default false
+             */
+            page_cache: boolean;
+            /**
+             * Data Cache
+             * @default false
+             */
+            data_cache: boolean;
+            events?: components["schemas"]["SyncWindow"];
+            tasks?: components["schemas"]["SyncWindow"];
+            event_details?: components["schemas"]["SyncWindow"];
+            task_details?: components["schemas"]["SyncWindow"];
+            /**
+             * Contact Details
+             * @default false
+             */
+            contact_details: boolean;
+        };
+        /**
+         * SyncSettingsUpdate
+         * @description 替换整份同步设置；所有字段必填，避免部分更新丢失已保存偏好。
+         */
+        SyncSettingsUpdate: {
+            /** Page Cache */
+            page_cache: boolean;
+            /** Data Cache */
+            data_cache: boolean;
+            events: components["schemas"]["SyncWindow"];
+            tasks: components["schemas"]["SyncWindow"];
+            event_details: components["schemas"]["SyncWindow"];
+            task_details: components["schemas"]["SyncWindow"];
+            /** Contact Details */
+            contact_details: boolean;
+        };
+        /**
+         * SyncWindow
+         * @description 离线下载窗口，分别配置过去和未来的天数。
+         */
+        SyncWindow: {
+            /** Before */
+            before: number;
+            /** After */
+            after: number;
+        };
+        /**
          * TagCountsOut
          * @description 标签在事件 / 待办 / 联系人上的使用计数。
          */
@@ -5202,6 +5255,7 @@ export interface components {
             locale_preference: components["schemas"]["LocalePreference"];
             /** Time Reminder Lead Minutes */
             time_reminder_lead_minutes: number;
+            sync_settings?: components["schemas"]["SyncSettings"];
         };
         /** ValidationError */
         ValidationError: {
