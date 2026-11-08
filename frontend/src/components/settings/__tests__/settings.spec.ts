@@ -169,6 +169,12 @@ describe('settings profile chrome', () => {
           meta: { settingsSection: 'highlights' },
         },
         {
+          path: '/app/settings/sync',
+          name: 'app-settings-sync',
+          component: SettingsView,
+          meta: { settingsSection: 'sync' },
+        },
+        {
           path: '/app/settings/account',
           name: 'app-settings-account',
           component: SettingsView,
