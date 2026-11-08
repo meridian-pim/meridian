@@ -11,6 +11,7 @@ import { downloadOfflineData } from '@/lib/offlineDownload'
 import { markOfflineDataFresh, offlineState, resetOfflineState } from '@/lib/offlineState'
 import { clearOfflineSnapshot, readOfflineSnapshot } from '@/lib/offlineStore'
 import { clearPageCache, enablePageCache } from '@/lib/pageCache'
+import { sessionToken } from '@/lib/sessionGuard'
 import { useAuthStore } from '@/stores/auth'
 import { useRouter } from 'vue-router'
 
@@ -29,6 +30,7 @@ export const syncStatus = reactive({
   retryAt: null as number | null,
   isSyncing: false,
   lastSyncedAt: null as number | null,
+  lastFullSyncedAt: null as number | null,
   lastError: null as string | null,
 })
 
@@ -36,6 +38,7 @@ let manualSyncPromise: Promise<void> | undefined
 const dirtyKinds = new Set<string>()
 let updateLiveConnection: ((paused: boolean) => void) | undefined
 let activeSyncCount = 0
+let syncGeneration = 0
 let reconnectLive: (() => void) | undefined
 const RETRY_MS = 5000
 const FULL_SYNC_INTERVAL_MS = 60_000
@@ -86,6 +89,8 @@ export function refreshSync(queryClient: QueryClient, repeatIfRunning = false): 
   const fallbacks = offlineState.fallbackCount
   const auth = useAuthStore()
   const initialUser = auth.user
+  const initialSessionToken = sessionToken()
+  const generation = syncGeneration
   manualSyncPromise = (async () => {
     if (initialUser && syncStatus.connection === 'connected') {
       const session = await api.get<AuthSession>('/auth/me', {
@@ -148,13 +153,51 @@ export function refreshSync(queryClient: QueryClient, repeatIfRunning = false): 
       if (auth.user?.id !== user.id || !auth.user.sync_settings?.data_cache) return
       await downloadOfflineData(user, user.sync_settings)
       if (auth.user?.id !== user.id || !auth.user.sync_settings?.data_cache) return
-      offlineState.snapshot = await readOfflineSnapshot(user.id)
+      const snapshot = await readOfflineSnapshot(user.id)
+      if (
+        generation !== syncGeneration ||
+        sessionToken() !== initialSessionToken ||
+        auth.user?.id !== user.id
+      )
+        return
+      offlineState.snapshot = snapshot
     }
+    if (
+      generation !== syncGeneration ||
+      sessionToken() !== initialSessionToken ||
+      auth.user?.id !== initialUser?.id
+    )
+      return
     syncStatus.lastSyncedAt = Date.now()
+    const syncedKinds = new Set([
+      'event',
+      'events',
+      'task',
+      'tasks',
+      'contact',
+      'contacts',
+      'time',
+      'highlights',
+      'collections',
+      'tags',
+    ])
+    // 只有全部已访问的主要数据都已刷新，且没有并发查询时才记录全量时间。
+    const incomplete = queryClient
+      .getQueryCache()
+      .getAll()
+      .some(
+        (query) =>
+          syncedKinds.has(String(query.queryKey[0])) &&
+          query.state.dataUpdatedAt > 0 &&
+          (query.state.isInvalidated || query.state.fetchStatus !== 'idle'),
+      )
+    if (!incomplete) syncStatus.lastFullSyncedAt = syncStatus.lastSyncedAt
     markOfflineDataFresh()
   })()
     .catch((error: unknown) => {
-      syncStatus.lastError = describeSyncError(error)
+      if (generation === syncGeneration && sessionToken() === initialSessionToken) {
+        syncStatus.lastError = describeSyncError(error)
+      }
     })
     .finally(() => {
       endSync()
@@ -280,7 +323,7 @@ export function useLiveInvalidation(): void {
           return
         }
       }
-      void refreshSync(queryClient)
+      void refreshSync(queryClient, true)
     }
     source.onerror = () => {
       disconnect()
@@ -359,6 +402,9 @@ export function useLiveInvalidation(): void {
   }
 
   onMounted(() => {
+    syncStatus.lastSyncedAt = null
+    syncStatus.lastFullSyncedAt = null
+    syncStatus.lastError = null
     requestBrowserPermission()
     updateLiveConnection = onPauseChange
     reconnectLive = () => {
@@ -380,10 +426,14 @@ export function useLiveInvalidation(): void {
   })
 
   onUnmounted(() => {
+    syncGeneration += 1
     if (updateLiveConnection === onPauseChange) updateLiveConnection = undefined
     reconnectLive = undefined
     if (fullSyncTimer != null) window.clearInterval(fullSyncTimer)
     disconnect()
+    syncStatus.lastSyncedAt = null
+    syncStatus.lastFullSyncedAt = null
+    syncStatus.lastError = null
     toast.dismiss(CONNECTION_TOAST_ID)
     document.removeEventListener('visibilitychange', onVisible)
   })

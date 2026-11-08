@@ -264,7 +264,7 @@ export default {
       sync: {
         open: '同步状态和操作',
         title: '同步状态',
-        lastSync: '上次刷新当前数据',
+        lastSync: '上次全量同步（已访问数据）',
         unsupported: '当前浏览器不支持实时连接',
         ignore: '忽略',
         stale: '正在显示旧信息，保存于 {time}。仅显示已下载范围。',

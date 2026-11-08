@@ -262,7 +262,7 @@ const enUS: typeof zhCN = {
       sync: {
         open: 'Sync status and actions',
         title: 'Sync status',
-        lastSync: 'Last refresh of current data',
+        lastSync: 'Last full sync (accessed data)',
         unsupported: 'This browser does not support live connections',
         ignore: 'Dismiss',
         stale: 'Showing older data saved at {time}; only downloaded data is available.',

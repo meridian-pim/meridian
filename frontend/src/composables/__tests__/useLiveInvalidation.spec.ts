@@ -92,6 +92,20 @@ describe('实时连接', () => {
     client.clear()
   })
 
+  it('主要数据仍有过期查询时不更新全量同步时间', async () => {
+    setActivePinia(createPinia())
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    await client.fetchQuery({ queryKey: ['events', { start: 'old' }], queryFn: () => [] })
+    syncStatus.connection = 'connected'
+    syncStatus.lastFullSyncedAt = 123
+
+    await refreshSync(client)
+
+    expect(client.getQueryState(['events', { start: 'old' }])?.isInvalidated).toBe(true)
+    expect(syncStatus.lastFullSyncedAt).toBe(123)
+    client.clear()
+  })
+
   it('断开后安排重试，重新连接后恢复状态', async () => {
     vi.useFakeTimers()
     const sources: FakeSource[] = []

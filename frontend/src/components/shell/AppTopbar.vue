@@ -49,7 +49,7 @@ const connectionState = computed(() => {
 const relativeTimeNow = ref(Date.now())
 const syncMenuOpen = ref(false)
 const relativeSyncTime = computed(() => {
-  const timestamp = syncStatus.lastSyncedAt
+  const timestamp = syncStatus.lastFullSyncedAt
   if (timestamp == null) return t('app.shell.sync.never')
 
   const seconds = Math.max(0, Math.floor((relativeTimeNow.value - timestamp) / 1000))
@@ -88,8 +88,8 @@ function refresh(): void {
 }
 
 function syncTimeTitle(): string | undefined {
-  if (syncStatus.lastSyncedAt == null) return undefined
-  return new Date(syncStatus.lastSyncedAt).toLocaleString()
+  if (syncStatus.lastFullSyncedAt == null) return undefined
+  return new Date(syncStatus.lastFullSyncedAt).toLocaleString()
 }
 
 let relativeTimeTimer: number | undefined
