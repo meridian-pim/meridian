@@ -18,6 +18,7 @@ from meridian.domain.app_settings.runtime import RuntimeSettings
 from meridian.domain.collections.service import CollectionService
 from meridian.domain.external_sources.schemas import RemoteCollectionHint
 from meridian.domain.external_sources.service import ExternalSourceService
+from meridian.domain.resources.repository import ResourceRepository
 from meridian.domain.users.service import UserService
 from tests.conftest import TEST_USER_TZID
 
@@ -482,3 +483,29 @@ async def test_create_rejects_empty_name_and_carddav(
             app_secret=app_secret,
             kind="carddav",
         )
+
+
+async def test_resource_repository_external_source_queries(db_session: AsyncSession) -> None:
+    repository = ResourceRepository()
+
+    assert await repository.get_by_external_href(db_session, 0, "/missing.ics") is None
+    assert (
+        await repository.get_by_external_href(
+            db_session,
+            0,
+            "/missing.ics",
+            include_deleted=True,
+            for_update=True,
+        )
+        is None
+    )
+    assert await repository.list_for_external_source(db_session, 0) == []
+    assert (
+        await repository.list_for_external_source(
+            db_session,
+            0,
+            collection_id=0,
+            for_update=True,
+        )
+        == []
+    )
