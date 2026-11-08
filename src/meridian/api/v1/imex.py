@@ -32,11 +32,13 @@ router = APIRouter(tags=["import-export"])
 
 
 def _runtime(request: Request) -> RuntimeSettings:
-    return request.state.runtime
+    runtime: RuntimeSettings = request.state.runtime
+    return runtime
 
 
 def _app_secret(request: Request) -> str:
-    return request.app.state.settings.app_secret
+    secret: str = request.app.state.settings.app_secret
+    return secret
 
 
 def _ics_subscription_out(view: IcsSubscriptionView) -> IcsSubscriptionOut:

@@ -11,6 +11,7 @@ pytestmark = pytest.mark.unit
 
 def test_import_result_json() -> None:
     dumped = ImportResultOut(
+        collection_id=1,
         created=1,
         skipped=0,
         overwritten=0,
@@ -19,6 +20,7 @@ def test_import_result_json() -> None:
         errors=[],
     ).model_dump(mode="json")
     assert dumped == {
+        "collection_id": 1,
         "created": 1,
         "skipped": 0,
         "overwritten": 0,

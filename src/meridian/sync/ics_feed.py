@@ -264,7 +264,13 @@ async def _resolve_and_validate(host: str, port: int) -> str:
         )
     except OSError:
         raise IcsFeedError("无法解析 ICS 源地址") from None
-    addresses = list(dict.fromkeys(record[4][0] for record in records))
+    addresses: list[str] = []
+    for record in records:
+        address = record[4][0]
+        if not isinstance(address, str):
+            raise IcsFeedError("ICS 源 DNS 响应包含无效地址")
+        if address not in addresses:
+            addresses.append(address)
     if not addresses:
         raise IcsFeedError("ICS 源地址没有可用的网络地址")
     parsed: list[ipaddress.IPv4Address | ipaddress.IPv6Address] = []
@@ -300,7 +306,9 @@ def _format_authority(host: str, port: int | None, scheme: str) -> str:
 
 
 def _header_value(headers: httpx.Headers, name: str, *, max_length: int) -> str | None:
-    value = headers.get(name)
-    if value is None or len(value) > max_length or "\r" in value or "\n" in value:
+    value: object = headers.get(name)
+    if not isinstance(value, str):
+        return None
+    if len(value) > max_length or "\r" in value or "\n" in value:
         return None
     return value

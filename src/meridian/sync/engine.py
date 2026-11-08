@@ -1091,4 +1091,4 @@ def _retarget_ical_uid(payload: bytes, uid: str) -> bytes:
     tree = parse_tree(payload)
     for component in find_main_components(tree):
         component.replace("UID", uid)
-    return serialize_ical(tree).encode("utf-8")
+    return serialize_ical(tree)
