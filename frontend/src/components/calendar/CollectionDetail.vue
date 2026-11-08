@@ -14,7 +14,13 @@ import { sourceLabel } from '@/components/calendar/calendarManage'
 import ResponsiveDetailPanel from '@/components/common/ResponsiveDetailPanel.vue'
 import { Button } from '@/components/ui/button'
 import { DrawerHeader } from '@/components/ui/drawer'
-import { addDaysYmd, dayBoundsIso, eventDayKey, formatCivilDateLabel, todayInZone } from '@/lib/datetime'
+import {
+  addDaysYmd,
+  dayBoundsIso,
+  eventDayKey,
+  formatCivilDateLabel,
+  todayInZone,
+} from '@/lib/datetime'
 import { useAuthStore } from '@/stores/auth'
 
 const props = defineProps<{
@@ -49,16 +55,20 @@ const eventsQuery = useQuery({
       calendars: collectionId.value != null ? [collectionId.value] : [],
       start: bounds.value.start,
       end: bounds.value.end,
+      shape: 'page',
+      limit: 8,
     }),
   ),
-  queryFn: ({ signal }) => {
-    const id = collectionId.value
+  meta: { syncReplaySafe: true },
+  queryFn: ({ queryKey, signal }) => {
+    const params = queryKey[1]
+    const id = params.calendars?.[0]
     if (id == null) return Promise.resolve({ items: [], next_cursor: null })
     return api.get<Page<EventOccurrenceOut>>('/events', {
       query: {
         calendars: [id],
-        start: bounds.value.start,
-        end: bounds.value.end,
+        start: params.start,
+        end: params.end,
         limit: 8,
       },
       signal,
@@ -74,16 +84,19 @@ const tasksQuery = useQuery({
       start: bounds.value.start,
       end: bounds.value.end,
       filters: { calendars: collectionId.value != null ? [collectionId.value] : [] },
+      limit: 8,
     }),
   ),
-  queryFn: ({ signal }) => {
-    const id = collectionId.value
+  meta: { syncReplaySafe: true },
+  queryFn: ({ queryKey, signal }) => {
+    const params = queryKey[1]
+    const id = (params.filters?.calendars as number[] | undefined)?.[0]
     if (id == null) return Promise.resolve({ items: [], next_cursor: null })
     return fetchTasks(
       {
         view: 'all',
-        start: bounds.value.start,
-        end: bounds.value.end,
+        start: params.start,
+        end: params.end,
         calendars: [id],
         limit: 8,
       },
@@ -144,7 +157,9 @@ function openTask(item: TaskOccurrenceOut): void {
   >
     <div v-if="collection" class="flex h-full min-h-0 flex-col" data-testid="collection-detail">
       <DrawerHeader class="flex-row items-center">
-        <h2 class="text-foreground font-semibold">{{ t('app.calendar.collectionDetail.title') }}</h2>
+        <h2 class="text-foreground font-semibold">
+          {{ t('app.calendar.collectionDetail.title') }}
+        </h2>
         <Button type="button" variant="ghost" size="sm" class="ml-auto" @click="close">
           {{ t('common.action.close') }}
         </Button>

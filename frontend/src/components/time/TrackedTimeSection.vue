@@ -24,9 +24,9 @@ const linkedResourceId = computed(() =>
 )
 
 const recordsQuery = useQuery({
+  meta: { syncReplaySafe: true },
   queryKey: computed(() => queryKeys.time.list({ linked_resource_id: linkedResourceId.value })),
-  queryFn: ({ signal }) =>
-    fetchTimeRecords({ linked_resource_id: linkedResourceId.value }, signal),
+  queryFn: ({ queryKey, signal }) => fetchTimeRecords(queryKey[1], signal),
   enabled: computed(() => linkedResourceId.value != null),
   placeholderData: keepPreviousData,
 })
@@ -47,10 +47,7 @@ const over = computed(
 
 <template>
   <section class="flex flex-col gap-2">
-    <p
-      class="text-sm"
-      :class="over ? 'text-danger' : 'text-content'"
-    >
+    <p class="text-sm" :class="over ? 'text-danger' : 'text-content'">
       <template v-if="plannedMs">
         {{ t('app.time.tracked', { actual: format(totalMs), planned: format(plannedMs) }) }}
       </template>
@@ -69,16 +66,11 @@ const over = computed(
       >
         <span class="min-w-0 truncate">
           {{ row.description || row.linked_summary || t('app.time.untitled') }}
-          <span
-            v-if="!row.linked_resource_id && row.linked_summary"
-            class="text-content-muted"
-          >
+          <span v-if="!row.linked_resource_id && row.linked_summary" class="text-content-muted">
             · {{ t('app.time.sourceDeleted') }}
           </span>
         </span>
-        <span
-          :class="cn('tabular-nums', row.ended_at ? 'text-content-muted' : 'text-brand')"
-        >
+        <span :class="cn('tabular-nums', row.ended_at ? 'text-content-muted' : 'text-brand')">
           {{ format(recordDurationMs(row.started_at, row.ended_at, now)) }}
         </span>
       </li>

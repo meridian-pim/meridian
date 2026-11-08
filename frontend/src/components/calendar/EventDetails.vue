@@ -57,7 +57,8 @@ const { colorFor } = useTagColors()
 
 const eventQuery = useQuery({
   queryKey: computed(() => queryKeys.events.detail(props.occurrence.id)),
-  queryFn: ({ signal }) => fetchEvent(props.occurrence.id, signal),
+  queryFn: ({ queryKey, signal }) => fetchEvent(queryKey[1], signal),
+  meta: { syncReplaySafe: true },
 })
 
 const overlaySheetOpen = ref(false)

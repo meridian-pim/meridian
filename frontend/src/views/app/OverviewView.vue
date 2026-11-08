@@ -42,12 +42,8 @@ const eventsDays = computed(() => rangeDayCount(prefs.value.events))
 const tasksDays = computed(() => rangeDayCount(prefs.value.tasks))
 const highlightsDays = computed(() => rangeDayCount(prefs.value.highlights))
 
-const eventsWindow = computed(() =>
-  dayBoundsIso(todayYmd.value, timeZone.value, eventsDays.value),
-)
-const tasksEndWindow = computed(() =>
-  dayBoundsIso(todayYmd.value, timeZone.value, tasksDays.value),
-)
+const eventsWindow = computed(() => dayBoundsIso(todayYmd.value, timeZone.value, eventsDays.value))
+const tasksEndWindow = computed(() => dayBoundsIso(todayYmd.value, timeZone.value, tasksDays.value))
 const highlightWindow = computed(() =>
   dayBoundsIso(todayYmd.value, timeZone.value, highlightsDays.value),
 )
@@ -77,14 +73,12 @@ const tasksEnabled = computed(() => prefs.value.tasks.enabled)
 const highlightsEnabled = computed(() => prefs.value.highlights.enabled)
 
 const eventsQuery = useQuery({
+  meta: { syncReplaySafe: true },
   queryKey: computed(() =>
     queryKeys.events.list({ start: eventsWindow.value.start, end: eventsWindow.value.end }),
   ),
-  queryFn: ({ signal }) =>
-    fetchEventOccurrences(
-      { start: eventsWindow.value.start, end: eventsWindow.value.end },
-      signal,
-    ),
+  queryFn: ({ queryKey, signal }) =>
+    fetchEventOccurrences({ start: queryKey[1].start!, end: queryKey[1].end! }, signal),
   placeholderData: keepPreviousData,
   enabled: eventsEnabled,
 })
@@ -95,6 +89,7 @@ const tasksWindow = computed(() => ({
 }))
 
 const tasksQuery = useQuery({
+  meta: { syncReplaySafe: true },
   queryKey: computed(() =>
     queryKeys.tasks.list({
       view: 'all',
@@ -103,27 +98,25 @@ const tasksQuery = useQuery({
       filters: {},
     }),
   ),
-  queryFn: ({ signal }) =>
-    fetchTasks(
-      { view: 'all', start: tasksWindow.value.start, end: tasksWindow.value.end, limit: 200 },
-      signal,
-    ),
+  queryFn: ({ queryKey, signal }) =>
+    fetchTasks({ view: 'all', start: queryKey[1].start, end: queryKey[1].end, limit: 200 }, signal),
   placeholderData: keepPreviousData,
   enabled: tasksEnabled,
 })
 
 const highlightsQuery = useInfiniteQuery({
+  meta: { syncReplaySafe: true },
   queryKey: computed(() =>
     queryKeys.highlights.window({
       start: highlightWindow.value.start,
       end: highlightWindow.value.end,
     }),
   ),
-  queryFn: ({ pageParam, signal }) =>
+  queryFn: ({ queryKey, pageParam, signal }) =>
     fetchHighlights(
       {
-        start: highlightWindow.value.start,
-        end: highlightWindow.value.end,
+        start: queryKey[1].start,
+        end: queryKey[1].end,
         cursor: pageParam,
       },
       signal,
@@ -220,9 +213,7 @@ const eventsPending = computed(
   () => eventsEnabled.value && (eventsQuery.isPending.value || calendarsQuery.isPending.value),
 )
 const tasksPending = computed(() => tasksEnabled.value && tasksQuery.isPending.value)
-const highlightsPending = computed(
-  () => highlightsEnabled.value && highlightsQuery.isPending.value,
-)
+const highlightsPending = computed(() => highlightsEnabled.value && highlightsQuery.isPending.value)
 const eventsRefreshing = computed(() => eventsQuery.isFetching.value && !eventsPending.value)
 const tasksRefreshing = computed(() => tasksQuery.isFetching.value && !tasksPending.value)
 const highlightsRefreshing = computed(

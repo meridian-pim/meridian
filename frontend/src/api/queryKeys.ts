@@ -16,6 +16,10 @@ export const queryKeys = {
       tags_any?: readonly string[]
       start?: string
       end?: string
+      q?: string
+      priority?: readonly ('high' | 'medium' | 'low' | 'none')[]
+      shape?: string
+      limit?: number
     }) => ['events', params] as const,
     detail: (id: string | number) => ['event', id] as const,
   },
@@ -27,13 +31,15 @@ export const queryKeys = {
       end?: string
       include_undated?: boolean
       filters?: Record<string, unknown>
+      shape?: string
+      limit?: number
     }) => ['tasks', params] as const,
     detail: (id: string | number) => ['task', id] as const,
   },
   contacts: {
     all: ['contacts'] as const,
     list: (params: {
-      addressbooks?: readonly (string | number)[]
+      addressbooks?: readonly number[]
       q?: string
       tags_any?: readonly string[]
     }) => ['contacts', params] as const,

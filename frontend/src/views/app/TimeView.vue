@@ -104,13 +104,17 @@ function setTab(next: 'timeline' | 'report'): void {
 }
 
 const eventsQuery = useQuery({
-  queryKey: computed(() => queryKeys.events.list({ start: bounds.value.start, end: bounds.value.end })),
-  queryFn: ({ signal }) =>
-    fetchEventOccurrences({ start: bounds.value.start, end: bounds.value.end }, signal),
+  meta: { syncReplaySafe: true },
+  queryKey: computed(() =>
+    queryKeys.events.list({ start: bounds.value.start, end: bounds.value.end }),
+  ),
+  queryFn: ({ queryKey, signal }) =>
+    fetchEventOccurrences({ start: queryKey[1].start!, end: queryKey[1].end! }, signal),
   placeholderData: keepPreviousData,
 })
 
 const tasksQuery = useQuery({
+  meta: { syncReplaySafe: true },
   queryKey: computed(() =>
     queryKeys.tasks.list({
       view: 'all',
@@ -119,17 +123,17 @@ const tasksQuery = useQuery({
       filters: {},
     }),
   ),
-  queryFn: ({ signal }) =>
-    fetchTasks({ view: 'all', start: bounds.value.start, end: bounds.value.end, limit: 200 }, signal),
+  queryFn: ({ queryKey, signal }) =>
+    fetchTasks({ view: 'all', start: queryKey[1].start, end: queryKey[1].end, limit: 200 }, signal),
   placeholderData: keepPreviousData,
 })
 
 const recordsQuery = useQuery({
+  meta: { syncReplaySafe: true },
   queryKey: computed(() =>
     queryKeys.time.list({ start: bounds.value.start, end: bounds.value.end }),
   ),
-  queryFn: ({ signal }) =>
-    fetchTimeRecords({ start: bounds.value.start, end: bounds.value.end }, signal),
+  queryFn: ({ queryKey, signal }) => fetchTimeRecords(queryKey[1], signal),
   placeholderData: keepPreviousData,
 })
 
@@ -185,7 +189,8 @@ async function openCreateRunning(): Promise<void> {
 }
 
 async function openRecord(record: TimeRecordOut, editing = false): Promise<void> {
-  const switching = draft.value != null || (selected.value != null && selected.value.id !== record.id)
+  const switching =
+    draft.value != null || (selected.value != null && selected.value.id !== record.id)
   if (switching && !(await confirmLeave())) return
   draft.value = null
   selected.value = record
@@ -233,8 +238,7 @@ const patchTimes = useMutation({
 const records = computed(() => recordsQuery.data.value ?? [])
 const dayStarts = computed(() =>
   Array.from({ length: rangeMode.value === 'week' ? 7 : 1 }, (_, index) => {
-    const ymd =
-      rangeMode.value === 'week' ? addDaysYmd(weekStartYmd.value, index) : date.value
+    const ymd = rangeMode.value === 'week' ? addDaysYmd(weekStartYmd.value, index) : date.value
     return Date.parse(dayBoundsIso(ymd, timeZone.value).start)
   }),
 )
@@ -291,7 +295,13 @@ useHotkeys({
             rangeMode === 'week' ? t('app.time.nextWeek') : t('app.time.next')
           }}</span>
         </Button>
-        <Button v-if="!includesToday" type="button" variant="ghost" size="sm" @click="setDate(today)">
+        <Button
+          v-if="!includesToday"
+          type="button"
+          variant="ghost"
+          size="sm"
+          @click="setDate(today)"
+        >
           {{ t('app.time.today') }}
         </Button>
         <ToggleGroup
@@ -345,12 +355,7 @@ useHotkeys({
           @select="openRecord($event)"
           @context="onContext"
         />
-        <TimeReport
-          v-else
-          :start="bounds.start"
-          :end="bounds.end"
-          :events="visibleEvents"
-        />
+        <TimeReport v-else :start="bounds.start" :end="bounds.end" :events="visibleEvents" />
       </div>
       <TimeRecordEditor
         ref="editorRef"

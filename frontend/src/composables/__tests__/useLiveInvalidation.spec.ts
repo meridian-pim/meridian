@@ -6,8 +6,10 @@ import { createMemoryHistory, createRouter } from 'vue-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { queryKeys } from '@/api/queryKeys'
+import { ApiError } from '@/api/client'
 import {
   queryKeysForLiveKind,
+  refreshSync,
   syncStatus,
   useLiveInvalidation,
 } from '@/composables/useLiveInvalidation'
@@ -43,6 +45,51 @@ describe('实时连接', () => {
   afterEach(() => {
     vi.useRealTimers()
     vi.unstubAllGlobals()
+  })
+
+  it('刷新时重放安全的非活跃查询，并保留其他查询的过期标记', async () => {
+    setActivePinia(createPinia())
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const safe = vi.fn(({ queryKey }: { queryKey: readonly unknown[] }) =>
+      Promise.resolve(queryKey[1]),
+    )
+    const unsafe = vi.fn(() => Promise.resolve('old'))
+    await client.fetchQuery({
+      queryKey: ['safe', '原筛选'],
+      queryFn: safe,
+      meta: { syncReplaySafe: true },
+    })
+    await client.fetchQuery({ queryKey: ['unsafe'], queryFn: unsafe })
+    syncStatus.connection = 'connected'
+
+    await refreshSync(client)
+
+    expect(safe).toHaveBeenCalledTimes(2)
+    expect(client.getQueryData(['safe', '原筛选'])).toBe('原筛选')
+    expect(unsafe).toHaveBeenCalledTimes(1)
+    expect(client.getQueryState(['unsafe'])?.isInvalidated).toBe(true)
+    client.clear()
+  })
+
+  it('移除已从服务器删除的非活跃详情，继续完成同步', async () => {
+    setActivePinia(createPinia())
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const load = vi
+      .fn()
+      .mockResolvedValueOnce({ id: 1 })
+      .mockRejectedValueOnce(new ApiError(404, 'not_found', '已删除'))
+    await client.fetchQuery({
+      queryKey: ['event', 1],
+      queryFn: load,
+      meta: { syncReplaySafe: true },
+    })
+    syncStatus.connection = 'connected'
+
+    await refreshSync(client)
+
+    expect(client.getQueryState(['event', 1])).toBeUndefined()
+    expect(syncStatus.lastError).toBeNull()
+    client.clear()
   })
 
   it('断开后安排重试，重新连接后恢复状态', async () => {

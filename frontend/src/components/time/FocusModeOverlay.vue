@@ -87,15 +87,16 @@ watch(
 )
 
 const calendarQuery = useQuery({
+  meta: { syncReplaySafe: true },
   queryKey: computed(() =>
     queryKeys.events.list({
       start: calendarWindow.value?.start,
       end: calendarWindow.value?.end,
     }),
   ),
-  queryFn: ({ signal }) => {
-    const win = calendarWindow.value
-    if (!win) return Promise.resolve([] as EventOccurrenceOut[])
+  queryFn: ({ queryKey, signal }) => {
+    const win = queryKey[1]
+    if (!win.start || !win.end) return Promise.resolve([] as EventOccurrenceOut[])
     return fetchEventOccurrences({ start: win.start, end: win.end, limit: 50 }, signal)
   },
   enabled: computed(() => open.value && prefs.value.showCalendar && calendarWindow.value != null),

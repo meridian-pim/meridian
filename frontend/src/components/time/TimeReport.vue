@@ -5,7 +5,12 @@ import { keepPreviousData, useQuery } from '@tanstack/vue-query'
 import { useI18n } from 'vue-i18n'
 
 import type { EventOccurrenceOut } from '@/api/events'
-import { fetchTimeRecords, fetchTimeRecordSummary, type GoalPolarity, type TimeRecordOut } from '@/api/time'
+import {
+  fetchTimeRecords,
+  fetchTimeRecordSummary,
+  type GoalPolarity,
+  type TimeRecordOut,
+} from '@/api/time'
 import { queryKeys } from '@/api/queryKeys'
 import { Input } from '@/components/ui/input'
 import { useTimeDuration } from '@/composables/useTimeDuration'
@@ -25,14 +30,16 @@ const now = useNow({ interval: 1000 })
 const search = ref('')
 
 const summaryQuery = useQuery({
+  meta: { syncReplaySafe: true },
   queryKey: computed(() => queryKeys.time.summary({ start: props.start, end: props.end })),
-  queryFn: ({ signal }) => fetchTimeRecordSummary({ start: props.start, end: props.end }, signal),
+  queryFn: ({ queryKey, signal }) => fetchTimeRecordSummary(queryKey[2], signal),
   placeholderData: keepPreviousData,
 })
 
 const recordsQuery = useQuery({
+  meta: { syncReplaySafe: true },
   queryKey: computed(() => queryKeys.time.list({ start: props.start, end: props.end })),
-  queryFn: ({ signal }) => fetchTimeRecords({ start: props.start, end: props.end }, signal),
+  queryFn: ({ queryKey, signal }) => fetchTimeRecords(queryKey[1], signal),
   placeholderData: keepPreviousData,
 })
 

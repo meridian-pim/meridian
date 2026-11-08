@@ -87,35 +87,72 @@ export function refreshSync(queryClient: QueryClient, repeatIfRunning = false): 
   const auth = useAuthStore()
   const initialUser = auth.user
   manualSyncPromise = (async () => {
-      if (initialUser && syncStatus.connection === 'connected') {
-        const session = await api.get<AuthSession>('/auth/me', {
-          expectedUser: initialUser.id,
-          networkOnly: true,
-        })
-        if (auth.user !== initialUser) throw new Error('账号或同步设置已变化，请重新同步')
-        const previousSettings = JSON.stringify(initialUser.sync_settings)
-        if (previousSettings !== JSON.stringify(session.user.sync_settings)) {
-          auth.applySession(session)
-          await clearOfflineSnapshot(initialUser.id)
-          resetOfflineState()
-          if (!session.user.sync_settings?.page_cache) await clearPageCache()
-          else await enablePageCache()
-        }
+    if (initialUser && syncStatus.connection === 'connected') {
+      const session = await api.get<AuthSession>('/auth/me', {
+        expectedUser: initialUser.id,
+        networkOnly: true,
+      })
+      if (auth.user !== initialUser) throw new Error('账号或同步设置已变化，请重新同步')
+      const previousSettings = JSON.stringify(initialUser.sync_settings)
+      if (previousSettings !== JSON.stringify(session.user.sync_settings)) {
+        auth.applySession(session)
+        await clearOfflineSnapshot(initialUser.id)
+        resetOfflineState()
+        if (!session.user.sync_settings?.page_cache) await clearPageCache()
+        else await enablePageCache()
       }
-      await queryClient.invalidateQueries({}, { throwOnError: true })
-      if (offlineState.fallbackCount !== fallbacks || syncStatus.connection !== 'connected') return
-      const user = auth.user
-      if (user?.sync_settings?.data_cache && user.sync_settings.page_cache) {
-        if (auth.user?.id !== user.id) return
-        await enablePageCache()
-        if (auth.user?.id !== user.id || !auth.user.sync_settings?.data_cache) return
-        await downloadOfflineData(user, user.sync_settings)
-        if (auth.user?.id !== user.id || !auth.user.sync_settings?.data_cache) return
-        offlineState.snapshot = await readOfflineSnapshot(user.id)
-      }
-      syncStatus.lastSyncedAt = Date.now()
-      markOfflineDataFresh()
-    })()
+    }
+    await queryClient.invalidateQueries({}, { throwOnError: true })
+    // 只重放明确保证从 queryKey 读取参数的非活跃查询；其他查询保持过期，待打开页面时刷新。
+    const fixedKeys = [
+      queryKeys.tags.all,
+      queryKeys.collections.calendar,
+      queryKeys.collections.addressbook,
+      queryKeys.time.running,
+      queryKeys.taskSortPresets.all,
+      queryKeys.icsSubscriptions.all,
+    ].map((key) => JSON.stringify(key))
+    const inactive = queryClient.getQueryCache().findAll({
+      type: 'inactive',
+      predicate: (query) =>
+        query.meta?.syncReplaySafe === true || fixedKeys.includes(JSON.stringify(query.queryKey)),
+    })
+    // 限制同时重放的查询数量；已删除的详情应从缓存移除，而不是永久阻止同步。
+    for (let offset = 0; offset < inactive.length; offset += 4) {
+      await Promise.all(
+        inactive.slice(offset, offset + 4).map(async (query) => {
+          try {
+            await queryClient.refetchQueries(
+              { queryKey: query.queryKey, exact: true, type: 'inactive' },
+              { throwOnError: true },
+            )
+          } catch (error) {
+            if (
+              error instanceof ApiError &&
+              error.status === 404 &&
+              ['event', 'task', 'contact'].includes(String(query.queryKey[0]))
+            ) {
+              queryClient.removeQueries({ queryKey: query.queryKey, exact: true, type: 'inactive' })
+              return
+            }
+            throw error
+          }
+        }),
+      )
+    }
+    if (offlineState.fallbackCount !== fallbacks || syncStatus.connection !== 'connected') return
+    const user = auth.user
+    if (user?.sync_settings?.data_cache && user.sync_settings.page_cache) {
+      if (auth.user?.id !== user.id) return
+      await enablePageCache()
+      if (auth.user?.id !== user.id || !auth.user.sync_settings?.data_cache) return
+      await downloadOfflineData(user, user.sync_settings)
+      if (auth.user?.id !== user.id || !auth.user.sync_settings?.data_cache) return
+      offlineState.snapshot = await readOfflineSnapshot(user.id)
+    }
+    syncStatus.lastSyncedAt = Date.now()
+    markOfflineDataFresh()
+  })()
     .catch((error: unknown) => {
       syncStatus.lastError = describeSyncError(error)
     })

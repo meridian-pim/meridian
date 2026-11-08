@@ -97,7 +97,8 @@ const enabled = computed(() => open.value && props.mode === 'edit' && props.reso
 
 const eventQuery = useQuery({
   queryKey: computed(() => queryKeys.events.detail(props.resourceId ?? 0)),
-  queryFn: ({ signal }) => fetchEvent(props.resourceId ?? 0, signal),
+  queryFn: ({ queryKey, signal }) => fetchEvent(queryKey[1], signal),
+  meta: { syncReplaySafe: true },
   enabled,
 })
 

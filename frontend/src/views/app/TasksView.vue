@@ -181,15 +181,20 @@ const listQueryInput = computed((): TaskListQuery => {
 const listKey = computed(() =>
   queryKeys.tasks.list({
     view: urlState.value.view,
-    filters: { ...taskListFilters(urlState.value), overlay: visibleTodoIds.value },
+    filters: {
+      ...taskListFilters(urlState.value),
+      overlay: visibleTodoIds.value,
+      request: listQueryInput.value,
+    },
   }),
 )
 
 const listQuery = useInfiniteQuery({
   queryKey: listKey,
+  meta: { syncReplaySafe: true },
   enabled: computed(() => !overlayConstrains.value || visibleTodoIds.value.length > 0),
-  queryFn: ({ pageParam, signal }) =>
-    fetchTasks({ ...listQueryInput.value, cursor: pageParam }, signal),
+  queryFn: ({ queryKey, pageParam, signal }) =>
+    fetchTasks({ ...(queryKey[1].filters?.request as TaskListQuery), cursor: pageParam }, signal),
   placeholderData: keepPreviousDataWhen((previousQueryKey) => {
     const params = previousQueryKey[1]
     return (
@@ -205,6 +210,7 @@ const listQuery = useInfiniteQuery({
 const completedRequested = ref(false)
 const completedExpanded = ref(false)
 const completedQuery = useInfiniteQuery({
+  meta: { syncReplaySafe: true },
   queryKey: computed(() =>
     queryKeys.tasks.list({
       view: 'completed',
@@ -212,12 +218,13 @@ const completedQuery = useInfiniteQuery({
         ...taskListFilters(urlState.value),
         overlay: visibleTodoIds.value,
         expanded: true,
+        request: { ...listQueryInput.value, view: 'completed' },
       },
     }),
   ),
   enabled: computed(() => completedRequested.value && urlState.value.view === 'all'),
-  queryFn: ({ pageParam, signal }) =>
-    fetchTasks({ ...listQueryInput.value, view: 'completed', cursor: pageParam }, signal),
+  queryFn: ({ queryKey, pageParam, signal }) =>
+    fetchTasks({ ...(queryKey[1].filters?.request as TaskListQuery), cursor: pageParam }, signal),
   ...cursorPagination<TaskOccurrenceOut>(),
 })
 

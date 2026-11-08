@@ -307,6 +307,7 @@ const copySourceCollection = computed(() =>
 )
 
 const eventsQuery = useQuery({
+  meta: { syncReplaySafe: true },
   queryKey: computed(() => {
     return queryKeys.events.list({
       start: range.value?.start ?? date.value,
@@ -317,17 +318,17 @@ const eventsQuery = useQuery({
       ...(selectedPriorities.value.length > 0 ? { priority: selectedPriorities.value } : {}),
     })
   }),
-  queryFn: ({ signal }) => {
-    const window = range.value
-    if (!window) return Promise.resolve([] as EventOccurrenceOut[])
+  queryFn: ({ queryKey, signal }) => {
+    const window = queryKey[1]
+    if (!window.start || !window.end) return Promise.resolve([] as EventOccurrenceOut[])
     const params: Parameters<typeof fetchEventOccurrences>[0] = {
       start: window.start,
       end: window.end,
     }
-    if (selectedCalendars.value.length > 0) params.calendars = selectedCalendars.value.map(String)
-    if (selectedTags.value.length > 0) params.tags_any = [...selectedTags.value]
-    if (selectedQuery.value) params.q = selectedQuery.value
-    if (selectedPriorities.value.length > 0) params.priority = [...selectedPriorities.value]
+    if (window.calendars?.length) params.calendars = window.calendars.map(String)
+    if (window.tags_any?.length) params.tags_any = [...window.tags_any]
+    if (window.q) params.q = window.q
+    if (window.priority?.length) params.priority = [...window.priority]
     return fetchEventOccurrences(params, signal)
   },
   enabled: computed(() => range.value !== null),
@@ -337,9 +338,11 @@ const eventsQuery = useQuery({
 const occurrences = computed(() => eventsQuery.data.value ?? [])
 
 const tasksQuery = useQuery({
+  meta: { syncReplaySafe: true },
   queryKey: computed(() =>
     queryKeys.tasks.list({
       view: 'all',
+      shape: 'occurrences',
       start: range.value?.start ?? date.value,
       end: range.value?.end ?? date.value,
       filters: {
@@ -350,15 +353,16 @@ const tasksQuery = useQuery({
       },
     }),
   ),
-  queryFn: ({ signal }) => {
-    const window = range.value
-    if (!window) return Promise.resolve([] as TaskOccurrenceOut[])
-    return fetchTaskOccurrencesInWindow(window, signal, {
-      calendars: selectedCalendars.value,
-      tags: selectedTags.value,
-      q: selectedQuery.value,
-      priority: selectedPriorities.value,
-    })
+  queryFn: ({ queryKey, signal }) => {
+    const window = queryKey[1]
+    if (!window.start || !window.end) return Promise.resolve([] as TaskOccurrenceOut[])
+    const filters = window.filters as {
+      calendars: number[]
+      tags: string[]
+      q: string
+      priority: typeof selectedPriorities.value
+    }
+    return fetchTaskOccurrencesInWindow({ start: window.start, end: window.end }, signal, filters)
   },
   enabled: computed(() => ui.calendarShowTasks && range.value !== null),
   placeholderData: keepPreviousData,
@@ -371,10 +375,13 @@ const relatedWindow = computed(() => {
 })
 
 const relatedEventsQuery = useQuery({
+  meta: { syncReplaySafe: true },
   queryKey: computed(() => queryKeys.events.list(relatedWindow.value ?? {})),
-  queryFn: ({ signal }) => {
-    const window = relatedWindow.value
-    return window ? fetchEventOccurrences(window, signal) : Promise.resolve([])
+  queryFn: ({ queryKey, signal }) => {
+    const window = queryKey[1]
+    return window.start && window.end
+      ? fetchEventOccurrences({ start: window.start, end: window.end }, signal)
+      : Promise.resolve([])
   },
   enabled: computed(() => relatedWindow.value !== null),
 })
@@ -390,17 +397,21 @@ const visibleRelatedEvents = computed(() => {
 })
 
 const relatedTasksQuery = useQuery({
+  meta: { syncReplaySafe: true },
   queryKey: computed(() =>
     queryKeys.tasks.list({
       view: 'all',
+      shape: 'occurrences',
       include_undated: false,
       ...(relatedWindow.value ?? {}),
     }),
   ),
-  queryFn: ({ signal }) => {
-    const window = relatedWindow.value
-    return window
-      ? fetchTaskOccurrencesInWindow(window, signal, { includeUndated: false })
+  queryFn: ({ queryKey, signal }) => {
+    const window = queryKey[1]
+    return window.start && window.end
+      ? fetchTaskOccurrencesInWindow({ start: window.start, end: window.end }, signal, {
+          includeUndated: false,
+        })
       : Promise.resolve([])
   },
   enabled: computed(() => relatedWindow.value !== null),
@@ -433,16 +444,17 @@ const relatedCalendarItems = computed(() => overlappingRelatedItems.value)
 const taskOccurrences = computed(() => (ui.calendarShowTasks ? (tasksQuery.data.value ?? []) : []))
 
 const recordsQuery = useQuery({
+  meta: { syncReplaySafe: true },
   queryKey: computed(() =>
     queryKeys.time.list({
       start: range.value?.start ?? date.value,
       end: range.value?.end ?? date.value,
     }),
   ),
-  queryFn: ({ signal }) => {
-    const window = range.value
-    if (!window) return Promise.resolve([])
-    return fetchTimeRecordsInWindow(window, signal)
+  queryFn: ({ queryKey, signal }) => {
+    const window = queryKey[1]
+    if (!window.start || !window.end) return Promise.resolve([])
+    return fetchTimeRecordsInWindow({ start: window.start, end: window.end }, signal)
   },
   enabled: computed(() => ui.calendarShowTimeRecords && range.value !== null),
   placeholderData: keepPreviousData,

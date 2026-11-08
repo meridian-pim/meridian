@@ -92,7 +92,8 @@ const isCreate = computed(() => open.value && props.taskId == null)
 
 const taskQuery = useQuery({
   queryKey: computed(() => queryKeys.tasks.detail(props.taskId ?? 0)),
-  queryFn: ({ signal }) => fetchTask(props.taskId ?? 0, signal),
+  queryFn: ({ queryKey, signal }) => fetchTask(queryKey[1], signal),
+  meta: { syncReplaySafe: true },
   enabled,
 })
 
@@ -136,9 +137,7 @@ const errorMessage = computed(() => {
 
 const task = computed(() => taskQuery.data.value)
 const taskPending = computed(() => taskQuery.isPending.value)
-const instanceRid = computed(
-  () => props.occurrence?.recurrence_id ?? props.recurrenceId ?? null,
-)
+const instanceRid = computed(() => props.occurrence?.recurrence_id ?? props.recurrenceId ?? null)
 
 function occurrenceFromTask(current: TaskOut): TaskOccurrenceOut {
   return {
@@ -467,7 +466,10 @@ const createMutation = useMutation({
     :aria-label="title"
     @update:open="onOpenChange"
   >
-    <div class="flex h-full min-h-0 flex-col" :data-testid="showingForm ? 'item-editor' : undefined">
+    <div
+      class="flex h-full min-h-0 flex-col"
+      :data-testid="showingForm ? 'item-editor' : undefined"
+    >
       <DrawerHeader class="flex-row items-center">
         <Checkbox
           v-if="!isCreate && taskWritable && headerOccurrence"

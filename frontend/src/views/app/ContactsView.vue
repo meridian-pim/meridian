@@ -119,8 +119,9 @@ const listParams = computed(() => ({
 
 const listQuery = useInfiniteQuery({
   queryKey: computed(() => queryKeys.contacts.list(listParams.value)),
-  queryFn: ({ pageParam, signal }) =>
-    fetchContacts({ ...listParams.value, cursor: pageParam as string | undefined }, signal),
+  meta: { syncReplaySafe: true },
+  queryFn: ({ queryKey, pageParam, signal }) =>
+    fetchContacts({ ...queryKey[1], cursor: pageParam as string | undefined }, signal),
   enabled: computed(() => !allHidden.value),
   placeholderData: keepPreviousData,
   ...cursorPagination<ContactListItemOut>(),
@@ -128,7 +129,8 @@ const listQuery = useInfiniteQuery({
 
 const detailQuery = useQuery({
   queryKey: computed(() => queryKeys.contacts.detail(selectedId.value ?? 0)),
-  queryFn: ({ signal }) => fetchContact(selectedId.value ?? 0, signal),
+  meta: { syncReplaySafe: true },
+  queryFn: ({ queryKey, signal }) => fetchContact(queryKey[1], signal),
   enabled: computed(() => selectedId.value != null),
   placeholderData: keepPreviousData,
 })
