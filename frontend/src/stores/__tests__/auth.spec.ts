@@ -27,7 +27,7 @@ const user = {
   is_admin: true,
   default_tzid: 'Asia/Shanghai',
   week_start: 1,
-  calendar_overlap_mode: 'overlay',
+  calendar_overlap_mode: 'overlay' as const,
 }
 
 describe('auth store', () => {

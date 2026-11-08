@@ -125,6 +125,7 @@ describe('离线查询策略', () => {
   it('离线时仍执行查询函数，以便从本地快照读取', async () => {
     const queryClient = createQueryClient()
     const queryFn = vi.fn().mockResolvedValue('cached')
+    const wasOnline = onlineManager.isOnline()
     onlineManager.setOnline(false)
     try {
       await expect(
@@ -133,7 +134,7 @@ describe('离线查询策略', () => {
       expect(queryFn).toHaveBeenCalledOnce()
     } finally {
       queryClient.clear()
-      onlineManager.setOnline(undefined)
+      onlineManager.setOnline(wasOnline)
     }
   })
 })
