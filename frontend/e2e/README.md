@@ -47,6 +47,7 @@ cd frontend && npm run test:e2e:ui
 | spec | 覆盖 |
 |---|---|
 | `auth.spec.ts` | 未登录 `/app` → `/login`；e2e 账号登录进 `/app` |
+| `offline.spec.ts` | 生产构建中断网重开页面、读取已下载待办，并在重连后恢复；使用独立测试账号。 |
 | `calendar.spec.ts` | 周视图能打开；点全天格新建后网格能看到；带 RRULE 编辑弹出范围框，确认「仅此次」（PATCH `scope=this`）。「此次及以后 / 全部」未覆盖。未写 FullCalendar 拖拽。 |
 | `tasks.spec.ts` | `/app/tasks?view=all` 无日期待办立刻可见；勾选后出现在「已完成」 |
 | `contacts.spec.ts` | 只填姓名可保存；自定义字段改昵称后仍在（UI 自定义字段，不是完整 `X-APPLE-*`） |
@@ -72,3 +73,4 @@ cd frontend && npm run test:e2e:ui
 | `E2E_NO_SERVER` | 未设置 | 设了就不自动拉起 dev server |
 | `E2E_USERNAME` | `e2e` | 测试账号 |
 | `E2E_PASSWORD` | `e2e-password` | 测试账号密码 |
+| `E2E_OFFLINE_PRODUCTION` | 未设置 | 设为 `1` 时运行离线测试；后端须托管生产构建，并设置 `E2E_NO_SERVER=1`。 |

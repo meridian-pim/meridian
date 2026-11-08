@@ -1,0 +1,91 @@
+import { expect, test } from '@playwright/test'
+
+import { apiFetch, deleteTasksMatching } from './helpers/api'
+import { loginAndOpen } from './helpers/auth'
+import { openNewItem } from './helpers/ui'
+import { unique } from './helpers/unique'
+
+test('下载数据后断网重开页面，恢复连接后隐藏旧信息提示', async ({ page, context }) => {
+  test.skip(process.env.E2E_OFFLINE_PRODUCTION !== '1', '需要由后端托管的生产构建')
+  test.setTimeout(180_000)
+  const title = unique('offline-todo')
+  await loginAndOpen(page, '/app/tasks?view=all')
+  const me = await page.request.get('/api/v1/auth/me')
+  const originalSettings = (await me.json()).user.sync_settings as unknown
+  try {
+    await openNewItem(page, '任务')
+    await page.locator('#task-title').fill(title)
+    await page.getByRole('button', { name: '保存' }).click()
+    await expect(page.getByRole('listitem').filter({ hasText: title })).toBeVisible()
+
+    await page.goto('/app/settings/sync')
+    const pageCache = page.getByRole('checkbox', { name: '启用页面缓存' })
+    const dataCache = page.getByRole('checkbox', { name: '启用离线数据缓存' })
+    if (!(await pageCache.isChecked())) await pageCache.check()
+    if (!(await dataCache.isChecked())) await dataCache.check()
+    await page.getByRole('button', { name: '保存设置' }).click()
+    await expect(page.getByText('同步设置已保存')).toBeVisible({ timeout: 60_000 })
+    // 等待快照提交完成后再切断网络，避免把下载中断当作离线读取失败。
+    await expect
+      .poll(
+        async () =>
+          page.evaluate(async (expectedTitle) => {
+            const id = localStorage.getItem('meridian.offline.active-user')
+            if (!id) return false
+            const db = await new Promise<IDBDatabase>((resolve, reject) => {
+              const request = indexedDB.open('meridian-offline')
+              request.onsuccess = () => resolve(request.result)
+              request.onerror = () => reject(request.error)
+            })
+            try {
+              return await new Promise<boolean>((resolve, reject) => {
+                const request = db.transaction('snapshots').objectStore('snapshots').get(Number(id))
+                request.onsuccess = () =>
+                  resolve(
+                    Boolean(
+                      request.result?.tasks?.some(
+                        (task: { summary?: string }) => task.summary === expectedTitle,
+                      ),
+                    ),
+                  )
+                request.onerror = () => reject(request.error)
+              })
+            } finally {
+              db.close()
+            }
+          }, title),
+        { timeout: 60_000 },
+      )
+      .toBe(true)
+
+    await context.setOffline(true)
+    await page.goto('/app/tasks?view=all')
+    await expect(page.getByRole('listitem').filter({ hasText: title })).toBeVisible()
+    await page.getByRole('button', { name: '同步状态和操作' }).click()
+    await expect(page.getByTestId('sync-stale-hint')).toContainText('正在显示旧信息')
+
+    await context.setOffline(false)
+    await expect(page.getByTestId('sync-stale-hint')).toBeHidden({ timeout: 30_000 })
+  } finally {
+    await context.setOffline(false)
+    const cleanup = await Promise.allSettled([
+      (async () => {
+        await deleteTasksMatching(page, title)
+        const check = await apiFetch(
+          page,
+          'GET',
+          `/api/v1/tasks?view=all&q=${encodeURIComponent(title)}`,
+        )
+        if (!check.ok()) throw new Error(`检查测试数据失败：HTTP ${check.status()}`)
+        const result = (await check.json()) as { items: Array<{ summary: string | null }> }
+        if (result.items.some((item) => item.summary === title)) throw new Error('测试待办清理失败')
+      })(),
+      apiFetch(page, 'PATCH', '/api/v1/me', { data: { sync_settings: originalSettings } }),
+    ])
+    const [deleted, settings] = cleanup
+    if (deleted.status === 'rejected') throw deleted.reason
+    if (settings.status === 'rejected') throw settings.reason
+    const restored = settings.value
+    expect(restored.ok(), `恢复同步设置失败：HTTP ${restored.status()}`).toBe(true)
+  }
+})
