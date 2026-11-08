@@ -63,7 +63,7 @@ self.addEventListener('fetch', event => {
   const request = event.request;
   const url = new URL(request.url);
   if (request.method !== 'GET' || url.origin !== self.location.origin) return;
-  if (request.mode === 'navigate' && (url.pathname === '/app' || url.pathname.startsWith('/app/'))) {
+  if (request.mode === 'navigate' && (['/', '/login', '/setup', '/forbidden', '/app'].includes(url.pathname) || url.pathname.startsWith('/app/'))) {
     event.respondWith(fetch(request).catch(async () => (await caches.open(CACHE)).match('/app/')));
   } else if (url.pathname.startsWith('/assets/')) {
     event.respondWith((async () => (await caches.open(CACHE)).match(request) || fetch(request))());
