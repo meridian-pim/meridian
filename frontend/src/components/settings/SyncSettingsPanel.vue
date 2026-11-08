@@ -144,6 +144,7 @@ async function clearPages(): Promise<void> {
     <div class="flex items-center gap-2">
       <Checkbox
         id="sync-page-cache"
+        :aria-label="t('app.settings.sync.pageCache')"
         :model-value="draft.page_cache"
         :disabled="busy"
         @update:model-value="setPageCache"
@@ -153,6 +154,7 @@ async function clearPages(): Promise<void> {
     <div class="flex items-center gap-2">
       <Checkbox
         id="sync-data-cache"
+        :aria-label="t('app.settings.sync.dataCache')"
         v-model="draft.data_cache"
         :disabled="busy || !draft.page_cache"
       />
@@ -198,7 +200,11 @@ async function clearPages(): Promise<void> {
       </div>
       <p class="text-content-muted text-xs">{{ t('app.settings.sync.contactsAll') }}</p>
       <div class="flex items-center gap-2">
-        <Checkbox id="sync-contact-details" v-model="draft.contact_details" />
+        <Checkbox
+          id="sync-contact-details"
+          :aria-label="t('app.settings.sync.contactDetails')"
+          v-model="draft.contact_details"
+        />
         <Label for="sync-contact-details">{{ t('app.settings.sync.contactDetails') }}</Label>
       </div>
     </fieldset>
