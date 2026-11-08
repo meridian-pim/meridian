@@ -1,12 +1,13 @@
 import { defineComponent, h } from 'vue'
 import { mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
-import { QueryClient, VueQueryPlugin } from '@tanstack/vue-query'
+import { QueryClient, QueryObserver, VueQueryPlugin } from '@tanstack/vue-query'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { queryKeys } from '@/api/queryKeys'
 import { ApiError } from '@/api/client'
+import { clearSessionRevision } from '@/lib/sessionGuard'
 import {
   queryKeysForLiveKind,
   refreshSync,
@@ -89,6 +90,63 @@ describe('实时连接', () => {
 
     expect(client.getQueryState(['event', 1])).toBeUndefined()
     expect(syncStatus.lastError).toBeNull()
+    client.clear()
+  })
+
+  it('刷新已加载但当前被隐藏的查询，不触发从未加载的查询', async () => {
+    setActivePinia(createPinia())
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const load = vi.fn().mockResolvedValue('data')
+    await client.fetchQuery({ queryKey: ['hidden'], queryFn: load, meta: { syncReplaySafe: true } })
+    const hidden = new QueryObserver(client, {
+      queryKey: ['hidden'],
+      queryFn: load,
+      enabled: false,
+      meta: { syncReplaySafe: true },
+    })
+    const neverLoad = vi.fn().mockResolvedValue('data')
+    const never = new QueryObserver(client, {
+      queryKey: ['never'],
+      queryFn: neverLoad,
+      enabled: false,
+      meta: { syncReplaySafe: true },
+    })
+    const unsubscribeHidden = hidden.subscribe(() => {})
+    const unsubscribeNever = never.subscribe(() => {})
+    syncStatus.connection = 'connected'
+
+    await refreshSync(client)
+
+    expect(load).toHaveBeenCalledTimes(2)
+    expect(neverLoad).not.toHaveBeenCalled()
+    unsubscribeHidden()
+    unsubscribeNever()
+    client.clear()
+  })
+
+  it('会话变化后不再重放旧查询', async () => {
+    setActivePinia(createPinia())
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const first = vi
+      .fn()
+      .mockResolvedValueOnce('old')
+      .mockImplementationOnce(async () => {
+        clearSessionRevision()
+        return 'old'
+      })
+    const second = vi.fn().mockResolvedValue('old')
+    await client.fetchQuery({ queryKey: ['first'], queryFn: first, meta: { syncReplaySafe: true } })
+    await client.fetchQuery({
+      queryKey: ['second'],
+      queryFn: second,
+      meta: { syncReplaySafe: true },
+    })
+    syncStatus.connection = 'connected'
+
+    await refreshSync(client)
+
+    expect(first).toHaveBeenCalledTimes(2)
+    expect(second).toHaveBeenCalledTimes(1)
     client.clear()
   })
 

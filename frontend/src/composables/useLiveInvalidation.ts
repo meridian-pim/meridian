@@ -127,10 +127,18 @@ export function refreshSync(queryClient: QueryClient, repeatIfRunning = false): 
       await Promise.all(
         inactive.slice(offset, offset + 4).map(async (query) => {
           try {
-            await queryClient.refetchQueries(
-              { queryKey: query.queryKey, exact: true, type: 'inactive' },
-              { throwOnError: true },
+            if (
+              generation !== syncGeneration ||
+              sessionToken() !== initialSessionToken ||
+              auth.user?.id !== initialUser?.id
             )
+              throw new Error('会话已变化，请重新同步')
+            if (queryClient.getQueryCache().get(query.queryHash) !== query) return
+            // 隐藏的区块仍可能保有数据；普通 refetchQueries 会跳过其 disabled observer。
+            // 未曾获取的数据不应绕过 enabled 条件主动请求。
+            if (!query.isActive() && query.state.dataUpdatedAt > 0 && query.options.queryFn) {
+              await query.fetch(undefined, { cancelRefetch: true })
+            }
           } catch (error) {
             if (
               error instanceof ApiError &&
