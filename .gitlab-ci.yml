@@ -163,6 +163,27 @@ test:
     - make gen-types
     - git diff --exit-code -- frontend/src/api/generated/schema.d.ts
 
+# 生产构建 + 真实后端 + 浏览器断网，验证 Service Worker 和离线快照的协作。
+offline-browser:
+  extends: test
+  script:
+    - uv sync --frozen --all-groups
+    - cd frontend && npm ci && npx playwright install --with-deps chromium && cd ..
+    - cd frontend && npm run build-only -- --outDir ../src/meridian/web/dist --emptyOutDir && cd ..
+    - uv run meridian migrate
+    - uv run meridian create-user --username e2e --password e2e-password --admin
+    - |
+      uv run meridian serve --host 127.0.0.1 --port 8000 > /tmp/meridian-offline-e2e.log 2>&1 &
+      server_pid=$!
+      trap 'kill "$server_pid" 2>/dev/null || true' EXIT
+      for attempt in $(seq 1 60); do
+        if curl -fsS http://127.0.0.1:8000/health > /dev/null; then break; fi
+        sleep 1
+      done
+      curl -fsS http://127.0.0.1:8000/health > /dev/null
+      cd frontend
+      E2E_NO_SERVER=1 E2E_OFFLINE_PRODUCTION=1 E2E_BASE_URL=http://127.0.0.1:8000 npx playwright test e2e/offline.spec.ts --project=chromium
+
 # 项目开启了「流水线必须成功」；若纯文档 MR 的所有 job 都被 rules 排除，GitLab 不会创建可通过的流水线。
 # 仅文档变更时运行此轻量任务，不执行测试，也不改变代码变更的测试门禁。
 docs-only-success:
