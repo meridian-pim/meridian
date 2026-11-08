@@ -7,13 +7,7 @@ description: >-
 
 Use this skill when the user asks to run `/review-security`, or when a caller skill delegates a **diff-only** security review to it. Commit-and-push / pre-push-review must call `.agents/skills/review-security-scope/SKILL.md` instead; do not use this skill for that flow. A caller-driven review is mandatory: never treat it as not applicable just because the user did not type `/review-security`.
 
-Launch exactly one `security-review` subagent with:
-
-- `run_in_background: false` unless explicitly asked to run in background
-- `description: "Security Review"`
-- `subagent_type: "security-review"`
-
-The review subagent computes the local diff from the repository path, so do not compute the diff yourself before launching it. The repository path should be the active workspace or repository root for the code the user wants reviewed.
+Launch exactly one review subagent. Use the available `security-review` specialist when present; otherwise use a general subagent and instruct it to perform a security review of the specified diff, following this skill's scope and reporting rules. The subagent inspects the repository and computes the diff itself. Wait for its result before continuing.
 
 By default, the review subagent infers the repository's actual base branch, such as `main`, when computing `branch changes`. In most cases, do not provide `Base Branch`. Only provide it if you know the current branch or PR should be compared against a specific branch other than the repository's default base branch, such as when you created the current branch from another branch.
 
@@ -39,7 +33,7 @@ Default to `branch changes`, which reviews branch changes against the merge-base
 
 If the review subagent fails before producing findings, inspect the failure text.
 
-- If the failure is caused by calling the subagent incorrectly, such as a missing `Full Repository Path`, missing `Diff`, wrong prompt shape, or wrong subagent type, correct the invocation and retry it once immediately.
+- If the failure is caused by calling the subagent incorrectly, such as a missing `Full Repository Path`, missing `Diff` or wrong prompt shape, correct the invocation and retry it once immediately.
 - For any other subagent failure, retry once with the same prompt shape.
 - If the same failure persists after the retry, stop. Briefly tell the user that the review subagent could not complete and include the short error or blocker. Do not keep retrying.
 

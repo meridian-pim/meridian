@@ -32,7 +32,7 @@ description: >-
 - 默认 `Diff: branch changes`；用户只要未提交改动 → `uncommitted changes`
 - 用户指定对比基线 → 加 `Base Branch`
 - 用户指定关注点（如只看鉴权、只看注入）→ 写进 `Custom Instructions`
-- 全文件分析：`security-review` 子代理没有 `natural language` 模式，`Diff` 仍必须给 `branch changes` 或 `uncommitted changes`。在 `Custom Instructions` 里写明按整份文件审查而非仅改动行，并告诉用户这是子代理接口限制，覆盖程度可能不如 diff 内容充分
+- 全文件分析：在 `Custom Instructions` 中要求按整份文件审查，而非仅审改动行；若使用的专用审查工具只支持 diff 模式，说明其覆盖限制。
 
 ## 体量警告
 
@@ -40,7 +40,7 @@ description: >-
 
 ## 并行启动
 
-一条消息里同时发起，每个子代理：`run_in_background: false`、`description: "Security Review"`、`subagent_type: "security-review"`。
+每个范围启动一个审查子代理并等待结果。优先使用可用的 `security-review` 专用子代理；若不可用，使用通用子代理，要求其按本技能的范围和汇总规则进行安全审查。
 
 并行上限 4 个；超出分批，前一批全部返回后再发下一批。
 

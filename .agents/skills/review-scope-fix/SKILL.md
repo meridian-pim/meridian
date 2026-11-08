@@ -12,7 +12,7 @@ disable-model-invocation: true
 **用户审查、确认后**再分别开多个子代理并行、分批修复这些问题；
 修复不了的在独立临时文档中记录并跳过；后续扫描若再次出现相同项则忽略，不要反复修。修复后在子代理里提交，每个修复对应一个提交。
 
-子代理（`security-review`、`bugbot`、修复用的 `best-of-n-runner`）无额外要求时不指定 `model`（走自动/继承）；用户点名再用指定模型。
+审查和修复子代理无额外要求时不指定 `model`（走自动/继承）；用户点名再用指定模型。安全审查子代理的选择遵循 `review-security-scope`。
 
 未确认前禁止改代码、禁止 `git commit`。不要 push。消息含独立词 `auto` 时，第 4 步复查满 3 轮仍有新问题、或仅剩被跳过项：默认跳过并结束（保留已落到当前分支的 commit），不要问。
 
@@ -38,7 +38,7 @@ disable-model-invocation: true
 - 先跑完 **全部** Security Review 批次，再跑 Bugbot，不要交叉
 - 本技能默认按**整文件**审用户指定范围（目录、模块、已完成部分），不要只靠相对 merge-base 的 diff。仅当用户明确只要未提交改动或只要分支 diff 时，才改用 `uncommitted changes` / 纯 `branch changes`。
   - Bugbot：必须 `Diff: natural language`，用 `Change Description` 列出范围内文件，并在 `Custom Instructions` 写明审查整份文件而非仅改动。
-  - Security：子代理无 `natural language`，`Diff` 仍给 `branch changes` 或（用户只要未提交时）`uncommitted changes`；`Custom Instructions` 必须追加 `Review these files in full, not only the changed lines.`，并告诉用户这是接口限制。该范围相对 merge-base 无 diff、或子代理只回报「无 diff 可审」时：**该范围安全审查算未通过**，禁止写成 `found no issues`。仍须带着整文件指示跑完；报告里标明覆盖失败。没有用户对该范围明确 skip_commit 之前，不要把它当作已审完。
+  - Security：按 `review-security-scope` 选择审查子代理，默认要求完整审查指定文件；用户明确只审 diff 时按其要求执行。只有当实际使用的工具无法覆盖指定范围时，才将该范围标记为覆盖失败；不得报告为无问题。
 
 某一范围审查失败（含 Security「无 diff 可审」、子代理没产出结论）：按该技能重试一次；仍失败则在报告里标明该范围没跑成，继续其他范围。没跑成的范围不能当成通过。
 
@@ -99,10 +99,10 @@ disable-model-invocation: true
    - 复查用 `git diff --name-only pre_pick..post_pick` 得到本批路径，以及 `git log --oneline pre_pick..post_pick` 得到**当前分支上的新 SHA**（不要用隔离分支上的旧 SHA）。`pre_pick..post_pick` 为空则本批复查未覆盖任何提交，算未通过。
    - 主会话 cherry-pick / `--continue` 同样禁止 `--no-verify`、`--no-gpg-sign`、amend。
    - Bugbot：`Diff: natural language`，`Change Description` 只列上述本批路径（按当前工作区文件内容），`Custom Instructions` 只审这些路径。
-   - Security：无 `natural language`。`Diff` 用 `branch changes`；`Custom Instructions` 只列本批路径，追加整文件审，并写明只关注 `pre_pick..post_pick` 引入的改动。不要指望子代理按 SHA 过滤 diff。
+   - Security：按 `review-security-scope` 选择审查子代理，提供 `pre_pick..post_pick` 和本批路径，要求只审查该区间引入的改动；若工具无法按区间过滤，要求整文件审查并由主会话按区间核对 finding。
    - 复查 finding 必须用 `git diff pre_pick..post_pick` 核对：Location 落在该 diff 内、且不在已忽略集合里的才进入本批修复循环。同路径但属于更早提交的 finding、或与已忽略集合匹配的项只汇报（可选），不自动修。
    - 不要用 `uncommitted changes` 做本步（工作区通常是干净的，会空 diff）。仅当本批路径上仍有未提交 hunk 时，才对那些 hunk 额外用 `uncommitted changes` 再审一次。
-   - **fail-closed 与 §2 相同**：Security 回报「无 diff 可审」、没产出结论、或 `pre_pick..post_pick` 非空却写成 `found no issues`，该批复查算未通过，禁止当通过。按该技能重试一次；仍失败则停下来说明。
+   - **fail-closed 与 §2 相同**：Security 回报「无 diff 可审」、没产出结论或没有覆盖本批改动时，该批复查算未通过。按该技能重试一次；仍失败则停下来说明。
    - 有可行动的**新**问题（属于本批 diff）：按本节再开修复子代理 → cherry-pick → 再复查，最多 3 轮（含本轮首次复查）。仍有新问题，或已经有被跳过项：询问模式用 AskQuestion（`continue` 继续扫描 / `skip_commit` 跳过并结束 / `abort` 取消后续提交）；`auto` 默认 `skip_commit`。选 `continue` 再跑一轮后若仍有新问题或被跳过项，再问（`auto` 不再 continue）。
    - `skip_commit`：把剩余新问题写入已忽略集合，保留已落到当前分支的 commit，不要 push，该批收口完成。`abort`：停止后续修复与提交；已落到当前分支的 commit 保留，不要 push。
    - 两侧都无本批新问题（且未触发上面的 fail-closed）、或已选 `skip_commit` 后，在主工作区跑能跑的相关测试；测试失败则修合并问题，不要进入下一批、不要删该批 worktree。
