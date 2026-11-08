@@ -12,6 +12,27 @@ test('下载数据后断网重开页面，恢复连接后隐藏旧信息提示',
   await loginAndOpen(page, '/app/tasks?view=all')
   const me = await page.request.get('/api/v1/auth/me')
   const originalSettings = (await me.json()).user.sync_settings as unknown
+  async function cleanup(): Promise<void> {
+    await context.setOffline(false)
+    const results = await Promise.allSettled([
+      (async () => {
+        await deleteTasksMatching(page, title)
+        const check = await apiFetch(
+          page,
+          'GET',
+          `/api/v1/tasks?view=all&q=${encodeURIComponent(title)}`,
+        )
+        if (!check.ok()) throw new Error(`检查测试数据失败：HTTP ${check.status()}`)
+        const result = (await check.json()) as { items: Array<{ summary: string | null }> }
+        if (result.items.some((item) => item.summary === title)) throw new Error('测试待办清理失败')
+      })(),
+      apiFetch(page, 'PATCH', '/api/v1/me', { data: { sync_settings: originalSettings } }),
+    ])
+    const [deleted, settings] = results
+    if (deleted.status === 'rejected') throw deleted.reason
+    if (settings.status === 'rejected') throw settings.reason
+    expect(settings.value.ok(), `恢复同步设置失败：HTTP ${settings.value.status()}`).toBe(true)
+  }
   try {
     await openNewItem(page, '任务')
     await page.locator('#task-title').fill(title)
@@ -67,25 +88,6 @@ test('下载数据后断网重开页面，恢复连接后隐藏旧信息提示',
     await context.setOffline(false)
     await expect(page.getByTestId('sync-stale-hint')).toBeHidden({ timeout: 30_000 })
   } finally {
-    await context.setOffline(false)
-    const cleanup = await Promise.allSettled([
-      (async () => {
-        await deleteTasksMatching(page, title)
-        const check = await apiFetch(
-          page,
-          'GET',
-          `/api/v1/tasks?view=all&q=${encodeURIComponent(title)}`,
-        )
-        if (!check.ok()) throw new Error(`检查测试数据失败：HTTP ${check.status()}`)
-        const result = (await check.json()) as { items: Array<{ summary: string | null }> }
-        if (result.items.some((item) => item.summary === title)) throw new Error('测试待办清理失败')
-      })(),
-      apiFetch(page, 'PATCH', '/api/v1/me', { data: { sync_settings: originalSettings } }),
-    ])
-    const [deleted, settings] = cleanup
-    if (deleted.status === 'rejected') throw deleted.reason
-    if (settings.status === 'rejected') throw settings.reason
-    const restored = settings.value
-    expect(restored.ok(), `恢复同步设置失败：HTTP ${restored.status()}`).toBe(true)
+    await cleanup()
   }
 })
