@@ -1,0 +1,75 @@
+import { createHash } from 'node:crypto'
+import { readdirSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import type { Plugin } from 'vite'
+
+/** 将本次构建的静态文件清单写入 Service Worker，不缓存任何 API 响应。 */
+export function offlinePagePlugin(): Plugin {
+  return {
+    name: 'meridian-offline-pages',
+    enforce: 'post',
+    apply: 'build',
+    generateBundle(_, bundle) {
+      const assets = Object.keys(bundle)
+        .filter((name) => name.startsWith('assets/') && !name.endsWith('.map'))
+        .sort()
+      const vditorRoot = fileURLToPath(new URL('./node_modules/vditor/dist', import.meta.url))
+      const vditorFiles: string[] = []
+      function collect(directory: string, prefix: string): void {
+        for (const entry of readdirSync(directory, { withFileTypes: true })) {
+          const relative = prefix ? `${prefix}/${entry.name}` : entry.name
+          if (entry.isDirectory()) collect(join(directory, entry.name), relative)
+          else if (entry.isFile()) vditorFiles.push(relative)
+        }
+      }
+      collect(vditorRoot, '')
+      vditorFiles.sort()
+      const html = bundle['index.html']
+      if (!html || html.type !== 'asset') throw new Error('缺少离线页面入口 index.html')
+      const hash = createHash('sha256').update(String(html.source)).update(JSON.stringify(assets))
+      for (const file of vditorFiles) hash.update(file).update(readFileSync(join(vditorRoot, file)))
+      const version = hash.digest('hex').slice(0, 16)
+      const urls = [
+        '/app/',
+        ...assets.map((name) => `/${name}`),
+        ...vditorFiles.map(
+          (name) => `/assets/vditor/dist/${name.split('/').map(encodeURIComponent).join('/')}`,
+        ),
+      ]
+      const worker = `
+const CACHE = ${JSON.stringify(`meridian-pages-${version}`)};
+const URLS = ${JSON.stringify(urls)};
+self.addEventListener('install', event => {
+  event.waitUntil((async () => {
+    const cache = await caches.open(CACHE);
+    try {
+      await cache.addAll(URLS);
+      await self.skipWaiting();
+    } catch (error) {
+      await caches.delete(CACHE);
+      throw error;
+    }
+  })());
+});
+self.addEventListener('activate', event => {
+  event.waitUntil((async () => {
+    const keys = await caches.keys();
+    await Promise.all(keys.filter(key => key.startsWith('meridian-pages-') && key !== CACHE).map(key => caches.delete(key)));
+    await self.clients.claim();
+  })());
+});
+self.addEventListener('fetch', event => {
+  const request = event.request;
+  const url = new URL(request.url);
+  if (request.method !== 'GET' || url.origin !== self.location.origin) return;
+  if (request.mode === 'navigate' && (url.pathname === '/app' || url.pathname.startsWith('/app/'))) {
+    event.respondWith(fetch(request).catch(async () => (await caches.open(CACHE)).match('/app/')));
+  } else if (url.pathname.startsWith('/assets/')) {
+    event.respondWith((async () => (await caches.open(CACHE)).match(request) || fetch(request))());
+  }
+});`
+      this.emitFile({ type: 'asset', fileName: 'meridian-sw.js', source: worker })
+    },
+  }
+}

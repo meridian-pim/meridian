@@ -19,7 +19,10 @@ export interface VersionInfo {
 export async function fetchVersion(): Promise<VersionInfo> {
   let response: Response
   try {
-    response = await fetch('/version', { headers: { Accept: 'application/json' } })
+    response = await fetch('/version', {
+      headers: { Accept: 'application/json' },
+      cache: 'no-store',
+    })
   } catch (error) {
     throw normalizeFetchError(error)
   }

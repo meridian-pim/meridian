@@ -145,3 +145,32 @@ def test_openapi_lists_rest_and_error_codes(api_client: TestClient) -> None:
     assert "401" in search["responses"]
     assert "429" in search["responses"]
     assert "400" in search["responses"]
+
+
+def test_expected_session_user_prevents_cross_account_access(
+    api_client: TestClient, api_account: tuple[str, str]
+) -> None:
+    username, password = api_account
+    login = api_client.post("/api/v1/auth/login", json={"username": username, "password": password})
+    assert login.status_code == 200
+    user_id = login.json()["user"]["id"]
+    assert (
+        api_client.get(
+            "/api/v1/auth/me", headers={"X-Meridian-Expected-User": str(user_id)}
+        ).status_code
+        == 200
+    )
+    wrong = {"X-Meridian-Expected-User": str(user_id + 1)}
+    assert api_client.get("/api/v1/auth/me", headers=wrong).status_code == 401
+    assert (
+        api_client.get(f"/api/v1/contacts/1/photo?_meridian_user={user_id + 1}").status_code == 401
+    )
+    assert (
+        api_client.patch(
+            "/api/v1/me",
+            json={"display_name": "不应保存"},
+            headers={**csrf_headers(api_client), **wrong},
+        ).status_code
+        == 401
+    )
+    assert api_client.get("/api/v1/auth/me").json()["user"]["display_name"] != "不应保存"

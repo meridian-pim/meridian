@@ -268,7 +268,7 @@ describe('EventEditor hydrate and dirty refetch', () => {
     wrapper.unmount()
   })
 
-  it('toasts when the etag changes while dirty and does not apply server data', async () => {
+  it('keeps a dirty form when the etag changes without showing a toast', async () => {
     const { wrapper, queryClient } = mountEditor()
     await flushPromises()
     await wrapper.get('[data-testid="summary"]').setValue('Local edit')
@@ -283,10 +283,7 @@ describe('EventEditor hydrate and dirty refetch', () => {
     expect((wrapper.get('[data-testid="summary"]').element as HTMLInputElement).value).toBe(
       'Local edit',
     )
-    expect(toastConflict).toHaveBeenCalledWith(
-      '数据已在其它设备修改',
-      expect.objectContaining({ label: '重新载入' }),
-    )
+    expect(toastConflict).not.toHaveBeenCalled()
     wrapper.unmount()
   })
 
@@ -560,7 +557,10 @@ describe('EventEditor persist / requestClose', () => {
     await flushPromises()
     await wrapper.get('[data-testid="summary"]').setValue('Local edit')
     await nextTick()
-    const pending = wrapper.findAll('button').find((btn) => btn.text() === '关闭')!.trigger('click')
+    const pending = wrapper
+      .findAll('button')
+      .find((btn) => btn.text() === '关闭')!
+      .trigger('click')
     await nextTick()
     expect(unsavedState.open).toBe(true)
     resolveUnsaved('cancel')
@@ -572,7 +572,10 @@ describe('EventEditor persist / requestClose', () => {
   it('干净点关闭 emit dismiss，不改 open', async () => {
     const { wrapper } = mountEditor()
     await flushPromises()
-    await wrapper.findAll('button').find((btn) => btn.text() === '关闭')!.trigger('click')
+    await wrapper
+      .findAll('button')
+      .find((btn) => btn.text() === '关闭')!
+      .trigger('click')
     await flushPromises()
     expect(wrapper.emitted('dismiss')).toEqual([[]])
     expect(wrapper.emitted('update:open')).toBeUndefined()

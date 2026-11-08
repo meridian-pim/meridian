@@ -13,7 +13,6 @@ import { Button } from '@/components/ui/button'
 import { DrawerFooter, DrawerHeader } from '@/components/ui/drawer'
 import { Spinner } from '@/components/ui/spinner'
 import { useUnsavedPrompt } from '@/composables/useUnsavedGuard'
-import { useToast } from '@/composables/useToast'
 import { focusFirstInvalid } from '@/lib/focusInvalid'
 
 import EventEditorFields from './EventEditorFields.vue'
@@ -64,7 +63,6 @@ const emit = defineEmits<{
 }>()
 
 const { t } = useI18n()
-const toasts = useToast()
 const { confirmLeave } = useUnsavedPrompt()
 const fieldsRef = ref<{ isReminderDirty: () => boolean; markReminderPristine: () => void } | null>(
   null,
@@ -72,7 +70,6 @@ const fieldsRef = ref<{ isReminderDirty: () => boolean; markReminderPristine: ()
 const fieldErrors = ref<Record<string, string>>({})
 const hydratedEtag = ref<string | null>(null)
 const hydratedResourceId = ref<number | string | null>(null)
-const remoteChangeNotifiedEtag = ref<string | null>(null)
 const fieldsOpenNonce = ref(0)
 const localBusy = ref(false)
 const saveBusy = computed(() => props.submitting === true || localBusy.value)
@@ -185,7 +182,6 @@ function resetCreate(): void {
   baseline.value = snapshot()
   hydratedEtag.value = null
   hydratedResourceId.value = null
-  remoteChangeNotifiedEtag.value = null
   fieldsOpenNonce.value += 1
 }
 
@@ -203,7 +199,6 @@ function hydrateFromServer(): void {
   baseline.value = snapshot()
   hydratedEtag.value = event.etag
   hydratedResourceId.value = props.resourceId
-  remoteChangeNotifiedEtag.value = null
   fieldErrors.value = {}
   void nextTick(() => fieldsRef.value?.markReminderPristine())
   fieldsOpenNonce.value += 1
@@ -211,16 +206,6 @@ function hydrateFromServer(): void {
 
 function reloadFromServer(): void {
   if (loaded.value) hydrateFromServer()
-}
-
-function maybeToastRemoteChange(event: EventOut): void {
-  if (event.etag === hydratedEtag.value) return
-  if (event.etag === remoteChangeNotifiedEtag.value) return
-  remoteChangeNotifiedEtag.value = event.etag
-  toasts.conflict(t('app.calendar.editor.remoteChanged'), {
-    label: t('common.action.reload'),
-    onClick: () => reloadFromServer(),
-  })
 }
 
 function restoreConflictDraft(): void {
@@ -252,7 +237,6 @@ watch(loaded, (event) => {
   if (!open.value || props.mode !== 'edit' || !event) return
   if (hydratedResourceId.value === props.resourceId && event.etag === hydratedEtag.value) return
   if (hydratedResourceId.value === props.resourceId && dirty.value) {
-    maybeToastRemoteChange(event)
     return
   }
   hydrateFromServer()
@@ -356,7 +340,8 @@ async function save(): Promise<boolean> {
             ? 'date'
             : 'zoned'
           : undefined,
-      dtstart: form.start !== base?.start || form.allDay !== base.allDay ? times.dtstart : undefined,
+      dtstart:
+        form.start !== base?.start || form.allDay !== base.allDay ? times.dtstart : undefined,
       dtend: form.end !== base?.end || form.allDay !== base.allDay ? times.dtend : undefined,
       tzid:
         !form.allDay && form.tzid !== base?.tzid

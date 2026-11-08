@@ -13,6 +13,9 @@ import {
   setUnauthorizedHandler,
   setWidgetBearer,
 } from '@/api/client'
+import { offlineState } from '@/lib/offlineState'
+import { ACTIVE_USER_KEY, type OfflineSnapshot } from '@/lib/offlineStore'
+import { bindSessionRevision, clearSessionRevision, SESSION_CHANGED_KEY } from '@/lib/sessionGuard'
 
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -43,6 +46,9 @@ describe('api client', () => {
     clearWidgetBearer()
     setUnauthorizedHandler(null)
     setForbiddenHandler(null)
+    offlineState.snapshot = null
+    offlineState.preferCache = false
+    offlineState.displayingStale = false
   })
 
   afterEach(() => {
@@ -51,6 +57,45 @@ describe('api client', () => {
     setForbiddenHandler(null)
     clearCsrfToken()
     clearWidgetBearer()
+    offlineState.snapshot = null
+    offlineState.preferCache = false
+    clearSessionRevision()
+  })
+
+  it('会话切换后丢弃旧请求的响应', async () => {
+    bindSessionRevision(7)
+    let respond!: (response: Response) => void
+    fetchMock.mockReturnValue(
+      new Promise<Response>((resolve) => {
+        respond = resolve
+      }),
+    )
+    const pending = api.get('/events')
+    localStorage.setItem(SESSION_CHANGED_KEY, 'another-session')
+    respond(jsonResponse({ items: [], next_cursor: null }))
+    await expect(pending).rejects.toMatchObject({ code: 'session_changed' })
+  })
+
+  it('离线只读取当前账号快照，网络专用请求不回退', async () => {
+    const snapshot = {
+      user: { id: 7, default_tzid: 'UTC' },
+      events: [],
+      tasks: [],
+      contacts: [],
+      eventDetails: {},
+      taskDetails: {},
+      contactDetails: {},
+    } as unknown as OfflineSnapshot
+    offlineState.snapshot = snapshot
+    localStorage.setItem(ACTIVE_USER_KEY, '7')
+    fetchMock.mockRejectedValue(new TypeError('network unavailable'))
+    await expect(api.get('/events')).resolves.toEqual({ items: [], next_cursor: null })
+    expect(offlineState.displayingStale).toBe(true)
+    await expect(api.get('/events', { networkOnly: true })).rejects.toMatchObject({
+      code: 'network_error',
+    })
+    localStorage.setItem(ACTIVE_USER_KEY, '8')
+    await expect(api.get('/events')).rejects.toMatchObject({ code: 'network_error' })
   })
 
   it('数组查询参数展开成重复键，后端的 list[int] 才收得到', async () => {
@@ -159,9 +204,9 @@ describe('api client', () => {
     expect(handler).not.toHaveBeenCalled()
 
     handler.mockClear()
-    await expect(api.post('/setup', { username: 'a', password: 'abcdefgh' })).rejects.toBeInstanceOf(
-      ApiError,
-    )
+    await expect(
+      api.post('/setup', { username: 'a', password: 'abcdefgh' }),
+    ).rejects.toBeInstanceOf(ApiError)
     expect(handler).not.toHaveBeenCalled()
   })
 
@@ -230,7 +275,9 @@ describe('api client', () => {
     }
     fetchMock
       .mockResolvedValueOnce(jsonResponse(deniedBody, 403))
-      .mockResolvedValueOnce(jsonResponse({ user: { id: 1, is_admin: false }, csrf_token: 'fresh' }))
+      .mockResolvedValueOnce(
+        jsonResponse({ user: { id: 1, is_admin: false }, csrf_token: 'fresh' }),
+      )
       .mockResolvedValueOnce(jsonResponse(deniedBody, 403))
 
     const error = await api.post('/events', { title: 'x' }).catch((cause: unknown) => cause)
@@ -298,7 +345,9 @@ describe('api client', () => {
     }
     fetchMock
       .mockResolvedValueOnce(jsonResponse(denied, 403))
-      .mockResolvedValueOnce(jsonResponse({ user: { id: 1, is_admin: false }, csrf_token: 'fresh' }))
+      .mockResolvedValueOnce(
+        jsonResponse({ user: { id: 1, is_admin: false }, csrf_token: 'fresh' }),
+      )
       .mockResolvedValueOnce(jsonResponse(denied, 403))
 
     await expect(api.post('/admin/users', { username: 'x' })).rejects.toMatchObject({ status: 403 })
@@ -337,10 +386,7 @@ describe('api client', () => {
 
   it('领域错误体 { error: {...} } 原样归一', async () => {
     fetchMock.mockResolvedValue(
-      jsonResponse(
-        { error: { code: 'not_found', message: '资源不存在', detail: { id: 7 } } },
-        404,
-      ),
+      jsonResponse({ error: { code: 'not_found', message: '资源不存在', detail: { id: 7 } } }, 404),
     )
 
     const error = await api.get('/events/7').catch((cause: unknown) => cause)
@@ -360,8 +406,11 @@ describe('api client', () => {
     expect(helper.initialPageParam).toBeUndefined()
     expect(helper.getNextPageParam({ items: [{ id: 1 }], next_cursor: 'abc' })).toBe('abc')
     expect(helper.getNextPageParam({ items: [], next_cursor: null })).toBeUndefined()
-    expect(flattenPages([{ items: [1, 2], next_cursor: 'a' }, { items: [3], next_cursor: null }])).toEqual(
-      [1, 2, 3],
-    )
+    expect(
+      flattenPages([
+        { items: [1, 2], next_cursor: 'a' },
+        { items: [3], next_cursor: null },
+      ]),
+    ).toEqual([1, 2, 3])
   })
 })

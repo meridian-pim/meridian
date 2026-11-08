@@ -22,18 +22,24 @@ export interface Collection {
   resource_count: number
 }
 
-export function isReadonlyCollection(collection: Pick<Collection, 'source_type' | 'writable'>): boolean {
-  return collection.source_type === 'external' || collection.source_type === 'generated' || !collection.writable
+export function isReadonlyCollection(
+  collection: Pick<Collection, 'source_type' | 'writable'>,
+): boolean {
+  return (
+    collection.source_type === 'external' ||
+    collection.source_type === 'generated' ||
+    !collection.writable
+  )
 }
 
-export function fetchCalendars(signal?: AbortSignal): Promise<Page<Collection>> {
-  return api.get<Page<Collection>>('/calendars', { signal })
+export function fetchCalendars(
+  signal?: AbortSignal,
+  networkOnly = false,
+): Promise<Page<Collection>> {
+  return api.get<Page<Collection>>('/calendars', { signal, networkOnly })
 }
 
-export function createCalendar(body: {
-  name: string
-  color?: string | null
-}): Promise<Collection> {
+export function createCalendar(body: { name: string; color?: string | null }): Promise<Collection> {
   return api.post<Collection>('/calendars', body)
 }
 
@@ -54,8 +60,11 @@ export function deleteCalendar(id: number, options?: { force?: boolean }): Promi
   })
 }
 
-export function fetchAddressbooks(signal?: AbortSignal): Promise<Page<Collection>> {
-  return api.get<Page<Collection>>('/addressbooks', { signal })
+export function fetchAddressbooks(
+  signal?: AbortSignal,
+  networkOnly = false,
+): Promise<Page<Collection>> {
+  return api.get<Page<Collection>>('/addressbooks', { signal, networkOnly })
 }
 
 export function createAddressbook(body: {

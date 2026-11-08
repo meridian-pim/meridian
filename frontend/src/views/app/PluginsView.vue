@@ -28,9 +28,21 @@ function sectionRoute(section: string): string {
 <template>
   <section class="mx-auto flex w-full max-w-2xl flex-col gap-6 px-6 py-8">
     <nav class="border-border-subtle flex flex-wrap gap-2 border-b pb-3" aria-label="Settings">
-      <RouterLink v-for="item in ['appearance', 'today', 'account', 'plugins']" :key="item"
-        :to="{ name: sectionRoute(item) }" class="rounded-md px-3 py-1.5 text-sm"
-        :class="item === 'plugins' ? 'bg-brand text-brand-contrast' : 'text-content-muted'">
+      <RouterLink
+        v-for="item in [
+          'appearance',
+          'today',
+          'highlights',
+          'account',
+          'reminders',
+          'sync',
+          'plugins',
+        ]"
+        :key="item"
+        :to="{ name: sectionRoute(item) }"
+        class="rounded-md px-3 py-1.5 text-sm"
+        :class="item === 'plugins' ? 'bg-brand text-brand-contrast' : 'text-content-muted'"
+      >
         {{ t(`app.settings.section.${item}`) }}
       </RouterLink>
     </nav>

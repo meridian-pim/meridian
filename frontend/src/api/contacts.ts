@@ -1,5 +1,6 @@
 import type { components } from '@/api/generated/schema'
 import { api, type Page } from '@/api/client'
+import { expectedSessionUser } from '@/lib/sessionGuard'
 
 export type ContactListItemOut = components['schemas']['ContactListItemOut']
 export type ContactOut = components['schemas']['ContactOut']
@@ -36,12 +37,17 @@ function contactsListPath(params: ContactListParams): string {
 export function fetchContacts(
   params: ContactListParams = {},
   signal?: AbortSignal,
+  networkOnly = false,
 ): Promise<Page<ContactListItemOut>> {
-  return api.get<Page<ContactListItemOut>>(contactsListPath(params), { signal })
+  return api.get<Page<ContactListItemOut>>(contactsListPath(params), { signal, networkOnly })
 }
 
-export function fetchContact(id: string | number, signal?: AbortSignal): Promise<ContactOut> {
-  return api.get<ContactOut>(`/contacts/${id}`, { signal })
+export function fetchContact(
+  id: string | number,
+  signal?: AbortSignal,
+  networkOnly = false,
+): Promise<ContactOut> {
+  return api.get<ContactOut>(`/contacts/${id}`, { signal, networkOnly })
 }
 
 export function createContact(body: ContactCreateIn): Promise<ContactWriteOut> {
@@ -66,7 +72,12 @@ export function restoreContact(id: string | number): Promise<ResourceAckOut> {
 
 export function contactPhotoPath(id: string | number, cacheKey?: string): string {
   const base = `/api/v1/contacts/${id}/photo`
-  return cacheKey ? `${base}?v=${encodeURIComponent(cacheKey)}` : base
+  const params = new URLSearchParams()
+  if (cacheKey) params.set('v', cacheKey)
+  const expectedUser = expectedSessionUser()
+  if (expectedUser != null) params.set('_meridian_user', String(expectedUser))
+  const suffix = params.toString()
+  return suffix ? `${base}?${suffix}` : base
 }
 
 export function uploadContactPhoto(

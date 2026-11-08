@@ -1,11 +1,29 @@
-import { describe, expect, it } from 'vitest'
+import { defineComponent, h } from 'vue'
+import { mount } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
+import { QueryClient, VueQueryPlugin } from '@tanstack/vue-query'
+import { createMemoryHistory, createRouter } from 'vue-router'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { queryKeys } from '@/api/queryKeys'
-import { queryKeysForLiveKind } from '@/composables/useLiveInvalidation'
+import {
+  queryKeysForLiveKind,
+  syncStatus,
+  useLiveInvalidation,
+} from '@/composables/useLiveInvalidation'
 
 describe('queryKeysForLiveKind', () => {
   it('keeps first-party KEYS', () => {
-    expect(queryKeysForLiveKind('events')).toEqual([queryKeys.events.all, ['event']])
+    expect(queryKeysForLiveKind('events')).toEqual([
+      queryKeys.events.all,
+      ['event'],
+      queryKeys.highlights.all,
+      queryKeys.time.all,
+    ])
+    expect(queryKeysForLiveKind('tasks')).toContain(queryKeys.time.all)
+    expect(queryKeysForLiveKind('collections')).toContain(queryKeys.events.all)
+    expect(queryKeysForLiveKind('contacts')).toContain(queryKeys.highlights.all)
+    expect(queryKeysForLiveKind('collections')).toContain(queryKeys.highlights.all)
     expect(queryKeysForLiveKind('tags')).toEqual([queryKeys.tags.all])
   })
 
@@ -18,5 +36,59 @@ describe('queryKeysForLiveKind', () => {
 
   it('returns empty for unknown non-plugin kinds', () => {
     expect(queryKeysForLiveKind('unknown')).toEqual([])
+  })
+})
+
+describe('实时连接', () => {
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.unstubAllGlobals()
+  })
+
+  it('断开后安排重试，重新连接后恢复状态', async () => {
+    vi.useFakeTimers()
+    const sources: FakeSource[] = []
+    class FakeSource {
+      onopen: ((event: Event) => void) | null = null
+      onerror: ((event: Event) => void) | null = null
+      onmessage: ((event: MessageEvent) => void) | null = null
+      close = vi.fn()
+      constructor() {
+        sources.push(this)
+      }
+    }
+    vi.stubGlobal('EventSource', FakeSource)
+    const pinia = createPinia()
+    setActivePinia(pinia)
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [{ path: '/', component: { render: () => null } }],
+    })
+    await router.push('/')
+    await router.isReady()
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const wrapper = mount(
+      defineComponent({
+        setup() {
+          useLiveInvalidation()
+          return () => h('div')
+        },
+      }),
+      {
+        global: { plugins: [pinia, router, [VueQueryPlugin, { queryClient }]] },
+      },
+    )
+    expect(syncStatus.connection).toBe('connecting')
+    sources[0]?.onerror?.(new Event('error'))
+    expect(syncStatus.connection).toBe('disconnected')
+    expect(syncStatus.retryAt).not.toBeNull()
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(sources).toHaveLength(2)
+    expect(syncStatus.connection).toBe('connecting')
+    sources[1]?.onopen?.(new Event('open'))
+    expect(syncStatus.connection).toBe('connected')
+    expect(syncStatus.retryAt).toBeNull()
+    wrapper.unmount()
+    queryClient.clear()
   })
 })

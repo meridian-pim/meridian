@@ -88,7 +88,7 @@ async function onSubmit(): Promise<void> {
       week_start: weekStart.value,
       base_url: baseUrl.value.trim() || undefined,
     })
-    auth.applySession(session)
+    await auth.confirmAndEstablishSession(session)
     await router.replace('/app')
   } catch (error) {
     fieldErrors.value = validationFields(error)
@@ -112,12 +112,7 @@ async function onSubmit(): Promise<void> {
           <Spinner />
         </div>
         <form v-else class="space-y-6" @submit.prevent="onSubmit">
-          <p
-            v-if="errorMessage"
-            :id="errorId"
-            class="text-danger text-xs"
-            role="alert"
-          >
+          <p v-if="errorMessage" :id="errorId" class="text-danger text-xs" role="alert">
             {{ errorMessage }}
           </p>
 

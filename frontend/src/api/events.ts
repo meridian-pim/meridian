@@ -32,6 +32,7 @@ export function isRecurrenceSplit(out: CalendarWriteOut): out is RecurrenceSplit
 export async function fetchEventOccurrences(
   params: EventListParams,
   signal?: AbortSignal,
+  networkOnly = false,
 ): Promise<EventOccurrenceOut[]> {
   const items: EventOccurrenceOut[] = []
   let cursor: string | undefined = params.cursor
@@ -48,6 +49,7 @@ export async function fetchEventOccurrences(
         limit: params.limit ?? 200,
       },
       signal,
+      networkOnly,
     })
     items.push(...page.items)
     if (!page.next_cursor) break
@@ -60,8 +62,12 @@ export function eventResourcePath(id: number | string): string {
   return `/events/${encodeURIComponent(String(id))}`
 }
 
-export function fetchEvent(id: number | string, signal?: AbortSignal): Promise<EventOut> {
-  return api.get<EventOut>(eventResourcePath(id), { signal })
+export function fetchEvent(
+  id: number | string,
+  signal?: AbortSignal,
+  networkOnly = false,
+): Promise<EventOut> {
+  return api.get<EventOut>(eventResourcePath(id), { signal, networkOnly })
 }
 
 export function createEvent(body: EventCreateIn): Promise<ResourceWriteOut> {

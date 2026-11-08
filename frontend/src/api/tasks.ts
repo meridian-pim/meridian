@@ -13,7 +13,9 @@ export type RecurrenceScope = components['schemas']['RecurrenceScopeIn']
 export type ResourceAckOut = components['schemas']['ResourceAckOut']
 export type AlarmComplexity = components['schemas']['AlarmComplexityOut']
 export type TaskListPage = components['schemas']['PageOut_TaskOccurrenceOut_']
-export type TaskListQuery = NonNullable<operations['list_tasks_api_v1_tasks_get']['parameters']['query']>
+export type TaskListQuery = NonNullable<
+  operations['list_tasks_api_v1_tasks_get']['parameters']['query']
+>
 export type OverlayClearIn = components['schemas']['OverlayClearIn']
 
 export function isRecurrenceSplit(body: CalendarWriteOut): body is RecurrenceSplitOut {
@@ -26,8 +28,12 @@ export function isRecurrenceSplit(body: CalendarWriteOut): body is RecurrenceSpl
   )
 }
 
-export function fetchTasks(query: TaskListQuery, signal?: AbortSignal): Promise<Page<TaskOccurrenceOut>> {
-  return api.get<TaskListPage>('/tasks', { query, signal }).then((page) => ({
+export function fetchTasks(
+  query: TaskListQuery,
+  signal?: AbortSignal,
+  networkOnly = false,
+): Promise<Page<TaskOccurrenceOut>> {
+  return api.get<TaskListPage>('/tasks', { query, signal, networkOnly }).then((page) => ({
     items: page.items,
     next_cursor: page.next_cursor ?? null,
   }))
@@ -37,8 +43,12 @@ export function taskResourcePath(id: string | number): string {
   return `/tasks/${encodeURIComponent(String(id))}`
 }
 
-export function fetchTask(id: string | number, signal?: AbortSignal): Promise<TaskOut> {
-  return api.get<TaskOut>(taskResourcePath(id), { signal })
+export function fetchTask(
+  id: string | number,
+  signal?: AbortSignal,
+  networkOnly = false,
+): Promise<TaskOut> {
+  return api.get<TaskOut>(taskResourcePath(id), { signal, networkOnly })
 }
 
 export function createTask(body: TaskCreateIn): Promise<ResourceWriteOut> {
@@ -83,9 +93,6 @@ export function restoreTaskFromTrash(id: string | number): Promise<ResourceAckOu
   return api.post<ResourceAckOut>(`/trash/task/${encodeURIComponent(String(id))}/restore`)
 }
 
-export function clearTaskOverlay(
-  id: string | number,
-  body?: OverlayClearIn | null,
-): Promise<void> {
+export function clearTaskOverlay(id: string | number, body?: OverlayClearIn | null): Promise<void> {
   return api.post<void>(`${taskResourcePath(id)}/overlay/clear`, body ?? null)
 }

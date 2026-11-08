@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { api, ApiError } from '@/api/client'
 import { useAuthStore } from '@/stores/auth'
+import { SESSION_CHANGED_KEY } from '@/lib/sessionGuard'
 
 vi.mock('@/api/client', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/api/client')>()
@@ -33,6 +34,7 @@ describe('auth store', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
     mockedApi.get.mockReset()
+    mockedApi.get.mockResolvedValue({ user, csrf_token: 'tok' })
     mockedApi.post.mockReset()
   })
 
@@ -92,5 +94,53 @@ describe('auth store', () => {
     await store.fetchMe()
     expect(store.isAuthenticated).toBe(true)
     expect(store.isAdmin).toBe(false)
+  })
+
+  it('切换会话后不应用延迟返回的旧身份', async () => {
+    const store = useAuthStore()
+    store.applySession({ user, csrf_token: 'old' })
+    let resolveMe!: (value: unknown) => void
+    mockedApi.get.mockReturnValueOnce(
+      new Promise((resolve) => {
+        resolveMe = resolve
+      }),
+    )
+    const pending = store.fetchMe()
+    localStorage.setItem(SESSION_CHANGED_KEY, JSON.stringify({ userId: 2, nonce: 'new' }))
+    store.clear()
+    resolveMe({ user, csrf_token: 'old' })
+    await expect(pending).rejects.toThrow('会话已变化')
+    expect(store.user).toBeNull()
+  })
+
+  it('初始化期间会话变化时不恢复旧身份', async () => {
+    const store = useAuthStore()
+    let resolveMe!: (value: unknown) => void
+    mockedApi.get.mockReturnValueOnce(
+      new Promise((resolve) => {
+        resolveMe = resolve
+      }),
+    )
+    const pending = store.hydrate()
+    localStorage.setItem(SESSION_CHANGED_KEY, JSON.stringify({ userId: 2, nonce: 'changed' }))
+    resolveMe({ user, csrf_token: 'old' })
+    await pending
+    expect(store.user).toBeNull()
+  })
+
+  it('已有身份的会话核验拒绝不同账号', async () => {
+    const store = useAuthStore()
+    store.applySession({ user, csrf_token: 'old' })
+    mockedApi.get.mockResolvedValueOnce({ user: { ...user, id: 2 }, csrf_token: 'other' })
+    await expect(store.fetchMe()).resolves.toBeNull()
+    expect(store.user).toBeNull()
+  })
+
+  it('登录确认时共享 cookie 已切换账号则拒绝建立身份', async () => {
+    const store = useAuthStore()
+    mockedApi.post.mockResolvedValueOnce({ user, csrf_token: 'first' })
+    mockedApi.get.mockResolvedValueOnce({ user: { ...user, id: 2 }, csrf_token: 'other' })
+    await expect(store.login('loong', 'secret')).rejects.toThrow('会话已变化')
+    expect(store.user).toBeNull()
   })
 })

@@ -85,6 +85,9 @@ async def _sse(factory: Any, user_id: int, session_epoch: int) -> AsyncIterator[
 @router.get("/live", summary="实时刷新")
 async def live(request: Request) -> StreamingResponse:
     user_id, session_epoch = await _authenticate(request)
+    expected_user = request.query_params.get("expected_user")
+    if expected_user is not None and expected_user != str(user_id):
+        raise AuthenticationError("会话用户已变化，请重新登录")
     return StreamingResponse(
         _sse(request.app.state.session_factory, user_id, session_epoch),
         media_type="text/event-stream",

@@ -1,0 +1,218 @@
+<script setup lang="ts">
+import { computed, ref, watch } from 'vue'
+import { useQueryClient } from '@tanstack/vue-query'
+import { useI18n } from 'vue-i18n'
+
+import { updateMe } from '@/api/me'
+import type { components } from '@/api/generated/schema'
+import { errorMessage } from '@/components/settings/formErrors'
+import { Button } from '@/components/ui/button'
+import { Checkbox } from '@/components/ui/checkbox'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import { refreshSync, syncStatus } from '@/composables/useLiveInvalidation'
+import { useToast } from '@/composables/useToast'
+import { resetOfflineState } from '@/lib/offlineState'
+import { clearOfflineSnapshot } from '@/lib/offlineStore'
+import { clearPageCache, enablePageCache } from '@/lib/pageCache'
+import { useAuthStore } from '@/stores/auth'
+
+type Settings = components['schemas']['SyncSettingsUpdate']
+type WindowKey = 'events' | 'tasks' | 'event_details' | 'task_details'
+
+const auth = useAuthStore()
+const queryClient = useQueryClient()
+const { t } = useI18n()
+const toasts = useToast()
+const busy = ref(false)
+const ranges: WindowKey[] = ['events', 'tasks', 'event_details', 'task_details']
+
+function defaults(): Settings {
+  return {
+    page_cache: false,
+    data_cache: false,
+    events: { before: 3, after: 5 },
+    tasks: { before: 3, after: 5 },
+    event_details: { before: 1, after: 2 },
+    task_details: { before: 1, after: 2 },
+    contact_details: false,
+  }
+}
+
+const draft = ref<Settings>(defaults())
+watch(
+  () => auth.user?.sync_settings,
+  (settings) => {
+    const base = defaults()
+    draft.value = settings
+      ? {
+          ...base,
+          ...settings,
+          events: { ...base.events, ...settings.events },
+          tasks: { ...base.tasks, ...settings.tasks },
+          event_details: { ...base.event_details, ...settings.event_details },
+          task_details: { ...base.task_details, ...settings.task_details },
+        }
+      : base
+  },
+  { immediate: true },
+)
+
+const valid = computed(() =>
+  ranges.every((key) =>
+    ['before', 'after'].every((side) => {
+      const value = draft.value[key][side as 'before' | 'after']
+      return Number.isInteger(value) && value >= 0 && value <= 365
+    }),
+  ),
+)
+
+function setPageCache(value: boolean | 'indeterminate'): void {
+  draft.value.page_cache = value === true
+  if (!draft.value.page_cache) draft.value.data_cache = false
+}
+
+async function save(): Promise<void> {
+  if (!valid.value || busy.value) return
+  busy.value = true
+  const previous = JSON.stringify(auth.user?.sync_settings ?? defaults())
+  const pageCacheWasEnabled = auth.user?.sync_settings?.page_cache === true
+  let settingsSaved = false
+  try {
+    if (draft.value.page_cache) await enablePageCache()
+    const session = await updateMe({
+      sync_settings: JSON.parse(JSON.stringify(draft.value)) as Settings,
+    })
+    settingsSaved = true
+    auth.applySession(session)
+    if (previous !== JSON.stringify(session.user.sync_settings) || !draft.value.data_cache) {
+      await clearOfflineSnapshot(session.user.id)
+      resetOfflineState()
+    }
+    if (!draft.value.page_cache) await clearPageCache()
+    toasts.success(t('app.settings.sync.saved'))
+    if (draft.value.data_cache) {
+      await refreshSync(queryClient, true)
+      if (syncStatus.lastError) toasts.error(syncStatus.lastError)
+    }
+  } catch (error) {
+    if (!settingsSaved && !pageCacheWasEnabled && draft.value.page_cache) {
+      await clearPageCache().catch((cleanupError: unknown) => {
+        toasts.error(errorMessage(cleanupError, t('common.error.generic')))
+      })
+    }
+    toasts.error(errorMessage(error, t('common.error.generic')))
+  } finally {
+    busy.value = false
+  }
+}
+
+async function clearData(): Promise<void> {
+  if (!auth.user || busy.value) return
+  busy.value = true
+  try {
+    await clearOfflineSnapshot(auth.user.id)
+    resetOfflineState()
+    toasts.success(t('app.settings.sync.dataCleared'))
+  } catch (error) {
+    toasts.error(errorMessage(error, t('common.error.generic')))
+  } finally {
+    busy.value = false
+  }
+}
+
+async function clearPages(): Promise<void> {
+  if (busy.value) return
+  busy.value = true
+  try {
+    await clearPageCache()
+    toasts.success(t('app.settings.sync.pagesCleared'))
+  } catch (error) {
+    toasts.error(errorMessage(error, t('common.error.generic')))
+  } finally {
+    busy.value = false
+  }
+}
+</script>
+
+<template>
+  <form class="flex flex-col gap-5" @submit.prevent="save">
+    <div class="flex flex-col gap-1">
+      <h2 class="text-content text-base font-medium">{{ t('app.settings.sync.title') }}</h2>
+      <p class="text-content-muted text-sm">{{ t('app.settings.sync.hint') }}</p>
+    </div>
+    <div class="flex items-center gap-2">
+      <Checkbox
+        id="sync-page-cache"
+        :model-value="draft.page_cache"
+        :disabled="busy"
+        @update:model-value="setPageCache"
+      />
+      <Label for="sync-page-cache">{{ t('app.settings.sync.pageCache') }}</Label>
+    </div>
+    <div class="flex items-center gap-2">
+      <Checkbox
+        id="sync-data-cache"
+        v-model="draft.data_cache"
+        :disabled="busy || !draft.page_cache"
+      />
+      <Label for="sync-data-cache">{{ t('app.settings.sync.dataCache') }}</Label>
+    </div>
+    <p class="text-content-muted text-xs">{{ t('app.settings.sync.cacheHint') }}</p>
+    <fieldset :disabled="busy || !draft.data_cache" class="flex flex-col gap-3">
+      <legend class="text-sm font-medium">{{ t('app.settings.sync.downloadRange') }}</legend>
+      <p class="text-content-muted text-xs">{{ t('app.settings.sync.rangeHint') }}</p>
+      <div
+        class="text-content-muted grid grid-cols-[minmax(0,1fr)_5rem_5rem] gap-2 text-xs"
+        aria-hidden="true"
+      >
+        <span></span><span>{{ t('app.settings.sync.before') }}</span
+        ><span>{{ t('app.settings.sync.after') }}</span>
+      </div>
+      <div
+        v-for="key in ranges"
+        :key="key"
+        class="grid grid-cols-[minmax(0,1fr)_5rem_5rem] items-center gap-2"
+      >
+        <span class="text-sm">{{ t(`app.settings.sync.ranges.${key}`) }}</span>
+        <Label class="sr-only" :for="`sync-${key}-before`">{{
+          t('app.settings.sync.before')
+        }}</Label>
+        <Input
+          :id="`sync-${key}-before`"
+          v-model.number="draft[key].before"
+          type="number"
+          min="0"
+          max="365"
+          :aria-label="`${t(`app.settings.sync.ranges.${key}`)} ${t('app.settings.sync.before')}`"
+        />
+        <Label class="sr-only" :for="`sync-${key}-after`">{{ t('app.settings.sync.after') }}</Label>
+        <Input
+          :id="`sync-${key}-after`"
+          v-model.number="draft[key].after"
+          type="number"
+          min="0"
+          max="365"
+          :aria-label="`${t(`app.settings.sync.ranges.${key}`)} ${t('app.settings.sync.after')}`"
+        />
+      </div>
+      <p class="text-content-muted text-xs">{{ t('app.settings.sync.contactsAll') }}</p>
+      <div class="flex items-center gap-2">
+        <Checkbox id="sync-contact-details" v-model="draft.contact_details" />
+        <Label for="sync-contact-details">{{ t('app.settings.sync.contactDetails') }}</Label>
+      </div>
+    </fieldset>
+    <p v-if="!valid" class="text-destructive text-xs" role="alert">
+      {{ t('app.settings.sync.invalidRange') }}
+    </p>
+    <div class="flex flex-wrap gap-2">
+      <Button type="submit" :disabled="busy || !valid">{{ t('app.settings.sync.save') }}</Button>
+      <Button type="button" variant="outline" :disabled="busy" @click="clearData">{{
+        t('app.settings.sync.clearData')
+      }}</Button>
+      <Button type="button" variant="outline" :disabled="busy" @click="clearPages">{{
+        t('app.settings.sync.clearPages')
+      }}</Button>
+    </div>
+  </form>
+</template>

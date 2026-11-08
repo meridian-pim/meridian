@@ -115,7 +115,8 @@ router.beforeEach(async (to) => {
     try {
       await auth.fetchMe()
     } catch {
-      // 瞬时网络错误沿用上次身份；降权以 /auth/me 成功响应为准。
+      queryClient.removeQueries({ queryKey: queryKeys.admin.all })
+      return { name: 'forbidden' }
     }
     if (!auth.isAdmin) {
       queryClient.removeQueries({ queryKey: queryKeys.admin.all })

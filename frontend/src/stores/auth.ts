@@ -1,8 +1,12 @@
 import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 
-import { api, ApiError, clearCsrfToken } from '@/api/client'
+import { api, ApiError, clearCsrfToken, isNetworkError } from '@/api/client'
 import type { AuthSession, CurrentUser } from '@/api/types'
+import { loadOfflineSnapshot, resetOfflineState } from '@/lib/offlineState'
+import { activeOfflineUser, announceSessionChange } from '@/lib/offlineStore'
+import { queryClient } from '@/lib/query'
+import { bindSessionRevision, clearSessionRevision, sessionRevision } from '@/lib/sessionGuard'
 
 /**
  * 登录身份。不持久化到 localStorage —— 会话在 HttpOnly cookie 里，
@@ -11,18 +15,32 @@ import type { AuthSession, CurrentUser } from '@/api/types'
 export const useAuthStore = defineStore('auth', () => {
   const user = ref<CurrentUser | null>(null)
   const hydrated = ref(false)
+  const offlineSession = ref(false)
   let hydrateInflight: Promise<void> | null = null
+  let identityVersion = 0
 
   const isAuthenticated = computed(() => user.value !== null)
   const isAdmin = computed(() => user.value?.is_admin === true)
 
   function applySession(session: AuthSession): void {
+    if (user.value && user.value.id !== session.user.id) {
+      resetOfflineState()
+      queryClient.clear()
+    }
+    identityVersion += 1
     user.value = session.user
+    bindSessionRevision(session.user.id)
+    offlineSession.value = false
     hydrated.value = true
   }
 
   function clear(): void {
+    identityVersion += 1
+    clearSessionRevision()
     user.value = null
+    offlineSession.value = false
+    resetOfflineState()
+    queryClient.clear()
     clearCsrfToken()
   }
 
@@ -33,14 +51,41 @@ export const useAuthStore = defineStore('auth', () => {
     }
   }
 
+  /** 会话 cookie 已更换时清除旧查询，并通知其他标签页核对账号。 */
+  function establishSession(session: AuthSession): void {
+    queryClient.clear()
+    resetOfflineState()
+    applySession(session)
+    announceSessionChange(session.user.id)
+    bindSessionRevision(session.user.id)
+  }
+
+  /** 登录或初始化响应后核验共享 cookie，避免并发登录造成身份错配。 */
+  async function confirmAndEstablishSession(session: AuthSession): Promise<CurrentUser> {
+    const revision = sessionRevision()
+    const version = identityVersion
+    const confirmed = await api.get<AuthSession>('/auth/me', {
+      skipUnauthorizedHandler: true,
+      networkOnly: true,
+    })
+    if (
+      revision !== sessionRevision() ||
+      version !== identityVersion ||
+      confirmed.user.id !== session.user.id
+    ) {
+      throw new Error('会话已变化，请重新登录')
+    }
+    establishSession(confirmed)
+    return confirmed.user
+  }
+
   async function login(username: string, password: string): Promise<CurrentUser> {
     const session = await api.post<AuthSession>(
       '/auth/login',
       { username, password },
       { skipUnauthorizedHandler: true },
     )
-    applySession(session)
-    return session.user
+    return await confirmAndEstablishSession(session)
   }
 
   async function logout(): Promise<void> {
@@ -48,18 +93,43 @@ export const useAuthStore = defineStore('auth', () => {
       await api.post('/auth/logout')
     } finally {
       clear()
+      announceSessionChange(null)
       hydrated.value = true
     }
   }
 
   async function fetchMe(): Promise<CurrentUser | null> {
+    const revision = sessionRevision()
+    const version = identityVersion
+    const expectedUser = user.value?.id
+    let appliedVersion: number | null = null
     try {
-      const session = await api.get<AuthSession>('/auth/me', { skipUnauthorizedHandler: true })
+      const session = await api.get<AuthSession>('/auth/me', {
+        skipUnauthorizedHandler: true,
+        expectedUser,
+      })
+      if (revision !== sessionRevision() || version !== identityVersion)
+        throw new Error('会话已变化，请重试')
+      if (expectedUser != null && session.user.id !== expectedUser) {
+        clear()
+        hydrated.value = true
+        return null
+      }
+      if (activeOfflineUser() != null && activeOfflineUser() !== session.user.id)
+        resetOfflineState()
       applySession(session)
+      appliedVersion = identityVersion
+      if (activeOfflineUser() === session.user.id) {
+        await loadOfflineSnapshot(session.user.id, session.user.sync_settings)
+      } else if (!session.user.sync_settings?.data_cache) resetOfflineState()
+      if (revision !== sessionRevision() || appliedVersion !== identityVersion)
+        throw new Error('会话已变化，请重试')
       return session.user
     } catch (error) {
+      if (revision !== sessionRevision() || (appliedVersion ?? version) !== identityVersion)
+        throw error
       if (error instanceof ApiError && error.isUnauthorized) {
-        user.value = null
+        clear()
         hydrated.value = true
         return null
       }
@@ -71,10 +141,25 @@ export const useAuthStore = defineStore('auth', () => {
   async function hydrate(): Promise<void> {
     if (hydrated.value) return
     if (!hydrateInflight) {
+      const revision = sessionRevision()
+      const version = identityVersion
       hydrateInflight = fetchMe()
         .then(() => undefined)
-        .catch(() => {
-          user.value = null
+        .catch(async (error: unknown) => {
+          if (revision !== sessionRevision() || version !== identityVersion) return
+          const id = activeOfflineUser()
+          if (isNetworkError(error) && id != null) {
+            const snapshot = await loadOfflineSnapshot(id)
+            if (snapshot && revision === sessionRevision() && version === identityVersion) {
+              identityVersion += 1
+              bindSessionRevision(snapshot.user.id)
+              user.value = { ...snapshot.user, is_admin: false }
+              offlineSession.value = true
+              hydrated.value = true
+              return
+            }
+          }
+          if (revision === sessionRevision() && version === identityVersion) user.value = null
         })
         .finally(() => {
           hydrateInflight = null
@@ -86,6 +171,7 @@ export const useAuthStore = defineStore('auth', () => {
   return {
     user,
     hydrated,
+    offlineSession,
     isAuthenticated,
     isAdmin,
     login,
@@ -93,6 +179,8 @@ export const useAuthStore = defineStore('auth', () => {
     fetchMe,
     hydrate,
     applySession,
+    establishSession,
+    confirmAndEstablishSession,
     clear,
     markNotAdmin,
   }

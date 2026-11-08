@@ -23,6 +23,7 @@ import HighlightsSettingsPanel from '@/components/settings/HighlightsSettingsPan
 import OverviewPrefsForm from '@/components/settings/OverviewPrefsForm.vue'
 import ReminderSettingsPanel from '@/components/settings/ReminderSettingsPanel.vue'
 import SettingsProfileForm from '@/components/settings/SettingsProfileForm.vue'
+import SyncSettingsPanel from '@/components/settings/SyncSettingsPanel.vue'
 import { errorMessage, validationFields } from '@/components/settings/formErrors'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { useToast } from '@/composables/useToast'
@@ -87,7 +88,15 @@ const selectedLocalePreference = computed<LocalePreference>(
   () => auth.user?.locale_preference ?? 'auto',
 )
 
-const sections = ['appearance', 'today', 'highlights', 'account', 'reminders', 'plugins'] as const
+const sections = [
+  'appearance',
+  'today',
+  'highlights',
+  'account',
+  'reminders',
+  'sync',
+  'plugins',
+] as const
 
 function sectionRoute(sectionName: (typeof sections)[number]): string {
   return sectionName === 'plugins' ? 'app-plugin-settings' : `app-settings-${sectionName}`
@@ -437,6 +446,8 @@ function resetCalendarSnapMinutesDraft(): void {
     <HighlightsSettingsPanel v-if="section === 'highlights'" />
 
     <ReminderSettingsPanel v-if="section === 'reminders'" />
+
+    <SyncSettingsPanel v-if="section === 'sync'" />
 
     <div v-if="section === 'appearance'">
       <h2 class="text-content text-base font-medium">{{ t('app.tags.title') }}</h2>

@@ -14,8 +14,8 @@ export interface Tag {
   counts: TagCounts
 }
 
-export function fetchTags(signal?: AbortSignal): Promise<Page<Tag>> {
-  return api.get<Page<Tag>>('/tags', { signal })
+export function fetchTags(signal?: AbortSignal, networkOnly = false): Promise<Page<Tag>> {
+  return api.get<Page<Tag>>('/tags', { signal, networkOnly })
 }
 
 export function reorderTags(names: readonly string[], signal?: AbortSignal): Promise<void> {

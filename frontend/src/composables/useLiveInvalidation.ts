@@ -1,9 +1,18 @@
 import { onMounted, onUnmounted, reactive } from 'vue'
 import { focusManager, type QueryClient, useQueryClient } from '@tanstack/vue-query'
+import { toast } from 'vue-sonner'
 
-import { ApiError } from '@/api/client'
+import { api, ApiError } from '@/api/client'
 import { queryKeys } from '@/api/queryKeys'
+import type { AuthSession } from '@/api/types'
 import { useToast } from '@/composables/useToast'
+import { i18n } from '@/i18n'
+import { downloadOfflineData } from '@/lib/offlineDownload'
+import { markOfflineDataFresh, offlineState, resetOfflineState } from '@/lib/offlineState'
+import { clearOfflineSnapshot, readOfflineSnapshot } from '@/lib/offlineStore'
+import { clearPageCache, enablePageCache } from '@/lib/pageCache'
+import { useAuthStore } from '@/stores/auth'
+import { useRouter } from 'vue-router'
 
 interface LiveNotification {
   id: string
@@ -16,6 +25,8 @@ interface LiveNotification {
 /** 当前标签页的同步状态，不写入浏览器存储。 */
 export const syncStatus = reactive({
   paused: false,
+  connection: 'connecting' as 'connecting' | 'connected' | 'disconnected',
+  retryAt: null as number | null,
   isSyncing: false,
   lastSyncedAt: null as number | null,
   lastError: null as string | null,
@@ -25,6 +36,15 @@ let manualSyncPromise: Promise<void> | undefined
 const dirtyKinds = new Set<string>()
 let updateLiveConnection: ((paused: boolean) => void) | undefined
 let activeSyncCount = 0
+let reconnectLive: (() => void) | undefined
+const RETRY_MS = 5000
+const FULL_SYNC_INTERVAL_MS = 60_000
+const CONNECTION_TOAST_ID = 'live-connection-error'
+
+/** 立即重新建立实时连接。 */
+export function reconnectSync(): void {
+  reconnectLive?.()
+}
 
 function beginSync(): void {
   activeSyncCount += 1
@@ -53,18 +73,49 @@ export function setSyncPaused(paused: boolean): void {
   updateLiveConnection?.(paused)
 }
 
-/** 手动刷新当前查询缓存，并记录本次同步时间或错误信息。 */
-export function refreshSync(queryClient: QueryClient): Promise<void> {
-  if (manualSyncPromise) return manualSyncPromise.then(() => refreshSync(queryClient))
+/** 标记所有查询过期并刷新当前使用的查询。 */
+export function refreshSync(queryClient: QueryClient, repeatIfRunning = false): Promise<void> {
+  if (manualSyncPromise)
+    return repeatIfRunning
+      ? manualSyncPromise.then(() => refreshSync(queryClient))
+      : manualSyncPromise
 
   beginSync()
   syncStatus.lastError = null
-  dirtyKinds.clear()
-  manualSyncPromise = queryClient
-    .invalidateQueries({}, { throwOnError: true })
-    .then(() => {
+  offlineState.preferCache = false
+  const fallbacks = offlineState.fallbackCount
+  const auth = useAuthStore()
+  const initialUser = auth.user
+  manualSyncPromise = (async () => {
+      if (initialUser && syncStatus.connection === 'connected') {
+        const session = await api.get<AuthSession>('/auth/me', {
+          expectedUser: initialUser.id,
+          networkOnly: true,
+        })
+        if (auth.user !== initialUser) throw new Error('账号或同步设置已变化，请重新同步')
+        const previousSettings = JSON.stringify(initialUser.sync_settings)
+        if (previousSettings !== JSON.stringify(session.user.sync_settings)) {
+          auth.applySession(session)
+          await clearOfflineSnapshot(initialUser.id)
+          resetOfflineState()
+          if (!session.user.sync_settings?.page_cache) await clearPageCache()
+          else await enablePageCache()
+        }
+      }
+      await queryClient.invalidateQueries({}, { throwOnError: true })
+      if (offlineState.fallbackCount !== fallbacks || syncStatus.connection !== 'connected') return
+      const user = auth.user
+      if (user?.sync_settings?.data_cache && user.sync_settings.page_cache) {
+        if (auth.user?.id !== user.id) return
+        await enablePageCache()
+        if (auth.user?.id !== user.id || !auth.user.sync_settings?.data_cache) return
+        await downloadOfflineData(user, user.sync_settings)
+        if (auth.user?.id !== user.id || !auth.user.sync_settings?.data_cache) return
+        offlineState.snapshot = await readOfflineSnapshot(user.id)
+      }
       syncStatus.lastSyncedAt = Date.now()
-    })
+      markOfflineDataFresh()
+    })()
     .catch((error: unknown) => {
       syncStatus.lastError = describeSyncError(error)
     })
@@ -77,10 +128,16 @@ export function refreshSync(queryClient: QueryClient): Promise<void> {
 }
 
 const KEYS: Record<string, readonly (readonly unknown[])[]> = {
-  events: [queryKeys.events.all, ['event']],
-  tasks: [queryKeys.tasks.all, ['task']],
-  contacts: [queryKeys.contacts.all, ['contact']],
-  collections: [queryKeys.collections.all],
+  events: [queryKeys.events.all, ['event'], queryKeys.highlights.all, queryKeys.time.all],
+  tasks: [queryKeys.tasks.all, ['task'], queryKeys.time.all],
+  contacts: [queryKeys.contacts.all, ['contact'], queryKeys.highlights.all],
+  collections: [
+    queryKeys.collections.all,
+    queryKeys.events.all,
+    queryKeys.tasks.all,
+    queryKeys.contacts.all,
+    queryKeys.highlights.all,
+  ],
   time: [queryKeys.time.all],
   tags: [queryKeys.tags.all],
 }
@@ -102,8 +159,14 @@ export function queryKeysForLiveKind(kind: string): readonly (readonly unknown[]
 export function useLiveInvalidation(): void {
   const queryClient = useQueryClient()
   const toasts = useToast()
+  const auth = useAuthStore()
+  const router = useRouter()
   let source: EventSource | null = null
   let flushing = false
+  let retryTimer: number | undefined
+  let fullSyncTimer: number | undefined
+  let ignoredDisconnect = false
+  let checkingSession = false
 
   function showNotification(item: LiveNotification): void {
     const title = item.title.trim()
@@ -127,11 +190,84 @@ export function useLiveInvalidation(): void {
   function disconnect(): void {
     source?.close()
     source = null
+    if (retryTimer != null) window.clearTimeout(retryTimer)
+    retryTimer = undefined
+    syncStatus.retryAt = null
+  }
+
+  async function checkSessionAfterDisconnect(): Promise<void> {
+    if (checkingSession || !auth.isAuthenticated) return
+    checkingSession = true
+    try {
+      if (!(await auth.fetchMe())) {
+        await router.replace({
+          name: 'login',
+          query: { redirect: router.currentRoute.value.fullPath },
+        })
+      }
+    } catch {
+      // 服务器不可达时保留此前已启用的离线身份。
+    } finally {
+      checkingSession = false
+    }
   }
 
   function connect(): void {
-    if (syncStatus.paused || source || typeof EventSource === 'undefined') return
-    source = new EventSource('/api/v1/live')
+    if (syncStatus.paused || source) return
+    if (typeof EventSource === 'undefined') {
+      syncStatus.connection = 'disconnected'
+      syncStatus.lastError = i18n.global.t('app.shell.sync.unsupported')
+      return
+    }
+    syncStatus.connection = 'connecting'
+    const expectedUser = auth.user?.id
+    source = new EventSource(
+      expectedUser == null ? '/api/v1/live' : `/api/v1/live?expected_user=${expectedUser}`,
+    )
+    source.onopen = async () => {
+      syncStatus.connection = 'connected'
+      syncStatus.retryAt = null
+      toast.dismiss(CONNECTION_TOAST_ID)
+      ignoredDisconnect = false
+      if (auth.offlineSession) {
+        try {
+          if (!(await auth.fetchMe())) {
+            await router.replace({
+              name: 'login',
+              query: { redirect: router.currentRoute.value.fullPath },
+            })
+            return
+          }
+        } catch (error) {
+          syncStatus.lastError = describeSyncError(error)
+          return
+        }
+      }
+      void refreshSync(queryClient)
+    }
+    source.onerror = () => {
+      disconnect()
+      syncStatus.connection = 'disconnected'
+      syncStatus.retryAt = Date.now() + RETRY_MS
+      if (!ignoredDisconnect) {
+        toasts.warning(i18n.global.t('app.shell.sync.connectionError'), {
+          id: CONNECTION_TOAST_ID,
+          duration: Infinity,
+          closeButton: true,
+          action: {
+            label: i18n.global.t('app.shell.sync.ignore'),
+            onClick: () => {
+              ignoredDisconnect = true
+            },
+          },
+          onDismiss: () => {
+            ignoredDisconnect = true
+          },
+        })
+      }
+      void checkSessionAfterDisconnect()
+      retryTimer = window.setTimeout(connect, RETRY_MS)
+    }
     source.onmessage = (event) => {
       try {
         const payload = JSON.parse(event.data) as {
@@ -166,7 +302,6 @@ export function useLiveInvalidation(): void {
           ),
         ),
       )
-      syncStatus.lastSyncedAt = Date.now()
       syncStatus.lastError = null
     } catch (error) {
       syncStatus.lastError = describeSyncError(error)
@@ -189,13 +324,30 @@ export function useLiveInvalidation(): void {
   onMounted(() => {
     requestBrowserPermission()
     updateLiveConnection = onPauseChange
+    reconnectLive = () => {
+      disconnect()
+      connect()
+    }
+    if (auth.user?.sync_settings?.page_cache) {
+      void enablePageCache().catch((error: unknown) => {
+        syncStatus.lastError = describeSyncError(error)
+      })
+    }
     connect()
+    fullSyncTimer = window.setInterval(() => {
+      if (!syncStatus.paused && document.visibilityState === 'visible') {
+        void refreshSync(queryClient)
+      }
+    }, FULL_SYNC_INTERVAL_MS)
     document.addEventListener('visibilitychange', onVisible)
   })
 
   onUnmounted(() => {
     if (updateLiveConnection === onPauseChange) updateLiveConnection = undefined
+    reconnectLive = undefined
+    if (fullSyncTimer != null) window.clearInterval(fullSyncTimer)
     disconnect()
+    toast.dismiss(CONNECTION_TOAST_ID)
     document.removeEventListener('visibilitychange', onVisible)
   })
 }

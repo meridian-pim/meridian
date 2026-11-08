@@ -5,13 +5,14 @@ import { defineConfig } from 'vite'
 import vueDevTools from 'vite-plugin-vue-devtools'
 
 import { vditorAssetsPlugin } from './vite-vditor-assets'
+import { offlinePagePlugin } from './vite-offline'
 
 // 后端在开发时跑在 8000。这里代理让前端可以直接用同源路径，
 // 与生产（前端产物由后端提供）行为一致。
 const BACKEND = process.env.MERIDIAN_BACKEND ?? 'http://localhost:8000'
 
 export default defineConfig({
-  plugins: [vue(), vueDevTools(), tailwindcss(), vditorAssetsPlugin()],
+  plugins: [vue(), vueDevTools(), tailwindcss(), vditorAssetsPlugin(), offlinePagePlugin()],
 
   resolve: {
     alias: {

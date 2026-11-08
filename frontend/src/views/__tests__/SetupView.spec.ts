@@ -2,10 +2,10 @@ import { nextTick } from 'vue'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { createPinia, setActivePinia } from 'pinia'
 import { flushPromises, mount } from '@vue/test-utils'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { completeSetup, fetchSetupStatus } from '@/api/setup'
-import { ApiError } from '@/api/client'
+import { api, ApiError } from '@/api/client'
 import SetupView from '@/views/SetupView.vue'
 
 vi.mock('@/api/setup', async (importOriginal) => {
@@ -21,6 +21,7 @@ const mockedStatus = vi.mocked(fetchSetupStatus)
 const mockedComplete = vi.mocked(completeSetup)
 
 describe('SetupView', () => {
+  afterEach(() => vi.restoreAllMocks())
   beforeEach(() => {
     setActivePinia(createPinia())
     mockedStatus.mockReset()
@@ -42,7 +43,7 @@ describe('SetupView', () => {
     })
     await router.push('/setup')
     await router.isReady()
-    mockedComplete.mockResolvedValue({
+    const session = {
       user: {
         id: 1,
         username: 'owner',
@@ -54,7 +55,9 @@ describe('SetupView', () => {
         calendar_overlap_mode: 'overlay',
       },
       csrf_token: 'csrf',
-    })
+    }
+    mockedComplete.mockResolvedValue(session)
+    vi.spyOn(api, 'get').mockResolvedValue(session)
 
     const pinia = createPinia()
     setActivePinia(pinia)

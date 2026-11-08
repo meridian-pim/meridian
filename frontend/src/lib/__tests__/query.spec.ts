@@ -1,25 +1,15 @@
 import { computed, defineComponent, h, ref, type ComputedRef } from 'vue'
 import { flushPromises, mount } from '@vue/test-utils'
-import { keepPreviousData, useQuery, VueQueryPlugin } from '@tanstack/vue-query'
-import { describe, expect, it } from 'vitest'
+import { keepPreviousData, onlineManager, useQuery, VueQueryPlugin } from '@tanstack/vue-query'
+import { describe, expect, it, vi } from 'vitest'
 
-import {
-  createQueryClient,
-  isPlaceholderRefreshing,
-  keepPreviousDataWhen,
-} from '@/lib/query'
+import { createQueryClient, isPlaceholderRefreshing, keepPreviousDataWhen } from '@/lib/query'
 
 describe('isPlaceholderRefreshing', () => {
   it('仅在 fetching 且占位上一页数据时为 true', () => {
-    expect(
-      isPlaceholderRefreshing({ isFetching: true, isPlaceholderData: true }),
-    ).toBe(true)
-    expect(
-      isPlaceholderRefreshing({ isFetching: true, isPlaceholderData: false }),
-    ).toBe(false)
-    expect(
-      isPlaceholderRefreshing({ isFetching: false, isPlaceholderData: true }),
-    ).toBe(false)
+    expect(isPlaceholderRefreshing({ isFetching: true, isPlaceholderData: true })).toBe(true)
+    expect(isPlaceholderRefreshing({ isFetching: true, isPlaceholderData: false })).toBe(false)
+    expect(isPlaceholderRefreshing({ isFetching: false, isPlaceholderData: true })).toBe(false)
   })
 })
 
@@ -128,5 +118,22 @@ describe('vue-query placeholder vs refetch', () => {
     await flushPromises()
     expect(wrapper.text()).toBe('two')
     wrapper.unmount()
+  })
+})
+
+describe('离线查询策略', () => {
+  it('离线时仍执行查询函数，以便从本地快照读取', async () => {
+    const queryClient = createQueryClient()
+    const queryFn = vi.fn().mockResolvedValue('cached')
+    onlineManager.setOnline(false)
+    try {
+      await expect(
+        queryClient.fetchQuery({ queryKey: ['offline-example'], queryFn }),
+      ).resolves.toBe('cached')
+      expect(queryFn).toHaveBeenCalledOnce()
+    } finally {
+      queryClient.clear()
+      onlineManager.setOnline(undefined)
+    }
   })
 })

@@ -13,6 +13,7 @@ export type TimeRecordListQuery = NonNullable<
 export async function fetchTimeRecords(
   query: TimeRecordListQuery,
   signal?: AbortSignal,
+  networkOnly = false,
 ): Promise<TimeRecordOut[]> {
   const items: TimeRecordOut[] = []
   let cursor: string | undefined
@@ -20,6 +21,7 @@ export async function fetchTimeRecords(
     const page = await api.get<Page<TimeRecordOut>>('/time-records', {
       query: { ...query, cursor, limit: query.limit ?? 200 },
       signal,
+      networkOnly,
     })
     items.push(...page.items)
     if (!page.next_cursor) return items

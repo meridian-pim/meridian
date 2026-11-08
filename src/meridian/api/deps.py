@@ -80,6 +80,11 @@ async def current_user(
 ) -> User:
     if user is None:
         raise AuthenticationError("未登录")
+    expected_user = request.headers.get("X-Meridian-Expected-User")
+    if expected_user is None and request.url.path.endswith("/photo"):
+        expected_user = request.query_params.get("_meridian_user")
+    if expected_user is not None and expected_user != str(user.id):
+        raise AuthenticationError("会话用户已变化，请重新登录")
     runtime: RuntimeSettings = request.state.runtime
     limiter = get_limiter(
         max_per_minute=runtime.auth.rate_limit_per_minute,

@@ -50,11 +50,15 @@ export function createQueryClient(): QueryClient {
     }),
     defaultOptions: {
       queries: {
+        // 离线时仍调用查询函数，让已授权的本地快照有机会回答请求。
+        networkMode: 'always',
         staleTime: QUERY_STALE_TIME_MS,
         refetchOnWindowFocus: true,
         retry: shouldRetry,
       },
       mutations: {
+        // 离线写入直接报错，不能在用户不知情时排队并在联网后执行。
+        networkMode: 'always',
         retry: false,
       },
     },

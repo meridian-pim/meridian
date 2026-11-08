@@ -11,6 +11,10 @@
  */
 
 import { i18n } from '@/i18n'
+import { readOfflineRequest } from '@/lib/offlineRead'
+import { markOfflineDataUsed, offlineState } from '@/lib/offlineState'
+import { activeOfflineUser, announceSessionChange } from '@/lib/offlineStore'
+import { expectedSessionUser, sessionIsCurrent, sessionToken } from '@/lib/sessionGuard'
 
 const BASE = '/api/v1'
 
@@ -78,6 +82,10 @@ interface RequestOptions {
   /** 资源当前 ETag，用于乐观并发控制 */
   ifMatch?: string
   signal?: AbortSignal
+  /** 下载快照时必须从服务器读取，不能把旧缓存写回为新数据。 */
+  networkOnly?: boolean
+  /** 对会话核验请求也强制检查预期账号。 */
+  expectedUser?: number
   /** 登录等公开接口的 401 不应清会话、跳转登录页 */
   skipUnauthorizedHandler?: boolean
   /**
@@ -236,9 +244,7 @@ function fieldsFromUnknown(value: unknown): Record<string, string> | undefined {
 /** 两条 422 分支都落到 `{ fields, errors }`，表单只认 `detail.fields`。 */
 function validationDetail(detail: unknown, fallbackIssues?: unknown[]): Record<string, unknown> {
   const record = isPlainObject(detail) ? detail : {}
-  const errors = Array.isArray(record.errors)
-    ? record.errors
-    : fallbackIssues
+  const errors = Array.isArray(record.errors) ? record.errors : fallbackIssues
   const fields = fieldsFromUnknown(record.fields) ?? (errors ? validationFields(errors) : {})
   return {
     ...record,
@@ -255,15 +261,8 @@ export function normalizeApiError(status: number, payload: unknown): ApiError {
       const error = nested as ApiErrorBody
       const code = error.code ?? 'unknown'
       const detail =
-        code === 'validation_error'
-          ? validationDetail(error.detail ?? {})
-          : (error.detail ?? {})
-      return new ApiError(
-        status,
-        code,
-        error.message ?? `请求失败（HTTP ${status}）`,
-        detail,
-      )
+        code === 'validation_error' ? validationDetail(error.detail ?? {}) : (error.detail ?? {})
+      return new ApiError(status, code, error.message ?? `请求失败（HTTP ${status}）`, detail)
     }
     if (Array.isArray(record.detail)) {
       return new ApiError(
@@ -357,10 +356,38 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
     skipUnauthorizedHandler,
     skipForbiddenHandler,
     csrfRetried = false,
+    networkOnly = false,
+    expectedUser: explicitExpectedUser,
   } = options
   const verb = method.toUpperCase()
+  const guarded =
+    explicitExpectedUser != null ||
+    (path !== '/auth/login' && path !== '/auth/me' && path !== '/setup' && !isWidgetApiPath(path))
+  const revision = sessionToken()
+  if (guarded && !sessionIsCurrent())
+    throw new ApiError(0, 'session_changed', '会话已变化，请重新登录')
+  const url = buildUrl(path, query)
+  const readCached = (): { found: true; value: unknown } | { found: false } => {
+    if (
+      verb !== 'GET' ||
+      networkOnly ||
+      !offlineState.snapshot ||
+      activeOfflineUser() !== offlineState.snapshot.user.id
+    )
+      return { found: false }
+    return readOfflineRequest(new URL(url, window.location.origin), offlineState.snapshot)
+  }
+  if (offlineState.preferCache && !signal?.aborted) {
+    const cached = readCached()
+    if (cached.found) {
+      markOfflineDataUsed()
+      return cached.value as T
+    }
+  }
 
   const headers: Record<string, string> = { Accept: 'application/json' }
+  const expectedUser = explicitExpectedUser ?? expectedSessionUser()
+  if (guarded && expectedUser != null) headers['X-Meridian-Expected-User'] = String(expectedUser)
   const raw = isRawBody(body)
   if (body !== undefined && !raw) headers['Content-Type'] = 'application/json'
   if (ifMatch) headers['If-Match'] = ifMatch
@@ -373,7 +400,7 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
   let response: Response
   try {
     // nosemgrep: nodejs_scan.javascript-ssrf-rule-node_ssrf
-    response = await fetch(buildUrl(path, query), {
+    response = await fetch(url, {
       method: verb,
       headers,
       body: body === undefined ? undefined : raw ? body : JSON.stringify(body),
@@ -381,7 +408,24 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
       signal,
     })
   } catch (error) {
+    if (guarded && (revision !== sessionToken() || !sessionIsCurrent())) {
+      throw new ApiError(0, 'session_changed', '会话已变化，请重新登录')
+    }
+    if (!(error instanceof Error && error.name === 'AbortError') && !signal?.aborted) {
+      const cached = readCached()
+      if (cached.found) {
+        markOfflineDataUsed()
+        return cached.value as T
+      }
+    }
     throw normalizeFetchError(error)
+  }
+
+  if (guarded && (revision !== sessionToken() || !sessionIsCurrent())) {
+    throw new ApiError(0, 'session_changed', '会话已变化，请重新登录')
+  }
+  if (response.ok && verb === 'POST' && (path === '/auth/login' || path === '/setup')) {
+    announceSessionChange(null)
   }
 
   if (response.status === 204) {
@@ -392,6 +436,9 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
   }
 
   const payload = await parseJson(response)
+  if (guarded && (revision !== sessionToken() || !sessionIsCurrent())) {
+    throw new ApiError(0, 'session_changed', '会话已变化，请重新登录')
+  }
 
   if (!response.ok) {
     const error = normalizeApiError(response.status, payload)
@@ -407,7 +454,10 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
   return payload as T
 }
 
-async function requestBlob(path: string, options: Omit<RequestOptions, 'body'> = {}): Promise<Blob> {
+async function requestBlob(
+  path: string,
+  options: Omit<RequestOptions, 'body'> = {},
+): Promise<Blob> {
   const {
     method = 'GET',
     query,
@@ -418,7 +468,18 @@ async function requestBlob(path: string, options: Omit<RequestOptions, 'body'> =
     csrfRetried = false,
   } = options
   const verb = method.toUpperCase()
+  const guarded =
+    path !== '/auth/login' && path !== '/auth/me' && path !== '/setup' && !isWidgetApiPath(path)
+  const revision = sessionToken()
+  const checkSession = (): void => {
+    if (guarded && (revision !== sessionToken() || !sessionIsCurrent())) {
+      throw new ApiError(0, 'session_changed', '会话已变化，请重新登录')
+    }
+  }
+  checkSession()
   const headers: Record<string, string> = { Accept: '*/*' }
+  const expectedUser = expectedSessionUser()
+  if (guarded && expectedUser != null) headers['X-Meridian-Expected-User'] = String(expectedUser)
   if (ifMatch) headers['If-Match'] = ifMatch
   if (widgetBearer) headers.Authorization = `Bearer ${widgetBearer}`
   if (!SAFE_METHODS.has(verb)) {
@@ -436,11 +497,14 @@ async function requestBlob(path: string, options: Omit<RequestOptions, 'body'> =
       signal,
     })
   } catch (error) {
+    checkSession()
     throw normalizeFetchError(error)
   }
+  checkSession()
 
   if (!response.ok) {
     const payload = await parseJson(response)
+    checkSession()
     const error = normalizeApiError(response.status, payload)
     if (shouldRetryCsrf(path, verb, error, csrfRetried)) {
       await request('/auth/me', { method: 'GET' })
@@ -450,7 +514,9 @@ async function requestBlob(path: string, options: Omit<RequestOptions, 'body'> =
     throw error
   }
 
-  return await response.blob()
+  const blob = await response.blob()
+  checkSession()
+  return blob
 }
 
 export const api = {

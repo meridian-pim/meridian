@@ -12,8 +12,9 @@ export type HighlightTemplateKind = keyof HighlightSettingsValues['templates']
 export function fetchHighlights(
   query: HighlightListQuery,
   signal?: AbortSignal,
+  networkOnly = false,
 ): Promise<Page<HighlightOccurrenceOut>> {
-  return api.get<HighlightListPage>('/highlights', { query, signal }).then((page) => ({
+  return api.get<HighlightListPage>('/highlights', { query, signal, networkOnly }).then((page) => ({
     items: page.items,
     next_cursor: page.next_cursor ?? null,
   }))

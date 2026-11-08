@@ -262,7 +262,12 @@ const enUS: typeof zhCN = {
       sync: {
         open: 'Sync status and actions',
         title: 'Sync status',
-        lastSync: 'Last sync',
+        lastSync: 'Last refresh of current data',
+        unsupported: 'This browser does not support live connections',
+        ignore: 'Dismiss',
+        stale: 'Showing older data saved at {time}; only downloaded data is available.',
+        connectionError: 'Connection to the server was interrupted',
+        retryIn: 'Retrying in {count} seconds',
         never: 'Not synced yet',
         justNow: 'Just now',
         secondsAgo: '{count} seconds ago',
@@ -343,6 +348,7 @@ const enUS: typeof zhCN = {
         tasks: 'Tasks',
         contacts: 'Contacts',
         timeRecords: 'Time records',
+        sync: 'Sync',
         plugins: 'Plugins',
       },
     },
@@ -394,6 +400,36 @@ const enUS: typeof zhCN = {
     settings: {
       title: 'Settings',
       section: {
+        sync: {
+          title: 'Sync and offline',
+          hint: 'These settings follow your account; downloads stay on this device.',
+          pageCache: 'Enable page cache',
+          dataCache: 'Enable offline data cache',
+          cacheHint:
+            'Page caching is required for data caching. Cached data is personal; enable it only on a trusted device.',
+          downloadRange: 'Download range',
+          rangeHint: 'Enter days before and after today (including today, 0–365).',
+          before: 'Days before',
+          after: 'Days after',
+          ranges: {
+            events: 'Event summaries',
+            tasks: 'Task summaries',
+            event_details: 'Event details',
+            task_details: 'Task details',
+          },
+          contactsAll:
+            'All contact summaries are downloaded. Time records use the combined event and task ranges.',
+          contactDetails: 'Download contact details',
+          invalidRange: 'Days must be a whole number from 0 to 365.',
+          save: 'Save settings',
+          saved: 'Sync settings saved',
+          clearData: 'Clear local data',
+          clearPages: 'Clear page cache',
+          dataCleared:
+            'Local data cleared. It will be downloaded again at the next sync if data caching is enabled.',
+          pagesCleared:
+            'Page cache cleared. It will be downloaded again at the next sync if page caching is enabled.',
+        },
         appearance: 'Appearance',
         today: 'Today view',
         highlights: 'Important dates',
