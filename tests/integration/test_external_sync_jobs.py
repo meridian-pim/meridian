@@ -211,7 +211,8 @@ async def test_external_sync_worker_monkeypatched(
     engine = create_engine(integration_settings)
     factory = create_session_factory(engine)
 
-    async def fake_sync(_self: SyncEngine, source_id: int) -> SyncRunResult:
+    async def fake_sync(_self: SyncEngine, source_id: int, *, force: bool) -> SyncRunResult:
+        assert force is False
         return _ok_result(source_id)
 
     monkeypatch.setattr(SyncEngine, "sync_source", fake_sync)
@@ -239,7 +240,8 @@ async def test_external_sync_worker_remote_error_does_not_raise(
     engine = create_engine(integration_settings)
     factory = create_session_factory(engine)
 
-    async def fake_sync(_self: SyncEngine, source_id: int) -> SyncRunResult:
+    async def fake_sync(_self: SyncEngine, source_id: int, *, force: bool) -> SyncRunResult:
+        assert force is False
         return _ok_result(source_id, error="caldav 503")
 
     monkeypatch.setattr(SyncEngine, "sync_source", fake_sync)
@@ -261,7 +263,8 @@ async def test_external_sync_worker_more_pending_reenqueues(
     engine = create_engine(integration_settings)
     factory = create_session_factory(engine)
 
-    async def fake_sync(_self: SyncEngine, source_id: int) -> SyncRunResult:
+    async def fake_sync(_self: SyncEngine, source_id: int, *, force: bool) -> SyncRunResult:
+        assert force is False
         return _ok_result(source_id, more_pending=True)
 
     monkeypatch.setattr(SyncEngine, "sync_source", fake_sync)

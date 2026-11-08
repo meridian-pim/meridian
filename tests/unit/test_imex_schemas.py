@@ -27,4 +27,5 @@ def test_import_result_json() -> None:
         "duplicated": 0,
         "failed": 0,
         "errors": [],
+        "truncated": False,
     }

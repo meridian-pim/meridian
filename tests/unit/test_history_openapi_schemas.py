@@ -115,12 +115,14 @@ def test_history_and_misc_openapi_use_named_components() -> None:
     import_ref = _schema_ref(spec, "/api/v1/import", "post")
     assert import_ref == "ImportResultOut"
     assert set(_properties(_resolve(spec, import_ref))) == {
+        "collection_id",
         "created",
         "skipped",
         "overwritten",
         "duplicated",
         "failed",
         "errors",
+        "truncated",
     }
 
     calendar_export = spec["paths"]["/api/v1/export/calendars/{collection_id}"]["get"]
