@@ -147,12 +147,6 @@ test:
     - uv sync --frozen --all-groups
     - uv run ruff check . && uv run ruff format --check .
     - uv run mypy
-    # 临时诊断 CI 中 highlights 对账耗时；完整测试仍按原门槛运行。
-    - |
-      timeout 120s uv run python -m cProfile -o /tmp/meridian-highlights.prof -m pytest -q tests/integration/test_highlights.py::test_reconcile_user_performance || true
-      if [ -f /tmp/meridian-highlights.prof ]; then
-        uv run python -c "import pstats; pstats.Stats('/tmp/meridian-highlights.prof').strip_dirs().sort_stats('cumulative').print_stats(60)"
-      fi
     - |
       (
         cd frontend
