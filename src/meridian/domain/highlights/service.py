@@ -15,6 +15,7 @@ from datetime import date, datetime
 
 from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import aliased
 
 from meridian.core.clock import Clock, get_clock
 from meridian.core.errors import ConflictError, InvalidPayloadError, NotFoundError
@@ -480,14 +481,19 @@ class HighlightsService:
             await self._resources.delete(session, resource_id=resource.id, meta=meta, hard=True)
 
     async def _purge_orphans(self, session: AsyncSession, highlights_id: int) -> None:
-        live_ids = select(DavResource.id).where(DavResource.deleted_at.is_(None))
+        source = aliased(DavResource)
+        live_source = (
+            select(source.id)
+            .where(source.id == DavResource.generated_from_id, source.deleted_at.is_(None))
+            .exists()
+        )
         stmt = select(DavResource).where(
             DavResource.collection_id == highlights_id,
             DavResource.deleted_at.is_(None),
             DavResource.source_type == SourceType.GENERATED,
             or_(
                 DavResource.generated_from_id.is_(None),
-                DavResource.generated_from_id.not_in(live_ids),
+                ~live_source,
             ),
         )
         meta = self._meta()

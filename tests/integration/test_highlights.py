@@ -400,6 +400,45 @@ async def test_contact_delete_cascades_hard_delete(
     assert {row.href for row in deleted} == hrefs
 
 
+async def test_reconcile_user_purges_deleted_contact_events_only(
+    db_session: AsyncSession,
+    runtime_settings: RuntimeSettings,
+    frozen_clock: FrozenClock,
+) -> None:
+    user_id, contacts, highlights = await _setup_user(db_session, runtime_settings)
+    svc = HighlightsService(runtime_settings, clock=frozen_clock)
+    deleted = await _put_contact(
+        db_session,
+        runtime_settings,
+        contacts.id,
+        _vcf(uid="orphan-delete", fn="Deleted", bday="2010-08-17"),
+    )
+    kept = await _put_contact(
+        db_session,
+        runtime_settings,
+        contacts.id,
+        _vcf(uid="orphan-keep", fn="Kept", bday="2010-08-17"),
+    )
+    await svc.reconcile_user(db_session, user_id)
+    assert {row.generated_from_id for row in await _live(db_session, highlights)} == {
+        deleted.resource_id,
+        kept.resource_id,
+    }
+
+    await ResourceService(runtime_settings).delete(db_session, resource_id=deleted.resource_id)
+    detached = next(
+        row
+        for row in await _live(db_session, highlights)
+        if row.generated_from_id == deleted.resource_id
+    )
+    detached.generated_from_id = None
+    await db_session.flush()
+    await svc.reconcile_user(db_session, user_id)
+    remaining = await _live(db_session, highlights)
+    assert remaining
+    assert {row.generated_from_id for row in remaining} == {kept.resource_id}
+
+
 async def test_contact_restore_regenerates_events(
     db_session: AsyncSession,
     runtime_settings: RuntimeSettings,
