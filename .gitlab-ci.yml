@@ -94,8 +94,9 @@ workflow:
     changes: *code-changes
   - if: $CI_COMMIT_TAG
 
-# 离线浏览器场景只在离线功能、其数据接口或该任务配置发生变化时运行。
-# MR 按目标分支的完整 diff 判断，确保一次推送多个提交时不会漏掉前面的相关改动。
+# 离线浏览器作业仅在 MR/主分支改动涉及离线功能时加入。
+# MR 的 rules:changes 按累计 diff 判断；作业再用每个 ref 最近一次成功 SHA 检查增量，
+# 后续无关提交会跳过构建和浏览器测试。失败时不推进成功 SHA。
 .offline-browser-code-changes: &offline-browser-code-changes
   - ".gitlab-ci.yml"
   - "frontend/vite-offline.ts"
@@ -132,6 +133,9 @@ workflow:
   - "src/meridian/db/models/user.py"
   - "src/meridian/domain/app_settings/version_info.py"
   - "src/meridian/domain/{collections,contacts,events,highlights,tasks,time_records,users}/service.py"
+  - "src/meridian/domain/resources/service.py"
+  - "src/meridian/core/live.py"
+  - "src/meridian/db/session.py"
   - "src/meridian/main.py"
   - "src/meridian/web/static.py"
 
@@ -214,13 +218,112 @@ offline-browser:
       changes: *offline-browser-code-changes
     - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
       changes: *offline-browser-code-changes
+  cache:
+    - key:
+        files:
+          - uv.lock
+          - frontend/package-lock.json
+      paths:
+        - .venv/
+        - frontend/node_modules/
+    - key: "offline-browser-${CI_PROJECT_ID}-${CI_MERGE_REQUEST_IID}-${CI_COMMIT_REF_SLUG}"
+      paths:
+        - .offline-browser-state/
+      policy: pull-push
+      when: on_success
+  before_script:
+    - sudo chown -R "$(id -u):$(id -g)" "$CI_PROJECT_DIR"
   script:
-    - uv sync --frozen --all-groups
-    - cd frontend && npm ci && npx playwright install --with-deps --only-shell chromium && cd ..
-    - cd frontend && npm run build-only -- --outDir ../src/meridian/web/dist --emptyOutDir && cd ..
-    - uv run meridian migrate
-    - uv run meridian create-user --username e2e --password e2e-password --admin
     - |
+      set -eu
+      state_dir="$CI_PROJECT_DIR/.offline-browser-state"
+      state_file="$state_dir/last-successful-sha"
+      mkdir -p "$state_dir"
+
+      current_sha="${CI_MERGE_REQUEST_SOURCE_BRANCH_SHA:-$CI_COMMIT_SHA}"
+      if [ -s "$state_file" ]; then
+        last_successful_sha=$(cat "$state_file")
+        if git cat-file -e "${last_successful_sha}^{commit}" 2>/dev/null; then
+          if git merge-base --is-ancestor "$current_sha" "$last_successful_sha"; then
+            echo "已有更新且通过离线浏览器检查的提交覆盖当前 SHA，跳过浏览器测试。"
+            exit 0
+          fi
+          if git merge-base --is-ancestor "$last_successful_sha" "$current_sha"; then
+            if python - "$last_successful_sha" "$current_sha" <<'PY'
+      import json
+      import re
+      import subprocess
+      import sys
+      from pathlib import Path
+
+      baseline, head = sys.argv[1:]
+      config_lines = Path(".gitlab-ci.yml").read_text(encoding="utf-8").splitlines()
+      patterns = []
+      reading_patterns = False
+      for line in config_lines:
+          if line.startswith(".offline-browser-code-changes:"):
+              reading_patterns = True
+              continue
+          if reading_patterns:
+              if not line.startswith("  - "):
+                  break
+              patterns.append(json.loads(line[4:]))
+      if not patterns:
+          raise SystemExit("无法从 .gitlab-ci.yml 读取 offline-browser 路径规则")
+
+      def expand_braces(pattern):
+          match = re.search(r"\{([^{}]+)\}", pattern)
+          if not match:
+              return [pattern]
+          return [
+              expanded
+              for choice in match.group(1).split(",")
+              for expanded in expand_braces(
+                  pattern[: match.start()] + choice + pattern[match.end() :]
+              )
+          ]
+
+      def matches(path, pattern):
+          regex = re.escape(pattern)
+          regex = regex.replace(r"\*\*", ".*").replace(r"\*", "[^/]*")
+          regex = regex.replace(r"\?", "[^/]")
+          return re.fullmatch(regex, path) is not None
+
+      result = subprocess.run(
+          ["git", "diff", "--name-only", "-z", baseline, head],
+          check=True,
+          capture_output=True,
+      )
+      changed_paths = result.stdout.decode("utf-8").split("\0")
+      for path in filter(None, changed_paths):
+          if any(matches(path, expanded) for pattern in patterns for expanded in expand_braces(pattern)):
+              print(f"离线浏览器相关改动：{path}")
+              raise SystemExit(0)
+      raise SystemExit(10)
+      PY
+            then
+              echo "发现离线浏览器相关改动，运行完整检查。"
+            else
+              scope_status=$?
+              if [ "$scope_status" -ne 10 ]; then
+                exit "$scope_status"
+              fi
+              printf '%s\n' "$current_sha" > "$state_file"
+              echo "新增改动未触及离线浏览器范围，跳过构建和浏览器测试。"
+              exit 0
+            fi
+          fi
+        fi
+      fi
+
+      uv sync --frozen --all-groups
+      cd frontend
+      npm ci
+      npx playwright install --with-deps --only-shell chromium
+      npm run build-only -- --outDir ../src/meridian/web/dist --emptyOutDir
+      cd ..
+      uv run meridian migrate
+      uv run meridian create-user --username e2e --password e2e-password --admin
       uv run meridian serve --host 127.0.0.1 --port 8000 > /tmp/meridian-offline-e2e.log 2>&1 &
       server_pid=$!
       trap 'kill "$server_pid" 2>/dev/null || true' EXIT
@@ -231,6 +334,8 @@ offline-browser:
       curl -fsS http://127.0.0.1:8000/health > /dev/null
       cd frontend
       E2E_NO_SERVER=1 E2E_OFFLINE_PRODUCTION=1 E2E_BASE_URL=http://127.0.0.1:8000 npx playwright test e2e/offline.spec.ts --project=chromium
+      cd "$CI_PROJECT_DIR"
+      printf '%s\n' "$current_sha" > "$state_file"
 
 # 项目开启了「流水线必须成功」；若纯文档 MR 的所有 job 都被 rules 排除，GitLab 不会创建可通过的流水线。
 # 仅文档变更时运行此轻量任务，不执行测试，也不改变代码变更的测试门禁。
