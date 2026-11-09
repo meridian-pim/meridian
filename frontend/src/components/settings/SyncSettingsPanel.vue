@@ -90,7 +90,7 @@ async function save(): Promise<void> {
       resetOfflineState()
     }
     if (!draft.value.page_cache) await clearPageCache()
-    toasts.success(t('app.settings.sync.saved'))
+    toasts.success(t('app.settings.section.sync.saved'))
     if (draft.value.data_cache) {
       await refreshSync(queryClient, true)
       if (syncStatus.lastError) toasts.error(syncStatus.lastError)
@@ -113,7 +113,7 @@ async function clearData(): Promise<void> {
   try {
     await clearOfflineSnapshot(auth.user.id)
     resetOfflineState()
-    toasts.success(t('app.settings.sync.dataCleared'))
+    toasts.success(t('app.settings.section.sync.dataCleared'))
   } catch (error) {
     toasts.error(errorMessage(error, t('common.error.generic')))
   } finally {
@@ -126,7 +126,7 @@ async function clearPages(): Promise<void> {
   busy.value = true
   try {
     await clearPageCache()
-    toasts.success(t('app.settings.sync.pagesCleared'))
+    toasts.success(t('app.settings.section.sync.pagesCleared'))
   } catch (error) {
     toasts.error(errorMessage(error, t('common.error.generic')))
   } finally {
@@ -138,47 +138,47 @@ async function clearPages(): Promise<void> {
 <template>
   <form class="flex flex-col gap-5" @submit.prevent="save">
     <div class="flex flex-col gap-1">
-      <h2 class="text-content text-base font-medium">{{ t('app.settings.sync.title') }}</h2>
-      <p class="text-content-muted text-sm">{{ t('app.settings.sync.hint') }}</p>
+      <h2 class="text-content text-base font-medium">{{ t('app.settings.section.sync.title') }}</h2>
+      <p class="text-content-muted text-sm">{{ t('app.settings.section.sync.hint') }}</p>
     </div>
     <div class="flex items-center gap-2">
       <Checkbox
         id="sync-page-cache"
-        :aria-label="t('app.settings.sync.pageCache')"
+        :aria-label="t('app.settings.section.sync.pageCache')"
         :model-value="draft.page_cache"
         :disabled="busy"
         @update:model-value="setPageCache"
       />
-      <Label for="sync-page-cache">{{ t('app.settings.sync.pageCache') }}</Label>
+      <Label for="sync-page-cache">{{ t('app.settings.section.sync.pageCache') }}</Label>
     </div>
     <div class="flex items-center gap-2">
       <Checkbox
         id="sync-data-cache"
-        :aria-label="t('app.settings.sync.dataCache')"
+        :aria-label="t('app.settings.section.sync.dataCache')"
         v-model="draft.data_cache"
         :disabled="busy || !draft.page_cache"
       />
-      <Label for="sync-data-cache">{{ t('app.settings.sync.dataCache') }}</Label>
+      <Label for="sync-data-cache">{{ t('app.settings.section.sync.dataCache') }}</Label>
     </div>
-    <p class="text-content-muted text-xs">{{ t('app.settings.sync.cacheHint') }}</p>
+    <p class="text-content-muted text-xs">{{ t('app.settings.section.sync.cacheHint') }}</p>
     <fieldset :disabled="busy || !draft.data_cache" class="flex flex-col gap-3">
-      <legend class="text-sm font-medium">{{ t('app.settings.sync.downloadRange') }}</legend>
-      <p class="text-content-muted text-xs">{{ t('app.settings.sync.rangeHint') }}</p>
+      <legend class="text-sm font-medium">{{ t('app.settings.section.sync.downloadRange') }}</legend>
+      <p class="text-content-muted text-xs">{{ t('app.settings.section.sync.rangeHint') }}</p>
       <div
         class="text-content-muted grid grid-cols-[minmax(0,1fr)_5rem_5rem] gap-2 text-xs"
         aria-hidden="true"
       >
-        <span></span><span>{{ t('app.settings.sync.before') }}</span
-        ><span>{{ t('app.settings.sync.after') }}</span>
+        <span></span><span>{{ t('app.settings.section.sync.before') }}</span
+        ><span>{{ t('app.settings.section.sync.after') }}</span>
       </div>
       <div
         v-for="key in ranges"
         :key="key"
         class="grid grid-cols-[minmax(0,1fr)_5rem_5rem] items-center gap-2"
       >
-        <span class="text-sm">{{ t(`app.settings.sync.ranges.${key}`) }}</span>
+        <span class="text-sm">{{ t(`app.settings.section.sync.ranges.${key}`) }}</span>
         <Label class="sr-only" :for="`sync-${key}-before`">{{
-          t('app.settings.sync.before')
+          t('app.settings.section.sync.before')
         }}</Label>
         <Input
           :id="`sync-${key}-before`"
@@ -186,38 +186,38 @@ async function clearPages(): Promise<void> {
           type="number"
           min="0"
           max="365"
-          :aria-label="`${t(`app.settings.sync.ranges.${key}`)} ${t('app.settings.sync.before')}`"
+          :aria-label="`${t(`app.settings.section.sync.ranges.${key}`)} ${t('app.settings.section.sync.before')}`"
         />
-        <Label class="sr-only" :for="`sync-${key}-after`">{{ t('app.settings.sync.after') }}</Label>
+        <Label class="sr-only" :for="`sync-${key}-after`">{{ t('app.settings.section.sync.after') }}</Label>
         <Input
           :id="`sync-${key}-after`"
           v-model.number="draft[key].after"
           type="number"
           min="0"
           max="365"
-          :aria-label="`${t(`app.settings.sync.ranges.${key}`)} ${t('app.settings.sync.after')}`"
+          :aria-label="`${t(`app.settings.section.sync.ranges.${key}`)} ${t('app.settings.section.sync.after')}`"
         />
       </div>
-      <p class="text-content-muted text-xs">{{ t('app.settings.sync.contactsAll') }}</p>
+      <p class="text-content-muted text-xs">{{ t('app.settings.section.sync.contactsAll') }}</p>
       <div class="flex items-center gap-2">
         <Checkbox
           id="sync-contact-details"
-          :aria-label="t('app.settings.sync.contactDetails')"
+          :aria-label="t('app.settings.section.sync.contactDetails')"
           v-model="draft.contact_details"
         />
-        <Label for="sync-contact-details">{{ t('app.settings.sync.contactDetails') }}</Label>
+        <Label for="sync-contact-details">{{ t('app.settings.section.sync.contactDetails') }}</Label>
       </div>
     </fieldset>
     <p v-if="!valid" class="text-destructive text-xs" role="alert">
-      {{ t('app.settings.sync.invalidRange') }}
+      {{ t('app.settings.section.sync.invalidRange') }}
     </p>
     <div class="flex flex-wrap gap-2">
-      <Button type="submit" :disabled="busy || !valid">{{ t('app.settings.sync.save') }}</Button>
+      <Button type="submit" :disabled="busy || !valid">{{ t('app.settings.section.sync.save') }}</Button>
       <Button type="button" variant="outline" :disabled="busy" @click="clearData">{{
-        t('app.settings.sync.clearData')
+        t('app.settings.section.sync.clearData')
       }}</Button>
       <Button type="button" variant="outline" :disabled="busy" @click="clearPages">{{
-        t('app.settings.sync.clearPages')
+        t('app.settings.section.sync.clearPages')
       }}</Button>
     </div>
   </form>
