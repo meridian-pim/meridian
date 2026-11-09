@@ -223,7 +223,7 @@ onUnmounted(() => {
             <div
               v-if="
                 variant === 'app' &&
-                (syncStatus.connection === 'disconnected' || syncStatus.lastError)
+                syncStatus.connection === 'disconnected'
               "
               class="border-destructive/30 bg-destructive/5 text-destructive rounded-md border p-2 text-xs"
               role="status"

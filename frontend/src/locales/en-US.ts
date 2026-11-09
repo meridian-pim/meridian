@@ -57,7 +57,6 @@ const enUS: typeof zhCN = {
       logout: 'Sign out',
     },
     error: {
-      conflict: 'This record was changed on another device',
       generic: 'Something went wrong',
       network: 'Unable to reach the server. Check your connection and try again.',
       notFound: 'Page not found',
@@ -414,11 +413,11 @@ const enUS: typeof zhCN = {
           ranges: {
             events: 'Event summaries',
             tasks: 'Task summaries',
+            time_records: 'Time records',
             event_details: 'Event details',
             task_details: 'Task details',
           },
-          contactsAll:
-            'All contact summaries are downloaded. Time records use the combined event and task ranges.',
+          contactsAll: 'All contact summaries are downloaded.',
           contactDetails: 'Download contact details',
           invalidRange: 'Days must be a whole number from 0 to 365.',
           save: 'Save settings',
@@ -596,6 +595,7 @@ const enUS: typeof zhCN = {
       changePassword: 'Change password',
       passwordChanged:
         'Password changed. Sessions on other devices are now invalid; this device stays signed in.',
+      passwordConflict: 'The password or sign-in state changed. Refresh your session and try again.',
       plugins: {
         title: 'Plugins',
         hint: 'Only enabled plugins that expose user options. Admin options live in the admin area.',

@@ -96,7 +96,6 @@ export default {
     yourChanges: '你的修改',
     yourChangesHint: '重新载入后保留的未保存内容，不会自动覆盖当前表单',
     restoreChanges: '用我的修改填回',
-    remoteChanged: '数据已在其它设备修改',
     unsavedTitle: '放弃未保存的修改？',
     unsavedBody: '关闭后刚才填写的内容会丢掉。',
     discard: '放弃',

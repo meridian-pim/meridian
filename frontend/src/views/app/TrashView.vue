@@ -172,10 +172,7 @@ const restoreMutation = useMutation({
   },
   onError: (error) => {
     if (error instanceof ApiError && error.isConflict) {
-      toasts.conflict(t('common.error.conflict'), {
-        label: t('common.action.reload'),
-        onClick: () => void queryClient.invalidateQueries({ queryKey: queryKeys.trash.all }),
-      })
+      void queryClient.invalidateQueries({ queryKey: queryKeys.trash.all })
       return
     }
     toasts.error(error instanceof ApiError ? error.message : t('common.error.generic'))

@@ -43,6 +43,18 @@ let reconnectLive: (() => void) | undefined
 const RETRY_MS = 5000
 const FULL_SYNC_INTERVAL_MS = 60_000
 const CONNECTION_TOAST_ID = 'live-connection-error'
+const SYNCED_QUERY_ROOTS = new Set([
+  'event',
+  'events',
+  'task',
+  'tasks',
+  'contact',
+  'contacts',
+  'time',
+  'highlights',
+  'collections',
+  'tags',
+])
 
 /** 立即重新建立实时连接。 */
 export function reconnectSync(): void {
@@ -120,7 +132,9 @@ export function refreshSync(queryClient: QueryClient, repeatIfRunning = false): 
     const inactive = queryClient.getQueryCache().findAll({
       type: 'inactive',
       predicate: (query) =>
-        query.meta?.syncReplaySafe === true || fixedKeys.includes(JSON.stringify(query.queryKey)),
+        query.meta?.syncReplaySafe === true ||
+        fixedKeys.includes(JSON.stringify(query.queryKey)) ||
+        SYNCED_QUERY_ROOTS.has(String(query.queryKey[0])),
     })
     // 限制同时重放的查询数量；已删除的详情应从缓存移除，而不是永久阻止同步。
     for (let offset = 0; offset < inactive.length; offset += 4) {
@@ -177,25 +191,13 @@ export function refreshSync(queryClient: QueryClient, repeatIfRunning = false): 
     )
       return
     syncStatus.lastSyncedAt = Date.now()
-    const syncedKinds = new Set([
-      'event',
-      'events',
-      'task',
-      'tasks',
-      'contact',
-      'contacts',
-      'time',
-      'highlights',
-      'collections',
-      'tags',
-    ])
     // 只有全部已访问的主要数据都已刷新，且没有并发查询时才记录全量时间。
     const incomplete = queryClient
       .getQueryCache()
       .getAll()
       .some(
         (query) =>
-          syncedKinds.has(String(query.queryKey[0])) &&
+          SYNCED_QUERY_ROOTS.has(String(query.queryKey[0])) &&
           query.state.dataUpdatedAt > 0 &&
           (query.state.isInvalidated || query.state.fetchStatus !== 'idle'),
       )

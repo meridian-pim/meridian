@@ -10,8 +10,6 @@ export interface OptimisticMutationOptions<TData, TVariables, TQueryData> {
   /** 要取消、快照、乐观写入、并在结束后失效的 query key（前缀匹配失效） */
   queryKey: MaybeRefOrGetter<QueryKey>
   updater: (current: TQueryData | undefined, variables: TVariables) => TQueryData | undefined
-  /** 点「重新载入」后额外要做的事（例如重开编辑器、把草稿放进「你的修改」） */
-  onConflictReload?: (variables: TVariables) => void
 }
 
 interface OptimisticContext<TQueryData> {
@@ -19,7 +17,7 @@ interface OptimisticContext<TQueryData> {
 }
 
 /**
- * 乐观更新 + 失败回滚 + 412 冲突提示（docs/11-ui-design.md 11.3 / 11.4）。
+ * 乐观更新失败时回滚；412 冲突由调用页面保留草稿并刷新服务端值。
  */
 export function useOptimisticMutation<TData, TVariables, TQueryData = unknown>(
   options: OptimisticMutationOptions<TData, TVariables, TQueryData>,
@@ -44,13 +42,7 @@ export function useOptimisticMutation<TData, TVariables, TQueryData = unknown>(
       queryClient.setQueryData(queryKey, context?.previous)
 
       if (error instanceof ApiError && error.isConflict) {
-        toasts.conflict(t('common.error.conflict'), {
-          label: t('common.action.reload'),
-          onClick: () => {
-            void queryClient.invalidateQueries({ queryKey })
-            options.onConflictReload?.(variables)
-          },
-        })
+        // 乐观更新回滚后由实时变更和 onSettled 刷新服务端当前值。
         return
       }
 

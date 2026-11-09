@@ -62,7 +62,6 @@ export default {
       logout: '退出登录',
     },
     error: {
-      conflict: '这条数据已被其它设备修改',
       generic: '操作失败',
       network: '无法连接服务器，请检查网络后重试',
       notFound: '页面不存在',
@@ -414,10 +413,11 @@ export default {
           ranges: {
             events: '事件基础信息',
             tasks: '待办基础信息',
+            time_records: '时间记录',
             event_details: '事件详情',
             task_details: '待办详情',
           },
-          contactsAll: '联系人基础信息全部下载。时间记录按事件和待办的基础范围下载。',
+          contactsAll: '联系人基础信息全部下载。',
           contactDetails: '下载联系人详情',
           invalidRange: '天数必须是 0 到 365 之间的整数。',
           save: '保存设置',
@@ -585,6 +585,7 @@ export default {
       passwordMismatch: '两次输入的新密码不一致',
       changePassword: '更改密码',
       passwordChanged: '密码已更改。其它设备上的会话已失效，当前设备保持登录。',
+      passwordConflict: '密码或登录状态已变化，请刷新会话后重试。',
       plugins: {
         title: '插件',
         hint: '只列出已启用、并且提供用户侧选项的插件。管理侧配置在管理后台。',
