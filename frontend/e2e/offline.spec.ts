@@ -39,9 +39,18 @@ test('下载数据后断网重开页面，恢复连接后隐藏旧信息提示',
     await page.getByRole('button', { name: '保存' }).click()
     await expect(page.getByRole('listitem').filter({ hasText: title })).toBeVisible()
 
+    const settingsPageErrors: string[] = []
+    page.on('pageerror', (error) => settingsPageErrors.push(error.message))
+    page.on('response', (response) => {
+      if (response.request().resourceType() === 'script' && response.status() >= 400) {
+        settingsPageErrors.push(`脚本 HTTP ${response.status()}：${response.url()}`)
+      }
+    })
     await page.goto('/app/settings/sync')
     await expect(page).toHaveURL(/\/app\/settings\/sync(?:[?#]|$)/)
-    await expect(page.getByRole('heading', { name: '同步与离线' })).toBeVisible()
+    const headings = await page.locator('h1, h2, h3').allTextContents()
+    const pageState = `标题：${JSON.stringify(headings)}；错误：${JSON.stringify(settingsPageErrors)}`
+    await expect(page.getByRole('heading', { name: '同步与离线' }), pageState).toBeVisible()
     const pageCache = page.locator('#sync-page-cache')
     const dataCache = page.locator('#sync-data-cache')
     await expect(pageCache).toHaveAttribute('role', 'checkbox')
