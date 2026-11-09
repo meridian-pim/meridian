@@ -15,6 +15,7 @@ export interface OfflineSnapshot {
   savedAt: number
   eventWindow: { start: string; end: string }
   taskWindow: { start: string; end: string }
+  timeWindow: { start: string; end: string }
   events: EventOccurrenceOut[]
   tasks: TaskOccurrenceOut[]
   contacts: ContactListItemOut[]
@@ -146,6 +147,23 @@ export async function clearOfflineSnapshot(userId: number): Promise<void> {
     await new Promise<void>((resolve, reject) => {
       const transaction = db.transaction(STORE, 'readwrite')
       transaction.objectStore(STORE).delete(userId)
+      transaction.oncomplete = () => resolve()
+      transaction.onerror = () => reject(transaction.error)
+      transaction.onabort = () => reject(transaction.error ?? new Error('清除离线数据已取消'))
+    })
+  } finally {
+    db.close()
+  }
+}
+
+/** 清除这台设备保存的全部离线用户数据和离线入口。 */
+export async function clearOfflineSnapshots(): Promise<void> {
+  clearOfflineIdentity()
+  const db = await openDatabase()
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const transaction = db.transaction(STORE, 'readwrite')
+      transaction.objectStore(STORE).clear()
       transaction.oncomplete = () => resolve()
       transaction.onerror = () => reject(transaction.error)
       transaction.onabort = () => reject(transaction.error ?? new Error('清除离线数据已取消'))

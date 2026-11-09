@@ -29,6 +29,7 @@ class SyncSettings(BaseModel):
     data_cache: bool = False
     events: SyncWindow = Field(default_factory=lambda: SyncWindow(before=3, after=5))
     tasks: SyncWindow = Field(default_factory=lambda: SyncWindow(before=3, after=5))
+    time_records: SyncWindow = Field(default_factory=lambda: SyncWindow(before=3, after=5))
     event_details: SyncWindow = Field(default_factory=lambda: SyncWindow(before=1, after=2))
     task_details: SyncWindow = Field(default_factory=lambda: SyncWindow(before=1, after=2))
     contact_details: bool = False
@@ -42,12 +43,13 @@ class SyncSettings(BaseModel):
 
 
 class SyncSettingsUpdate(SyncSettings):
-    """替换整份同步设置；所有字段必填，避免部分更新丢失已保存偏好。"""
+    """替换整份同步设置；旧客户端省略新加入的字段时沿用默认值。"""
 
     page_cache: bool
     data_cache: bool
     events: SyncWindow
     tasks: SyncWindow
+    time_records: SyncWindow = Field(default_factory=lambda: SyncWindow(before=3, after=5))
     event_details: SyncWindow
     task_details: SyncWindow
     contact_details: bool

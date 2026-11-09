@@ -56,6 +56,7 @@ def test_sync_settings_defaults_and_requires_page_cache() -> None:
     settings = SyncSettings()
     assert not settings.page_cache and not settings.data_cache
     assert (settings.events.before, settings.events.after) == (3, 5)
+    assert (settings.time_records.before, settings.time_records.after) == (3, 5)
     assert (settings.task_details.before, settings.task_details.after) == (1, 2)
     assert not settings.contact_details
     with pytest.raises(ValidationError):
@@ -64,4 +65,14 @@ def test_sync_settings_defaults_and_requires_page_cache() -> None:
         SyncSettings.model_validate({"events": {"before": -1, "after": 0}})
     with pytest.raises(ValidationError):
         MeUpdateIn.model_validate({"sync_settings": {"page_cache": True}})
+    previous_client_settings = settings.model_dump()
+    previous_client_settings.pop("time_records")
+    compatible_settings = MeUpdateIn.model_validate(
+        {"sync_settings": previous_client_settings}
+    ).sync_settings
+    assert compatible_settings is not None
+    assert (compatible_settings.time_records.before, compatible_settings.time_records.after) == (
+        3,
+        5,
+    )
     assert MeUpdateIn.model_validate({"sync_settings": settings.model_dump()}).sync_settings

@@ -1,8 +1,10 @@
 import type { EventOccurrenceOut } from '@/api/events'
+import type { TimeRecordSummaryOut } from '@/api/time'
 import type { TaskOccurrenceOut } from '@/api/tasks'
 import { dayBoundsIso, formatYmdInZone, todayInZone } from '@/lib/datetime'
 import type { OfflineSnapshot } from '@/lib/offlineStore'
 import { normalizeTagName } from '@/lib/tags'
+import { tagsFromDescription } from '@/lib/timeTags'
 
 type Occurrence = EventOccurrenceOut | TaskOccurrenceOut
 export type OfflineResult = { found: true; value: unknown } | { found: false }
@@ -108,6 +110,26 @@ function page(items: unknown[]): OfflineResult {
   return { found: true, value: { items, next_cursor: null } }
 }
 
+function rangeIsCached(
+  start: string | null,
+  end: string | null,
+  window: { start: string; end: string } | undefined,
+): boolean {
+  if (!start || !end || !window) return false
+  const requestedStart = Date.parse(start)
+  const requestedEnd = Date.parse(end)
+  const cachedStart = Date.parse(window.start)
+  const cachedEnd = Date.parse(window.end)
+  return (
+    Number.isFinite(requestedStart) &&
+    Number.isFinite(requestedEnd) &&
+    Number.isFinite(cachedStart) &&
+    Number.isFinite(cachedEnd) &&
+    requestedStart >= cachedStart &&
+    requestedEnd <= cachedEnd
+  )
+}
+
 /** 读取下载范围内可回答的请求；没有缓存的详情和分页游标明确返回未命中。 */
 export function readOfflineRequest(url: URL, snapshot: OfflineSnapshot): OfflineResult {
   if (!url.pathname.startsWith('/api/v1/')) return MISSING
@@ -156,6 +178,11 @@ export function readOfflineRequest(url: URL, snapshot: OfflineSnapshot): Offline
     )
   }
   if (path === '/time-records' || path === '/time-records/running') {
+    if (
+      path === '/time-records' &&
+      !rangeIsCached(params.get('start'), params.get('end'), snapshot.timeWindow)
+    )
+      return MISSING
     const items = snapshot.timeRecords.filter((item) => {
       if (path.endsWith('/running') && item.ended_at) return false
       const linked = params.get('linked_resource_id')
@@ -168,6 +195,69 @@ export function readOfflineRequest(url: URL, snapshot: OfflineSnapshot): Offline
       )
     })
     return path.endsWith('/running') ? { found: true, value: items } : page(items)
+  }
+  if (path === '/time-records/summary') {
+    const startValue = params.get('start')
+    const endValue = params.get('end')
+    if (!rangeIsCached(startValue, endValue, snapshot.timeWindow)) return MISSING
+    const start = Date.parse(startValue)
+    const end = Date.parse(endValue)
+    if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) return MISSING
+
+    const now = Date.now()
+    const byTag = new Map<string, number>()
+    const byLink = new Map<string, NonNullable<TimeRecordSummaryOut['by_link']>[number]>()
+    let totalSeconds = 0
+    let runningCount = 0
+    for (const record of snapshot.timeRecords) {
+      const recordStart = Date.parse(record.started_at)
+      const recordEnd = record.ended_at ? Date.parse(record.ended_at) : now
+      const overlapStart = Math.max(recordStart, start)
+      const overlapEnd = Math.min(recordEnd, end)
+      if (
+        !Number.isFinite(overlapStart) ||
+        !Number.isFinite(overlapEnd) ||
+        overlapEnd <= overlapStart
+      )
+        continue
+      const seconds = Math.floor((overlapEnd - overlapStart) / 1000)
+      if (seconds <= 0) continue
+
+      totalSeconds += seconds
+      if (record.ended_at == null) runningCount += 1
+      const link = {
+        resource_id: record.linked_resource_id,
+        summary: record.linked_summary,
+        component_type: record.linked_component_type,
+        seconds: 0,
+      }
+      const linkKey = JSON.stringify([link.resource_id, link.summary, link.component_type])
+      const linked = byLink.get(linkKey) ?? link
+      linked.seconds += seconds
+      byLink.set(linkKey, linked)
+
+      const tags = tagsFromDescription(record.description)
+      if (tags.length === 0) byTag.set('', (byTag.get('') ?? 0) + seconds)
+      for (const tag of tags) byTag.set(tag, (byTag.get(tag) ?? 0) + seconds)
+    }
+
+    const value: TimeRecordSummaryOut = {
+      start: startValue,
+      end: endValue,
+      total_seconds: totalSeconds,
+      running_count: runningCount,
+      by_tag: [...byTag.entries()]
+        .sort(([leftName, leftSeconds], [rightName, rightSeconds]) =>
+          rightSeconds - leftSeconds || leftName.localeCompare(rightName),
+        )
+        .map(([name, seconds]) => ({ name: name || null, seconds })),
+      by_link: [...byLink.values()].sort(
+        (left, right) =>
+          right.seconds - left.seconds ||
+          (left.resource_id ?? 0) - (right.resource_id ?? 0),
+      ),
+    }
+    return { found: true, value }
   }
   const detail = /^\/(events|tasks|contacts)\/([^/]+)$/.exec(path)
   if (detail) {
