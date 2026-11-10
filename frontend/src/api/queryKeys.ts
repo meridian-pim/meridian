@@ -131,6 +131,11 @@ export const queryKeys = {
       all: ['admin', 'widget-tokens'] as const,
       list: (params: Record<string, unknown>) => ['admin', 'widget-tokens', params] as const,
     },
+    pluginApiTokens: {
+      all: ['admin', 'plugin-api-tokens'] as const,
+      list: (params: Record<string, unknown>) => ['admin', 'plugin-api-tokens', params] as const,
+    },
+    pluginApiPermissions: ['admin', 'plugin-api-permissions'] as const,
     audit: {
       all: ['admin', 'audit'] as const,
       list: (params: Record<string, unknown>) => ['admin', 'audit', params] as const,

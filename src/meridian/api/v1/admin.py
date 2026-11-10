@@ -43,6 +43,11 @@ from meridian.api.schemas.admin import (
     AdminMcpTokenPatchIn,
     AdminMigrationsOut,
     AdminPasswordResetIn,
+    AdminPluginApiPermissionOut,
+    AdminPluginApiPermissionsOut,
+    AdminPluginApiTokenCreatedOut,
+    AdminPluginApiTokenCreateIn,
+    AdminPluginApiTokenOut,
     AdminRateLimitLockOut,
     AdminResourceKind,
     AdminResourceOut,
@@ -81,6 +86,7 @@ from meridian.dav.client_stats import flush_client_stats_into
 from meridian.dav.compat.profiles import match_profile
 from meridian.dav.paths import COMPAT_ROOT, DAV_ROOT, collection_path
 from meridian.db.models.jobs import JobQueueItem, JobRun
+from meridian.db.models.plugin_api_token import PluginApiToken
 from meridian.db.models.user import User
 from meridian.db.types import JobRunStatus, JobState, JobTrigger
 from meridian.domain.app_settings.build_info import BUILD_TIME
@@ -104,6 +110,11 @@ from meridian.domain.jobs.schedule import job_enabled, next_run_at
 from meridian.domain.jobs.service import JobService
 from meridian.domain.mcp_tokens.schemas import encode_crockford, mcp_token_prefix
 from meridian.domain.mcp_tokens.service import McpTokenService
+from meridian.domain.plugin_api_tokens.service import (
+    PluginApiTokenService,
+    plugin_api_token_prefix,
+    registered_plugin_api_permissions,
+)
 from meridian.domain.resources.service import ResourceService
 from meridian.domain.users.service import UNSET, DavCredentialListItem, UserListItem, UserService
 from meridian.domain.widget_tokens.schemas import widget_token_prefix
@@ -1463,6 +1474,151 @@ async def admin_revoke_widget_token(
         user,
         action="widget_tokens.revoke",
         target_type="widget_token",
+        target_id=row.id,
+        detail={"user_id": row.user_id, "label": row.label},
+    )
+    response.status_code = 204
+    return response
+
+
+@router.get(
+    "/plugin-api-permissions",
+    summary="当前插件登记的 API 权限",
+    response_model=AdminPluginApiPermissionsOut,
+)
+async def admin_list_plugin_api_permissions(
+    user: ApiAdmin,
+) -> AdminPluginApiPermissionsOut:
+    """列出当前启用插件登记的 API 权限。"""
+    del user
+    return AdminPluginApiPermissionsOut(
+        items=[
+            AdminPluginApiPermissionOut(
+                plugin_id=item.plugin_id,
+                key=item.key,
+                scope=item.scope,
+                title=item.title,
+                description=item.description,
+            )
+            for item in registered_plugin_api_permissions()
+        ]
+    )
+
+
+def _plugin_api_token_out(row: PluginApiToken, username: str) -> AdminPluginApiTokenOut:
+    """把插件 API Token 行映射为不含密钥的管理 DTO。"""
+    return AdminPluginApiTokenOut(
+        id=row.id,
+        user_id=row.user_id,
+        username=username,
+        label=row.label,
+        prefix=plugin_api_token_prefix(row.id),
+        scopes=list(row.scopes),
+        created_at=row.created_at,
+        expires_at=row.expires_at,
+        last_used_at=row.last_used_at,
+        revoked_at=row.revoked_at,
+    )
+
+
+@router.get(
+    "/plugin-api-tokens",
+    summary="程序化插件客户端 Token 列表",
+    response_model=PageOut[AdminPluginApiTokenOut],
+)
+async def admin_list_plugin_api_tokens(
+    session: ApiSession,
+    user: ApiAdmin,
+    user_id: int | None = Query(default=None),
+    include_revoked: bool = Query(default=True),
+    limit: int | None = Query(default=None),
+    cursor: str | None = Query(default=None),
+) -> PageOut[AdminPluginApiTokenOut]:
+    """分页列出插件 API Token 元数据，不返回密钥。"""
+    del user
+    page_size = clamp_limit(limit)
+    rows = await PluginApiTokenService().list_page(
+        session,
+        user_id=user_id,
+        include_revoked=include_revoked,
+        before_id=_queue_cursor_id(cursor),
+        limit=page_size + 1,
+    )
+    page, more = _split_page(rows, page_size)
+    next_cursor = None
+    if more and page:
+        next_cursor = encode_cursor({"id": page[-1][0].id})
+    return PageOut(
+        items=[_plugin_api_token_out(token, username) for token, username in page],
+        next_cursor=next_cursor,
+    )
+
+
+@router.post(
+    "/plugin-api-tokens",
+    summary="签发程序化插件客户端 Token",
+    response_model=AdminPluginApiTokenCreatedOut,
+    status_code=201,
+)
+async def admin_create_plugin_api_token(
+    body: AdminPluginApiTokenCreateIn,
+    request: Request,
+    session: ApiSession,
+    user: ApiAdmin,
+) -> AdminPluginApiTokenCreatedOut:
+    """为指定用户签发带权限范围的插件 API Token。"""
+    issued = await PluginApiTokenService().issue_for_user(
+        session,
+        user_id=body.user_id,
+        label=body.label,
+        scopes=body.scopes,
+        expires_at=body.expires_at,
+    )
+    target = await UserService().get(session, issued.user_id)
+    await _audit_admin(
+        request,
+        session,
+        user,
+        action="plugin_api_tokens.issue",
+        target_type="plugin_api_token",
+        target_id=issued.token_id,
+        detail={"user_id": issued.user_id, "label": issued.label, "scopes": list(issued.scopes)},
+    )
+    return AdminPluginApiTokenCreatedOut(
+        id=issued.token_id,
+        user_id=issued.user_id,
+        username=target.username,
+        label=issued.label,
+        prefix=plugin_api_token_prefix(issued.token_id),
+        scopes=list(issued.scopes),
+        created_at=issued.created_at,
+        expires_at=issued.expires_at,
+        last_used_at=None,
+        revoked_at=None,
+        token=issued.token,
+    )
+
+
+@router.delete(
+    "/plugin-api-tokens/{token_id}",
+    summary="吊销程序化插件客户端 Token",
+    status_code=204,
+)
+async def admin_revoke_plugin_api_token(
+    token_id: int,
+    request: Request,
+    response: Response,
+    session: ApiSession,
+    user: ApiAdmin,
+) -> Response:
+    """吊销插件 API Token 并记录管理审计。"""
+    row = await PluginApiTokenService().revoke_by_id(session, token_id)
+    await _audit_admin(
+        request,
+        session,
+        user,
+        action="plugin_api_tokens.revoke",
+        target_type="plugin_api_token",
         target_id=row.id,
         detail={"user_id": row.user_id, "label": row.label},
     )

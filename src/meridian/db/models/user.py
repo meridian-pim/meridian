@@ -25,6 +25,7 @@ from meridian.db.base import Base, SoftDeleteMixin, TimestampMixin
 if TYPE_CHECKING:
     from meridian.db.models.collection import DavCollection
     from meridian.db.models.mcp_token import McpToken
+    from meridian.db.models.plugin_api_token import PluginApiToken
     from meridian.db.models.widget_token import WidgetToken
 
 
@@ -84,6 +85,7 @@ class User(TimestampMixin, SoftDeleteMixin, Base):
     dav_credentials: Mapped[list[DavCredential]] = relationship(back_populates="user")
     collections: Mapped[list[DavCollection]] = relationship(back_populates="user")
     mcp_tokens: Mapped[list[McpToken]] = relationship(back_populates="user")
+    plugin_api_tokens: Mapped[list[PluginApiToken]] = relationship(back_populates="user")
     widget_tokens: Mapped[list[WidgetToken]] = relationship(back_populates="user")
 
 

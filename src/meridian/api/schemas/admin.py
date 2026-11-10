@@ -346,6 +346,53 @@ class AdminWidgetTokenCreatedOut(AdminWidgetTokenOut):
     token: str
 
 
+class AdminPluginApiPermissionOut(BaseModel):
+    """当前启用插件登记的一项 API 权限。"""
+
+    plugin_id: str
+    key: str
+    scope: str
+    title: str
+    description: str
+
+
+class AdminPluginApiTokenOut(BaseModel):
+    """程序化插件客户端 Token 元数据；不包含密钥或摘要。"""
+
+    id: int
+    user_id: int
+    username: str
+    label: str
+    prefix: str
+    scopes: list[str]
+    created_at: datetime
+    expires_at: datetime | None
+    last_used_at: datetime | None
+    revoked_at: datetime | None
+
+
+class AdminPluginApiTokenCreateIn(BaseModel):
+    """管理员签发插件 API Token 的请求参数。"""
+
+    model_config = ConfigDict(extra="forbid")
+    user_id: int
+    label: str = Field(min_length=1, max_length=255)
+    scopes: list[str] = Field(min_length=1)
+    expires_at: datetime | None = None
+
+
+class AdminPluginApiTokenCreatedOut(AdminPluginApiTokenOut):
+    """签发响应；Token 明文只在此响应出现一次。"""
+
+    token: str
+
+
+class AdminPluginApiPermissionsOut(BaseModel):
+    """当前可授予插件 API Token 的权限清单。"""
+
+    items: list[AdminPluginApiPermissionOut]
+
+
 class AdminAuditEntryOut(BaseModel):
     id: int
     user_id: int | None

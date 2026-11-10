@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
+from meridian.api.deps import PluginApiPrincipal, plugin_api_principal
 from meridian.core.config import Settings
 from meridian.core.job_registry import JOBS
 from meridian.domain.app_settings.runtime import RuntimeSettings
@@ -24,8 +25,9 @@ from meridian.plugins.names import mcp_tool_name, plugin_id_from_job_name
 pytestmark = pytest.mark.unit
 
 _PLUGIN = """\
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
 
+from meridian.api.deps import require_plugin_scope
 from meridian.core.job_registry import JobDescriptor
 from meridian.plugins.context import PluginContext
 
@@ -39,8 +41,18 @@ def ping() -> dict[str, bool]:
     return {"ok": True}
 
 def register(ctx: PluginContext) -> None:
+    ctx.register_api_permission(
+        key="ping.read",
+        title="读取 Probe 状态",
+        description="允许读取 Probe 插件的 ping 接口。",
+    )
     router = APIRouter()
-    router.add_api_route("/ping", ping, methods=["GET"])
+    router.add_api_route(
+        "/ping",
+        ping,
+        methods=["GET"],
+        dependencies=[Depends(require_plugin_scope("ping.read"))],
+    )
     ctx.register_router(router)
     ctx.register_job(
         JobDescriptor(
@@ -78,12 +90,48 @@ def test_plugin_rest_404_when_disabled(settings: Settings, tmp_path: Path) -> No
     (tmp_path / "probe" / "__init__.py").write_text(_PLUGIN, encoding="utf-8")
     configured = settings.model_copy(update={"meridian_plugins_dir": tmp_path})
     with TestClient(create_app(configured)) as client:
-        ok = client.get("/api/v1/plugins/probe/ping")
-        assert ok.status_code == 200, ok.text
-        assert ok.json() == {"ok": True}
+        unauthenticated = client.get("/api/v1/plugins/probe/ping")
+        assert unauthenticated.status_code == 401, unauthenticated.text
         set_plugin_enabled_override("probe", False)
         hidden = client.get("/api/v1/plugins/probe/ping")
         assert hidden.status_code == 404
+
+
+def test_plugin_rest_requires_the_registered_scope(settings: Settings, tmp_path: Path) -> None:
+    """Token 有效但未授予路由 scope 时拒绝请求。"""
+    (tmp_path / "probe").mkdir()
+    (tmp_path / "probe" / "__init__.py").write_text(_PLUGIN, encoding="utf-8")
+    configured = settings.model_copy(update={"meridian_plugins_dir": tmp_path})
+    app = create_app(configured)
+
+    async def active_check() -> bool:
+        return True
+
+    without_scope = PluginApiPrincipal(
+        user_id=1,
+        token_id=1,
+        scopes=frozenset(),
+        default_tzid="UTC",
+        locale_preference="auto",
+        _active_check=active_check,
+    )
+    with_scope = PluginApiPrincipal(
+        user_id=1,
+        token_id=1,
+        scopes=frozenset({"probe.ping.read"}),
+        default_tzid="UTC",
+        locale_preference="auto",
+        _active_check=active_check,
+    )
+    app.dependency_overrides[plugin_api_principal] = lambda: without_scope
+
+    with TestClient(app) as client:
+        denied = client.get("/api/v1/plugins/probe/ping")
+        assert denied.status_code == 403, denied.text
+
+        app.dependency_overrides[plugin_api_principal] = lambda: with_scope
+        allowed = client.get("/api/v1/plugins/probe/ping")
+        assert allowed.status_code == 200, allowed.text
 
 
 def test_plugin_job_schedule_uses_default_cron_and_enabled_flag(

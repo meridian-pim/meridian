@@ -1,6 +1,11 @@
-import type { AdminDavCredentialCreatedOut, AdminMcpTokenCreatedOut, AdminWidgetTokenCreatedOut } from '@/api/admin'
+import type {
+  AdminDavCredentialCreatedOut,
+  AdminMcpTokenCreatedOut,
+  AdminPluginApiTokenCreatedOut,
+  AdminWidgetTokenCreatedOut,
+} from '@/api/admin'
 
-export type IssuedSecretKind = 'dav' | 'mcp' | 'widget'
+export type IssuedSecretKind = 'dav' | 'mcp' | 'widget' | 'pluginApi'
 
 export interface IssuedSecret {
   kind: IssuedSecretKind
@@ -44,6 +49,16 @@ export function issuedSecretFromWidget(created: AdminWidgetTokenCreatedOut): Iss
     username: created.username,
     prefix: created.prefix,
     boardUrl: `${origin}/widget#token=${encodeURIComponent(created.token)}&theme=dark`,
+  }
+}
+
+export function issuedSecretFromPluginApi(created: AdminPluginApiTokenCreatedOut): IssuedSecret {
+  return {
+    kind: 'pluginApi',
+    secret: created.token,
+    label: created.label,
+    username: created.username,
+    prefix: created.prefix,
   }
 }
 

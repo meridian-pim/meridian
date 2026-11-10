@@ -20,6 +20,7 @@ from meridian.db.models.external import ExternalCollection, ExternalSource, Exte
 from meridian.db.models.idempotency import IdempotencyKey
 from meridian.db.models.jobs import JobQueueItem, JobRun
 from meridian.db.models.mcp_token import McpToken
+from meridian.db.models.plugin_api_token import PluginApiToken
 from meridian.db.models.reminder_notification import ReminderNotification, ReminderProviderDelivery
 from meridian.db.models.resource import DavResource
 from meridian.db.models.resource_comment import ResourceComment
@@ -59,6 +60,7 @@ __all__ = [
     "JobQueueItem",
     "JobRun",
     "McpToken",
+    "PluginApiToken",
     "ReminderNotification",
     "ReminderProviderDelivery",
     "ResourceComment",

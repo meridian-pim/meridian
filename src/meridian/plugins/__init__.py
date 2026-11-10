@@ -18,7 +18,12 @@ from meridian.plugins.loader import (
     reset_loaded_plugins,
 )
 from meridian.plugins.manifest import PLUGIN_ID_RE, PluginInfo, PluginOrigin
-from meridian.plugins.sdk import PluginHost, plugin_collection_slug, plugin_host
+from meridian.plugins.sdk import (
+    PluginHost,
+    PluginOccurrenceView,
+    plugin_collection_slug,
+    plugin_host,
+)
 from meridian.plugins.sync_items import (
     PluginSyncItemContext,
     SyncItemReader,
@@ -33,6 +38,7 @@ __all__ = [
     "PluginHost",
     "PluginInfo",
     "PluginLoadError",
+    "PluginOccurrenceView",
     "PluginOrigin",
     "PluginRegistry",
     "PluginSyncItemContext",

@@ -1,13 +1,15 @@
 """宿主给插件的日历 / 待办 / 联系人 / 工时门面。
 
 每次请求或 job tick 用当前 session 调用；不要把服务实例挂在 ``PluginContext``
-上长期持有。运行期不 import ``meridian.db``：走 domain service。
+上长期持有。运行期不直接读写 ORM：数据读取与变更都走 domain service。
 """
 
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import replace
+from dataclasses import dataclass, replace
+from datetime import datetime
+from functools import cmp_to_key
 from typing import TYPE_CHECKING, Any, Literal
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -15,16 +17,22 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from meridian.core.clock import Clock, get_clock
 from meridian.core.errors import ConflictError, InvalidPayloadError, NotFoundError
 from meridian.core.ids import is_valid_slug, new_rest_href, new_uid, slugify
+from meridian.db.types import ComponentType
 from meridian.domain.app_settings.runtime import RuntimeSettings
 from meridian.domain.collections.service import CollectionService
 from meridian.domain.contacts.schemas import ContactFields
 from meridian.domain.contacts.write import ContactWriteService, prepare_contact_fields
 from meridian.domain.events.schemas import EventFields, PartialEventFields
+from meridian.domain.events.service import EventService
 from meridian.domain.events.write import EventWriteService
 from meridian.domain.reminders.service import ReminderService
 from meridian.domain.resources.schemas import PutResult, WriteMeta
 from meridian.domain.resources.service import ResourceService
+from meridian.domain.task_sort_presets.compare import compare_tasks
+from meridian.domain.task_sort_presets.schemas import TaskSortKey, validate_keys
+from meridian.domain.task_sort_presets.service import TaskSortPresetService
 from meridian.domain.tasks.schemas import PartialTaskFields, TaskFields
+from meridian.domain.tasks.service import TaskService
 from meridian.domain.tasks.write import TaskWriteService
 from meridian.domain.time_records.service import TimeRecordService
 from meridian.formats.ical.from_fields import from_event_fields, from_task_fields
@@ -38,6 +46,7 @@ if TYPE_CHECKING:
     from meridian.db.models.resource import DavResource
 
 CollectionKind = Literal["calendar", "addressbook"]
+PluginOverlayState = Literal["none", "patch", "hide", "add"]
 
 _SYSTEM_JOB = WriteMeta(actor_type="system", source="job")
 _SLUG_TRIES = 50
@@ -65,6 +74,96 @@ def plugin_collection_slug(plugin_id: str, stem: str) -> str:
 
 def _user_meta(user_id: int, *, if_match: str | None = None) -> WriteMeta:
     return user_write_meta(user_id, if_match=if_match)
+
+
+@dataclass(frozen=True, slots=True)
+class PluginOccurrenceView:
+    """面向插件的日历实例 DTO；只含覆盖后字段，不暴露资源原文。"""
+
+    id: int | str
+    uid: str | None
+    collection_id: int
+    recurrence_id: str | None
+    instance_start: str | None
+    instance_end: str | None
+    summary: str | None
+    due: str | None
+    is_all_day: bool
+    undated: bool
+    overlay: PluginOverlayState
+    overlay_hidden: bool
+    status: str | None
+    priority: int | None
+    percent_complete: int | None
+
+
+def _plugin_occurrence_views(
+    rows: list[Any],
+) -> list[PluginOccurrenceView]:
+    """把日历领域实例映射为插件稳定视图，不读取或返回 iCalendar 原文。"""
+    result: list[PluginOccurrenceView] = []
+    for row in rows:
+        resource_id = getattr(row, "resource_id", None)
+        ident: int | str = (
+            int(resource_id) if resource_id is not None else f"uid:{getattr(row, 'uid', '')}"
+        )
+        is_all_day = bool(getattr(row, "is_all_day", False))
+        start = getattr(row, "instance_start", None)
+        end = getattr(row, "instance_end", None)
+        undated = start is None
+        instance_start = _plugin_time_text(start)
+        instance_end = _plugin_time_text(end)
+        due_value = getattr(row, "due_utc", None)
+        due = _plugin_time_text(due_value)
+        overlay_value = getattr(row, "overlay", "none")
+        if overlay_value == "patch":
+            overlay: PluginOverlayState = "patch"
+        elif overlay_value == "hide":
+            overlay = "hide"
+        elif overlay_value == "add":
+            overlay = "add"
+        else:
+            overlay = "none"
+        result.append(
+            PluginOccurrenceView(
+                id=ident,
+                uid=getattr(row, "uid", None),
+                collection_id=int(row.collection_id),
+                recurrence_id=getattr(row, "recurrence_id", None),
+                instance_start=instance_start,
+                instance_end=instance_end,
+                summary=getattr(row, "summary", None),
+                due=due,
+                is_all_day=is_all_day,
+                undated=undated,
+                overlay=overlay,
+                overlay_hidden=bool(getattr(row, "overlay_hidden", overlay == "hide")),
+                status=getattr(row, "status", None),
+                priority=getattr(row, "priority", None),
+                percent_complete=getattr(row, "percent_complete", None),
+            )
+        )
+    return result
+
+
+def _plugin_time_text(value: datetime | None) -> str | None:
+    """按 Widget API 同一规则输出原实例时间的 ISO 表示。"""
+    return None if value is None else value.isoformat()
+
+
+async def _owned_calendar_ids(
+    collections: CollectionService,
+    session: AsyncSession,
+    user_id: int,
+    collection_ids: list[int],
+) -> list[int]:
+    """确认 collection id 均属于当前用户的日历，再去重保序。"""
+    ids = list(dict.fromkeys(collection_ids))
+    for collection_id in ids:
+        collection = await collections.get_owned(session, user_id, collection_id)
+        if collection.type != "calendar":
+            raise InvalidPayloadError("集合不是日历", collection_id=collection_id)
+    return ids
 
 
 class PluginCollections:
@@ -175,6 +274,32 @@ class PluginEvents:
         if resource.component_type != "VEVENT":
             raise InvalidPayloadError("不是 VEVENT", resource_id=resource_id)
         return resource
+
+    async def list_occurrence_views(
+        self,
+        session: AsyncSession,
+        user_id: int,
+        collection_ids: list[int],
+        start: datetime,
+        end: datetime,
+        *,
+        default_tzid: str,
+    ) -> list[PluginOccurrenceView]:
+        """列出授权用户的覆盖后 VEVENT 实例，不包含原始资源内容。"""
+        ids = await _owned_calendar_ids(self._collections, session, user_id, collection_ids)
+        if not ids:
+            return []
+        rows = await EventService(self._runtime, self._clock).list_occurrence_views(
+            session,
+            user_id,
+            ids,
+            start,
+            end,
+            component_type=ComponentType.VEVENT,
+            default_tzid=default_tzid,
+            apply_overlay=True,
+        )
+        return _plugin_occurrence_views(rows)
 
     async def create(
         self,
@@ -289,6 +414,43 @@ class PluginTasks:
         if resource.component_type != "VTODO":
             raise InvalidPayloadError("不是 VTODO", resource_id=resource_id)
         return resource
+
+    async def list_occurrences(
+        self,
+        session: AsyncSession,
+        collection_ids: list[int],
+        start: datetime,
+        end: datetime,
+        *,
+        default_tzid: str,
+        user_id: int,
+        apply_overlay: bool = True,
+        sort_by_default_preset: bool = False,
+    ) -> list[PluginOccurrenceView]:
+        """列出授权用户的覆盖后 VTODO 实例，并可按默认排序预设排序。"""
+        ids = await _owned_calendar_ids(self._collections, session, user_id, collection_ids)
+        if not ids:
+            return []
+        events = EventService(self._runtime, self._clock)
+        rows = await TaskService(events).list_occurrences(
+            session,
+            ids,
+            start,
+            end,
+            default_tzid=default_tzid,
+            user_id=user_id,
+            apply_overlay=apply_overlay,
+        )
+        views = _plugin_occurrence_views(rows)
+        if not sort_by_default_preset:
+            return views
+        preset = await TaskSortPresetService().get_default_for_user(session, user_id)
+        if preset is None:
+            return views
+        keys: list[TaskSortKey] = validate_keys(preset.keys)
+        if keys:
+            views.sort(key=cmp_to_key(lambda left, right: compare_tasks(left, right, keys)))
+        return views
 
     async def create(
         self,

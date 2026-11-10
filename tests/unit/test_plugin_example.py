@@ -93,9 +93,8 @@ def test_example_job_visible_after_apply_and_create_app(settings: Settings) -> N
 
 def test_example_rest_status_enabled_and_404_when_disabled(settings: Settings) -> None:
     with TestClient(create_app(settings)) as client:
-        ok = client.get("/api/v1/plugins/example/status")
-        assert ok.status_code == 200, ok.text
-        assert ok.json() == {"id": "example", "version": "0.1.0", "enabled": True}
+        unauthenticated = client.get("/api/v1/plugins/example/status")
+        assert unauthenticated.status_code == 401, unauthenticated.text
         set_plugin_enabled_override("example", False)
         hidden = client.get("/api/v1/plugins/example/status")
         assert hidden.status_code == 404

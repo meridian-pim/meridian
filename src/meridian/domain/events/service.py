@@ -269,6 +269,7 @@ class EventService:
                     etag=_as_str(meta["etag"]),
                     component_type=_component_type(meta["component_type"]),
                     instance_start_local=row.instance_start_local,
+                    is_all_day=meta["is_all_day"] is True,
                 )
             )
         return out
@@ -290,6 +291,7 @@ async def _load_overlay_projections(
             CalendarIndex.priority,
             CalendarIndex.percent_complete,
             CalendarIndex.component_type,
+            CalendarIndex.is_all_day,
             DavResource.uid,
             DavResource.etag,
         )
@@ -314,6 +316,7 @@ async def _load_overlay_projections(
             "priority": row.priority,
             "percent_complete": row.percent_complete,
             "component_type": row.component_type,
+            "is_all_day": row.is_all_day,
         }
     return packed
 
@@ -358,6 +361,7 @@ def _wrap_overlay_none(item: OverlayOccurrenceIn) -> OverlayOccurrenceOut:
         view_etag=view_etag(item.etag, 0),
         patch={},
         instance_start_local=item.instance_start_local,
+        is_all_day=item.is_all_day,
     )
 
 

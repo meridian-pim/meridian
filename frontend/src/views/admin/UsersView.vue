@@ -5,6 +5,7 @@ import { useI18n } from 'vue-i18n'
 import AdminPage from '@/components/admin/AdminPage.vue'
 import AuditPanel from '@/components/admin/AuditPanel.vue'
 import CredentialsPanel from '@/components/admin/CredentialsPanel.vue'
+import PluginApiTokensPanel from '@/components/admin/PluginApiTokensPanel.vue'
 import RateLimitLocksPanel from '@/components/admin/RateLimitLocksPanel.vue'
 import UsersPanel from '@/components/admin/UsersPanel.vue'
 import { Button } from '@/components/ui/button'
@@ -22,6 +23,7 @@ const authAction = ref('login.failed')
         <TabsTrigger value="dav">{{ t('admin.users.tabs.dav') }}</TabsTrigger>
         <TabsTrigger value="mcp">{{ t('admin.users.tabs.mcp') }}</TabsTrigger>
         <TabsTrigger value="widget">{{ t('admin.users.tabs.widget') }}</TabsTrigger>
+        <TabsTrigger value="plugin-api">{{ t('admin.users.tabs.pluginApi') }}</TabsTrigger>
         <TabsTrigger value="auth">{{ t('admin.users.tabs.auth') }}</TabsTrigger>
       </TabsList>
       <TabsContent value="users" class="mt-4">
@@ -35,6 +37,9 @@ const authAction = ref('login.failed')
       </TabsContent>
       <TabsContent value="widget" class="mt-4">
         <CredentialsPanel kind="widget" />
+      </TabsContent>
+      <TabsContent value="plugin-api" class="mt-4">
+        <PluginApiTokensPanel />
       </TabsContent>
       <TabsContent value="auth" class="mt-4">
         <div class="flex flex-col gap-6">

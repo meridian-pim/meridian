@@ -53,6 +53,7 @@ class OverlayOccurrenceIn:
     etag: str | None = None
     component_type: str = "VEVENT"
     instance_start_local: datetime | None = None
+    is_all_day: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -77,3 +78,4 @@ class OverlayOccurrenceOut:
     view_etag: str
     patch: dict[str, object] = field(default_factory=dict)
     instance_start_local: datetime | None = None
+    is_all_day: bool = False
