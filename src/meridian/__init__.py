@@ -3,6 +3,6 @@
 架构与开发计划见 docs/。
 """
 
-__version__ = "1.8.2"
+__version__ = "1.9.0"
 
 __all__ = ["__version__"]
