@@ -48,18 +48,20 @@ describe('实时连接', () => {
     vi.unstubAllGlobals()
   })
 
-  it('刷新时重放安全的非活跃查询，并保留其他查询的过期标记', async () => {
+  it('刷新时重放所有已加载的主要数据，并保留其他查询的过期标记', async () => {
     setActivePinia(createPinia())
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     const safe = vi.fn(({ queryKey }: { queryKey: readonly unknown[] }) =>
       Promise.resolve(queryKey[1]),
     )
+    const primary = vi.fn(() => Promise.resolve('new'))
     const unsafe = vi.fn(() => Promise.resolve('old'))
     await client.fetchQuery({
       queryKey: ['safe', '原筛选'],
       queryFn: safe,
       meta: { syncReplaySafe: true },
     })
+    await client.fetchQuery({ queryKey: ['tasks', { start: 'old' }], queryFn: primary })
     await client.fetchQuery({ queryKey: ['unsafe'], queryFn: unsafe })
     syncStatus.connection = 'connected'
 
@@ -67,6 +69,8 @@ describe('实时连接', () => {
 
     expect(safe).toHaveBeenCalledTimes(2)
     expect(client.getQueryData(['safe', '原筛选'])).toBe('原筛选')
+    expect(primary).toHaveBeenCalledTimes(2)
+    expect(client.getQueryData(['tasks', { start: 'old' }])).toBe('new')
     expect(unsafe).toHaveBeenCalledTimes(1)
     expect(client.getQueryState(['unsafe'])?.isInvalidated).toBe(true)
     client.clear()

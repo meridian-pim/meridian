@@ -116,12 +116,7 @@ async function saveOverlapMode(value: unknown): Promise<void> {
     const fieldError = validationFields(error).calendar_overlap_mode
     overlapModeErrors.value = fieldError ? { calendar_overlap_mode: fieldError } : {}
     if (error instanceof ApiError && error.isConflict) {
-      toasts.conflict(t('common.error.conflict'), {
-        label: t('common.action.reload'),
-        onClick: () => {
-          void auth.fetchMe()
-        },
-      })
+      void auth.fetchMe()
       return
     }
     if (!fieldError) {

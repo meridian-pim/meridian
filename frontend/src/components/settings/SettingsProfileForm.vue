@@ -119,12 +119,7 @@ async function onSave(): Promise<void> {
   } catch (error) {
     fieldErrors.value = validationFields(error)
     if (error instanceof ApiError && error.isConflict) {
-      toasts.conflict(t('common.error.conflict'), {
-        label: t('common.action.reload'),
-        onClick: () => {
-          void reloadKeepingDraft()
-        },
-      })
+      void reloadKeepingDraft()
       return
     }
     if (Object.keys(fieldErrors.value).length === 0) {

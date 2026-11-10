@@ -5,6 +5,7 @@ import type { OfflineSnapshot } from '@/lib/offlineStore'
 
 const snapshot = {
   user: { id: 1, default_tzid: 'Asia/Shanghai' },
+  timeWindow: { start: '2026-11-08T00:00:00Z', end: '2026-11-09T00:00:00Z' },
   events: [
     {
       id: 1,
@@ -28,7 +29,17 @@ const snapshot = {
   tasks: [],
   contacts: [],
   highlights: [],
-  timeRecords: [],
+  timeRecords: [
+    {
+      id: 1,
+      description: 'Read #study #focus',
+      started_at: '2026-11-08T00:00:00Z',
+      ended_at: '2026-11-08T01:00:00Z',
+      linked_resource_id: 9,
+      linked_component_type: 'VEVENT',
+      linked_summary: 'Standup',
+    },
+  ],
   eventDetails: {},
   taskDetails: {},
   contactDetails: {},
@@ -52,5 +63,42 @@ describe('offline snapshot selection', () => {
     expect(read('/contacts/7')).toEqual({ found: false })
     expect(read('/events?cursor=server-token')).toEqual({ found: false })
     expect(read('/admin/users')).toEqual({ found: false })
+  })
+
+  it('computes an offline time-record summary from overlaps and tags', () => {
+    const result = read(
+      '/time-records/summary?start=2026-11-08T00:30:00Z&end=2026-11-08T02:00:00Z',
+    )
+
+    expect(result).toEqual({
+      found: true,
+      value: {
+        start: '2026-11-08T00:30:00Z',
+        end: '2026-11-08T02:00:00Z',
+        total_seconds: 1800,
+        running_count: 0,
+        by_tag: [
+          { name: 'focus', seconds: 1800 },
+          { name: 'study', seconds: 1800 },
+        ],
+        by_link: [
+          {
+            resource_id: 9,
+            summary: 'Standup',
+            component_type: 'VEVENT',
+            seconds: 1800,
+          },
+        ],
+      },
+    })
+  })
+
+  it('does not answer time queries outside the downloaded window', () => {
+    expect(
+      read('/time-records/summary?start=2026-11-09T00:00:00Z&end=2026-11-10T00:00:00Z'),
+    ).toEqual({ found: false })
+    expect(read('/time-records?start=2026-11-07T00:00:00Z&end=2026-11-08T00:00:00Z')).toEqual({
+      found: false,
+    })
   })
 })

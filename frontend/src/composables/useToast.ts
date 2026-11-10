@@ -29,14 +29,6 @@ export function useToast() {
     info(message: string, options?: ExternalToast) {
       return toast.info(message, { duration: DEFAULT_DURATION_MS, ...options })
     },
-    /** 412：不自动消失，带「重新载入」动作。 */
-    conflict(message: string, action: { label: string; onClick: () => void }) {
-      return toast.warning(message, {
-        duration: Number.POSITIVE_INFINITY,
-        closeButton: true,
-        action,
-      })
-    },
     /**
      * 可撤销的删除（进回收站）不弹确认，直接删并给带「撤销」的 Toast（7.3 例外）。
      */

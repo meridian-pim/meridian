@@ -13,19 +13,27 @@ import { Label } from '@/components/ui/label'
 import { refreshSync, syncStatus } from '@/composables/useLiveInvalidation'
 import { useToast } from '@/composables/useToast'
 import { resetOfflineState } from '@/lib/offlineState'
-import { clearOfflineSnapshot } from '@/lib/offlineStore'
+import { clearOfflineSnapshot, clearOfflineSnapshots } from '@/lib/offlineStore'
 import { clearPageCache, enablePageCache } from '@/lib/pageCache'
 import { useAuthStore } from '@/stores/auth'
 
-type Settings = components['schemas']['SyncSettingsUpdate']
-type WindowKey = 'events' | 'tasks' | 'event_details' | 'task_details'
+type Settings = Omit<components['schemas']['SyncSettingsUpdate'], 'time_records'> & {
+  time_records: components['schemas']['SyncWindow']
+}
+type WindowKey = 'events' | 'tasks' | 'time_records' | 'event_details' | 'task_details'
 
 const auth = useAuthStore()
 const queryClient = useQueryClient()
 const { t } = useI18n()
 const toasts = useToast()
 const busy = ref(false)
-const ranges: WindowKey[] = ['events', 'tasks', 'event_details', 'task_details']
+const ranges: WindowKey[] = [
+  'events',
+  'tasks',
+  'time_records',
+  'event_details',
+  'task_details',
+]
 
 function defaults(): Settings {
   return {
@@ -33,6 +41,7 @@ function defaults(): Settings {
     data_cache: false,
     events: { before: 3, after: 5 },
     tasks: { before: 3, after: 5 },
+    time_records: { before: 3, after: 5 },
     event_details: { before: 1, after: 2 },
     task_details: { before: 1, after: 2 },
     contact_details: false,
@@ -50,6 +59,7 @@ watch(
           ...settings,
           events: { ...base.events, ...settings.events },
           tasks: { ...base.tasks, ...settings.tasks },
+          time_records: { ...base.time_records, ...settings.time_records },
           event_details: { ...base.event_details, ...settings.event_details },
           task_details: { ...base.task_details, ...settings.task_details },
         }
@@ -111,7 +121,7 @@ async function clearData(): Promise<void> {
   if (!auth.user || busy.value) return
   busy.value = true
   try {
-    await clearOfflineSnapshot(auth.user.id)
+    await clearOfflineSnapshots()
     resetOfflineState()
     toasts.success(t('app.settings.section.sync.dataCleared'))
   } catch (error) {

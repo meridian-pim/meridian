@@ -96,7 +96,6 @@ export default {
     yourChanges: 'Your edits',
     yourChangesHint: 'Kept after reload; not applied automatically',
     restoreChanges: 'Fill the form with my edits',
-    remoteChanged: 'This event was changed on another device',
     unsavedTitle: 'Discard unsaved changes?',
     unsavedBody: 'What you typed will be lost if you close.',
     discard: 'Discard',

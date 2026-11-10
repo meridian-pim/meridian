@@ -62,12 +62,9 @@ export async function downloadOfflineData(
   if (!settings.page_cache || !settings.data_cache) throw new Error('离线数据缓存未启用')
   const eventWindow = windowFor(user, settings.events ?? { before: 3, after: 5 })
   const taskWindow = windowFor(user, settings.tasks ?? { before: 3, after: 5 })
+  const timeWindow = windowFor(user, settings.time_records ?? { before: 3, after: 5 })
   const eventDetailWindow = windowFor(user, settings.event_details ?? { before: 1, after: 2 })
   const taskDetailWindow = windowFor(user, settings.task_details ?? { before: 1, after: 2 })
-  const timeWindow = {
-    start: eventWindow.start < taskWindow.start ? eventWindow.start : taskWindow.start,
-    end: eventWindow.end > taskWindow.end ? eventWindow.end : taskWindow.end,
-  }
   const taskPages = async (window: Window) => {
     const load = (view: 'all' | 'completed') =>
       allPages((cursor) =>
@@ -114,6 +111,7 @@ export async function downloadOfflineData(
     savedAt: Date.now(),
     eventWindow,
     taskWindow,
+    timeWindow,
     events,
     tasks,
     contacts,

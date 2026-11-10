@@ -20,11 +20,13 @@ const currentPassword = ref('')
 const newPassword = ref('')
 const confirmPassword = ref('')
 const mismatch = ref(false)
+const conflictError = ref('')
 const fieldErrors = ref<Record<string, string>>({})
 const pending = ref(false)
 
 async function onSubmit(): Promise<void> {
   mismatch.value = false
+  conflictError.value = ''
   fieldErrors.value = {}
   if (newPassword.value !== confirmPassword.value) {
     mismatch.value = true
@@ -44,12 +46,8 @@ async function onSubmit(): Promise<void> {
   } catch (error) {
     fieldErrors.value = validationFields(error)
     if (error instanceof ApiError && error.isConflict) {
-      toasts.conflict(t('common.error.conflict'), {
-        label: t('common.action.reload'),
-        onClick: () => {
-          void auth.fetchMe()
-        },
-      })
+      conflictError.value = t('app.settings.passwordConflict')
+      void auth.fetchMe()
       return
     }
     if (Object.keys(fieldErrors.value).length === 0) {
@@ -64,6 +62,7 @@ async function onSubmit(): Promise<void> {
 <template>
   <form class="flex flex-col gap-4" data-password-form @submit.prevent="onSubmit">
     <h2 class="text-content text-base font-medium">{{ t('app.settings.password') }}</h2>
+    <p v-if="conflictError" class="text-danger text-xs" role="alert">{{ conflictError }}</p>
 
     <div class="flex flex-col gap-1">
       <Label for="settings-current-password">{{ t('app.settings.currentPassword') }}</Label>

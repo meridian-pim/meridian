@@ -292,14 +292,8 @@ async function save(): Promise<boolean> {
     return true
   } catch (error) {
     if (error instanceof ApiError && error.isConflict) {
-      const snapshotDraft = formatDraftStash(draft.value)
-      toasts.conflict(t('common.error.conflict'), {
-        label: t('common.action.reload'),
-        onClick: () => {
-          stash.value = snapshotDraft
-          void queryClient.invalidateQueries({ queryKey: queryKeys.contacts.all })
-        },
-      })
+      stash.value = formatDraftStash(draft.value)
+      void refreshContact(id)
       return false
     }
     const message = error instanceof ApiError ? error.message : t('common.error.generic')

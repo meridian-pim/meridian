@@ -4728,6 +4728,7 @@ export interface components {
             data_cache: boolean;
             events?: components["schemas"]["SyncWindow"];
             tasks?: components["schemas"]["SyncWindow"];
+            time_records?: components["schemas"]["SyncWindow"];
             event_details?: components["schemas"]["SyncWindow"];
             task_details?: components["schemas"]["SyncWindow"];
             /**
@@ -4738,7 +4739,7 @@ export interface components {
         };
         /**
          * SyncSettingsUpdate
-         * @description 替换整份同步设置；所有字段必填，避免部分更新丢失已保存偏好。
+         * @description 替换整份同步设置；旧客户端省略新加入的字段时沿用默认值。
          */
         SyncSettingsUpdate: {
             /** Page Cache */
@@ -4747,6 +4748,7 @@ export interface components {
             data_cache: boolean;
             events: components["schemas"]["SyncWindow"];
             tasks: components["schemas"]["SyncWindow"];
+            time_records?: components["schemas"]["SyncWindow"];
             event_details: components["schemas"]["SyncWindow"];
             task_details: components["schemas"]["SyncWindow"];
             /** Contact Details */

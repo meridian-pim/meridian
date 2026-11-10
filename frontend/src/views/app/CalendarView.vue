@@ -1152,25 +1152,18 @@ const eventsHasData = computed(() => eventsQuery.data.value != null)
 
 function handleConflict(draft: EventEditorDraft): void {
   conflictDraft.value = draft
-  toasts.conflict(t('common.error.conflict'), {
-    label: t('common.action.reload'),
-    onClick: () => {
-      editorOpen.value = true
-      // 先用当前缓存填回，避免随后 refetch 时表单仍 dirty 再弹一次「其它设备已修改」。
-      editorRef.value?.reloadFromServer()
-      const resourceId = editorResourceId.value
-      void (async () => {
-        if (resourceId !== null) {
-          await queryClient.invalidateQueries({
-            queryKey: queryKeys.events.detail(resourceId),
-          })
-        }
-        await queryClient.invalidateQueries({ queryKey: queryKeys.events.all })
-        await nextTick()
-        editorRef.value?.reloadFromServer()
-      })()
-    },
-  })
+  editorOpen.value = true
+  const resourceId = editorResourceId.value
+  void (async () => {
+    if (resourceId !== null) {
+      await queryClient.invalidateQueries({
+        queryKey: queryKeys.events.detail(resourceId),
+      })
+    }
+    await queryClient.invalidateQueries({ queryKey: queryKeys.events.all })
+    await nextTick()
+    editorRef.value?.reloadFromServer()
+  })()
 }
 
 async function showCreatedEvent(id: number | string): Promise<void> {
@@ -1337,12 +1330,7 @@ async function applyTimeChange(change: CalendarEventChange): Promise<void> {
   } catch (error) {
     change.revert()
     if (isApiError(error) && error.isConflict) {
-      toasts.conflict(t('common.error.conflict'), {
-        label: t('common.action.reload'),
-        onClick: () => {
-          void queryClient.invalidateQueries({ queryKey: queryKeys.events.all })
-        },
-      })
+      void queryClient.invalidateQueries({ queryKey: queryKeys.events.all })
       return
     }
     toasts.error(error instanceof Error ? error.message : t('common.error.generic'))

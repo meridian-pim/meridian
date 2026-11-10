@@ -252,13 +252,8 @@ const saveMutation = useMutation({
   onError: (error, draft) => {
     if (error instanceof ApiError && error.isConflict) {
       yourChanges.value = { ...draft, tags: [...draft.tags] }
-      toasts.conflict(t('common.error.conflict'), {
-        label: t('common.action.reload'),
-        onClick: () => {
-          void taskQuery.refetch().then(() => {
-            formEpoch.value += 1
-          })
-        },
+      void taskQuery.refetch().then(() => {
+        formEpoch.value += 1
       })
       return
     }

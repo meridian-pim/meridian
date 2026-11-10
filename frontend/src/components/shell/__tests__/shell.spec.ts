@@ -14,6 +14,7 @@ import ShellSidebarProvider from '@/components/shell/ShellSidebarProvider.vue'
 import AppLayout from '@/layouts/AppLayout.vue'
 import { confirm } from '@/composables/useConfirm'
 import { resetHotkeysForTests } from '@/composables/useHotkeys'
+import { syncStatus } from '@/composables/useLiveInvalidation'
 import { createQueryClient } from '@/lib/query'
 import { appRoutes } from '@/router/app.routes'
 import { useUiStore } from '@/stores/ui'
@@ -287,6 +288,9 @@ describe('create menu', () => {
   afterEach(() => {
     wrapper?.unmount()
     wrapper = undefined
+    syncStatus.connection = 'connecting'
+    syncStatus.retryAt = null
+    syncStatus.lastError = null
     vi.restoreAllMocks()
   })
 
@@ -374,6 +378,23 @@ describe('create menu', () => {
       '联系人',
       '开始计时',
     ])
+  })
+
+  it('连接正常时隐藏错误框，断开时显示错误和重试时间', async () => {
+    mockViewport(true)
+    await mountChrome('/app')
+    syncStatus.connection = 'connected'
+    syncStatus.lastError = '暂时无法连接'
+    syncStatus.retryAt = Date.now() + 5000
+    await wrapper!.get('[aria-label="同步状态和操作"]').trigger('click')
+    await nextTick()
+    expect(document.querySelector('[data-testid="sync-error"]')).toBeNull()
+
+    syncStatus.connection = 'disconnected'
+    await nextTick()
+    const error = document.querySelector('[data-testid="sync-error"]')
+    expect(error?.textContent).toContain('暂时无法连接')
+    expect(error?.textContent).toContain('后重试')
   })
 })
 
