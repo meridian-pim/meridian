@@ -1,7 +1,7 @@
 {
   "version": 1,
   "created_at": "2026-11-21T03:22:14Z",
-  "updated_at": "2026-11-21T03:22:14Z",
+  "updated_at": "2026-11-21T05:34:50Z",
   "files": {
     ".agents/skills/bug-fix-plan/SKILL.md": {
       "role": "index",
@@ -317,9 +317,9 @@
     },
     "aoci.code.txt": {
       "role": "index",
-      "sha256": "12cbc237b863041b3ab7b6c6330091964cb014a20e624ec1f88de6056aed56c2",
-      "size": 21,
-      "normalized_sha256": "12cbc237b863041b3ab7b6c6330091964cb014a20e624ec1f88de6056aed56c2"
+      "sha256": "4e69fd32b1720cfd45972c5d96efe7b05211220433b5878d3e3af46f0e6317eb",
+      "size": 423589,
+      "normalized_sha256": "4e69fd32b1720cfd45972c5d96efe7b05211220433b5878d3e3af46f0e6317eb"
     },
     "aoci.meta.txt": {
       "role": "index",
