@@ -5,6 +5,8 @@ import type { OfflineSnapshot } from '@/lib/offlineStore'
 
 const snapshot = {
   user: { id: 1, default_tzid: 'Asia/Shanghai' },
+  eventWindow: { start: '2026-11-07T16:00:00Z', end: '2026-11-10T16:00:00Z' },
+  taskWindow: { start: '2026-11-07T16:00:00Z', end: '2026-11-10T16:00:00Z' },
   timeWindow: { start: '2026-11-08T00:00:00Z', end: '2026-11-09T00:00:00Z' },
   events: [
     {
@@ -45,8 +47,8 @@ const snapshot = {
   contactDetails: {},
 } as unknown as OfflineSnapshot
 
-function read(path: string) {
-  return readOfflineRequest(new URL(`https://example.test/api/v1${path}`), snapshot)
+function read(path: string, data: OfflineSnapshot = snapshot) {
+  return readOfflineRequest(new URL(`https://example.test/api/v1${path}`), data)
 }
 
 describe('offline snapshot selection', () => {
@@ -63,6 +65,31 @@ describe('offline snapshot selection', () => {
     expect(read('/contacts/7')).toEqual({ found: false })
     expect(read('/events?cursor=server-token')).toEqual({ found: false })
     expect(read('/admin/users')).toEqual({ found: false })
+  })
+
+  it('only answers event ranges fully contained in the downloaded window', () => {
+    expect(
+      read('/events?start=2026-11-07T16:00:00Z&end=2026-11-08T16:00:00Z').found,
+    ).toBe(true)
+    expect(
+      read('/events?start=2026-11-07T15:59:00Z&end=2026-11-08T16:00:00Z'),
+    ).toEqual({ found: false })
+    expect(
+      read('/events?start=2026-11-10T16:00:00Z&end=2026-11-11T16:00:00Z'),
+    ).toEqual({ found: false })
+  })
+
+  it('only answers task queries with an explicit fully cached range', () => {
+    expect(read('/tasks?view=all&start=2026-11-08T00:00:00Z&end=2026-11-09T00:00:00Z').found).toBe(
+      true,
+    )
+    expect(
+      read('/tasks?view=all&start=2026-11-07T15:59:00Z&end=2026-11-08T16:00:00Z'),
+    ).toEqual({ found: false })
+    expect(
+      read('/tasks?view=all&start=2026-11-10T16:00:00Z&end=2026-11-11T16:00:00Z'),
+    ).toEqual({ found: false })
+    expect(read('/tasks?view=upcoming')).toEqual({ found: false })
   })
 
   it('computes an offline time-record summary from overlaps and tags', () => {

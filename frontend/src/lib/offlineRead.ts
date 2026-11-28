@@ -125,6 +125,7 @@ function rangeIsCached(
     Number.isFinite(requestedEnd) &&
     Number.isFinite(cachedStart) &&
     Number.isFinite(cachedEnd) &&
+    requestedEnd > requestedStart &&
     requestedStart >= cachedStart &&
     requestedEnd <= cachedEnd
   )
@@ -140,9 +141,12 @@ export function readOfflineRequest(url: URL, snapshot: OfflineSnapshot): Offline
   if (path === '/calendars') return { found: true, value: snapshot.calendars }
   if (path === '/addressbooks') return { found: true, value: snapshot.addressbooks }
   if (path === '/tags') return { found: true, value: snapshot.tags }
-  if (path === '/events')
+  if (path === '/events') {
+    if (!rangeIsCached(params.get('start'), params.get('end'), snapshot.eventWindow)) return MISSING
     return page(snapshot.events.filter((item) => occurrenceMatches(item, params, zone)))
+  }
   if (path === '/tasks') {
+    if (!rangeIsCached(params.get('start'), params.get('end'), snapshot.taskWindow)) return MISSING
     const items = snapshot.tasks.filter((item) => taskMatches(item, params, zone))
     if (params.get('view') === 'completed')
       items.sort((a, b) => (b.instance_start ?? '').localeCompare(a.instance_start ?? ''))
