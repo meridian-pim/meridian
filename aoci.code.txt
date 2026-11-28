@@ -74,7 +74,7 @@ meridian.conf[ON5T]: F:提供带TLS的Nginx反代、DAV服务发现、转发头�
 14-plugin-api.md[SE7T]: F:规定插件用户级API Token、scope路由保护、principal身份与SDK数据读取 | R:code:docs/04-url-namespace.md,code:docs/adr/0013-plugin-runtime.md | A:插件客户端API | S:Token绑定单一user_id；插件查询SDK数据必须传入该身份，不能接受请求参数换用户
 README.md[SG5T]: F:索引产品与架构文档、开发运行说明、当前状态、问题记录、变更记录和历史归档 | R:code:docs/01-architecture.md,code:docs/08-roadmap.md,code:docs/00-product.md,code:docs/current-state.md,code:docs/known-issues.md,code:docs/archive/README.md,code:docs/adr/README.md,code:CHANGELOG.md | A:工程文档入口 | S:实现状态以当前代码、测试和配置为准；旧计划保留历史用途
 current-state.md[SG4T]: F:定义当前dev快照的产品边界、功能状态、技术栈与验证缺口 | R:code:docs/README.md,code:CHANGELOG.md,code:docs/known-issues.md,code:docs/adr/0018-remove-python-automations.md | A:区分已实现、待验证、计划中、已移除和已废弃事项 | S:实现状态以当前源码、测试与配置核对；自动化规则存量由迁移0039永久删除
-known-issues.md[SG4T]: F:汇总源码审查发现且仍待核实或处理的安全、架构、运行风险及工程验证缺口 | R:code:docs/current-state.md | A:记录证据和后续核查方向 | S:风险条目不等于已确认可利用漏洞；已解决问题应移出当前清单
+known-issues.md[SG4T]: F:分级记录源码审查确认的问题、条件风险及质量改进项，供后续修复排期与验收 | R:code:docs/current-state.md | A:按确定问题、潜在风险和可选优化分类，每项附证据、影响、建议和验收标准 | S:风险描述必须与已确认缺陷区分
 
 ===/<repository>/.agents/skills/bug-fix-plan/===
 SKILL.md[SQ5S]: F:为 docs/bugs 中的缺陷整理修复计划并归档已完成批次 | R:code:.agents/skills/bug-fix-plan/batch-template.md | A:核对现有问题与修复状态，收集证据后编排批次并更新索引文档 | S:只写计划，不实施修复或提交；仅整批全部落地时归档
