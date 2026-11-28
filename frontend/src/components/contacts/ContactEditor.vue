@@ -293,7 +293,8 @@ async function save(): Promise<boolean> {
   } catch (error) {
     if (error instanceof ApiError && error.isConflict) {
       stash.value = formatDraftStash(draft.value)
-      void refreshContact(id)
+      const contactId = bound.value?.id ?? formContact.value?.id
+      if (contactId != null) void refreshContact(contactId)
       return false
     }
     const message = error instanceof ApiError ? error.message : t('common.error.generic')

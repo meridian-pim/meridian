@@ -133,7 +133,7 @@ const searchQuery = useInfiniteQuery({
         ...(urlState.value.priorityBands.length > 0
           ? { priority_bands: [...urlState.value.priorityBands] }
           : {}),
-        ...(priorityRange.value ?? {}),
+        ...priorityRange.value,
         cursor: pageParam,
       },
       signal,
