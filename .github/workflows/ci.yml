@@ -100,7 +100,7 @@ jobs:
         run: |
           npm ci
           npm run typecheck
-          npm run lint
+          npm run lint:check
           npm run test
           if [ "${{ github.event_name }}" = "push" ] && [ "${{ github.ref }}" = "refs/heads/main" ]; then
             npm run build

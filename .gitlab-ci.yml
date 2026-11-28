@@ -202,7 +202,7 @@ test:
         npm run typecheck
         npm run build-only -- --outDir /tmp/meridian-frontend-ci --emptyOutDir
         test -f /tmp/meridian-frontend-ci/meridian-sw.js
-        npm run lint
+        npm run lint:check
         # CI runner 会暴露宿主全部 CPU；限制 jsdom 测试并发，避免 worker 数超过可用内存。
         npm run test -- --maxWorkers=2
       )
