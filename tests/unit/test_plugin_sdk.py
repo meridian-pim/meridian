@@ -7,6 +7,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from meridian.core.errors import NotFoundError, ReadOnlyCollectionError
 from meridian.core.ids import is_valid_slug
@@ -102,13 +103,12 @@ async def test_plugin_event_listing_scopes_collection_ownership_to_user(
     ownership_checks: list[tuple[int, int]] = []
     forwarded: list[tuple[int, list[int]]] = []
 
-    class FakeCollections:
-        async def get_owned(self, session: object, user_id: int, collection_id: int):
-            del session
-            ownership_checks.append((user_id, collection_id))
-            if collection_id == 7:
-                raise NotFoundError("集合不存在")
-            return SimpleNamespace(type="calendar")
+    async def get_owned(session: AsyncSession, user_id: int, collection_id: int) -> SimpleNamespace:
+        del session
+        ownership_checks.append((user_id, collection_id))
+        if collection_id == 7:
+            raise NotFoundError("集合不存在")
+        return SimpleNamespace(type="calendar")
 
     async def list_views(
         self: EventService,
@@ -130,19 +130,19 @@ async def test_plugin_event_listing_scopes_collection_ownership_to_user(
 
     monkeypatch.setattr(EventService, "list_occurrence_views", list_views)
     events = PluginEvents(runtime_settings)
-    events._collections = FakeCollections()  # type: ignore[assignment]
+    monkeypatch.setattr(events._collections, "get_owned", get_owned)
     start = datetime(2026, 11, 10, tzinfo=UTC)
     end = start + timedelta(days=1)
 
-    assert (
-        await events.list_occurrence_views(object(), 41, [5, 5], start, end, default_tzid="UTC")
-        == []
-    )
-    assert ownership_checks == [(41, 5)]
+    async with AsyncSession() as session:
+        assert (
+            await events.list_occurrence_views(session, 41, [5, 5], start, end, default_tzid="UTC")
+            == []
+        )
+        with pytest.raises(NotFoundError):
+            await events.list_occurrence_views(session, 42, [7], start, end, default_tzid="UTC")
+    assert ownership_checks == [(41, 5), (42, 7)]
     assert forwarded == [(41, [5])]
-
-    with pytest.raises(NotFoundError):
-        await events.list_occurrence_views(object(), 42, [7], start, end, default_tzid="UTC")
 
 
 def _probe_context() -> PluginContext:

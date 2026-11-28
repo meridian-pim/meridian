@@ -8,6 +8,7 @@ from datetime import timedelta
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from meridian.core.clock import FrozenClock, reset_clock, set_clock
 from meridian.core.config import Settings
@@ -170,7 +171,7 @@ def test_example_mcp_tool_listed(
 
 
 async def test_plugin_api_token_lifecycle_and_user_binding(
-    db_session,
+    db_session: AsyncSession,
     runtime_settings: RuntimeSettings,
     frozen_clock: FrozenClock,
 ) -> None:

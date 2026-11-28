@@ -93,6 +93,19 @@ async def _job_counts(sqlalchemy_url: str) -> tuple[dict[str, int], dict[str, in
         await engine.dispose()
 
 
+async def _automation_rule_count(sqlalchemy_url: str) -> int:
+    from sqlalchemy import text
+    from sqlalchemy.ext.asyncio import create_async_engine
+
+    engine = create_async_engine(sqlalchemy_url)
+    try:
+        async with engine.connect() as connection:
+            result = await connection.execute(text("SELECT count(*) FROM automation_rules"))
+            return int(result.scalar_one())
+    finally:
+        await engine.dispose()
+
+
 @pytest.mark.slow
 def test_alembic_upgrade_downgrade_upgrade(integration_settings: object) -> None:
     import asyncio
@@ -126,6 +139,20 @@ def test_alembic_upgrade_downgrade_upgrade(integration_settings: object) -> None
         assert "automation.dispatch" not in runs
         assert queue["migration.keep"] == 1
         assert runs["migration.keep"] == 1
+
+        command.downgrade(alembic_config(sqlalchemy_url=migrate_url), "0038")
+        assert "automation_rules" in asyncio.run(_public_tables(migrate_url))
+        assert asyncio.run(_automation_rule_count(migrate_url)) == 0
+        queue, runs = asyncio.run(_job_counts(migrate_url))
+        assert "automation.execute" not in queue
+        assert "automation.dispatch" not in queue
+        assert "automation.execute" not in runs
+        assert "automation.dispatch" not in runs
+        assert queue["migration.keep"] == 1
+        assert runs["migration.keep"] == 1
+
+        upgrade_head()
+        assert "automation_rules" not in asyncio.run(_public_tables(migrate_url))
     finally:
         os.environ["DATABASE_URL"] = previous
         get_settings.cache_clear()
