@@ -73,11 +73,6 @@ export const queryKeys = {
   tags: {
     all: ['tags'] as const,
   },
-  automations: {
-    all: ['automations'] as const,
-    account: (userId: number | null) => ['automations', userId] as const,
-    runs: (userId: number | null, id: number) => ['automations', userId, id, 'runs'] as const,
-  },
   plugins: {
     all: ['plugins'] as const,
     settings: (id: string) => ['plugins', id, 'settings'] as const,

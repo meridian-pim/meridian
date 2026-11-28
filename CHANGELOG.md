@@ -6,6 +6,18 @@
 
 - 插件路由改用带 scope 的 API Token 和插件自有快照；ClassIsland 需重新签发 Token、改用新快照路由并重新配置客户端。
 
+### 移除
+
+- 移除实验性 Python 自动化规则系统，包括规则 CRUD 与 webhook API、用户侧页面、资源变更触发、周期调度和脚本 worker。后续扩展优先使用 Plugin SDK、REST API 和 MCP；本次没有引入替代规则引擎。
+- 新增数据库迁移 `0039`：删除 `automation_rules`，并删除 `automation.execute` / `automation.dispatch` 专属队列消息及 `job_runs` 历史记录。通用 `job_queue`、`job_runs`、worker、调度器和插件机制保留。
+
+### 升级影响
+
+- `/api/v1/automations` 与 `/api/v1/automations/webhooks/{id}` 不再存在；`/app/automations` 页面移除。
+- 升级会永久删除自动化规则、其中保存的 Python 脚本、webhook 凭据摘要、自动化专属待执行消息和运行历史。回退迁移只会重建空规则表，不能恢复已删除数据。
+- 应用迁移前停止旧版 Meridian API 和 worker 进程，避免旧进程在迁移期间继续接收请求或执行已启动的脚本。
+- 已发布迁移 `0028` 未修改。Python 自动化相关 API 与类型从 OpenAPI 契约中移除。
+
 ## [1.8.2] - 2026-11-05
 
 ### 修复

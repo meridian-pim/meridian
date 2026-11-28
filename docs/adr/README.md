@@ -44,7 +44,8 @@
 | [0011](0011-widget-dashboard-and-url-token.md) | Widget 做成 Glance 风格信息看板，并用 URL 长效 token 鉴权 | 已采纳 |
 | [0012](0012-sidecar-webui-domains.md) | sidecar 领域承载 WebUI 专属功能 | 被 0014、0015 补充 |
 | [0013](0013-plugin-runtime.md) | 插件运行时：启动加载、重启换代码、设置分两套入口 | 已采纳 |
-| [0014](0014-readonly-calendar-overlay.md) | 只读日历覆盖层 | 已采纳 |
+| [0014](0014-readonly-calendar-overlay.md) | 只读日历覆盖层 | 被 0018 补充 |
 | [0015](0015-markdown-details.md) | 详情 Markdown 存在协议字段里 | 已采纳 |
 | [0016](0016-error-log-store.md) | 进程错误日志入库，与任务/审计分渠 | 已采纳 |
 | [0017](0017-resource-comments.md) | 资源评论作为独立 sidecar | 已采纳 |
+| [0018](0018-remove-python-automations.md) | 移除进程内 Python 自动化规则 | 已采纳 |

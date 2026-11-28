@@ -41,7 +41,6 @@ export const APP_FOOTER_NAV: ShellNavItem[] = [
   { name: 'app-calendars', titleKey: 'app.nav.calendars', icon: CalendarRange },
   { name: 'app-addressbooks', titleKey: 'app.nav.addressbooks', icon: BookUser },
   { name: 'app-trash', titleKey: 'app.nav.trash', icon: Trash2 },
-  { name: 'app-automations', titleKey: 'app.nav.automations', icon: Workflow },
   { name: 'app-settings', titleKey: 'app.nav.settings', icon: Settings },
 ]
 

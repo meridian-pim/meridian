@@ -4,7 +4,6 @@
 
 | 优先级 | 事项 | 当前证据 | 后续核查方向 |
 |---|---|---|---|
-| 高 | 自动化脚本与服务进程同权限执行 | `src/meridian/jobs/tasks/automation.py` 在 worker 中 `exec(compile(...))`；模块 docstring 也说明 OS 权限相同。内置 `__builtins__` 白名单不是安全隔离。 | 按已决定的方向移除规则执行器、API、UI、job 与数据表；列出升级迁移、存量规则导出/删除和发行说明。代码改动另阶段处理。 |
 | 中 | 认证限流器是进程内状态 | `src/meridian/core/rate_limit.py` 明确仅供单 uvicorn worker 的 asyncio loop 使用；不同进程不会共享失败计数和锁定状态。 | 部署若扩展为多 worker / 多实例，应验证限流和锁定策略是否仍满足预期，再决定共享存储或拓扑约束。 |
 | 中 | Widget token 验证缓存是进程内且 TTL 为 60 秒 | `src/meridian/domain/widget_tokens/service.py` 使用本地 `_verify_cache`；本地撤销会清缓存，但其他进程无法收到该失效。 | 多进程部署下验证撤销窗口；明确是否接受最多一个缓存 TTL 的旧验证结果，或采用集中失效机制。 |
 | 中 | ICS 抓取策略允许一般私网和 IPv6 ULA | `src/meridian/sync/ics_feed.py` 拒绝 loopback、link-local、unspecified、multicast 和特定云元数据地址，注释明确允许一般私网与 ULA。 | 结合部署网络边界评估订阅 URL 指向内部服务的风险；保持现有用户决策，若要改变策略需单独评估兼容性。 |

@@ -6,13 +6,13 @@
 
 ## 当前状态
 
-当前工作区 `dev` 分支对应版本为 1.8.2，Alembic 迁移编号到 0038。功能状态、待验证事项和产品边界见 [`docs/current-state.md`](docs/current-state.md)。兼容性与发布准备仍在 Phase 11，计划尚未开始。
+当前工作区 `dev` 分支对应版本为 1.8.2，Alembic 迁移编号到 0039。功能状态、待验证事项和产品边界见 [`docs/current-state.md`](docs/current-state.md)。兼容性与发布准备仍在 Phase 11，计划尚未开始。
 
 现在能用的：
 
 | 能力 | 说明 |
 |---|---|
-| 数据库迁移 | Alembic 迁移到 `0038`。空库启动时自动 `upgrade head` |
+| 数据库迁移 | Alembic 迁移到 `0039`。空库启动时自动 `upgrade head` |
 | HTTP | `GET /health`、`GET /ready`（数据库 + `pending_restart` / `restart_strategy` / `base_url`） |
 | CalDAV | `/.well-known/caldav` → `/dav/`；另有 `/compat/`。PROPFIND / PUT / DELETE / REPORT（含 sync-collection） |
 | CardDAV | `/.well-known/carddav` → `/dav/`。`/dav/addressbooks/{user}/` 与 `/compat/addressbooks/`。PUT `.vcf` 时头像可能很大，`dav.max_resource_size` 默认 10 MiB，不要设太小 |
@@ -26,7 +26,7 @@
 | 演示数据 | `make seed`（可选，不是新实例默认账号） |
 | 测试 | 单元 + 集成 + `tests/dav`（需要 PostgreSQL） |
 
-自动化脚本功能仍在代码中运行，但已决定后续移除。当前脚本在宿主进程内执行且没有沙箱，不应向不可信操作者开放，详见 [`docs/automations.md`](docs/automations.md)。
+实验性 Python 自动化规则系统已从当前代码移除。扩展和外部集成优先使用 Plugin SDK、REST API 与 MCP；迁移 `0039` 会删除存量规则及自动化专属队列记录，详见 [`CHANGELOG.md`](CHANGELOG.md)。
 
 ## 前置
 

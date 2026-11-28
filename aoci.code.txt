@@ -9,12 +9,12 @@
 .pre-commit-config.yaml[XQ5T]: F:配置提交前文本格式、YAML/TOML、密钥检测、Ruff和mypy hooks | R:code:pyproject.toml,code:.github/workflows/ci.yml | A:在Git提交阶段执行快速质量检查 | S:ruff-check带--fix会修改代码；mypy由uv run执行且不接收文件名
 .python-version[FV4T]: F:将仓库使用的Python版本固定为3.13 | R:code:pyproject.toml,code:.github/workflows/ci.yml | A:供uv和工具链选择Python版本 | S:-
 AGENTS.md[SG8M]: F:规定仓库Agent的工程风格、审查提交协作要求及AOCI认知工作流程 | R:code:.agents/skills/commit-and-push/SKILL.md,code:.agents/skills/review-security-scope/SKILL.md,code:.cursor/skills/plan-executor/SKILL.md | A:约束Agent任务执行与仓库资产维护 | S:AOCI索引必须依据当前Guide和实际源码创作；提交与推送分离，推送须获明确授权
-CHANGELOG.md[SV3T]: F:记录未发布兼容变更及Meridian各版本的用户可见修复和功能 | R:code:README.md | A:维护发布变更历史 | S:-
+CHANGELOG.md[SV3T]: F:记录未发布兼容变更、功能移除和各版本用户可见修复 | R:code:README.md,code:docs/current-state.md | A:维护发布变更历史及迁移影响 | S:升级影响说明应区分不可逆数据删除与可回退的空表结构
 Dockerfile[OV8S]: F:以多阶段构建Vue静态文件和Python应用镜像，注入构建版本信息并以单worker启动 | R:code:.dockerignore,code:docker-compose.yml,code:src/meridian/domain/app_settings/build_info.py,code:src/meridian/web/static.py | A:构建生产运行镜像 | S:前端绑定依赖glibc，不能改用musl Alpine；信任转发头仅在Compose端口绑定回环时安全；单worker避免重复定时任务
 LICENSE[SZ2T]: F:为Meridian代码和文档声明MIT许可及无担保免责声明 | R:code:NOTICE | A:定义软件使用与再分发许可 | S:-
 Makefile[XV6S]: F:统一封装本地启动、依赖、数据库迁移、测试检查、前端构建和部署命令 | R:code:docker-compose.yml,code:docker-compose.dev.yml,code:Dockerfile,code:scripts/backup.sh,code:scripts/gen-api-types.sh | A:将常用开发和运维步骤映射到uv、npm、Docker和Alembic | S:make db-reset会删除开发数据库卷及其中数据
 NOTICE[SZ2T]: F:说明Meridian作者、仓库来源和可选的产品署名请求 | R:code:LICENSE | A:提供项目版权与署名信息 | S:署名请求明确为友好建议，并非MIT许可义务
-README.md[SG8S]: F:介绍Meridian产品能力、运行配置、启动方法、常用命令及工程文档入口 | R:code:docs/00-product.md,code:docs/README.md,code:docs/current-state.md,code:docs/automations.md,code:docs/known-issues.md,code:.env.example,code:docker-compose.yml,code:Makefile | A:作为使用者和开发者的仓库入门页 | S:首次启动需要有效DATABASE_URL和APP_SECRET；MCP HTTP使用签发的token而非环境变量密钥
+README.md[SG8S]: F:介绍Meridian产品能力、运行配置、启动方法、常用命令及工程文档入口 | R:code:docs/00-product.md,code:docs/README.md,code:docs/current-state.md,code:docs/known-issues.md,code:docs/adr/0018-remove-python-automations.md,code:CHANGELOG.md,code:.env.example,code:docker-compose.yml | A:作为使用者和开发者的仓库入门页 | S:首次启动需要有效DATABASE_URL和APP_SECRET；MCP HTTP使用签发的token而非环境变量密钥
 alembic.ini[FD6T]: F:设置Alembic迁移脚本目录、导入路径、迁移命名和格式化后处理钩子 | R:code:src/meridian/db/migrations/env.py,code:src/meridian/core/config.py | A:配置数据库迁移命令 | S:sqlalchemy.url留空，由迁移环境从Settings读取，避免在仓库保存连接串
 docker-compose.dev.yml[FD5T]: F:定义仅用于本地开发的PostgreSQL服务、健康检查和持久化数据卷 | R:code:docker-compose.local.yml,code:docker-compose.yml | A:为开发环境提供本机数据库 | S:数据库端口只绑定127.0.0.1；默认账号密码仅供本地开发
 docker-compose.local.yml[FC5T]: F:为本地一键启动覆盖应用数据库地址并等待开发PostgreSQL健康 | R:code:docker-compose.yml,code:docker-compose.dev.yml | A:连接应用容器和Compose数据库服务 | S:容器内DATABASE_URL必须使用服务名postgres，不能使用宿主机localhost
@@ -65,17 +65,16 @@ meridian.conf[ON5T]: F:提供带TLS的Nginx反代、DAV服务发现、转发头�
 05-core-mechanisms.md[SD9M]: F:规定ETag、sync-token、时间、重复事件、历史、删除与Compat合并机制 | R:code:docs/03-data-model.md,code:docs/adr/0001-raw-data-as-source-of-truth.md,code:docs/adr/0002-collection-scoped-sync-seq.md,code:docs/adr/0003-compat-dav-field-merge.md | A:核心机制 | S:集合sync序号须在写事务内连续递增并按提交顺序可见；禁止用非事务sequence替代
 06-conventions.md[SG5S]: F:汇总Python、测试、事务、配置、文档与Git协作约定 | R:code:docs/02-project-structure.md,code:docs/07-development-setup.md,code:docs/08-roadmap.md,code:docs/archive/plans/README.md,code:docs/current-state.md | A:工程约定 | S:已归档计划不代表当前验收状态；当前工作只以现行计划和代码证据为准
 07-development-setup.md[SV5S]: F:说明Compose与本地开发环境、启动依赖、常用命令及故障排查 | R:code:docs/06-conventions.md,code:README.md,code:frontend/package.json,code:Makefile | A:开发环境 | S:前端Node版本受frontend/package.json的engines约束；Python版本按.python-version由uv管理
-08-roadmap.md[SG4T]: F:指向当前兼容性测试与发布准备阶段，并汇总开发计划维护规则 | R:code:docs/README.md,code:docs/current-state.md,code:docs/plan/phase-11-compatibility.md,code:docs/archive/plans/README.md | A:当前阶段路线入口 | S:Phase 0–10和已落地功能批次已归档；阶段计划勾选项不是当前源码状态的权威来源
+08-roadmap.md[SG4T]: F:指向当前兼容性测试与发布准备阶段，并汇总开发计划维护规则 | R:code:docs/README.md,code:docs/current-state.md,code:docs/archive/plans/README.md,code:CHANGELOG.md | A:当前阶段路线入口 | S:Phase 0–10和已落地功能批次已归档；阶段计划勾选项不是当前源码状态的权威来源
 09-settings.md[SC8M]: F:定义Tier配置边界、注册表描述符、默认值、应用动作与重启要求 | R:code:docs/03-data-model.md,code:docs/10-jobs.md,code:docs/adr/0004-two-tier-settings.md,code:docs/adr/0007-hot-reload-and-restart.md,code:docs/adr/0013-plugin-runtime.md,code:docs/archive/plans/phase-09-admin-web-ui.md | A:配置注册表 | S:Tier 2未显式覆盖的键取模块描述符默认值；插件设置不进入主REGISTRY
 10-jobs.md[SW8M]: F:定义PostgreSQL任务队列、进程内worker、重试、续跑、取消、调度及管理接口 | R:code:docs/03-data-model.md,code:docs/09-settings.md,code:docs/adr/0006-jobs-platform.md,code:docs/adr/0007-hot-reload-and-restart.md | A:后台任务平台 | S:定时tick只入队；任务执行统一由worker领取，不在调度器回调中运行
 11-ui-design.md[SU9L]: F:规定/app与/admin的视觉token、布局、组件、表单、交互、日历及无障碍契约 | R:code:docs/04-url-namespace.md,code:docs/09-settings.md,code:docs/12-widget-ui.md,code:docs/13-ui-foundation.md,code:docs/adr/0010-frontend-component-library.md,code:docs/adr/0014-readonly-calendar-overlay.md,code:docs/archive/plans/phase-08-user-web-ui.md,code:docs/archive/plans/phase-09-admin-web-ui.md | A:Web界面契约 | S:复杂VALARM只读；仅用户实际修改提醒时才提交reminder_minutes
 12-widget-ui.md[SU8L]: F:定义/widget的容器查询布局、信息区块、凭据体验、只读交互与嵌入规范 | R:code:docs/04-url-namespace.md,code:docs/11-ui-design.md,code:docs/adr/0011-widget-dashboard-and-url-token.md,code:docs/adr/0014-readonly-calendar-overlay.md | A:Widget看板 | S:API忽略query与hash中的token；URL凭据只由SPA转成Authorization头
 13-ui-foundation.md[SU5S]: F:概述跨页面视觉与交互基线、前端技术栈及实现入口 | R:code:docs/11-ui-design.md,code:docs/12-widget-ui.md | A:前端基线 | S:-
 14-plugin-api.md[SE7T]: F:规定插件用户级API Token、scope路由保护、principal身份与SDK数据读取 | R:code:docs/04-url-namespace.md,code:docs/adr/0013-plugin-runtime.md | A:插件客户端API | S:Token绑定单一user_id；插件查询SDK数据必须传入该身份，不能接受请求参数换用户
-README.md[SG5T]: F:索引产品与架构文档、开发运行说明、当前状态、问题记录和历史归档 | R:code:docs/01-architecture.md,code:docs/08-roadmap.md,code:docs/00-product.md,code:docs/current-state.md,code:docs/known-issues.md,code:docs/archive/README.md,code:docs/adr/README.md | A:工程文档入口 | S:实现状态以当前代码、测试与配置为准；旧计划保留历史用途
-automations.md[SG4T]: F:记录已实现但待移除的同进程 Python 自动化机制 | R:code:docs/current-state.md | A:自动化说明 | S:-
-current-state.md[SG4T]: F:定义 dev 快照的产品边界、能力状态与验证缺口 | R:code:docs/README.md | A:状态总览 | S:-
-known-issues.md[SG4T]: F:汇总源码审查发现的安全、架构与运行风险 | R:code:docs/current-state.md | A:后续事项 | S:-
+README.md[SG5T]: F:索引产品与架构文档、开发运行说明、当前状态、问题记录、变更记录和历史归档 | R:code:docs/01-architecture.md,code:docs/08-roadmap.md,code:docs/00-product.md,code:docs/current-state.md,code:docs/known-issues.md,code:docs/archive/README.md,code:docs/adr/README.md,code:CHANGELOG.md | A:工程文档入口 | S:实现状态以当前代码、测试和配置为准；旧计划保留历史用途
+current-state.md[SG4T]: F:定义当前dev快照的产品边界、功能状态、技术栈与验证缺口 | R:code:docs/README.md,code:CHANGELOG.md,code:docs/adr/0018-remove-python-automations.md | A:区分已实现、待验证、计划中、已移除和已废弃事项 | S:实现状态以当前源码、测试与配置核对；自动化规则存量由迁移0039永久删除
+known-issues.md[SG4T]: F:汇总源码审查发现且仍待核实或处理的安全、架构与运行风险 | R:code:docs/current-state.md | A:记录证据和后续核查方向 | S:风险条目不等于已确认可利用漏洞；已解决问题应移出当前清单
 
 ===/<repository>/.agents/skills/bug-fix-plan/===
 SKILL.md[SQ5S]: F:为 docs/bugs 中的缺陷整理修复计划并归档已完成批次 | R:code:.agents/skills/bug-fix-plan/batch-template.md | A:核对现有问题与修复状态，收集证据后编排批次并更新索引文档 | S:只写计划，不实施修复或提交；仅整批全部落地时归档
@@ -157,7 +156,8 @@ batch-template.md[SQ3T]: F:规定 Cursor 功能计划批次的范围、文件、
 0015-markdown-details.md[SU7S]: F:确立事件与待办描述、联系人备注以Markdown源码存入既有DESCRIPTION/NOTE字段，REST与MCP维持字符串契约 | R:code:docs/adr/0001-raw-data-as-source-of-truth.md,code:docs/adr/0012-sidecar-webui-domains.md,code:docs/adr/0010-frontend-component-library.md | A:MarkdownEditor编辑，MarkdownBody查看 | S:DAV客户端看到源码文本；预览HTML必须消毒；禁止另存sidecar或X-ALT-DESC
 0016-error-log-store.md[SO7T]: F:定义进程错误事件入error_log，并经管理API与SPA查询，同时和任务、审计及DAV日志分渠 | R:code:docs/adr/0006-jobs-platform.md,code:docs/adr/0007-hot-reload-and-restart.md | A:GET /api/v1/admin/error-logs；SPA /admin/logs | S:默认阈值ERROR且保留90天；入库失败不得拖垮请求或job，stdout仍保留
 0017-resource-comments.md[SB7T]: F:将Markdown评论建模为独立sidecar，经Web、REST和MCP CRUD，关联资源或只读日历新增覆盖项 | R:code:docs/adr/0012-sidecar-webui-domains.md,code:docs/adr/0015-markdown-details.md,code:docs/adr/0014-readonly-calendar-overlay.md | A:领域服务校验目标后维护评论 | S:资源ID与overlay ID互斥；overlay目标须kind=add；软删除保留评论，物理删除级联
-README.md[SG6T]: F:规定ADR背景、决策、否决方案与后果的记录格式，维护递增编号及状态索引 | R:code:docs/adr/0001-raw-data-as-source-of-truth.md,code:docs/adr/0006-jobs-platform.md,code:docs/adr/0012-sidecar-webui-domains.md,code:docs/adr/0015-markdown-details.md,code:docs/adr/0016-error-log-store.md,code:docs/adr/0017-resource-comments.md | A:ADR目录与状态导航 | S:已采纳正文不改写；推翻docs/01–08的既有设计前必须先有ADR
+0018-remove-python-automations.md[SG5T]: F:记录移除同进程Python自动化规则、保留通用任务设施及清理存量数据的决策 | R:code:src/meridian/db/migrations/versions/0039_remove_automation_system.py,code:src/meridian/domain/resources/service.py,code:src/meridian/domain/jobs/service.py,code:src/meridian/plugins/sdk.py,code:docs/current-state.md,code:CHANGELOG.md | A:说明安全原因、移除范围、否决方案和迁移后果 | S:受限builtins不构成Python脚本隔离；迁移回退仅重建空规则表
+README.md[SG6T]: F:规定ADR背景、决策、否决方案与后果的记录格式，维护递增编号及状态索引 | R:code:docs/adr/0001-raw-data-as-source-of-truth.md,code:docs/adr/0006-jobs-platform.md,code:docs/adr/0012-sidecar-webui-domains.md,code:docs/adr/0017-resource-comments.md,code:docs/adr/0018-remove-python-automations.md | A:ADR目录与状态导航 | S:已采纳正文不改写；推翻docs/01–08的既有设计前必须先有ADR
 
 ===/<repository>/docs/bugs/archive/2026-08-21/===
 01-search-command-palette.md[SG4T]: F:记录命令面板搜索结果和导航的历史缺陷背景 | R:code:docs/bugs/README.md | A:历史缺陷 | S:-
@@ -280,7 +280,6 @@ main.ts[EG7T]: F:创建并挂载 Vue 应用，注册 Pinia、i18n、路由和 Vu
 
 ===/<repository>/frontend/src/api/===
 admin.ts[IU8L]: F:封装管理、凭据、历史、任务、错误日志和外部同步API及生成类型 | R:code:frontend/src/api/client.ts,code:frontend/src/api/generated/schema.d.ts,code:frontend/src/components/admin/restartWait.ts | A:管理端API | S:DAV调试关闭时列表403不代表管理员失权；请求需跳过全局403跳转
-automations.ts[IW5T]: F:提供自动化规则的列表、创建、更新、删除、执行和运行历史API | R:code:frontend/src/api/client.ts,code:frontend/src/api/generated/schema.d.ts | A:自动化API | S:-
 client.ts[CN9L]: F:提供统一REST传输、错误归一、CSRF重试、会话隔离、离线读与游标分页 | R:code:frontend/src/lib/offlineRead.ts,code:frontend/src/lib/offlineState.ts,code:frontend/src/lib/offlineStore.ts,code:frontend/src/lib/sessionGuard.ts,code:frontend/src/i18n/index.ts | A:REST客户端底座 | S:每个受保护请求前后核对会话版本；Widget Bearer仅保存在内存，绝不写localStorage或日志
 collections.ts[ID7T]: F:封装日历与通讯录集合CRUD并统一判断只读集合 | R:code:frontend/src/api/client.ts,code:docs/adr/0014-readonly-calendar-overlay.md | A:集合API | S:external与generated集合即使writable为真仍按只读处理
 comments.ts[IB6T]: F:封装事件、待办与联系人评论查询、创建、更新和删除 | R:code:frontend/src/api/client.ts,code:frontend/src/api/generated/schema.d.ts,code:docs/plan/resource-comments/README.md | A:资源评论API | S:资源引用在路径中经encodeURIComponent编码，避免标识符改变URL边界
@@ -292,7 +291,7 @@ history.ts[IB5T]: F:定义历史版本与差异结果类型，并封装历史列
 icsImport.ts[IN6S]: F:定义 ICS 导入与订阅数据类型，封装文件、URL 导入及订阅管理和同步请求 | R:code:frontend/src/api/client.ts,code:frontend/src/api/generated/schema.d.ts | A:适配前端到 ICS 导入及周期订阅 REST 接口，文件通过 FormData 上传 | S:退订请求必须显式传入 delete_events，由调用方选择是否删除订阅管理的事件
 me.ts[II5T]: F:定义当前用户和认证会话的生成类型适配，并封装资料更新与密码修改请求 | R:code:frontend/src/api/generated/schema.d.ts,code:frontend/src/api/types.ts | A:为账户设置流程提供用户资料及密码变更 API | S:-
 plugins.ts[IE5T]: F:定义插件列表、设置和来源类型，并封装管理端与用户端插件查询及设置更新 | R:code:frontend/src/api/client.ts,code:frontend/src/api/generated/schema.d.ts | A:集中适配插件 REST 路由和插件类型 | S:插件 ID 作为路由段前会用 encodeURIComponent 编码
-queryKeys.ts[CG6S]: F:集中定义 Vue Query 的资源、列表参数、详情和管理端查询键 | R:code:frontend/src/components/admin/DavRequestLogPanel.vue,code:frontend/src/api/client.ts | A:统一查询缓存键结构，使同一资源键前缀可用于失效相关缓存 | S:DAV 请求日志键只包含筛选参数，请求或响应正文不得进入缓存键
+queryKeys.ts[CG6S]: F:集中定义Vue Query的资源、列表参数、详情和管理端查询键 | R:code:frontend/src/components/admin/DavRequestLogPanel.vue,code:frontend/src/api/client.ts | A:统一查询缓存键结构，使同一资源键前缀可用于失效相关缓存 | S:DAV请求日志键只包含筛选参数，请求或响应正文不得进入缓存键
 reminders.ts[IB5T]: F:定义提醒设置类型，封装设置读取、按可编辑字段保存和测试提醒发送 | R:code:frontend/src/api/client.ts,code:frontend/src/api/generated/schema.d.ts | A:连接提醒设置界面与用户提醒 API | S:保存请求只发送提供商及类型的可编辑字段，不回传服务端描述信息
 search.ts[IA5T]: F:定义搜索结果、命中项、可用种类和查询参数类型，并封装搜索及种类读取 | R:code:frontend/src/api/client.ts,code:frontend/src/api/generated/schema.d.ts | A:为前端搜索界面提供类型化 REST 访问 | S:-
 setup.ts[EC6T]: F:封装初始设置状态读取与完成请求，并缓存当前是否需要设置 | R:code:frontend/src/api/client.ts,code:frontend/src/lib/offlineStore.ts | A:为启动路由提供设置状态判断及离线用户快照协作 | S:业务错误按无需设置处理且不缓存；网络错误仅在当前用户离线快照启用 data_cache 时按已完成处理，否则继续抛出
@@ -306,7 +305,7 @@ types.ts[CG5T]: F:声明前端认证会话和常用当前用户资料形状 | R:
 widget.ts[IU4T]: F:封装今日 Widget 数据读取和 Widget 会话创建 | R:code:frontend/src/api/client.ts,code:frontend/src/api/generated/schema.d.ts | A:为嵌入式 Widget 界面连接专用数据与会话端点 | S:-
 
 ===/<repository>/frontend/src/api/generated/===
-schema.d.ts[FG8L]: F:承载后端OpenAPI导出的TypeScript REST契约，提供paths、operations与schemas供前端API客户端共享 | R:code:frontend/src/api/types.ts,code:scripts/gen-api-types.sh,code:scripts/dump-openapi.py,code:.github/workflows/ci.yml | A:通过make gen-types从应用OpenAPI重生成此文件；不要直接编辑生成内容 | S:生成CLI锁定openapi-typescript@7.13.0且不装入devDependencies以规避TypeScript 6的peer冲突；CI重生成并比对diff
+schema.d.ts[FG8L]: F:承载后端OpenAPI导出的TypeScript REST契约，供前端API客户端共享路径、操作与模型类型 | R:code:frontend/src/api/types.ts,code:scripts/gen-api-types.sh,code:scripts/dump-openapi.py,code:.github/workflows/ci.yml | A:通过make gen-types从应用OpenAPI重生成此文件；自动化规则API已不在契约内 | S:生成CLI锁定openapi-typescript@7.13.0且不装入devDependencies以规避TypeScript 6的peer冲突；CI重生成并比对diff
 
 ===/<repository>/frontend/src/components/admin/===
 AdminPage.vue[CU4T]: F:提供管理页通用标题工具栏、操作插槽和页面内容布局 | R:code:frontend/src/components/shell/ContentToolbar.vue,code:frontend/src/components/admin/RestartWaitOverlay.vue | A:统一管理页的外层布局并提供 TooltipProvider 上下文 | S:-
@@ -476,7 +475,7 @@ ShellSidebarProvider.vue[CU5T]: F:提供遵循项目侧栏状态与响应式行�
 SkipLink.vue[CU2T]: F:提供键盘用户跳转到主内容区的无障碍链接 | R:- | A:渲染指向main-content的跳转链接；仅聚焦时显示 | S:链接目标必须与主内容容器的#main-content锚点一致
 UserMenu.vue[AI4T]: F:提供用户资料、管理入口、主题切换与退出登录菜单 | R:code:frontend/src/stores/auth.ts,code:frontend/src/stores/ui.ts | A:展示用户头像缩写；按权限显示管理入口；切换主题；退出后跳转登录页 | S:-
 createNav.ts[CU4T]: F:为事件、任务、联系人和计时器创建流程生成路由跳转 | R:code:frontend/src/components/shell/CreateMenu.vue | A:判断创建页；生成当前类型与计时器跳转；合并或清理new查询参数 | S:当前创建页保留已有查询；跨页创建只传new=1以隔离搜索和视图状态；清理时只删除new
-nav.ts[FU5T]: F:声明应用主导航、页脚导航、管理导航、调试入口及移动端标签导航 | R:- | A:将路由名称、翻译键和图标组件组织为共享导航项数组 | S:移动端标签导航直接复用 APP_PRIMARY_NAV 数组
+nav.ts[FU5T]: F:声明应用主导航、页脚导航、管理导航、调试入口及移动端标签导航 | R:- | A:将路由名称、翻译键和图标组件组织为共享导航项数组 | S:移动端标签导航直接复用APP_PRIMARY_NAV数组
 
 ===/<repository>/frontend/src/components/tasks/===
 RecurrenceScopeDialog.vue[AU7T]: F:让用户为重复任务操作选择仅本次、本次及未来或全部实例 | R:code:frontend/src/components/tasks/useRecurrenceScope.ts,code:frontend/src/api/tasks.ts | A:呈现作用域确认对话框并将选择或取消结果交回待处理操作 | S:没有 recurrence ID 时禁用单次和未来选项并默认全部；关闭或取消会以 null 终结操作
@@ -892,8 +891,8 @@ useToast.ts[CU6T]: F:统一封装成功、错误、警告、信息和可撤销�
 useUnsavedGuard.ts[AU7T]: F:为编辑器关闭、路由离开和标签关闭提供保存放弃取消未保存保护 | R:code:frontend/src/composables/useConfirm.ts | A:返回统一confirmLeave操作并支持放弃前清理草稿 | S:仅每个应用页注册一份路由守卫；编辑器仅弹窗提示不另挂路由及beforeunload监听
 
 ===/<repository>/frontend/src/locales/===
-en-US.ts[FL7L]: F:英文核心界面文案树，覆盖通用框架、用户区、表单、历史与列表，并聚合功能区翻译。 | R:code:frontend/src/locales/en-US/admin.ts,code:frontend/src/locales/en-US/calendar.ts,code:frontend/src/locales/en-US/contacts.ts,code:frontend/src/locales/en-US/tasks.ts,code:frontend/src/locales/en-US/time.ts,code:frontend/src/locales/en-US/widget.ts | A:为英文界面提供核心与共享交互文案，并组合管理、日历、联系人、待办、工时和看板文案。 | S:-
-zh-CN.ts[FL7L]: F:简体中文核心界面文案树，覆盖通用框架、用户区、设置、自动化、标签、表单、历史与列表。 | R:code:frontend/src/locales/zh-CN/admin.ts,code:frontend/src/locales/zh-CN/calendar.ts,code:frontend/src/locales/zh-CN/contacts.ts,code:frontend/src/locales/zh-CN/tasks.ts,code:frontend/src/locales/zh-CN/time.ts,code:frontend/src/locales/zh-CN/widget.ts | A:为中文界面提供核心及共享交互文案，并聚合各功能区翻译。 | S:-
+en-US.ts[FL7L]: F:英文核心界面文案树，覆盖通用框架、用户区、表单、历史与列表，并聚合功能区翻译 | R:code:frontend/src/locales/en-US/admin.ts,code:frontend/src/locales/en-US/calendar.ts,code:frontend/src/locales/en-US/contacts.ts,code:frontend/src/locales/en-US/tasks.ts,code:frontend/src/locales/en-US/time.ts,code:frontend/src/locales/en-US/widget.ts | A:为英文界面提供核心与共享交互文案，并组合管理、日历、联系人、待办、工时和看板文案 | S:-
+zh-CN.ts[FL7L]: F:简体中文核心界面文案树，覆盖通用框架、用户区、设置、标签、表单、历史与列表 | R:code:frontend/src/locales/zh-CN/admin.ts,code:frontend/src/locales/zh-CN/calendar.ts,code:frontend/src/locales/zh-CN/contacts.ts,code:frontend/src/locales/zh-CN/tasks.ts,code:frontend/src/locales/zh-CN/time.ts,code:frontend/src/locales/zh-CN/widget.ts | A:为中文界面提供核心及共享交互文案，并聚合各功能区翻译 | S:-
 
 ===/<repository>/frontend/src/locales/en-US/===
 admin.ts[FL5L]: F:管理端英文文案，覆盖系统、站点、用户凭证、DAV、同步、任务、日志、历史、审计、调试与插件。 | R:code:frontend/src/locales/zh-CN/admin.ts,code:frontend/src/router/admin.routes.ts | A:供管理后台页面展示状态、操作、确认提示和错误信息。 | S:-
@@ -913,7 +912,7 @@ widget.ts[FL4T]: F:今日看板简体中文文案，覆盖菜单、时钟、事�
 
 ===/<repository>/frontend/src/router/===
 admin.routes.ts[EI6T]: F:声明 /admin 布局及系统、站点、用户、DAV、同步、历史、任务、日志、插件和调试子路由。 | R:code:frontend/src/router/index.ts,code:frontend/src/locales/zh-CN/admin.ts,code:frontend/src/locales/en-US/admin.ts | A:以懒加载视图和标题键组织管理端导航，并标记认证与管理员要求。 | S:实际认证及管理员身份刷新由 router/index.ts 守卫执行；此处的 meta 标记不能单独构成访问控制。
-app.routes.ts[EU6S]: F:声明需登录的 /app 布局及概览、日历、待办、工时、联系人、搜索、设置、标签和集合等子路由。 | R:code:frontend/src/router/index.ts,code:frontend/src/locales/zh-CN.ts | A:将用户区路径映射到懒加载视图，并按设置分区复用设置页面。 | S:日历视图类型和日期存于 query string，以便分享链接并在刷新后恢复。
+app.routes.ts[EU6S]: F:声明需登录的/app布局及概览、日历、待办、工时、联系人、搜索、设置、标签和集合等子路由 | R:code:frontend/src/router/index.ts,code:frontend/src/locales/zh-CN.ts | A:将用户区路径映射到懒加载视图，并按设置分区复用设置页面 | S:日历视图类型和日期存于query string，以便分享链接并在刷新后恢复
 index.ts[EI8S]: F:创建前端路由并集中处理初始化设置检查、登录态、管理员权限、回跳和滚动行为。 | R:code:frontend/src/router/admin.routes.ts,code:frontend/src/router/app.routes.ts,code:frontend/src/router/redirect.ts,code:frontend/src/router/widget.routes.ts,code:frontend/src/stores/auth.ts | A:组合全部路由，并在导航前协调 setup、认证、权限和错误回退。 | S:每次进入管理路由都会重新请求 /auth/me 验证管理员身份，并清除管理查询缓存，避免沿用过期的 Pinia 权限状态。
 redirect.ts[CS5T]: F:校验登录后回跳路径，只允许站内路径并拒绝登录、初始化页和双斜杠地址。 | R:code:frontend/src/router/index.ts | A:为登录回跳提供可复用的开放重定向防护。 | S:拒绝以 // 开头及 /login、/setup 开头的目标，避免外站跳转或回到认证入口。
 widget.routes.ts[EU5T]: F:声明独立布局的公开 /widget 路由及今日看板视图。 | R:code:frontend/src/router/index.ts,code:frontend/src/stores/widgetAuth.ts,code:frontend/src/locales/zh-CN/widget.ts | A:将看板入口与登录后的主应用路由分开，并提供主题、区块和天数等查询定制入口。 | S:/widget 标记为 public；令牌读取与 API Bearer 设置由 widgetAuth 处理，API 请求不应把令牌放进 query。
@@ -933,7 +932,6 @@ vditor-theme.css[CU4T]: F:将 Vditor 编辑器与预览配色映射到 Meridian 
 
 ===/<repository>/frontend/src/views/app/===
 AddressbooksView.vue[EB7M]: F:管理联系人簿的创建、颜色、重命名、按来源删除和可见性筛选 | R:code:frontend/src/api/collections.ts,code:frontend/src/components/calendar/calendarManage.ts,code:frontend/src/components/calendar/CalendarRenameDialog.vue,code:frontend/src/stores/addressbookFilter.ts,code:frontend/src/composables/useConfirm.ts | A:联系人簿管理页 | S:删除 generated 簿使用 force；external 簿以取消订阅语义提示
-AutomationsView.vue[EW8L]: F:按当前用户管理自动化规则，支持手动、webhook、变更、间隔和 cron 触发及运行历史 | R:code:frontend/src/api/automations.ts,code:frontend/src/api/queryKeys.ts,code:frontend/src/stores/auth.ts,code:frontend/src/composables/useConfirm.ts | A:规则编辑、启停、执行、运行记录和 webhook secret 展示流程 | S:编辑时锁定触发类型；interval 限制 60 至 31536000 秒；关闭 secret 对话框会清空新签发密钥
 CalendarView.vue[EB9L]: F:编排时区与查询范围内的事件、待办和计时记录，提供日历导航、筛选、详情、编辑、拖拽、删除、复制与历史操作 | R:code:frontend/src/api/events.ts,code:frontend/src/api/tasks.ts,code:frontend/src/components/calendar/occurrence.ts,code:frontend/src/components/calendar/eventPatch.ts,code:frontend/src/components/calendar/recurrenceScope.ts,code:frontend/src/components/calendar/CalendarEngine.vue,code:frontend/src/components/calendar/EventEditor.vue | A:连接 CalendarEngine 回调、事件编辑器持久化与待办面板 | S:事件写入依赖 ETag 并发条件且按重复范围提交；冲突保留草稿并从服务端重载；只读源事件通过 overlay 语义编辑
 CalendarsView.vue[EB7M]: F:管理日历集合的创建、颜色、重命名和删除，并协调 DAV/ICS 导入、订阅与可见性筛选 | R:code:frontend/src/api/collections.ts,code:frontend/src/components/calendar/calendarManage.ts,code:frontend/src/components/calendar/DavImportDialog.vue,code:frontend/src/components/calendar/IcsImportDialog.vue,code:frontend/src/stores/calendarFilter.ts | A:日历管理和外部日历导入入口 | S:slug 为 highlights 的 generated 日历不可删除；其他 generated 日历删除需 force
 ContactsView.vue[EB8L]: F:协调联系人筛选、游标分页、列表详情、创建编辑、删除恢复、历史和响应式详情面板 | R:code:frontend/src/api/contacts.ts,code:frontend/src/api/collections.ts,code:frontend/src/api/tags.ts,code:frontend/src/components/contacts/ContactEditor.vue,code:frontend/src/components/contacts/ContactDetail.vue,code:frontend/src/stores/addressbookFilter.ts,code:frontend/src/composables/useUnsavedGuard.ts | A:路由选择的联系人详情与编辑工作流 | S:只读联系人簿禁止编辑和删除；删除使用 ETag，成功后提供恢复撤销
@@ -995,14 +993,13 @@ time_records.py[FB7T]: F:定义工时记录创建更新、目标倾向、关联�
 widget.py[FU5T]: F:定义看板令牌会话输入、重要日期实例和今日聚合响应模型。 | R:code:src/meridian/api/v1/widget.py,code:src/meridian/api/schemas/events.py,code:src/meridian/api/schemas/tasks.py | A:聚合时间、时区、语言、可写状态、事件、待办和重要日期数据合同。 | S:WidgetTodayOut 的事件与待办沿用常规 occurrence 模型，重要日期在事件实例上扩展 generated_kind。
 
 ===/<repository>/src/meridian/api/v1/===
-__init__.py[EG7T]: F:组装 /api/v1 下的设置、认证、业务、同步、插件、提醒和管理路由。 | R:code:src/meridian/main.py,code:src/meridian/api/schemas/common.py,code:src/meridian/api/v1/auth.py,code:src/meridian/api/v1/admin.py,code:src/meridian/api/v1/widget.py | A:统一挂载各功能 APIRouter 并为每个子路由注入通用错误响应。 | S:子路由都继承 COMMON_ERROR_RESPONSES；新增路由需加入 _routers 才会暴露。
+__init__.py[EG7T]: F:组装/api/v1下的设置、认证、业务、同步、插件、提醒和管理路由 | R:code:src/meridian/main.py,code:src/meridian/api/schemas/common.py,code:src/meridian/api/v1/auth.py,code:src/meridian/api/v1/admin.py,code:src/meridian/api/v1/widget.py | A:统一挂载各功能APIRouter并为每个子路由注入通用错误响应 | S:子路由都继承COMMON_ERROR_RESPONSES；新增路由需加入_routers才会暴露
 _serializers.py[CG9L]: F:提供事件与待办共享的时间解析、iCalendar 序列化、覆盖层转换、筛选和游标分页。 | R:code:src/meridian/api/v1/events.py,code:src/meridian/api/v1/tasks.py,code:src/meridian/api/v1/widget.py,code:src/meridian/api/schemas/common.py,code:src/meridian/api/schemas/events.py,code:src/meridian/api/schemas/tasks.py,code:src/meridian/domain/overlay/service.py | A:把原始资源及 overlay 视图投影成 REST 实例与详情，并保留分页、标签和优先级语义。 | S:全天实例优先用原始本地起点输出民用日期；详情 etag 合并 overlay_rev，raw_data 保留未覆盖的源内容。
 addressbooks.py[EB6S]: F:提供当前用户通讯录集合的分页列表、创建、详情、属性更新和软删除接口。 | R:code:src/meridian/api/schemas/collections.py,code:src/meridian/api/v1/collections_common.py,code:src/meridian/domain/collections/service.py | A:将 REST 请求委托给 CollectionService 并生成含 DAV 地址和存活资源数的响应。 | S:读取与修改先校验集合归属和 addressbook 类型；删除走软删除并传入 force 与审计元数据。
 admin.py[EG9L]: F:集中实现管理端系统信息、配置、任务、用户凭证、审计、历史、集合、资源、同步与 DAV 诊断 API。 | R:code:src/meridian/api/schemas/admin.py,code:src/meridian/domain/app_settings/service.py,code:src/meridian/domain/audit/service.py,code:src/meridian/domain/jobs/service.py,code:src/meridian/domain/users/service.py,code:src/meridian/domain/collections/service.py,code:src/meridian/domain/history/service.py,code:src/meridian/domain/resources/service.py | A:为管理员操作统一分页、DTO 映射、作业队列调度及审计记录。 | S:敏感配置的 value/default 置空；DAV、MCP、widget 与插件 API 密钥仅签发响应返回，列表只返回安全元数据或前缀。
 admin_error_logs.py[EO6T]: F:提供管理员进程错误日志的筛选、游标分页和响应映射。 | R:code:src/meridian/api/schemas/error_logs.py,code:src/meridian/api/schemas/common.py,code:src/meridian/domain/error_log/service.py | A:支持级别、来源、插件、时间窗口和文本条件查询。 | S:时间过滤要求 until 晚于 since；续页游标同时绑定 created_at 与 id。
 admin_plugins.py[EE6S]: F:提供管理员插件列表、启停、设置读取和批量设置写入 API。 | R:code:src/meridian/api/schemas/plugins.py,code:src/meridian/domain/plugin_settings/service.py,code:src/meridian/api/v1/plugins.py | A:将插件设置服务映射为管理 DTO 并记录执行者身份。 | S:secret 设置的 value 与 default 始终序列化为 null，不向管理页面回显密钥。
 auth.py[EI9M]: F:实现 REST 登录登出、当前用户查询更新、改密及认证 cookie 签发。 | R:code:src/meridian/api/schemas/auth.py,code:src/meridian/api/session.py,code:src/meridian/api/csrf.py,code:src/meridian/domain/users/service.py,code:src/meridian/domain/audit/service.py,code:src/meridian/core/rate_limit.py | A:组合用户服务、运行配置、限流、CSRF 和审计形成会话边界。 | S:登录失败以 JSON 401 返回以保留失败审计提交；改密失败先显式提交失败审计再抛出领域异常。
-automations.py[EW7S]: F:提供用户自动化规则的增删改查、运行记录、手动排队及 webhook 触发 API。 | R:code:src/meridian/domain/automations/schemas.py,code:src/meridian/domain/automations/service.py,code:src/meridian/api/deps.py,code:src/meridian/jobs/handlers.py | A:把规则执行委托给 AutomationService，并将手动或 webhook 触发异步放入作业队列。 | S:webhook 以 Bearer 密钥验证且不走会话 CSRF；请求按 IP 限流，规范化 JSON 载荷上限为 64 KiB。
 calendars.py[EB6S]: F:提供当前用户日历集合的分页列表、创建、详情、属性更新和软删除接口。 | R:code:src/meridian/api/schemas/collections.py,code:src/meridian/api/v1/collections_common.py,code:src/meridian/domain/collections/service.py | A:将 REST 请求委托给 CollectionService 并生成含 DAV 地址和存活资源数的响应。 | S:读取与修改先校验集合归属和 calendar 类型；默认组件为 VEVENT 与 VTODO，删除走软删除并接收 force。
 collections_common.py[CG6T]: F:共享序列化日历和通讯录集合，并批量统计各集合未删除资源数。 | R:code:src/meridian/api/v1/calendars.py,code:src/meridian/api/v1/addressbooks.py,code:src/meridian/api/schemas/collections.py,code:src/meridian/dav/paths.py,code:src/meridian/core/urls.py | A:统一构造集合 DTO、DAV 与兼容地址以及存活资源数量。 | S:resource_count 排除 deleted_at 非空的资源；DAV 地址通过公共 URL 拼接器生成。
 comments.py[EB6S]: F:提供当前用户对事件、待办和联系人的评论列表、创建、更新与删除接口。 | R:code:src/meridian/api/schemas/comments.py,code:src/meridian/domain/resources/comments.py,code:src/meridian/db/models/resource_comment.py | A:按目标类型和引用调用评论服务，并映射评论时间戳响应。 | S:评论以 sidecar 保存，不改写 DAV 资源原文。
@@ -1120,6 +1117,7 @@ script.py.mako[PV4T]: F:定义 Alembic 新迁移脚本模板，包含 revision �
 0036_ics_feed_subscriptions.py[PN7T]: F:扩展外部源以保存ICS订阅地址、目标日历与同步条件 | R:code:src/meridian/db/models/external.py,code:src/meridian/sync/ics_feed.py | A:加密URL,冲突策略,远端校验字段 | S:订阅URL字段为BYTEA；冲突策略限定skip/overwrite/duplicate，目标集合索引仅覆盖未删除来源
 0037_user_sync_settings.py[PR5T]: F:为用户增加可跨设备持久化的离线同步设置 | R:code:src/meridian/db/models/user.py | A:JSON同步设置列 | S:列默认空JSON对象，接口负责补齐运行时默认值
 0038_plugin_api_tokens.py[PI8T]: F:创建绑定用户、权限范围、有效期和撤销状态的插件API令牌表 | R:code:src/meridian/db/models/plugin_api_token.py,code:src/meridian/domain/plugin_api_tokens/service.py | A:令牌摘要,权限范围,失效时间 | S:仅保存token_hash；scopes必须是JSON数组
+0039_remove_automation_system.py[PV5T]: F:删除实验性自动化规则表及其专属队列消息与运行历史 | R:code:src/meridian/db/migrations/versions/0028_automation_rules.py,code:src/meridian/db/migrations/versions/0038_plugin_api_tokens.py,code:src/meridian/db/models/jobs.py,code:src/meridian/domain/jobs/service.py | A:清除automation.execute与automation.dispatch记录后移除automation_rules | S:已发布迁移0028保持不变；降级只重建空规则表，已删数据不可恢复
 
 ===/<repository>/src/meridian/core/===
 __init__.py[CG7T]: F:声明core作为可供各层依赖的共享基础包 | R:- | A:依赖方向契约 | S:core不得反向导入其他应用层
@@ -1167,7 +1165,6 @@ projection.py[IN5T]: F:提供 iCalendar 与 vCard 的 Compat 响应投影 | R:co
 __init__.py[PG7T]: F:集中导入并导出ORM模型以使Alembic与repository取得完整metadata | R:code:src/meridian/db/base.py | A:模型注册,公共导出 | S:集中导入用于注册所有模型表；新增模型时需同步纳入导出
 app_settings.py[PC5T]: F:持久化应用设置键、JSON值、更新时间和可选修改者 | R:code:src/meridian/db/base.py,code:src/meridian/domain/app_settings/service.py | A:AppSetting | S:value使用宽松JSONB存储，字段类型契约由设置注册表在写入时校验
 audit.py[PO7T]: F:持久化审计行为、操作者、目标、来源与结构化详情 | R:code:src/meridian/db/base.py,code:src/meridian/domain/audit/service.py | A:AuditLog,时间索引,用户时间索引 | S:user_id允许为空以表示无用户操作者；IP列使用PostgreSQL INET，detail默认为空JSON
-automation.py[PW8T]: F:持久化单用户自动化规则、触发条件、脚本和调度状态 | R:code:src/meridian/db/base.py,code:src/meridian/db/migrations/versions/0028_automation_rules.py | A:AutomationRule,触发约束,Webhook密钥摘要 | S:webhook密钥只保存SHA-256摘要，且trigger_type与secret_hash存在性必须一致
 calendar_index.py[PD8S]: F:定义日历资源投影和重复实例查询模型及其搜索索引 | R:code:src/meridian/db/models/resource.py,code:src/meridian/db/models/collection.py | A:字段投影,加权搜索向量,重复实例区间索引 | S:搜索向量按summary/location/description设置A/B/C权重；实例区间为左闭右开
 calendar_overlay.py[PB7T]: F:表示附着于用户和日历集合的重复项覆盖层sidecar | R:code:src/meridian/db/models/collection.py,code:src/meridian/db/migrations/versions/0024_calendar_overlays.py | A:覆盖类型,范围,重复标识,patch修订号 | S:覆盖层与DAV raw_data分离；复合唯一语义由迁移的表达式索引实现
 collection.py[PD8T]: F:持久化用户的日历或通讯录集合、来源类型、显示元数据与同步序号 | R:code:src/meridian/db/models/resource.py,code:src/meridian/db/models/user.py | A:DavCollection,类型约束,软删除slug唯一索引 | S:仅source_type=local可写；用户、类型、slug只对未删除集合唯一
@@ -1211,10 +1208,6 @@ version_info.py[AV6T]: F:提供带单进程缓存的统一版本、提交标识�
 __init__.py[AO2T]: F:标记审计领域包，本文件不导出服务或其他符号。 | R:- | A:- | S:-
 service.py[AO6T]: F:追加审计记录并按时间、操作者、来源和目标条件倒序分页查询。 | R:code:src/meridian/db/models/audit.py,code:src/meridian/core/clock.py,code:src/meridian/db/types.py | A:record只flush、不commit；before游标以(created_at,id)作不含端点的稳定倒序续页。 | S:-
 throttle.py[AO6T]: F:把请求路径归类为来源，并在限流开始时尝试追加审计记录。 | R:code:src/meridian/core/errors.py,code:src/meridian/domain/audit/service.py,code:src/meridian/db/session.py | A:只有错误携带完整onset身份、原因和截止时间才写；写库异常记录warning并吞掉。 | S:记录动作是auth.rate_limited，且仅限流onset写一次，非每个被限请求都写。
-
-===/<repository>/src/meridian/domain/automations/===
-schemas.py[AD6T]: F:定义自动化规则输入、规则输出、创建凭据响应及任务运行摘要契约。 | R:code:src/meridian/domain/automations/service.py | A:输入模型禁止额外字段并限制名称和脚本长度；webhook_secret只作为创建结果中的可选字段。 | S:-
-service.py[AD8M]: F:管理用户自动化规则、事件匹配、定时触发及现有jobs队列投递。 | R:code:src/meridian/domain/automations/schemas.py,code:src/meridian/db/models/automation.py,code:src/meridian/db/models/jobs.py,code:src/meridian/domain/jobs/service.py | A:仅VEVENT与VTODO资源变更可触发规则；队列负载绑定规则版本并使用dedupe_key；时间触发支持interval和带时区cron。 | S:webhook明文凭据只返回一次，库中仅存SHA-256摘要且更新不得切换webhook类型；automation job来源不会再次触发资源变更规则。
 
 ===/<repository>/src/meridian/domain/collections/===
 __init__.py[AD2T]: F:标记集合领域包，本文件不导出服务或其他符号。 | R:- | A:- | S:-
@@ -1268,7 +1261,7 @@ __init__.py[DB5T]: F:公开资源写入 DTO 并懒加载统一 ResourceService |
 comments.py[DB7M]: F:解析授权资源目标并管理 event/task/contact 的 Markdown 评论 sidecar | R:code:src/meridian/db/models/resource_comment.py,code:src/meridian/domain/overlay/resolve.py,code:src/meridian/domain/resources/service.py,code:src/meridian/domain/collections/service.py | A:支持列表、创建、更新和删除；事件/待办可指向 overlay-add，联系人解析到地址簿资源 | S:目标校验用户所有权与组件/集合类型；评论变化通过资源服务队列在提交后通知订阅者
 repository.py[PB7M]: F:提供 DAV 资源按身份、href、UID、来源、集合及墓碑状态的 SQL 查询 | R:code:src/meridian/db/models/resource.py,code:src/meridian/db/models/collection.py | A:支持行锁、外部来源资源恢复查询，以及按类型、文本、删除时间和游标分页筛选回收站 | S:list_for_external_source 包含软删除行以支持远端恢复；一般 live 查询显式排除墓碑
 schemas.py[DB5T]: F:定义统一资源写入的元数据与 Put 返回 DTO | R:code:src/meridian/domain/resources/service.py | A:WriteMeta 携带 actor/source、条件请求、Compat 合并与 overlay 写入标记；PutResult 返回身份、ETag、同步序号与幂等状态 | S:-
-service.py[DB9L]: F:统一执行资源写入、移动、删除、恢复、投影重建与提交后副作用 | R:code:src/meridian/domain/resources/repository.py,code:src/meridian/domain/history/service.py,code:src/meridian/domain/sync_journal/service.py,code:src/meridian/domain/events/service.py,code:src/meridian/domain/contacts/service.py,code:src/meridian/domain/tags/service.py,code:src/meridian/domain/automations/service.py | A:事务内规范化并解析 raw_data，协调资源、搜索投影、历史、同步日志、自动化和 live hook；支持受控的生成/外部同步通道 | S:只 flush 不 commit；普通写入拒绝非本地只读集合，硬删除仅系统生成通道可用；raw_data 是投影重建的唯一输入
+service.py[DB9L]: F:统一执行资源写入、移动、删除、恢复、投影重建与提交后副作用 | R:code:src/meridian/domain/resources/repository.py,code:src/meridian/domain/history/service.py,code:src/meridian/domain/sync_journal/service.py,code:src/meridian/domain/events/service.py,code:src/meridian/domain/contacts/service.py,code:src/meridian/domain/tags/service.py | A:事务内规范化并解析raw_data，协调资源、搜索投影、历史、同步日志和live hook；支持受控的生成/外部同步通道 | S:只flush不commit；普通写入拒绝非本地只读集合，硬删除仅系统生成通道可用；raw_data是投影重建的唯一输入
 
 ===/<repository>/src/meridian/domain/search/===
 __init__.py[KA5T]: F:导出 Web UI 与 MCP 共用的搜索服务、查询及结果 DTO | R:code:src/meridian/domain/search/schemas.py,code:src/meridian/domain/search/service.py | A:统一包级搜索入口避免 adapter 自行实现查询 | S:-
@@ -1473,8 +1466,7 @@ scheduler.py[RW8M]: F:装配并管理APScheduler cron与interval任务，只将t
 settings.py[FC7M]: F:注册jobs worker、定时作业和scheduler运行配置描述符 | R:code:src/meridian/core/job_registry.py,code:src/meridian/core/settings_registry.py | A:定义worker容量、轮询、超时、心跳回收、cron时刻、interval与时区设置 | S:并行任务未声明timeout时不使用default_timeout；scheduler启用与时区变更要求重建调度器
 
 ===/<repository>/src/meridian/jobs/tasks/===
-__init__.py[RW5T]: F:导入所有内置后台任务以登记JobDescriptor和handler | R:code:src/meridian/jobs/handlers.py,code:src/meridian/jobs/runtime.py,code:src/meridian/jobs/scheduler.py,code:src/meridian/jobs/tasks/automation.py,code:src/meridian/jobs/tasks/restart.py | A:供scheduler和worker启动时触发任务实现装配 | S:未导入对应task模块的任务不会完成进程内登记
-automation.py[RW9S]: F:执行用户自动化Python脚本并通过受控host创建日历事件或待办 | R:code:src/meridian/domain/automations/service.py,code:src/meridian/domain/events/write.py,code:src/meridian/domain/tasks/write.py,code:src/meridian/jobs/context.py,code:src/meridian/core/job_registry.py | A:校验payload与ISO日期；读取规则当前版本，要求async run并限制回调30秒 | S:脚本与服务进程具有相同操作系统权限；受限builtins不构成安全沙箱
+__init__.py[RW5T]: F:导入内置后台任务以登记JobDescriptor和handler | R:code:src/meridian/jobs/handlers.py,code:src/meridian/jobs/runtime.py,code:src/meridian/jobs/scheduler.py,code:src/meridian/jobs/tasks/cleanup.py,code:src/meridian/jobs/tasks/external_sync.py,code:src/meridian/jobs/tasks/restart.py | A:供scheduler和worker启动时触发任务实现装配 | S:未导入对应task模块的任务不会完成进程内登记
 cleanup.py[RW7T]: F:按保留期每日清理同步日志、tombstone、版本、审计和任务相关历史 | R:code:src/meridian/domain/maintenance/service.py,code:src/meridian/dav/client_stats.py,code:src/meridian/domain/reminders/outbox.py,code:src/meridian/jobs/context.py | A:先汇总客户端访问与过期提醒，再调用CleanupService执行各类purge并记录计数 | S:run_cleanup只flush，不提交事务；正式run由session_scope边界提交
 external_sync.py[RW8T]: F:执行单个CalDAV或ICS外部来源同步并调度仍待处理的后续批次 | R:code:src/meridian/sync/engine.py,code:src/meridian/domain/jobs/service.py,code:src/meridian/jobs/context.py | A:校验source_id与force，调用SyncEngine并记录远端错误；有更多待办时立即按来源去重重排 | S:远端同步错误写日志而不直接抛给worker；more_pending会入队同来源重试
 external_sync_dispatch.py[RW7T]: F:周期扫描到期外部来源并把同步工作放入统一队列 | R:code:src/meridian/domain/external_sources/service.py,code:src/meridian/domain/jobs/service.py,code:src/meridian/jobs/context.py | A:调用ExternalSourceService列出到期源，为首次同步计算错峰并按来源去重入队 | S:首次同步使用source_id对startup_stagger_seconds取模错开；该任务不直接运行SyncEngine
@@ -1489,7 +1481,7 @@ tags.py[DW8S]: F:分块改写日历与联系人CATEGORIES并最终完成标签�
 README.md[SG4T]: F:索引已归档开发计划、缺陷记录与架构决策记录的位置 | R:code:docs/current-state.md,code:docs/archive/plans/README.md,code:docs/bugs/README.md,code:docs/adr/README.md | A:工程历史归档入口 | S:归档计划不等同于全部验收完成
 
 ===/<repository>/docs/archive/plans/===
-README.md[SG5T]: F:概述已完成阶段和功能批次的实现记录、当前处理状态及自动化移除决定 | R:code:docs/current-state.md,code:docs/14-plugin-api.md,code:docs/automations.md,code:docs/adr/README.md | A:历史计划索引 | S:归档计划只作历史参考，当前状态以代码和当前状态页为准
+README.md[SG5T]: F:概述已完成阶段与功能批次的历史记录及当前处理状态 | R:code:docs/current-state.md,code:docs/14-plugin-api.md,code:docs/adr/README.md,code:docs/adr/0018-remove-python-automations.md,code:CHANGELOG.md | A:历史计划索引 | S:归档计划仅供历史参考，当前状态以源码和当前状态页为准
 phase-00-foundation.md[SG5T]: F:记录Meridian服务骨架、数据库模型、格式解析层和统一写入管线的建设计划 | R:code:docs/00-product.md,code:docs/01-architecture.md,code:docs/03-data-model.md | A:基础架构实施历史 | S:原始iCalendar与vCard内容保留为权威数据
 phase-01-caldav-core.md[SG5T]: F:记录WebDAV基础设施、CalDAV服务发现、集合属性、资源读写和基础REPORT计划 | R:code:docs/05-core-mechanisms.md,code:docs/04-url-namespace.md | A:CalDAV核心实施历史 | S:资源写入复用统一领域服务
 phase-02-caldav-sync.md[SG5T]: F:记录CalDAV增量同步、重复日程、历史回滚、回收站和Compat视图计划 | R:code:docs/05-core-mechanisms.md,code:docs/01-architecture.md | A:CalDAV同步实施历史 | S:sync-token以collection级变更序号递增

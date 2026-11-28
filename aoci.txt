@@ -1,7 +1,7 @@
 #AOCI-ROOT-MANIFEST: 1
 #Format-Version: cognition-volumes/v1
 #Locale: zh-CN
-#Project: Meridian
-#Global-Invariants: -
+#Project: Meridian是自托管个人信息服务器，以统一领域服务管理日历、待办与联系人，并通过DAV、REST、MCP、Web UI和插件提供访问与扩展。
+#Global-Invariants: 原始iCalendar/vCard为协议数据权威，结构化投影可重建；所有资源写入经领域服务；用户数据按身份隔离；迁移只追加、不改已发布版本；插件同进程运行，不构成安全沙箱。
 #Volume: id=meta kind=meta path=aoci.meta.txt format=meta-v1 depends=- state=enabled
 #Volume: id=code kind=code path=aoci.code.txt format=object-fras-v2 depends=meta state=enabled

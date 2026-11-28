@@ -11,4 +11,4 @@
 | `rich-text-details/`、`resource-comments/` | Markdown 详情和资源评论 | 已实现；协议边界见 ADR 0015、0017。 |
 | `admin-logs-and-tasks/`、`calendar-ux/` | 管理端任务/日志与日历交互批次 | 已实现；日历重叠布局和关联项仍有手工验收记录。 |
 
-自动化不属于已接受的长期扩展架构，仍在代码中运行并标记为待移除，见 [`../../automations.md`](../../automations.md)。新增通用扩展优先使用 Plugin SDK、REST API 和 MCP。
+历史材料中的自动化规则执行系统已从当前代码移除。后续通用扩展与外部集成优先使用 Plugin SDK、REST API 和 MCP；移除决策与存量数据影响见 [ADR 0018](../../adr/0018-remove-python-automations.md) 和[变更记录](../../../CHANGELOG.md)。

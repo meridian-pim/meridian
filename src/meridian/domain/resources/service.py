@@ -42,7 +42,6 @@ from meridian.db.types import (
     VersionChangeType,
 )
 from meridian.domain.app_settings.runtime import RuntimeSettings
-from meridian.domain.automations.service import AutomationService
 from meridian.domain.collections.service import CollectionService
 from meridian.domain.contacts.service import ContactService
 from meridian.domain.events.service import EventService
@@ -485,15 +484,6 @@ class ResourceService:
         self._queue_registered_hooks(
             session, user_id=collection.user_id, component_type=resource.component_type
         )
-        await AutomationService().enqueue_resource_write(
-            session,
-            user_id=collection.user_id,
-            resource_id=resource.id,
-            component=resource.component_type,
-            etag=resource.etag,
-            change_type="update" if not created else "create",
-            source=meta.source,
-        )
         return PutResult(
             resource_id=resource.id,
             href=resource.href,
@@ -669,15 +659,6 @@ class ResourceService:
             self._queue_registered_hooks(
                 session, user_id=collection.user_id, component_type=component_type
             )
-            await AutomationService().enqueue_resource_write(
-                session,
-                user_id=collection.user_id,
-                resource_id=deleted_id,
-                component=component_type,
-                etag=etag,
-                change_type="delete",
-                source=meta.source,
-            )
             return seq
 
         now = self._clock.now()
@@ -707,15 +688,6 @@ class ResourceService:
         await self._maybe_enqueue_highlights(session, collection, resource.id, meta)
         self._queue_registered_hooks(
             session, user_id=collection.user_id, component_type=resource.component_type
-        )
-        await AutomationService().enqueue_resource_write(
-            session,
-            user_id=collection.user_id,
-            resource_id=resource.id,
-            component=resource.component_type,
-            etag=resource.etag,
-            change_type="delete",
-            source=meta.source,
         )
         return seq
 
@@ -780,15 +752,6 @@ class ResourceService:
         await self._maybe_enqueue_highlights(session, collection, resource.id, meta)
         self._queue_registered_hooks(
             session, user_id=collection.user_id, component_type=resource.component_type
-        )
-        await AutomationService().enqueue_resource_write(
-            session,
-            user_id=collection.user_id,
-            resource_id=resource.id,
-            component=resource.component_type,
-            etag=resource.etag,
-            change_type="restore",
-            source=meta.source,
         )
         return PutResult(
             resource_id=resource.id,

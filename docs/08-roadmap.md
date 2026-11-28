@@ -15,4 +15,4 @@ Phase 0–10 及已实施功能批次已经落地，旧计划已归档。阶段�
 - 将真实客户端兼容问题加入 `tests/fixtures/` 和回归测试，再修改协议实现。
 - 推翻已有架构决定时，在 [`adr/`](adr) 新增 ADR；已经实施的 ADR 继续保留。
 - 处理数据格式、鉴权、备份或迁移的重大变更时，同步更新部署与恢复说明。
-- 扩展优先通过 Plugin SDK、REST API 和 MCP。自动化脚本能力已决定待移除，见[自动化文档](automations.md)。
+- 扩展与外部集成优先通过 Plugin SDK、REST API 和 MCP；实验性 Python 自动化规则系统已移除，见[变更记录](../CHANGELOG.md)。
