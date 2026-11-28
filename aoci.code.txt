@@ -5,11 +5,11 @@
 .env.example[FC7S]: F:列出启动前环境变量、运行重启策略、插件目录和备份脚本参数的配置模板 | R:code:src/meridian/core/config.py,code:docs/09-settings.md,code:docs/adr/0007-hot-reload-and-restart.md,code:scripts/backup.sh | A:提供.env创建与启动配置参考 | S:产品运行旋钮放数据库注册表；DATABASE_URL或APP_SECRET缺失及过短密钥会拒绝启动，不能设默认值
 .gitattributes[FC4T]: F:令仓库文本文件跨平台检出为LF，保持AOCI原始字节指纹稳定 | R:- | A:统一Git检出行尾策略 | S:二进制仍由Git自动识别
 .gitignore[FC5T]: F:排除本地缓存、数据库、构建产物和秘密文件，并忽略机器绑定的Codex MCP配置 | R:code:.env.example,code:Dockerfile,code:Makefile | A:定义Git工作树忽略边界 | S:.env*默认忽略但保留.env.example；.codex/config.toml含绝对路径，不应提交
-.gitlab-ci.yml[OV8L]: F:定义GitLab的代码检查、SAST、离线浏览器验证与发行镜像构建发布流水线 | R:code:.github/workflows/ci.yml,code:Dockerfile,code:.dockerignore,code:scripts/check-coverage.py | A:按变更范围和ref类型编排流水线 | S:镜像基础版本使用摘要固定；仅受保护的vX.Y.Z tag发布镜像，文档变更走轻量成功任务
+.gitlab-ci.yml[OV8L]: F:定义 GitLab 的代码检查、SAST、离线浏览器验证及发行镜像构建流水线 | R:code:.github/workflows/ci.yml,code:Dockerfile,code:.dockerignore,code:scripts/check-coverage.py | A:按变更范围与 ref 类型编排流水线 | S:镜像基础版本使用摘要固定；仅受保护的 vX.Y.Z tag 发布镜像；前端 lint 门禁使用只读 lint:check
 .pre-commit-config.yaml[XQ5T]: F:配置提交前文本格式、YAML/TOML、密钥检测、Ruff和mypy hooks | R:code:pyproject.toml,code:.github/workflows/ci.yml | A:在Git提交阶段执行快速质量检查 | S:ruff-check带--fix会修改代码；mypy由uv run执行且不接收文件名
 .python-version[FV4T]: F:将仓库使用的Python版本固定为3.13 | R:code:pyproject.toml,code:.github/workflows/ci.yml | A:供uv和工具链选择Python版本 | S:-
 AGENTS.md[SG8M]: F:规定仓库Agent的工程风格、审查提交协作要求及AOCI认知工作流程 | R:code:.agents/skills/commit-and-push/SKILL.md,code:.agents/skills/review-security-scope/SKILL.md,code:.cursor/skills/plan-executor/SKILL.md | A:约束Agent任务执行与仓库资产维护 | S:AOCI索引必须依据当前Guide和实际源码创作；提交与推送分离，推送须获明确授权
-CHANGELOG.md[SV3T]: F:记录未发布兼容变更、功能移除、修复及工程质量变更 | R:code:README.md,code:docs/current-state.md,code:docs/known-issues.md | A:维护发布变更历史及迁移影响 | S:升级影响说明应区分不可逆数据删除与可回退的空表结构
+CHANGELOG.md[SV3T]: F:记录未发布兼容变更、功能移除、修复和工程质量变更 | R:code:README.md,code:docs/current-state.md,code:docs/known-issues.md | A:维护发布变更历史及升级影响 | S:说明升级影响，区分不可逆数据删除与可回退的空表结构；汇总本轮安全、离线、集合和门禁修复
 Dockerfile[OV8S]: F:以多阶段构建Vue静态文件和Python应用镜像，注入构建版本信息并以单worker启动 | R:code:.dockerignore,code:docker-compose.yml,code:src/meridian/domain/app_settings/build_info.py,code:src/meridian/web/static.py | A:构建生产运行镜像 | S:前端绑定依赖glibc，不能改用musl Alpine；信任转发头仅在Compose端口绑定回环时安全；单worker避免重复定时任务
 LICENSE[SZ2T]: F:为Meridian代码和文档声明MIT许可及无担保免责声明 | R:code:NOTICE | A:定义软件使用与再分发许可 | S:-
 Makefile[XV6S]: F:统一封装本地启动、依赖、数据库迁移、测试检查、前端构建和部署命令 | R:code:docker-compose.yml,code:docker-compose.dev.yml,code:Dockerfile,code:scripts/backup.sh,code:scripts/gen-api-types.sh | A:将常用开发和运维步骤映射到uv、npm、Docker和Alembic | S:make db-reset会删除开发数据库卷及其中数据
@@ -48,7 +48,7 @@ SKILL.md[XS6T]: F:调用一个Security Review子代理审查本地差异并输�
 SKILL.md[XQ3T]: F:为Review请求提供Bugbot或Security Review的选择入口 | R:code:.cursor/skills/review-bugbot/SKILL.md,code:.cursor/skills/review-security/SKILL.md | A:询问用户后运行所选审查 | S:-
 
 ===/<repository>/.github/workflows/===
-ci.yml[OQ7S]: F:在GitHub Actions验证后端、前端、覆盖率和生成API类型，并在main推送时构建容器 | R:code:.gitlab-ci.yml,code:Makefile,code:Dockerfile,code:scripts/check-coverage.py | A:按改动路径选择检查并提供稳定ci门禁 | S:PR运行测试和类型检查；仅main推送构建但不推送镜像；文档专属改动仍由ci门禁成功结束
+ci.yml[OQ7S]: F:定义 GitHub Actions 的代码变更检查、覆盖率门禁和镜像构建 | R:code:.gitlab-ci.yml,code:Makefile,code:Dockerfile,code:scripts/check-coverage.py | A:按变更路径选择检查并提供稳定 CI 门禁 | S:前端 CI 运行只读 lint:check；main 推送构建但不推送镜像；文档专属改动由 ci 汇总任务成功结束
 
 ===/<repository>/deploy/caddy/===
 Caddyfile[ON5T]: F:提供Meridian的Caddy反向代理、DAV发现、请求体限制和长同步超时示例 | R:code:deploy/nginx/meridian.conf,code:docker-compose.yml,code:src/meridian/core/config.py | A:将公网HTTPS请求代理到本机应用 | S:CalDAV/CardDAV well-known对所有方法301重定向；请求体限制10MB需与应用资源上限一致
@@ -71,10 +71,10 @@ meridian.conf[ON5T]: F:提供带TLS的Nginx反代、DAV服务发现、转发头�
 11-ui-design.md[SU9L]: F:规定/app与/admin的视觉token、布局、组件、表单、交互、日历及无障碍契约 | R:code:docs/04-url-namespace.md,code:docs/09-settings.md,code:docs/12-widget-ui.md,code:docs/13-ui-foundation.md,code:docs/adr/0010-frontend-component-library.md,code:docs/adr/0014-readonly-calendar-overlay.md,code:docs/archive/plans/phase-08-user-web-ui.md,code:docs/archive/plans/phase-09-admin-web-ui.md | A:Web界面契约 | S:复杂VALARM只读；仅用户实际修改提醒时才提交reminder_minutes
 12-widget-ui.md[SU8L]: F:定义/widget的容器查询布局、信息区块、凭据体验、只读交互与嵌入规范 | R:code:docs/04-url-namespace.md,code:docs/11-ui-design.md,code:docs/adr/0011-widget-dashboard-and-url-token.md,code:docs/adr/0014-readonly-calendar-overlay.md | A:Widget看板 | S:API忽略query与hash中的token；URL凭据只由SPA转成Authorization头
 13-ui-foundation.md[SU5S]: F:概述跨页面视觉与交互基线、前端技术栈及实现入口 | R:code:docs/11-ui-design.md,code:docs/12-widget-ui.md | A:前端基线 | S:-
-14-plugin-api.md[SE7T]: F:规定插件用户级API Token、scope路由保护、principal身份与SDK数据读取 | R:code:docs/04-url-namespace.md,code:docs/adr/0013-plugin-runtime.md | A:插件客户端API | S:Token绑定单一user_id；插件查询SDK数据必须传入该身份，不能接受请求参数换用户
+14-plugin-api.md[SE7T]: F:规定插件用户级 API Token、scope 路由保护、principal 身份、SDK 数据读取及插件信任边界 | R:code:docs/04-url-namespace.md,code:docs/adr/0013-plugin-runtime.md | A:说明插件客户端 API 与安装运维契约 | S:Token 绑定单一 user_id；插件查询 SDK 数据必须使用该身份；scope 只限制宿主 API 调用，不隔离宿主进程内执行的插件代码
 README.md[SG5T]: F:索引产品与架构文档、开发运行说明、当前状态、问题记录、变更记录和历史归档 | R:code:docs/01-architecture.md,code:docs/08-roadmap.md,code:docs/00-product.md,code:docs/current-state.md,code:docs/known-issues.md,code:docs/archive/README.md,code:docs/adr/README.md,code:CHANGELOG.md | A:工程文档入口 | S:实现状态以当前代码、测试和配置为准；旧计划保留历史用途
 current-state.md[SG4T]: F:定义当前dev快照的产品边界、功能状态、技术栈与验证缺口 | R:code:docs/README.md,code:CHANGELOG.md,code:docs/known-issues.md,code:docs/adr/0018-remove-python-automations.md | A:区分已实现、待验证、计划中、已移除和已废弃事项 | S:实现状态以当前源码、测试与配置核对；自动化规则存量由迁移0039永久删除
-known-issues.md[SG4T]: F:分级记录源码审查确认的问题、条件风险及质量改进项，供后续修复排期与验收 | R:code:docs/current-state.md | A:按确定问题、潜在风险和可选优化分类，每项附证据、影响、建议和验收标准 | S:风险描述必须与已确认缺陷区分
+known-issues.md[SG4T]: F:记录已修复缺陷、源码确认的部署风险与可选质量改进 | R:code:docs/current-state.md,code:docs/14-plugin-api.md,code:docs/09-settings.md | A:按已修复、潜在风险和可选优化归类，并说明证据、影响、处理决定及验收边界 | S:保留自托管私网 CalDAV / ICS；明确 URL 信任、提交后 hook、单 worker、DAV 正文日志和插件执行限制；不把历史问题写成现存缺陷
 
 ===/<repository>/.agents/skills/bug-fix-plan/===
 SKILL.md[SQ5S]: F:为 docs/bugs 中的缺陷整理修复计划并归档已完成批次 | R:code:.agents/skills/bug-fix-plan/batch-template.md | A:核对现有问题与修复状态，收集证据后编排批次并更新索引文档 | S:只写计划，不实施修复或提交；仅整批全部落地时归档
@@ -249,7 +249,7 @@ demo.mjs[XV6S]: F:启动仅监听本机的前端演示Vite服务及只读mock AP
 env.d.ts[FV6T]: F:扩展Vue Router RouteMeta以声明公开、登录、管理员与标题键元数据 | R:code:frontend/src/router/index.ts | A:路由元数据类型 | S:公开路由与管理员守卫通过RouteMeta字段显式标注
 eslint.config.ts[FQ7T]: F:组合Vue、TypeScript、Oxlint与Prettier的ESLint flat配置 | R:code:frontend/.oxlintrc.json,code:frontend/.prettierrc.json,code:docs/adr/0010-frontend-component-library.md | A:ESLint配置 | S:components/ui生成物单独放宽命名与unused规则；其它源码仍使用推荐规则
 index.html[FV6T]: F:定义Vite单页入口、基础元信息及Vue启动前的主题初始化 | R:code:frontend/src/App.vue,code:frontend/src/main.ts | A:HTML应用入口 | S:首屏脚本在应用挂载前读取meridian.theme并设置dark类以避免主题闪烁
-package.json[FV8T]: F:声明前端依赖版本范围、开发构建检查脚本及运行时Node版本 | R:code:frontend/vite.config.ts,code:frontend/playwright.config.ts,code:docs/13-ui-foundation.md,code:docs/adr/0010-frontend-component-library.md | A:前端包配置 | S:运行时要求Node 22.18以上或24.12以上；FullCalendar及测试工具版本以此为准
+package.json[FV8T]: F:声明前端依赖范围、开发构建检查脚本及运行时 Node 版本 | R:code:frontend/vite.config.ts,code:frontend/playwright.config.ts,code:docs/13-ui-foundation.md,code:docs/adr/0010-frontend-component-library.md | A:提供前端开发、只读质量门禁和显式自动修复命令 | S:lint 与 lint:check 不修改文件；lint:fix 系列仅供开发者自动修复；运行时要求 Node 22.18 以上或 24.12 以上
 playwright.config.ts[TQ7T]: F:配置真实后端Playwright项目、串行worker、重试、视口及自动启动前端服务 | R:code:frontend/e2e/README.md,code:frontend/e2e/helpers/auth.ts,code:frontend/e2e/helpers/calendar.ts | A:浏览器测试配置 | S:共用后端数据库时固定单worker；移动项目使用Chromium模拟iPhone视口
 tsconfig.app.json[FV4T]: F:配置Vue应用源码的TypeScript编译范围、别名和增量信息 | R:code:frontend/tsconfig.vitest.json | A:继承Vue DOM配置；排除单元测试；声明@路径映射和build info位置 | S:应用配置排除src/**/__tests__，测试类型检查由独立tsconfig.vitest.json负责
 tsconfig.json[FV3T]: F:声明前端Node、应用和Vitest三个TypeScript项目引用 | R:code:frontend/tsconfig.app.json,code:frontend/tsconfig.node.json,code:frontend/tsconfig.vitest.json | A:聚合项目引用；为工具链提供根目录@别名 | S:根配置的paths仅供工具解析，真实应用编译配置位于tsconfig.app.json
@@ -844,7 +844,7 @@ focusTimerDisplay.ts[CU4T]: F:计算专注计时的剩余或已用时长并格�
 linkedText.ts[CG5T]: F:把文本拆分为普通文字、标签和事件任务联系人提及片段 | R:code:frontend/src/lib/tags.ts | A:识别@提及和#标签；解析集合与资源编号；规范化标签名；保留未匹配文字 | S:-
 naturalDate.ts[KL6M]: F:将中文英文自然语言日期解析为本地YYYY-MM-DD | R:code:frontend/src/lib/datetime.ts | A:解析相对天数和星期表达；解析年月日；按周起始计算周日期；失败时返回null | S:无年份的月日早于今天时滚到下一年；本周和下周计算遵循ISO周起始，裸中文星期取今天或之后最近日期
 offlineDownload.ts[AD7S]: F:按同步窗口下载用户离线快照并在验证后整体启用缓存 | R:code:frontend/src/api/client.ts,code:frontend/src/api/types.ts,code:frontend/src/lib/datetime.ts,code:frontend/src/lib/offlineStore.ts | A:分页下载集合数据；按窗口取事件任务和时间记录；限流并发下载详情；重验账号与设置；写入快照 | S:任一请求失败不会替换旧快照；保存前重新核验账号及同步设置，下载期间账号或偏好变化则拒绝写入
-offlineRead.ts[AD7M]: F:按用户离线快照筛选并回答支持范围内的API读取请求 | R:code:frontend/src/lib/datetime.ts,code:frontend/src/lib/offlineStore.ts,code:frontend/src/lib/tags.ts,code:frontend/src/lib/timeTags.ts | A:路由集合与资源查询；复用事件任务筛选；核验缓存时间窗；计算时间记录区间汇总；未命中时交回网络路径 | S:带cursor的请求始终未命中；分页结果next_cursor为null；超出缓存范围或缺失详情明确未命中，不伪造空结果
+offlineRead.ts[AD7M]: F:按用户离线快照筛选并回答支持范围内的 API 读取请求 | R:code:frontend/src/lib/datetime.ts,code:frontend/src/lib/offlineStore.ts,code:frontend/src/lib/tags.ts,code:frontend/src/lib/timeTags.ts | A:路由集合与资源查询；复用事件待办筛选；核验各时间查询的缓存窗口；计算时间记录区间汇总；未命中时交回网络路径 | S:带 cursor 的请求始终未命中；分页结果 next_cursor 为 null；事件、待办和时间范围必须完整落在下载窗口内，缺范围或缺详情明确未命中
 offlineState.ts[AD4T]: F:保存当前标签页离线快照及旧数据展示状态 | R:code:frontend/src/lib/offlineStore.ts | A:验证离线用户与代次；核对预期同步设置；标记缓存使用或恢复在线状态；退出时清理内存身份 | S:只有当前认证用户和启用数据缓存且设置一致的快照才会被载入
 offlineStore.ts[PD7S]: F:以IndexedDB维护离线快照并协调账号代次与并发写入 | R:code:frontend/src/lib/sessionGuard.ts | A:打开快照数据库；按用户读取或原子替换快照；登记活动离线用户；撤销身份并清理快照 | S:代次变化会中止待写事务以阻止注销后的旧下载复活；清除身份不删除用户保存的数据；完整下载成功后才替换单用户快照
 pageCache.ts[AR5S]: F:注册应用Service Worker、检查服务端版本并清理页面缓存 | R:code:frontend/src/api/system.ts | A:拒绝接管其他脚本；等待本应用Worker激活；定期检查更新与服务端版本；按本应用前缀注销和删除缓存 | S:仅清理脚本路径为meridian-sw.js的Worker及meridian-pages-缓存；服务端版本变化后清缓存并刷新页面
@@ -1212,7 +1212,7 @@ throttle.py[AO6T]: F:把请求路径归类为来源，并在限流开始时尝�
 ===/<repository>/src/meridian/domain/collections/===
 __init__.py[AD2T]: F:标记集合领域包，本文件不导出服务或其他符号。 | R:- | A:- | S:-
 repository.py[PD6S]: F:封装集合读写查询，包括按用户列表、软删除过滤、分页一览及活资源计数。 | R:code:src/meridian/db/models/collection.py,code:src/meridian/db/models/resource.py,code:src/meridian/db/models/user.py | A:list_all_page按集合关联用户并外连接预聚合资源数；计数只含未删除资源。 | S:get_overview可读取已软删集合，但资源数仍仅统计存活资源。
-service.py[AD9L]: F:实现集合默认初始化、所有者访问、CRUD、只读策略、软删除和恢复。 | R:code:src/meridian/domain/collections/repository.py,code:src/meridian/db/models/collection.py,code:src/meridian/domain/resources/service.py,code:src/meridian/domain/resources/repository.py,code:src/meridian/domain/app_settings/runtime.py,code:src/meridian/db/types.py | A:写方法只flush；external/generated集合受只读策略约束，删除时对子资源走资源服务，恢复时按集合墓碑时间恢复其子资源。 | S:系统Highlights集合不可删除；恢复只复活deleted_at不早于集合墓碑的子资源，避免复活此前已单独回收的资源；集合本身不写collection_changes。
+service.py[AD9L]: F:实现集合默认初始化、所有者访问、CRUD、只读策略、软删除和恢复 | R:code:src/meridian/domain/collections/repository.py,code:src/meridian/db/models/collection.py,code:src/meridian/domain/resources/service.py,code:src/meridian/domain/resources/repository.py,code:src/meridian/domain/app_settings/runtime.py,code:src/meridian/db/types.py | A:写方法只 flush；external/generated 集合级联变更采用来源对应的内部元数据并委托资源服务；创建冲突以数据库唯一约束兜底 | S:系统 Highlights 不可删除；恢复只复活墓碑时间之后软删的子资源；只将 uq_dav_collections_slug 冲突映射为领域冲突；集合本身不写 collection_changes
 settings.py[FC5S]: F:注册默认日历、联系人和Highlights集合的slug、名称及默认颜色配置。 | R:code:src/meridian/core/settings_registry.py,code:src/meridian/core/ids.py,code:src/meridian/core/errors.py | A:slug须通过共享校验，颜色须为#RRGGBB；默认颜色只用于集合颜色为空的展示。 | S:slug和名称设置只影响新用户；已有用户的Highlights由每日对账或reindex --highlights补建。
 
 ===/<repository>/src/meridian/domain/contacts/===
@@ -1261,7 +1261,7 @@ __init__.py[DB5T]: F:公开资源写入 DTO 并懒加载统一 ResourceService |
 comments.py[DB7M]: F:解析授权资源目标并管理 event/task/contact 的 Markdown 评论 sidecar | R:code:src/meridian/db/models/resource_comment.py,code:src/meridian/domain/overlay/resolve.py,code:src/meridian/domain/resources/service.py,code:src/meridian/domain/collections/service.py | A:支持列表、创建、更新和删除；事件/待办可指向 overlay-add，联系人解析到地址簿资源 | S:目标校验用户所有权与组件/集合类型；评论变化通过资源服务队列在提交后通知订阅者
 repository.py[PB7M]: F:提供 DAV 资源按身份、href、UID、来源、集合及墓碑状态的 SQL 查询 | R:code:src/meridian/db/models/resource.py,code:src/meridian/db/models/collection.py | A:支持行锁、外部来源资源恢复查询，以及按类型、文本、删除时间和游标分页筛选回收站 | S:list_for_external_source 包含软删除行以支持远端恢复；一般 live 查询显式排除墓碑
 schemas.py[DB5T]: F:定义统一资源写入的元数据与 Put 返回 DTO | R:code:src/meridian/domain/resources/service.py | A:WriteMeta 携带 actor/source、条件请求、Compat 合并与 overlay 写入标记；PutResult 返回身份、ETag、同步序号与幂等状态 | S:-
-service.py[DB9L]: F:统一执行资源写入、移动、删除、恢复、投影重建与提交后副作用 | R:code:src/meridian/domain/resources/repository.py,code:src/meridian/domain/history/service.py,code:src/meridian/domain/sync_journal/service.py,code:src/meridian/domain/events/service.py,code:src/meridian/domain/contacts/service.py,code:src/meridian/domain/tags/service.py | A:事务内规范化并解析raw_data，协调资源、搜索投影、历史、同步日志和live hook；支持受控的生成/外部同步通道 | S:只flush不commit；普通写入拒绝非本地只读集合，硬删除仅系统生成通道可用；raw_data是投影重建的唯一输入
+service.py[DB9L]: F:统一执行资源写入、移动、删除、恢复、投影重建与提交后副作用 | R:code:src/meridian/domain/resources/repository.py,code:src/meridian/domain/history/service.py,code:src/meridian/domain/sync_journal/service.py,code:src/meridian/domain/events/service.py,code:src/meridian/domain/contacts/service.py,code:src/meridian/domain/tags/service.py | A:事务内规范化并解析 raw_data，协调资源、搜索投影、历史、同步日志和 live hook；支持受控的生成 / 外部同步通道 | S:只 flush 不 commit；普通写入拒绝非本地只读集合；生成资源不保存内容历史且可由保留的 raw_data 恢复；硬删除仅系统生成通道可用
 
 ===/<repository>/src/meridian/domain/search/===
 __init__.py[KA5T]: F:导出 Web UI 与 MCP 共用的搜索服务、查询及结果 DTO | R:code:src/meridian/domain/search/schemas.py,code:src/meridian/domain/search/service.py | A:统一包级搜索入口避免 adapter 自行实现查询 | S:-
@@ -1435,7 +1435,7 @@ __init__.py[EE5S]: F:以 kitchen-sink 示例展示一个插件如何登记宿主
 
 ===/<repository>/src/meridian/sync/===
 __init__.py[SN4T]: F:说明外部 CalDAV/CardDAV 同步包的方向与数据写入约定 | R:code:src/meridian/sync/client.py,code:src/meridian/sync/engine.py,code:src/meridian/domain/resources/service.py | A:声明远端数据流入本地 external 集合的包级约束 | S:同步只走 External→Local；外部集合在所有入口只读，资源写入统一经过 resources 管线并记录历史与同步日志
-client.py[IN9M]: F:构造并执行带认证、重试、重定向和响应限制的 CalDAV HTTP 请求 | R:code:src/meridian/sync/multistatus.py,code:src/meridian/dav/webdav/xml.py | A:提供 OPTIONS、PROPFIND、REPORT、GET 及 DAV XML 请求体构造 | S:HTTP 重定向由客户端显式逐跳处理且上限为5；响应体受字节上限约束；认证失败与错误详情不含凭证
+client.py[IN9L]: F:构造并执行带认证、重试、重定向和响应限制的 CalDAV HTTP 请求 | R:code:src/meridian/sync/multistatus.py,code:src/meridian/dav/webdav/xml.py | A:提供 OPTIONS、PROPFIND、REPORT、GET 及 DAV XML 请求体构造 | S:HTTP 重定向由客户端显式逐跳处理且上限为 5；认证请求拒绝跨 origin 和 HTTPS 降级并保留同源认证；响应体受字节上限约束；错误详情不含凭证
 credentials.py[IS8S]: F:用 APP_SECRET 派生密钥并加解密外部源与插件凭证 | R:code:src/meridian/core/errors.py,code:src/meridian/domain/external_sources/service.py | A:使用 HKDF-SHA256 与 AES-GCM 编码版本化密文并支持换密钥重加密 | S:外部源与插件凭证使用独立 salt/info；未知版本、认证标签错误或无效编码统一拒绝，插件无版本前缀值按旧明文兼容
 discovery.py[IN9M]: F:从用户提供的 URL 发现远端 CalDAV 日历及其同步能力 | R:code:src/meridian/sync/client.py,code:src/meridian/sync/multistatus.py,code:src/meridian/dav/webdav/xml.py | A:按 well-known、principal、calendar-home-set 与深度遍历回退查找集合 | S:远端401认证错误直接上抛；缺失发现端点会继续回退；未声明组件的日历默认 VEVENT 与 VTODO
 engine.py[AN9L]: F:执行外部 CalDAV 增量/全量同步及 ICS 订阅快照对账 | R:code:src/meridian/sync/client.py,code:src/meridian/sync/discovery.py,code:src/meridian/sync/ics_feed.py,code:src/meridian/sync/credentials.py,code:src/meridian/domain/external_sources/service.py,code:src/meridian/domain/resources/service.py | A:协调发现、集合映射、资源抓取与写入、删除、运行结果及源状态记录 | S:本地资源/字节上限触发时不推进远端 sync token；服务端截断页保存新 token 以续传；远端错误记入源状态后返回而不交给 job 重试

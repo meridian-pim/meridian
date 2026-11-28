@@ -57,6 +57,10 @@ def register(ctx: PluginContext) -> None:
 `raw_data`；`overlay_hidden` 仍会明确标记被隐藏实例，插件对外快照应省略该实例。
 时间窗口目前按原始 occurrence 索引筛选，之后才应用覆盖层；若 patch 改变 DTSTART / DUE，窗口外移入的实例不会补查，窗口内移出的实例仍可能返回。完整按覆盖后时间重算窗口需另行扩展宿主重复规则查询。
 
+## 插件信任边界
+
+插件由 Meridian 通过 `importlib` 加载，并在宿主 Python 进程中执行。API Token 的 scope 约束插件路由可调用的宿主 API；它不限制插件代码直接使用 Python、进程内对象或操作系统权限，也不构成沙箱。实例管理员应在安装或升级插件前信任其代码来源。当前插件运行时不支持执行不可信的第三方插件。
+
 ClassIsland 示例路由为 `/api/v1/plugins/classisland/sync/snapshot`，使用 `sync.read`
 读取自身协议快照；其 SSE 提醒流和 ACK 分别使用 `reminders.read` 与 `reminders.ack`。
 
