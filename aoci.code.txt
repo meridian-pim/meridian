@@ -9,7 +9,7 @@
 .pre-commit-config.yaml[XQ5T]: F:配置提交前文本格式、YAML/TOML、密钥检测、Ruff和mypy hooks | R:code:pyproject.toml,code:.github/workflows/ci.yml | A:在Git提交阶段执行快速质量检查 | S:ruff-check带--fix会修改代码；mypy由uv run执行且不接收文件名
 .python-version[FV4T]: F:将仓库使用的Python版本固定为3.13 | R:code:pyproject.toml,code:.github/workflows/ci.yml | A:供uv和工具链选择Python版本 | S:-
 AGENTS.md[SG8M]: F:规定仓库Agent的工程风格、审查提交协作要求及AOCI认知工作流程 | R:code:.agents/skills/commit-and-push/SKILL.md,code:.agents/skills/review-security-scope/SKILL.md,code:.cursor/skills/plan-executor/SKILL.md | A:约束Agent任务执行与仓库资产维护 | S:AOCI索引必须依据当前Guide和实际源码创作；提交与推送分离，推送须获明确授权
-CHANGELOG.md[SV3T]: F:记录未发布兼容变更、功能移除和各版本用户可见修复 | R:code:README.md,code:docs/current-state.md | A:维护发布变更历史及迁移影响 | S:升级影响说明应区分不可逆数据删除与可回退的空表结构
+CHANGELOG.md[SV3T]: F:记录未发布兼容变更、功能移除、修复及工程质量变更 | R:code:README.md,code:docs/current-state.md,code:docs/known-issues.md | A:维护发布变更历史及迁移影响 | S:升级影响说明应区分不可逆数据删除与可回退的空表结构
 Dockerfile[OV8S]: F:以多阶段构建Vue静态文件和Python应用镜像，注入构建版本信息并以单worker启动 | R:code:.dockerignore,code:docker-compose.yml,code:src/meridian/domain/app_settings/build_info.py,code:src/meridian/web/static.py | A:构建生产运行镜像 | S:前端绑定依赖glibc，不能改用musl Alpine；信任转发头仅在Compose端口绑定回环时安全；单worker避免重复定时任务
 LICENSE[SZ2T]: F:为Meridian代码和文档声明MIT许可及无担保免责声明 | R:code:NOTICE | A:定义软件使用与再分发许可 | S:-
 Makefile[XV6S]: F:统一封装本地启动、依赖、数据库迁移、测试检查、前端构建和部署命令 | R:code:docker-compose.yml,code:docker-compose.dev.yml,code:Dockerfile,code:scripts/backup.sh,code:scripts/gen-api-types.sh | A:将常用开发和运维步骤映射到uv、npm、Docker和Alembic | S:make db-reset会删除开发数据库卷及其中数据
@@ -73,8 +73,8 @@ meridian.conf[ON5T]: F:提供带TLS的Nginx反代、DAV服务发现、转发头�
 13-ui-foundation.md[SU5S]: F:概述跨页面视觉与交互基线、前端技术栈及实现入口 | R:code:docs/11-ui-design.md,code:docs/12-widget-ui.md | A:前端基线 | S:-
 14-plugin-api.md[SE7T]: F:规定插件用户级API Token、scope路由保护、principal身份与SDK数据读取 | R:code:docs/04-url-namespace.md,code:docs/adr/0013-plugin-runtime.md | A:插件客户端API | S:Token绑定单一user_id；插件查询SDK数据必须传入该身份，不能接受请求参数换用户
 README.md[SG5T]: F:索引产品与架构文档、开发运行说明、当前状态、问题记录、变更记录和历史归档 | R:code:docs/01-architecture.md,code:docs/08-roadmap.md,code:docs/00-product.md,code:docs/current-state.md,code:docs/known-issues.md,code:docs/archive/README.md,code:docs/adr/README.md,code:CHANGELOG.md | A:工程文档入口 | S:实现状态以当前代码、测试和配置为准；旧计划保留历史用途
-current-state.md[SG4T]: F:定义当前dev快照的产品边界、功能状态、技术栈与验证缺口 | R:code:docs/README.md,code:CHANGELOG.md,code:docs/adr/0018-remove-python-automations.md | A:区分已实现、待验证、计划中、已移除和已废弃事项 | S:实现状态以当前源码、测试与配置核对；自动化规则存量由迁移0039永久删除
-known-issues.md[SG4T]: F:汇总源码审查发现且仍待核实或处理的安全、架构与运行风险 | R:code:docs/current-state.md | A:记录证据和后续核查方向 | S:风险条目不等于已确认可利用漏洞；已解决问题应移出当前清单
+current-state.md[SG4T]: F:定义当前dev快照的产品边界、功能状态、技术栈与验证缺口 | R:code:docs/README.md,code:CHANGELOG.md,code:docs/known-issues.md,code:docs/adr/0018-remove-python-automations.md | A:区分已实现、待验证、计划中、已移除和已废弃事项 | S:实现状态以当前源码、测试与配置核对；自动化规则存量由迁移0039永久删除
+known-issues.md[SG4T]: F:汇总源码审查发现且仍待核实或处理的安全、架构、运行风险及工程验证缺口 | R:code:docs/current-state.md | A:记录证据和后续核查方向 | S:风险条目不等于已确认可利用漏洞；已解决问题应移出当前清单
 
 ===/<repository>/.agents/skills/bug-fix-plan/===
 SKILL.md[SQ5S]: F:为 docs/bugs 中的缺陷整理修复计划并归档已完成批次 | R:code:.agents/skills/bug-fix-plan/batch-template.md | A:核对现有问题与修复状态，收集证据后编排批次并更新索引文档 | S:只写计划，不实施修复或提交；仅整批全部落地时归档
