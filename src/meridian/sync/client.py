@@ -276,7 +276,14 @@ class CalDavClient:
                 raise DavClientError(
                     "远端重定向过多", status_code=raw.status_code, **self._url_detail(current)
                 )
-            current = str(raw.url.join(location))
+            next_url = raw.url.join(location)
+            if self._auth is not None and not _same_origin(raw.url, next_url):
+                raise DavClientError(
+                    "拒绝跨源重定向以保护 CalDAV 凭据",
+                    status_code=raw.status_code,
+                    **self._url_detail(raw.url),
+                )
+            current = str(next_url)
             hops += 1
 
     async def _send_once(
@@ -381,6 +388,25 @@ class CalDavClient:
 def _www_authenticate_has_digest(headers: httpx.Headers) -> bool:
     values = headers.get_list("www-authenticate")
     return any("digest" in value.lower() for value in values)
+
+
+def _same_origin(left: httpx.URL, right: httpx.URL) -> bool:
+    """比较 URL 的 scheme、主机与有效端口。"""
+
+    def effective_port(url: httpx.URL) -> int | None:
+        if url.port is not None:
+            return url.port
+        return {"http": 80, "https": 443}.get(url.scheme)
+
+    return (
+        left.scheme.lower(),
+        (left.host or "").lower(),
+        effective_port(left),
+    ) == (
+        right.scheme.lower(),
+        (right.host or "").lower(),
+        effective_port(right),
+    )
 
 
 def _body_snippet(content: bytes, limit: int = _BODY_SNIPPET_CHARS) -> str:
