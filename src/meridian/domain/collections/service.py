@@ -362,20 +362,35 @@ class CollectionService:
         stripped = name.strip()
         if not stripped:
             raise InvalidPayloadError("集合名称不能为空")
-        row = await self._repo.add(
-            session,
-            DavCollection(
-                user_id=user_id,
-                type=collection_type,
-                slug=slug,
-                name=stripped,
-                description=description,
-                color=normalized_color,
-                display_order=display_order,
-                source_type=source_type,
-                supported_components=components,
-            ),
-        )
+        try:
+            async with session.begin_nested():
+                row = await self._repo.add(
+                    session,
+                    DavCollection(
+                        user_id=user_id,
+                        type=collection_type,
+                        slug=slug,
+                        name=stripped,
+                        description=description,
+                        color=normalized_color,
+                        display_order=display_order,
+                        source_type=source_type,
+                        supported_components=components,
+                    ),
+                )
+        except IntegrityError as exc:
+            original: BaseException | None = exc.orig
+            constraint_name: str | None = None
+            while original is not None and constraint_name is None:
+                constraint_name = getattr(original, "constraint_name", None)
+                if constraint_name is None:
+                    constraint_name = getattr(
+                        getattr(original, "diag", None), "constraint_name", None
+                    )
+                original = original.__cause__
+            if constraint_name != "uq_dav_collections_slug":
+                raise
+            raise ConflictError("集合已存在", slug=slug) from exc
         _notify_live(session, user_id)
         return row
 

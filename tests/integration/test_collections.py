@@ -16,6 +16,7 @@ from meridian.db.models.sync import CollectionChange
 from meridian.db.models.version import ResourceVersion
 from meridian.db.types import ActorType, ChangeSource, CollectionType, JournalChangeType, SourceType
 from meridian.domain.app_settings.runtime import RuntimeSettings
+from meridian.domain.collections.repository import CollectionRepository
 from meridian.domain.collections.service import CollectionService
 from meridian.domain.resources.schemas import WriteMeta
 from meridian.domain.resources.service import ResourceService
@@ -267,6 +268,52 @@ async def test_restore_collection_slug_collision_is_conflict(
     assert original.deleted_at is not None
     await db_session.refresh(occupant)
     assert occupant.deleted_at is None
+
+
+async def test_create_collection_maps_concurrent_slug_conflict(
+    db_session: AsyncSession,
+    runtime_settings: RuntimeSettings,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    user_id, _calendar = await _user_and_calendar(db_session, runtime_settings)
+    slug = f"race-{uuid.uuid4().hex[:8]}"
+    service = CollectionService()
+    await service.create_with_slug(
+        db_session,
+        user_id=user_id,
+        collection_type=CollectionType.CALENDAR,
+        slug=slug,
+        name="First",
+        runtime=runtime_settings,
+    )
+
+    async def stale_precheck(*_args: object, **_kwargs: object) -> None:
+        return None
+
+    monkeypatch.setattr(CollectionRepository, "get_by_slug", stale_precheck)
+    with pytest.raises(ConflictError, match="集合已存在") as caught:
+        await service.create_with_slug(
+            db_session,
+            user_id=user_id,
+            collection_type=CollectionType.CALENDAR,
+            slug=slug,
+            name="Racing request",
+            runtime=runtime_settings,
+        )
+
+    assert caught.value.detail.get("slug") == slug
+    rows = list(
+        (
+            await db_session.scalars(
+                select(DavCollection).where(
+                    DavCollection.user_id == user_id,
+                    DavCollection.slug == slug,
+                    DavCollection.deleted_at.is_(None),
+                )
+            )
+        ).all()
+    )
+    assert len(rows) == 1
 
 
 async def test_soft_delete_generated_requires_force(
