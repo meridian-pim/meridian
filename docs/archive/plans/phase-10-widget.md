@@ -9,10 +9,10 @@
 角落、iframe、OBS、以及大屏 / 电视。
 
 不是缩小的 `/app`，也不是 Trello kanban。取舍见
-[ADR 0011](../adr/0011-widget-dashboard-and-url-token.md)，UI 契约见
-[12-widget-ui.md](../12-widget-ui.md)。
+[ADR 0011](../../adr/0011-widget-dashboard-and-url-token.md)，UI 契约见
+[12-widget-ui.md](../../12-widget-ui.md)。
 
-> 产品文档第二十六节的堆叠 ASCII 仍印在冻结的 [00-product.md](../00-product.md)
+> 产品文档第二十六节的堆叠 ASCII 仍印在冻结的 [00-product.md](../../00-product.md)
 > 里；**实现以 ADR 0011 为准**。
 
 窄档与宽档示意（容器查询，断点 480 / 900）：
@@ -41,7 +41,7 @@
 ## 前置
 
 Phase 8（前端基础）与 Phase 4B（Highlights）完成。契约文档：
-ADR 0011、[12-widget-ui.md](../12-widget-ui.md)。
+ADR 0011、[12-widget-ui.md](../../12-widget-ui.md)。
 
 ## 任务
 
@@ -116,7 +116,7 @@ ADR 0011、[12-widget-ui.md](../12-widget-ui.md)。
 - [x] 右上角 10–12px 灰色 `⋯`；`?chrome=0` 隐藏。无其它 chrome 按钮
 - [x] 文档给出嵌入做法：KDE 网页部件、Chrome `--app` 窗口、OBS Browser
       Source（`#token=` + `chrome=0` + `theme=dark`），见
-      [12-widget-ui.md](../12-widget-ui.md) 第 16 节
+      [12-widget-ui.md](../../12-widget-ui.md) 第 16 节
 
 ### 10.6 测试
 

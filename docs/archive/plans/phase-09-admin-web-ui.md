@@ -9,7 +9,7 @@
 不是多租户权限模型。配置注册表是全局一份；不要在本阶段把某些项做成「该用户的偏好」。
 数据模型里已有 `user_id` / `is_admin`，够用；不必为多用户再拆一层。
 
-即使只有一个用户，也保留 `/admin` 的完整结构 —— [产品定义](../00-product.md) 第二十五节。
+即使只有一个用户，也保留 `/admin` 的完整结构 —— [产品定义](../../00-product.md) 第二十五节。
 
 ## 前置
 
@@ -27,9 +27,9 @@ Phase 6（外部同步）与 Phase 8（前端基础设施）完成。
       APScheduler 内存态；下次 cron 从描述符 + 注册表 hour/minute 计算
 - [ ] `pending_restart` 横幅：读 `GET /ready` 的 `pending_restart`（与指纹不一致的键）；
       没有则为空，不横幅
-- [ ] 重启按钮：入队 `system.restart`（Phase 9 HTTP；机制见 [10-jobs.md](../10-jobs.md)）
+- [ ] 重启按钮：入队 `system.restart`（Phase 9 HTTP；机制见 [10-jobs.md](../../10-jobs.md)）
 - [ ] 配置注册表：列出全部 key / 当前值 / 默认值 / on_change；
-      编辑后询问是否立即 `apply`（见 [`docs/09-settings.md`](../09-settings.md)）
+      编辑后询问是否立即 `apply`（见 [`docs/09-settings.md`](../../09-settings.md)）
 
 ### 9.2 Users 与凭证
 

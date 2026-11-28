@@ -1,4 +1,6 @@
-# 自动化 API（MVP）
+# 自动化 API（已实现，待移除）
+
+> **生命周期状态：待移除。** 当前 REST API、用户侧 Web UI、webhook 和 worker 仍可运行。本项目已决定不把自动化脚本作为长期扩展机制；未来扩展优先走 Plugin SDK、REST API 和 MCP。移除代码和数据表属于后续代码阶段，本次仅更新文档。脚本目前在宿主进程内执行，与服务进程拥有相同操作系统权限，没有安全沙箱。
 
 自动化提供 REST API 和基础用户侧 Web UI。首版按单用户部署设计；规则仍绑定创建它的账户，资源触发只查询该账户规则。
 实现复用 PostgreSQL `job_queue` / `job_runs`，不需要 Redis、Celery 或独立 worker。

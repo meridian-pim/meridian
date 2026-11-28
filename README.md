@@ -4,15 +4,15 @@
 
 产品定义与总计划书在 [`docs/00-product.md`](docs/00-product.md)。工程文档索引在 [`docs/README.md`](docs/README.md)。
 
-## 当前进度
+## 当前状态
 
-**Phase 0–9 代码已完成。** CalDAV / CardDAV / REST / MCP、外部 CalDAV 单向同步、用户 Web UI（`/app`）与管理 Web UI（`/admin`）已落地。1.6 / 3.7 / 4B 真机、2.8 观察一周、学校日历与 Hermes 联调仍待人工。
+当前工作区 `dev` 分支对应版本为 1.8.2，Alembic 迁移编号到 0038。功能状态、待验证事项和产品边界见 [`docs/current-state.md`](docs/current-state.md)。兼容性与发布准备仍在 Phase 11，计划尚未开始。
 
 现在能用的：
 
 | 能力 | 说明 |
 |---|---|
-| 数据库迁移 | Alembic `0001`–`0020`。空库启动时自动 `upgrade head` |
+| 数据库迁移 | Alembic 迁移到 `0038`。空库启动时自动 `upgrade head` |
 | HTTP | `GET /health`、`GET /ready`（数据库 + `pending_restart` / `restart_strategy` / `base_url`） |
 | CalDAV | `/.well-known/caldav` → `/dav/`；另有 `/compat/`。PROPFIND / PUT / DELETE / REPORT（含 sync-collection） |
 | CardDAV | `/.well-known/carddav` → `/dav/`。`/dav/addressbooks/{user}/` 与 `/compat/addressbooks/`。PUT `.vcf` 时头像可能很大，`dav.max_resource_size` 默认 10 MiB，不要设太小 |
@@ -26,20 +26,17 @@
 | 演示数据 | `make seed`（可选，不是新实例默认账号） |
 | 测试 | 单元 + 集成 + `tests/dav`（需要 PostgreSQL） |
 
-**Phase 10 代码已完成。** `/widget` 是 Glance 风格的响应式今日看板
-（400×300 仍是最低可读档，同时能铺成大屏）。投屏 / OBS / 真机小窗待人工。
-阶段总览见 [`docs/08-roadmap.md`](docs/08-roadmap.md)。下一阶段是
-[Phase 11](docs/plan/phase-11-compatibility.md)。
+自动化脚本功能仍在代码中运行，但已决定后续移除。当前脚本在宿主进程内执行且没有沙箱，不应向不可信操作者开放，详见 [`docs/automations.md`](docs/automations.md)。
 
 ## 前置
 
 | 工具 | 说明 |
 |---|---|
-| [uv](https://docs.astral.sh/uv/) ≥ 0.12 | Python 3.13 与依赖都由它管理，不必事先装 Python |
+| [uv](https://docs.astral.sh/uv/) | Python 3.13 与依赖都由它管理；具体版本约束以项目配置和 CI 为准 |
 | Docker | 实例启动与本地 PostgreSQL 都走 Compose |
 | `openssl` | 生成 `APP_SECRET` |
 
-未把 `uv` 放进 `PATH` 时，命令一般在 `$HOME/.local/bin/uv`。改代码时还需要 Node.js ≥ 20（`make dev`）。
+未把 `uv` 放进 `PATH` 时，命令一般在 `$HOME/.local/bin/uv`。改代码时还需要符合 [`frontend/package.json`](frontend/package.json) `engines` 范围的 Node.js（当前为 `^22.18.0 || >=24.12.0`）。
 
 ## 配置
 
@@ -186,11 +183,14 @@ CLI：`uv run meridian --help`。运行时配置：`uv run meridian config list`
 | 文档 | 内容 |
 |---|---|
 | [docs/00-product.md](docs/00-product.md) | 产品定义与总计划书 |
+| [docs/current-state.md](docs/current-state.md) | 当前实现、边界与待验证事项 |
 | [docs/README.md](docs/README.md) | 工程文档索引 |
+| [docs/known-issues.md](docs/known-issues.md) | 后续代码与架构审查事项 |
 | [docs/07-development-setup.md](docs/07-development-setup.md) | 更细的本地开发说明 |
 | [docs/08-roadmap.md](docs/08-roadmap.md) | 阶段与里程碑 |
 | [docs/09-settings.md](docs/09-settings.md) | 运行时配置清单（`meridian config`） |
 | [docs/10-jobs.md](docs/10-jobs.md) | 后台任务（队列、worker、CLI、重启） |
 | [docs/11-ui-design.md](docs/11-ui-design.md) | Web UI 设计 token 与交互契约 |
 | [docs/12-widget-ui.md](docs/12-widget-ui.md) | `/widget` 今日看板 UI 契约 |
-| [docs/plan/](docs/plan/) | 每个阶段的任务清单 |
+| [docs/plan/](docs/plan/) | 当前执行计划，仅 Phase 11 |
+| [docs/archive/](docs/archive/) | 已完成计划与工程历史 |

@@ -6,8 +6,8 @@ cron tick 只入队；进程内 worker 用 PostgreSQL `job_queue` 领取并执�
 为 [Phase 6](phase-06-external-sync.md) 的外部同步、[Phase 4B](phase-04b-highlights.md)
 的对账，以及 [Phase 9](phase-09-admin-web-ui.md) 的任务页备好后端。
 
-决策见 [ADR 0006](../adr/0006-jobs-platform.md)。重启任务与
-[ADR 0007](../adr/0007-hot-reload-and-restart.md) 对齐：不挂 `docker.sock`。
+决策见 [ADR 0006](../../adr/0006-jobs-platform.md)。重启任务与
+[ADR 0007](../../adr/0007-hot-reload-and-restart.md) 对齐：不挂 `docker.sock`。
 
 ## 目标
 
@@ -135,7 +135,7 @@ CREATE INDEX ix_job_runs_running ON job_runs (status) WHERE status = 'running';
 - [x] 枚举进 `db/types.py`：`JobState` / `JobRunStatus` / `JobTrigger`（TEXT + CHECK）。
 - [x] ORM：`JobQueueItem`（表 `job_queue`）、`JobRun`（表 `job_runs`），
       从 `db/models/__init__.py` 按字母序导出。
-- [x] [`03-data-model.md`](../03-data-model.md) 增加任务队列一组。
+- [x] [`03-data-model.md`](../../03-data-model.md) 增加任务队列一组。
       `job_runs` **尚未**按 `retention.audit_log_days` 自动清理（文档已写明可日后清）；
       `audit_log` 本身已由 cleanup 按该键删除。
 

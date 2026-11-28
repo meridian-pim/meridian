@@ -38,7 +38,7 @@ Worker **留在本进程**（单 uvicorn worker / 同一个 compose 服务）。
 本进程发 SIGTERM；compose `restart: unless-stopped` 拉起新进程。不挂
 `docker.sock`。HTTP `/admin` 任务页留给 Phase 9；本阶段 CLI + 机制。
 
-实现清单见 [phase-04c-jobs-platform.md](../plan/phase-04c-jobs-platform.md)。
+实现清单见 [phase-04c-jobs-platform.md](../archive/plans/phase-04c-jobs-platform.md)。
 
 ## 否决的方案
 

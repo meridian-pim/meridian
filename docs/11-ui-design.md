@@ -5,8 +5,8 @@
 
 技术选型的取舍理由见 [ADR 0010](adr/0010-frontend-component-library.md)，本文只讲
 「怎么做」。产品需求见 [00-product.md](00-product.md) 第二十三至二十六节，
-任务清单见 [plan/phase-08-user-web-ui.md](plan/phase-08-user-web-ui.md) 与
-[plan/phase-09-admin-web-ui.md](plan/phase-09-admin-web-ui.md)。
+任务清单见 [plan/phase-08-user-web-ui.md](archive/plans/phase-08-user-web-ui.md) 与
+[plan/phase-09-admin-web-ui.md](archive/plans/phase-09-admin-web-ui.md)。
 通用的视觉基线、交互约定和当前前端技术栈见 [13-ui-foundation.md](13-ui-foundation.md)；
 本文进一步规定 Meridian 各页面的具体布局和业务交互。
 `/widget` 的看板布局、嵌入与鉴权 UX 以 [12-widget-ui.md](12-widget-ui.md) 为准

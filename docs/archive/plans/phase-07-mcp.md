@@ -115,7 +115,7 @@ docs/adr/0009-mcp-tool-conventions.md
 
 ## 验收标准
 
-[产品定义](../00-product.md) 第四十节「Agent」全部满足：Hermes 能完成查今天日程、查近期待办、
+[产品定义](../../00-product.md) 第四十节「Agent」全部满足：Hermes 能完成查今天日程、查近期待办、
 创建日程、修改待办、搜索联系人、查询生日、查看历史版本。
 
 另外：

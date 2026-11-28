@@ -2,7 +2,7 @@
 
 让管理员能：**按等级入库并筛选错误日志**（默认只收 ERROR；插件/系统软区分），并在**后台任务**页用上已有分页/筛选，用 Dialog + GET 看完整报错与更多字段。审计 / DAV 调试 / 同步错误等**现有可查管道不动口径**，不并进「进程全量日志」产品。
 
-对照：[`docs/00-product.md`](../../00-product.md) Phase 9 Logs、[`docs/10-jobs.md`](../../10-jobs.md)、[`docs/09-settings.md`](../../09-settings.md)、[`docs/11-ui-design.md`](../../11-ui-design.md)、[`docs/adr/0006-jobs-platform.md`](../../adr/0006-jobs-platform.md)、现有 `/admin/jobs` / `/admin/history` / `/admin/debug`。
+对照：[`docs/00-product.md`](../../../00-product.md) Phase 9 Logs、[`docs/10-jobs.md`](../../../10-jobs.md)、[`docs/09-settings.md`](../../../09-settings.md)、[`docs/11-ui-design.md`](../../../11-ui-design.md)、[`docs/adr/0006-jobs-platform.md`](../../../adr/0006-jobs-platform.md)、现有 `/admin/jobs` / `/admin/history` / `/admin/debug`。
 
 ## 怎么做
 

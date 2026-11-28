@@ -63,4 +63,4 @@ occurrence 索引，等于重写一套同步。
 - 每年窗口前移会产生「删一年、加一年」两次同步事件，量级可忽略。
 - href 必须从 UID 做确定性哈希，不能用 UUID。
 
-实现清单见 [phase-04b-highlights.md](../plan/phase-04b-highlights.md)。
+实现清单见 [phase-04b-highlights.md](../archive/plans/phase-04b-highlights.md)。

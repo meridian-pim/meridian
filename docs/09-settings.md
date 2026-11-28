@@ -3,7 +3,7 @@
 - 日期：2026-08-18
 - 描述符：各模块 `src/meridian/**/settings.py` 的 `DESCRIPTORS`；导入后汇总在 `REGISTRY`
 
-本表供 [Phase 9 管理界面](plan/phase-09-admin-web-ui.md) 对照实现，
+本表供 [Phase 9 管理界面](archive/plans/phase-09-admin-web-ui.md) 对照实现，
 也是 `meridian config list` 的人类可读版本。键名、类型、默认值、`on_change`、
 `restart_required` 以描述符为准；本文与描述符不一致时改文档。
 

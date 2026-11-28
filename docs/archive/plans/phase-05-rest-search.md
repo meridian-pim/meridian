@@ -6,7 +6,7 @@
 搜索全部用 PostgreSQL 实现，覆盖日历、待办、联系人三类对象的关键词、标签、
 时间范围、状态组合查询。
 
-**Web UI 与 MCP 必须共用同一个 Search Service**，这是[产品定义](../00-product.md) 第十九节的明确要求。
+**Web UI 与 MCP 必须共用同一个 Search Service**，这是[产品定义](../../00-product.md) 第十九节的明确要求。
 
 ## 前置
 
@@ -121,7 +121,7 @@ scripts/gen-api-types.sh
 
 ## 验收标准
 
-1. OpenAPI 文档可访问，覆盖 [`04-url-namespace.md`](../04-url-namespace.md) 列出的全部端点。
+1. OpenAPI 文档可访问，覆盖 [`04-url-namespace.md`](../../04-url-namespace.md) 列出的全部端点。
 2. 通过 REST 创建的事件立刻能在 iPhone 上看到（同一套管线，同步日志正确）。
 3. 通过 REST 修改 iPhone 创建的事件，`X-APPLE-*` 属性不丢失（`PATCH` 语义正确）。
 4. 搜索："下周有哪些考试"类查询（时间范围 + 标签 + 关键词组合）返回正确结果。

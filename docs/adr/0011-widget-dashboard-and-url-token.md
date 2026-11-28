@@ -7,7 +7,7 @@
 
 [产品定义](../00-product.md) 第二十六节把 `/widget` 定成专为 `400×300` /
 `500×400`、桌面角落、iframe、WebView 准备的小窗口，并给了一张竖向堆叠的
-ASCII。工程计划 [phase-10-widget.md](../plan/phase-10-widget.md) 原先按这张图
+ASCII。工程计划 [phase-10-widget.md](../archive/plans/phase-10-widget.md) 原先按这张图
 落地：日期 + 时钟顶栏，下面三段列表。
 
 实际用法不是「永远钉在 400×300」。同一条 `/widget` 会进：
@@ -201,5 +201,5 @@ Widget 要回答「现在几点、下一件是什么、今天还剩什么」，�
   OBS 的 URL 用 `#token=`」。
 - 跨站 iframe 仍要靠内存里的 Bearer；cookie 帮不上。
 
-实现清单见 [phase-10-widget.md](../plan/phase-10-widget.md)。UI 细节以
+实现清单见 [phase-10-widget.md](../archive/plans/phase-10-widget.md)。UI 细节以
 [12-widget-ui.md](../12-widget-ui.md) 为验收契约。

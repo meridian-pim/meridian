@@ -15,7 +15,7 @@
 - 写入后可以选择立即执行 `on_change`（重排 cron、重建投影、跑清理……）
   或留给每日任务自然收敛；
 - `meridian config list / get / set` 可在管理界面落地前操作；
-- [`docs/09-settings.md`](../09-settings.md) 列出全部键，供 Phase 9 对照实现。
+- [`docs/09-settings.md`](../../09-settings.md) 列出全部键，供 Phase 9 对照实现。
 
 ## 前置
 
@@ -42,7 +42,7 @@ Phase 0 完成（`Settings`、Alembic、领域服务约定）。不依赖 Phase 
 未出现在 `app_settings` 里的键回落到描述符的 `default`。
 升级新增配置项**不需要数据迁移**。
 
-落地后的分层以 [ADR 0007](../adr/0007-hot-reload-and-restart.md) 为准；上表与
+落地后的分层以 [ADR 0007](../../adr/0007-hot-reload-and-restart.md) 为准；上表与
 「因此」列表保留 0004 原文。见下方 4A.10。
 
 ## 单用户，界面分区不是权限模型
@@ -84,7 +84,7 @@ CREATE TABLE app_settings (
 
 - [x] 只存**被显式改过**的键。删行 = 恢复默认。
 - [x] ORM 模型 `db/models/app_settings.py`，从 `db/models/__init__.py` 导出。
-- [x] [`03-data-model.md`](../03-data-model.md) 总览增加第六组「运行时配置」，
+- [x] [`03-data-model.md`](../../03-data-model.md) 总览增加第六组「运行时配置」，
       并写上这条表。保留策略表加一行：`app_settings` 永久保留（行数 = 被改过的键）。
 
 ### 4A.2 声明式注册表
@@ -187,8 +187,8 @@ APScheduler `_make_tick` 闭包、`AuthRateLimiter` 进程单例
       新建用户用 `users.default_tzid`。所有 `or "UTC"` 的散落兜底改为读 snapshot。
 - [x] `.env.example` 重写为只含 Tier 1，文首说明功能性配置在数据库、
       用 `meridian config` 查看。
-- [x] [`06-conventions.md`](../06-conventions.md) 第 5 节改为两层配置约定。
-- [x] [`01-architecture.md`](../01-architecture.md) 技术选型：配置 = env + 注册表。
+- [x] [`06-conventions.md`](../../06-conventions.md) 第 5 节改为两层配置约定。
+- [x] [`01-architecture.md`](../../01-architecture.md) 技术选型：配置 = env + 注册表。
 
 ### 4A.5 收掉重复真相源
 
@@ -236,10 +236,10 @@ argon2 参数、sync-token 前缀。
 
 ### 4A.8 面向 Web UI 的清单
 
-- [x] 新建 [`docs/09-settings.md`](../09-settings.md)：每个 key 一行表格
+- [x] 新建 [`docs/09-settings.md`](../../09-settings.md)：每个 key 一行表格
       （key、类型、默认、on_change、说明、是否立即生效、改了会怎样）。
       Phase 9 对照此表做编辑页，不在本阶段做 HTTP。
-- [x] [`docs/README.md`](../README.md) 阅读顺序表加入该文档。
+- [x] [`docs/README.md`](../../README.md) 阅读顺序表加入该文档。
 - [x] [Phase 9](phase-09-admin-web-ui.md) 9.1「关键配置只读展示」改为
       「注册表可编辑 + 保存时询问是否立即 `apply`」。
 
@@ -259,7 +259,7 @@ argon2 参数、sync-token 前缀。
 ### 4A.10 落地扩展（ADR 0007）
 
 原计划把日志、连接池、对外 URL、HTTPS、CSP、调度器时区全部留 env。实现按
-[ADR 0007](../adr/0007-hot-reload-and-restart.md) 把能热重载的收回注册表：
+[ADR 0007](../../adr/0007-hot-reload-and-restart.md) 把能热重载的收回注册表：
 
 - [x] **Tier 0**（仅 env）：`DATABASE_URL`、`APP_SECRET`、`MCP_SECRET`、
       `AUTO_MIGRATE`、`RESTART_STRATEGY`。进程旗标 `SCHEDULER_ENABLED` 可留在
@@ -270,7 +270,7 @@ argon2 参数、sync-token 前缀。
       `security.require_https`，`widget.frame_ancestors`，`mcp.enabled`。
 - [x] `GET /ready` 返回 `pending_restart`（当前值与启动指纹不同的
       `restart_required` 键）。
-- [x] [ADR 0007](../adr/0007-hot-reload-and-restart.md) 已采纳。
+- [x] [ADR 0007](../../adr/0007-hot-reload-and-restart.md) 已采纳。
 - [x] 启动：先用 `NullPool` 短命引擎读快照，再按 `db.pool_*` 建真正的引擎。
 - [x] `AuthRateLimiter.get_limiter(runtime)` 在原单例上 `reconfigure`，不拆掉重建。
 

@@ -1,8 +1,8 @@
 # 插件宿主通用能力（SDK 缺口）
 
-同步 / 导入类插件都会碰到、应由宿主补上的能力。某一插件自己的协议和字段映射仍由插件维护；客户端凭据、插件路由授权和用户身份由宿主统一管理。01–08 已落地，09 待实现。
+**归档状态：批次 01–09 已在后续实现中落地。** 本文记录当时的 SDK 缺口和实现计划；其中进度文字及旧执行约定已过时。当前契约见 [`../../../14-plugin-api.md`](../../../14-plugin-api.md)，当前状态见 [`../../../current-state.md`](../../../current-state.md)。
 
-对照：[plugin-support](../plugin-support/)（01–07 已落地）、[`sdk.py`](../../../src/meridian/plugins/sdk.py)、[09-settings](../../09-settings.md)、[10-jobs](../../10-jobs.md)、[ADR 0012](../../adr/0012-sidecar-webui-domains.md)。
+对照：[plugin-support](../plugin-support/)（01–07 已落地）、[`sdk.py`](../../../../src/meridian/plugins/sdk.py)、[09-settings](../../../09-settings.md)、[10-jobs](../../../10-jobs.md)、[ADR 0012](../../../adr/0012-sidecar-webui-domains.md)。
 
 ## 怎么做
 
@@ -30,7 +30,7 @@
 | [08](08-sync-items.md) | 中 | 1 | 同步 / 导入插件需登记可供客户端读取的用户级数据项 |
 | [09](09-plugin-api-auth-and-snapshot.md) | 大 | 1 | 插件 API 需由宿主统一鉴权授权，并通过 SDK 读取覆盖后用户数据 |
 
-默认一次只做一批。01–08 已完成；09 尚未实现。09 包含宿主 API Token 与路由权限、SDK 数据门面及 ClassIsland 迁移。
+原计划的 01–09 批次均已实现，包括宿主 API Token 与路由权限、SDK 数据门面及相关迁移。ClassIsland 的真实客户端联调不由这份历史计划证明。
 
 没写「并行」的项，执行时当串行或主会话 / 单个子代理做。
 

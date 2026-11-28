@@ -2,7 +2,7 @@
 
 待办 / 日历 / 联系人**详情**支持 Markdown：Web 用 Vditor 可视化编辑，可切纯文本源码；查看时渲染 GFM。源码写入现有 iCalendar `DESCRIPTION` / vCard `NOTE`。DAV 客户端看见 Markdown 文本。
 
-对照：[GitLab #24](https://code.everpast.cn/hexianglong/Meridian/-/work_items/24)、[ADR 0010](../../adr/0010-frontend-component-library.md)、[0012](../../adr/0012-sidecar-webui-domains.md)、[0001](../../adr/0001-raw-data-as-source-of-truth.md)、[00-product](../../00-product.md) §七 / §八.2 / §十二.1 / §二十四、[05-core-mechanisms](../../05-core-mechanisms.md) `#tag`、[11-ui-design](../../11-ui-design.md) §2 / §6.3 / §7.1 / §10.2a。本轮新 ADR 在 [01](01-adr-and-contracts.md)。
+对照：[GitLab #24](https://code.everpast.cn/hexianglong/Meridian/-/work_items/24)、[ADR 0010](../../../adr/0010-frontend-component-library.md)、[0012](../../../adr/0012-sidecar-webui-domains.md)、[0001](../../../adr/0001-raw-data-as-source-of-truth.md)、[00-product](../../../00-product.md) §七 / §八.2 / §十二.1 / §二十四、[05-core-mechanisms](../../../05-core-mechanisms.md) `#tag`、[11-ui-design](../../../11-ui-design.md) §2 / §6.3 / §7.1 / §10.2a。本轮新 ADR 在 [01](01-adr-and-contracts.md)。
 
 ## 怎么做
 

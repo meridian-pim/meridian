@@ -2,7 +2,7 @@
 
 检查并完善插件支持：做成**插件运行时**（发现、启用/禁用、重启加载代码）加一个最小内置示例；第三方代码安全本轮不做。
 
-对照：[ADR 0004](../../adr/0004-two-tier-settings.md)、[0006](../../adr/0006-jobs-platform.md)、[0007](../../adr/0007-hot-reload-and-restart.md)、[0009](../../adr/0009-mcp-tool-conventions.md)、[0012](../../adr/0012-sidecar-webui-domains.md)、[09-settings](../../09-settings.md)、[10-jobs](../../10-jobs.md)、[11-ui-design](../../11-ui-design.md) §5 / §14.4、[phase-04a](../phase-04a-settings-registry.md)（「插件自带描述符」接缝）。本轮新 ADR 在 [01](01-adr-and-loader.md)。
+对照：[ADR 0004](../../../adr/0004-two-tier-settings.md)、[0006](../../../adr/0006-jobs-platform.md)、[0007](../../../adr/0007-hot-reload-and-restart.md)、[0009](../../../adr/0009-mcp-tool-conventions.md)、[0012](../../../adr/0012-sidecar-webui-domains.md)、[09-settings](../../../09-settings.md)、[10-jobs](../../../10-jobs.md)、[11-ui-design](../../../11-ui-design.md) §5 / §14.4、[phase-04a](../phase-04a-settings-registry.md)（「插件自带描述符」接缝）。本轮新 ADR 在 [01](01-adr-and-loader.md)。
 
 ## 怎么做
 

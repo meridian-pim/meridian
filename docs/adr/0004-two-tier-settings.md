@@ -58,4 +58,4 @@ Phase 4B 还要增加生成窗口、对账时刻 —— 再塞进 `.env` 会把�
 - 多 worker 时 `reschedule_jobs` 只改本进程；第一版单 worker，文档写明。
 - 测试必须提供 snapshot fixture，不能假设 env 里什么都有。
 
-实现清单见 [phase-04a-settings-registry.md](../plan/phase-04a-settings-registry.md)。
+实现清单见 [phase-04a-settings-registry.md](../archive/plans/phase-04a-settings-registry.md)。

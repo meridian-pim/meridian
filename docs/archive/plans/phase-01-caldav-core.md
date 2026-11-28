@@ -65,7 +65,7 @@ Phase 0 全部完成。
 - [x] `GET` 支持 `If-None-Match` → `304`
 - [x] `PUT` 走 `ResourceService.put()`，
       正确实现 `If-Match` / `If-None-Match` 前置条件（见
-      [`05-core-mechanisms.md`](../05-core-mechanisms.md) 第 1 节的表）
+      [`05-core-mechanisms.md`](../../05-core-mechanisms.md) 第 1 节的表）
 - [x] `PUT` 校验：`Content-Type`、单一 UID、组件类型在
       `supported-calendar-component-set` 内、大小上限 →
       `415` / `400` / `403 supported-calendar-data` / `507`

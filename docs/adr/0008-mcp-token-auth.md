@@ -109,4 +109,4 @@ Phase 7 要把 `/mcp` 交给 Hermes 等 Agent。单一共享密钥对不上用�
 - 进程内 60s 缓存：吊销后最多一分钟仍能用，可接受。
 - `/mcp` 始终在路由表里，禁用时靠守卫装成 404。
 
-实现清单见 [phase-07-mcp.md](../plan/phase-07-mcp.md)。
+实现清单见 [phase-07-mcp.md](../archive/plans/phase-07-mcp.md)。

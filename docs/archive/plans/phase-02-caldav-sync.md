@@ -114,7 +114,7 @@ scripts/backup.sh
 
 ## 验收标准
 
-[产品定义](../00-product.md) 第四十节「CalDAV」全部满足：
+[产品定义](../../00-product.md) 第四十节「CalDAV」全部满足：
 
 1. iPhone / iPad / macOS 可以正常添加账户。
 2. Calendar 正常增删改查；VTODO 可以同步。

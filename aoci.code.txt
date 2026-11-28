@@ -14,7 +14,7 @@ Dockerfile[OV8S]: F:以多阶段构建Vue静态文件和Python应用镜像，注
 LICENSE[SZ2T]: F:为Meridian代码和文档声明MIT许可及无担保免责声明 | R:code:NOTICE | A:定义软件使用与再分发许可 | S:-
 Makefile[XV6S]: F:统一封装本地启动、依赖、数据库迁移、测试检查、前端构建和部署命令 | R:code:docker-compose.yml,code:docker-compose.dev.yml,code:Dockerfile,code:scripts/backup.sh,code:scripts/gen-api-types.sh | A:将常用开发和运维步骤映射到uv、npm、Docker和Alembic | S:make db-reset会删除开发数据库卷及其中数据
 NOTICE[SZ2T]: F:说明Meridian作者、仓库来源和可选的产品署名请求 | R:code:LICENSE | A:提供项目版权与署名信息 | S:署名请求明确为友好建议，并非MIT许可义务
-README.md[SG8S]: F:介绍Meridian产品能力、运行配置、启动方法、常用命令及工程文档入口 | R:code:docs/00-product.md,code:docs/README.md,code:.env.example,code:docker-compose.yml,code:Makefile | A:作为使用者和开发者的仓库入门页 | S:首次启动需要有效DATABASE_URL和APP_SECRET；MCP HTTP使用签发的token而非环境变量密钥
+README.md[SG8S]: F:介绍Meridian产品能力、运行配置、启动方法、常用命令及工程文档入口 | R:code:docs/00-product.md,code:docs/README.md,code:docs/current-state.md,code:docs/automations.md,code:docs/known-issues.md,code:.env.example,code:docker-compose.yml,code:Makefile | A:作为使用者和开发者的仓库入门页 | S:首次启动需要有效DATABASE_URL和APP_SECRET；MCP HTTP使用签发的token而非环境变量密钥
 alembic.ini[FD6T]: F:设置Alembic迁移脚本目录、导入路径、迁移命名和格式化后处理钩子 | R:code:src/meridian/db/migrations/env.py,code:src/meridian/core/config.py | A:配置数据库迁移命令 | S:sqlalchemy.url留空，由迁移环境从Settings读取，避免在仓库保存连接串
 docker-compose.dev.yml[FD5T]: F:定义仅用于本地开发的PostgreSQL服务、健康检查和持久化数据卷 | R:code:docker-compose.local.yml,code:docker-compose.yml | A:为开发环境提供本机数据库 | S:数据库端口只绑定127.0.0.1；默认账号密码仅供本地开发
 docker-compose.local.yml[FC5T]: F:为本地一键启动覆盖应用数据库地址并等待开发PostgreSQL健康 | R:code:docker-compose.yml,code:docker-compose.dev.yml | A:连接应用容器和Compose数据库服务 | S:容器内DATABASE_URL必须使用服务名postgres，不能使用宿主机localhost
@@ -63,17 +63,19 @@ meridian.conf[ON5T]: F:提供带TLS的Nginx反代、DAV服务发现、转发头�
 03-data-model.md[SD9L]: F:定义用户、资源、集合、历史、同步、设置、任务与sidecar数据结构和约束 | R:code:docs/01-architecture.md,code:docs/05-core-mechanisms.md,code:docs/adr/0001-raw-data-as-source-of-truth.md,code:docs/adr/0002-collection-scoped-sync-seq.md,code:docs/adr/0012-sidecar-webui-domains.md,code:docs/adr/0014-readonly-calendar-overlay.md | A:数据模型 | S:raw_data是协议资源唯一权威；投影可重建，sidecar不得伪装成投影
 04-url-namespace.md[SN8M]: F:定义DAV、REST、MCP、WebUI与Widget的路由命名空间及身份契约 | R:code:docs/03-data-model.md,code:docs/09-settings.md,code:docs/adr/0008-mcp-token-auth.md,code:docs/adr/0011-widget-dashboard-and-url-token.md | A:路由命名空间 | S:用户身份由凭据绑定；不得从请求路径或参数切换租户
 05-core-mechanisms.md[SD9M]: F:规定ETag、sync-token、时间、重复事件、历史、删除与Compat合并机制 | R:code:docs/03-data-model.md,code:docs/adr/0001-raw-data-as-source-of-truth.md,code:docs/adr/0002-collection-scoped-sync-seq.md,code:docs/adr/0003-compat-dav-field-merge.md | A:核心机制 | S:集合sync序号须在写事务内连续递增并按提交顺序可见；禁止用非事务sequence替代
-06-conventions.md[SG5S]: F:汇总Python、测试、事务、配置、文档与Git协作约定 | R:code:docs/02-project-structure.md,code:docs/07-development-setup.md | A:工程约定 | S:-
-07-development-setup.md[SV5S]: F:说明Compose与本地开发环境、启动依赖、常用命令及故障排查 | R:code:docs/06-conventions.md,code:README.md | A:开发环境 | S:-
-08-roadmap.md[SG4S]: F:追踪阶段、里程碑、依赖关系、完成状态与待人工验证事项 | R:code:docs/README.md | A:阶段路线 | S:-
-09-settings.md[SC8M]: F:定义Tier配置边界、注册表描述符、默认值、应用动作与重启要求 | R:code:docs/03-data-model.md,code:docs/10-jobs.md,code:docs/adr/0004-two-tier-settings.md,code:docs/adr/0007-hot-reload-and-restart.md,code:docs/adr/0013-plugin-runtime.md | A:配置注册表 | S:Tier 2未显式覆盖的键取模块描述符默认值；插件设置不进入主REGISTRY
+06-conventions.md[SG5S]: F:汇总Python、测试、事务、配置、文档与Git协作约定 | R:code:docs/02-project-structure.md,code:docs/07-development-setup.md,code:docs/08-roadmap.md,code:docs/archive/plans/README.md,code:docs/current-state.md | A:工程约定 | S:已归档计划不代表当前验收状态；当前工作只以现行计划和代码证据为准
+07-development-setup.md[SV5S]: F:说明Compose与本地开发环境、启动依赖、常用命令及故障排查 | R:code:docs/06-conventions.md,code:README.md,code:frontend/package.json,code:Makefile | A:开发环境 | S:前端Node版本受frontend/package.json的engines约束；Python版本按.python-version由uv管理
+08-roadmap.md[SG4T]: F:指向当前兼容性测试与发布准备阶段，并汇总开发计划维护规则 | R:code:docs/README.md,code:docs/current-state.md,code:docs/plan/phase-11-compatibility.md,code:docs/archive/plans/README.md | A:当前阶段路线入口 | S:Phase 0–10和已落地功能批次已归档；阶段计划勾选项不是当前源码状态的权威来源
+09-settings.md[SC8M]: F:定义Tier配置边界、注册表描述符、默认值、应用动作与重启要求 | R:code:docs/03-data-model.md,code:docs/10-jobs.md,code:docs/adr/0004-two-tier-settings.md,code:docs/adr/0007-hot-reload-and-restart.md,code:docs/adr/0013-plugin-runtime.md,code:docs/archive/plans/phase-09-admin-web-ui.md | A:配置注册表 | S:Tier 2未显式覆盖的键取模块描述符默认值；插件设置不进入主REGISTRY
 10-jobs.md[SW8M]: F:定义PostgreSQL任务队列、进程内worker、重试、续跑、取消、调度及管理接口 | R:code:docs/03-data-model.md,code:docs/09-settings.md,code:docs/adr/0006-jobs-platform.md,code:docs/adr/0007-hot-reload-and-restart.md | A:后台任务平台 | S:定时tick只入队；任务执行统一由worker领取，不在调度器回调中运行
-11-ui-design.md[SU9L]: F:规定/app与/admin的视觉token、布局、组件、表单、交互、日历及无障碍契约 | R:code:docs/04-url-namespace.md,code:docs/09-settings.md,code:docs/12-widget-ui.md,code:docs/13-ui-foundation.md,code:docs/adr/0010-frontend-component-library.md,code:docs/adr/0014-readonly-calendar-overlay.md | A:Web界面契约 | S:复杂VALARM只读；仅用户实际修改提醒时才提交reminder_minutes
+11-ui-design.md[SU9L]: F:规定/app与/admin的视觉token、布局、组件、表单、交互、日历及无障碍契约 | R:code:docs/04-url-namespace.md,code:docs/09-settings.md,code:docs/12-widget-ui.md,code:docs/13-ui-foundation.md,code:docs/adr/0010-frontend-component-library.md,code:docs/adr/0014-readonly-calendar-overlay.md,code:docs/archive/plans/phase-08-user-web-ui.md,code:docs/archive/plans/phase-09-admin-web-ui.md | A:Web界面契约 | S:复杂VALARM只读；仅用户实际修改提醒时才提交reminder_minutes
 12-widget-ui.md[SU8L]: F:定义/widget的容器查询布局、信息区块、凭据体验、只读交互与嵌入规范 | R:code:docs/04-url-namespace.md,code:docs/11-ui-design.md,code:docs/adr/0011-widget-dashboard-and-url-token.md,code:docs/adr/0014-readonly-calendar-overlay.md | A:Widget看板 | S:API忽略query与hash中的token；URL凭据只由SPA转成Authorization头
 13-ui-foundation.md[SU5S]: F:概述跨页面视觉与交互基线、前端技术栈及实现入口 | R:code:docs/11-ui-design.md,code:docs/12-widget-ui.md | A:前端基线 | S:-
 14-plugin-api.md[SE7T]: F:规定插件用户级API Token、scope路由保护、principal身份与SDK数据读取 | R:code:docs/04-url-namespace.md,code:docs/adr/0013-plugin-runtime.md | A:插件客户端API | S:Token绑定单一user_id；插件查询SDK数据必须传入该身份，不能接受请求参数换用户
-README.md[SG5T]: F:提供文档阅读顺序、项目状态、架构原则与当前阶段入口 | R:code:docs/01-architecture.md,code:docs/08-roadmap.md,code:docs/00-product.md | A:文档索引 | S:-
-automations.md[SW7T]: F:描述单用户自动化规则的REST与用户界面、触发类型、脚本API、幂等、重试与排查 | R:code:docs/adr/0006-jobs-platform.md,code:docs/adr/0016-error-log-store.md | A:async run(event, api)；/api/v1/automations | S:脚本与服务进程同权限且无沙盒，只运行可信脚本；30秒超时为协作取消，不能终止阻塞代码
+README.md[SG5T]: F:索引产品与架构文档、开发运行说明、当前状态、问题记录和历史归档 | R:code:docs/01-architecture.md,code:docs/08-roadmap.md,code:docs/00-product.md,code:docs/current-state.md,code:docs/known-issues.md,code:docs/archive/README.md,code:docs/adr/README.md | A:工程文档入口 | S:实现状态以当前代码、测试与配置为准；旧计划保留历史用途
+automations.md[SG4T]: F:记录已实现但待移除的同进程 Python 自动化机制 | R:code:docs/current-state.md | A:自动化说明 | S:-
+current-state.md[SG4T]: F:定义 dev 快照的产品边界、能力状态与验证缺口 | R:code:docs/README.md | A:状态总览 | S:-
+known-issues.md[SG4T]: F:汇总源码审查发现的安全、架构与运行风险 | R:code:docs/current-state.md | A:后续事项 | S:-
 
 ===/<repository>/.agents/skills/bug-fix-plan/===
 SKILL.md[SQ5S]: F:为 docs/bugs 中的缺陷整理修复计划并归档已完成批次 | R:code:.agents/skills/bug-fix-plan/batch-template.md | A:核对现有问题与修复状态，收集证据后编排批次并更新索引文档 | S:只写计划，不实施修复或提交；仅整批全部落地时归档
@@ -143,14 +145,14 @@ batch-template.md[SQ3T]: F:规定 Cursor 功能计划批次的范围、文件、
 0003-compat-dav-field-merge.md[SN8T]: F:规定Compat PUT按字段合并并保留投影未暴露的原始属性 | R:code:docs/04-url-namespace.md,code:docs/05-core-mechanisms.md,code:docs/adr/0001-raw-data-as-source-of-truth.md | A:Compat合并决策 | S:字段未在Compat投影中暴露时，客户端缺省不得解释为删除意图
 0004-two-tier-settings.md[SC8T]: F:按消费时机将部署环境配置与可运行时重读的注册表配置分层 | R:code:docs/09-settings.md,code:docs/adr/0007-hot-reload-and-restart.md,code:docs/adr/0013-plugin-runtime.md | A:配置分层决策 | S:数据库只保存显式修改键；缺省值由模块SettingDescriptor提供
 0005-highlights-yearly-events.md[SD7T]: F:规定Highlights以窗口内逐年物化的只读VEVENT承载派生日期 | R:code:docs/05-core-mechanisms.md,code:docs/09-settings.md,code:docs/12-widget-ui.md | A:Highlights生成决策 | S:generated集合只允许系统job通道写入；滑出窗口的派生事件硬删除
-0006-jobs-platform.md[SW9S]: F:确立PostgreSQL队列和进程内worker作为定时与手动任务的统一执行路径 | R:code:docs/03-data-model.md,code:docs/10-jobs.md,code:docs/adr/0007-hot-reload-and-restart.md | A:任务平台决策 | S:cron tick只入队；锁冲突重试不消耗attempts，续跑依赖resumable任务checkpoint
+0006-jobs-platform.md[SW9S]: F:确立PostgreSQL队列和进程内worker作为定时与手动任务的统一执行路径 | R:code:docs/03-data-model.md,code:docs/10-jobs.md,code:docs/adr/0007-hot-reload-and-restart.md,code:docs/archive/plans/phase-04c-jobs-platform.md | A:任务平台决策 | S:cron tick只入队；锁冲突重试不消耗attempts，续跑依赖resumable任务checkpoint
 0007-hot-reload-and-restart.md[SC8T]: F:把启动配置细分为bootstrap、需重启注册表键与热重载注册表键 | R:code:docs/09-settings.md,code:docs/10-jobs.md,code:docs/adr/0004-two-tier-settings.md,code:docs/adr/0008-mcp-token-auth.md,code:docs/adr/0013-plugin-runtime.md | A:热重载决策 | S:连接池参数标记restart_required；应用不得挂载docker.sock自行重启容器
-0008-mcp-token-auth.md[SI9S]: F:确立MCP按用户签发独立可吊销token、注册表开关与专用边界校验 | R:code:docs/04-url-namespace.md,code:docs/09-settings.md,code:docs/adr/0007-hot-reload-and-restart.md,code:docs/adr/0009-mcp-tool-conventions.md | A:MCP鉴权决策 | S:仅存argon2id摘要；禁用MCP以404隐藏路由，撤销缓存最多延迟60秒生效
-0009-mcp-tool-conventions.md[SN8S]: F:规定MCP工具命名、时间解析、摘要载荷、稳定错误、幂等与审计约定 | R:code:docs/04-url-namespace.md,code:docs/adr/0008-mcp-token-auth.md | A:MCP工具契约 | S:相对时间只在adapter按用户时区解析；领域服务只接受绝对时间区间
+0008-mcp-token-auth.md[SI9S]: F:确立MCP按用户签发独立可吊销token、注册表开关与专用边界校验 | R:code:docs/04-url-namespace.md,code:docs/09-settings.md,code:docs/adr/0007-hot-reload-and-restart.md,code:docs/adr/0009-mcp-tool-conventions.md,code:docs/current-state.md | A:MCP鉴权决策 | S:仅存argon2id摘要；禁用MCP以404隐藏路由，撤销缓存最多延迟60秒生效
+0009-mcp-tool-conventions.md[SN8S]: F:规定MCP工具命名、时间解析、摘要载荷、稳定错误、幂等与审计约定 | R:code:docs/04-url-namespace.md,code:docs/adr/0008-mcp-token-auth.md,code:docs/archive/plans/phase-07-mcp.md | A:MCP工具契约 | S:相对时间只在adapter按用户时区解析；领域服务只接受绝对时间区间
 0010-frontend-component-library.md[SU8S]: F:选定shadcn-vue与Reka UI、FullCalendar Standard及vue-query作为前端基础 | R:code:docs/11-ui-design.md,code:docs/13-ui-foundation.md | A:前端组件决策 | S:FullCalendar仅在日历路由动态导入；widget不得引入第二套组件库
-0011-widget-dashboard-and-url-token.md[SU9M]: F:确立Widget按容器宽度响应的Glance看板及独立只读URL凭据 | R:code:docs/04-url-namespace.md,code:docs/12-widget-ui.md,code:docs/adr/0010-frontend-component-library.md,code:docs/adr/0014-readonly-calendar-overlay.md | A:Widget布局与鉴权决策 | S:widget token仅可访问widget API且只读；API不从query或hash取token
+0011-widget-dashboard-and-url-token.md[SU9M]: F:确立Widget按容器宽度响应的Glance看板及独立只读URL凭据 | R:code:docs/04-url-namespace.md,code:docs/12-widget-ui.md,code:docs/adr/0010-frontend-component-library.md,code:docs/adr/0014-readonly-calendar-overlay.md,code:docs/archive/plans/phase-10-widget.md | A:Widget布局与鉴权决策 | S:widget token仅可访问widget API且只读；API不从query或hash取token
 0012-sidecar-webui-domains.md[SD8T]: F:规定WebUI专属高频状态由类型化sidecar领域存储，不扩展协议原文 | R:code:docs/adr/0001-raw-data-as-source-of-truth.md,code:docs/adr/0005-highlights-yearly-events.md,code:docs/adr/0013-plugin-runtime.md,code:docs/adr/0014-readonly-calendar-overlay.md | A:Sidecar领域决策 | S:sidecar不进入resource_versions、ICS/VCF导出或原集合sync_seq
-0013-plugin-runtime.md[SE8T]: F:定义插件启动加载、register上下文、启用热切换、设置旁路及路由命名空间 | R:code:docs/09-settings.md,code:docs/14-plugin-api.md,code:docs/adr/0006-jobs-platform.md,code:docs/adr/0007-hot-reload-and-restart.md,code:docs/adr/0012-sidecar-webui-domains.md | A:插件运行时决策 | S:插件源码变更须重启；enabled可热关，但进程内不卸载模块
+0013-plugin-runtime.md[SE8T]: F:定义插件启动加载、register上下文、启用热切换、设置旁路及路由命名空间 | R:code:docs/09-settings.md,code:docs/14-plugin-api.md,code:docs/adr/0006-jobs-platform.md,code:docs/adr/0007-hot-reload-and-restart.md,code:docs/adr/0012-sidecar-webui-domains.md,code:docs/archive/plans/phase-04a-settings-registry.md,code:docs/archive/plans/plugin-support/README.md | A:插件运行时决策 | S:插件源码变更须重启；enabled可热关，但进程内不卸载模块
 0014-readonly-calendar-overlay.md[SD9S]: F:确立external与generated日历通过sidecar覆盖层实现用户增删改且保留原文 | R:code:docs/adr/0001-raw-data-as-source-of-truth.md,code:docs/adr/0002-collection-scoped-sync-seq.md,code:docs/adr/0012-sidecar-webui-domains.md,code:docs/11-ui-design.md | A:只读日历覆盖决策 | S:用户写入只读源必须走OverlayService；不得经ResourceService改写原始raw_data
 0015-markdown-details.md[SU7S]: F:确立事件与待办描述、联系人备注以Markdown源码存入既有DESCRIPTION/NOTE字段，REST与MCP维持字符串契约 | R:code:docs/adr/0001-raw-data-as-source-of-truth.md,code:docs/adr/0012-sidecar-webui-domains.md,code:docs/adr/0010-frontend-component-library.md | A:MarkdownEditor编辑，MarkdownBody查看 | S:DAV客户端看到源码文本；预览HTML必须消毒；禁止另存sidecar或X-ALT-DESC
 0016-error-log-store.md[SO7T]: F:定义进程错误事件入error_log，并经管理API与SPA查询，同时和任务、审计及DAV日志分渠 | R:code:docs/adr/0006-jobs-platform.md,code:docs/adr/0007-hot-reload-and-restart.md | A:GET /api/v1/admin/error-logs；SPA /admin/logs | S:默认阈值ERROR且保留90天；入库失败不得拖垮请求或job，stdout仍保留
@@ -158,7 +160,7 @@ batch-template.md[SQ3T]: F:规定 Cursor 功能计划批次的范围、文件、
 README.md[SG6T]: F:规定ADR背景、决策、否决方案与后果的记录格式，维护递增编号及状态索引 | R:code:docs/adr/0001-raw-data-as-source-of-truth.md,code:docs/adr/0006-jobs-platform.md,code:docs/adr/0012-sidecar-webui-domains.md,code:docs/adr/0015-markdown-details.md,code:docs/adr/0016-error-log-store.md,code:docs/adr/0017-resource-comments.md | A:ADR目录与状态导航 | S:已采纳正文不改写；推翻docs/01–08的既有设计前必须先有ADR
 
 ===/<repository>/docs/bugs/archive/2026-08-21/===
-01-search-command-palette.md[SU6T]: F:规划命令面板接入全局搜索结果、分组与深链，并补足搜索页入口 | R:code:frontend/src/components/shell/CommandPalette.vue,code:frontend/src/components/shell/AppTopbar.vue,code:frontend/src/components/shell/AppShell.vue,code:frontend/src/router/nav.ts,code:docs/11-ui-design.md | A:命令面板搜索与导航 | S:高级搜索筛选和SmartText补全属于独立批次
+01-search-command-palette.md[SG4T]: F:记录命令面板搜索结果和导航的历史缺陷背景 | R:code:docs/bugs/README.md | A:历史缺陷 | S:-
 02-create-menu-url.md[SU5T]: F:规划桌面与移动新建菜单统一，并修正new=1覆盖当前视图、日期和筛选参数的问题 | R:code:frontend/src/components/shell/CreateFab.vue,code:frontend/src/components/shell/CommandPalette.vue,code:frontend/src/views/app/CalendarView.vue,code:frontend/src/views/app/TasksView.vue,code:frontend/src/views/app/ContactsView.vue | A:新建入口与路由query合并 | S:同页新建保留既有筛选状态；跨页不传播无关搜索参数
 03-overview-search-chips.md[SU5T]: F:归档今日待办展示、搜索类型筛选与芯片、快捷键聚焦及结果时区的五项前端问题 | R:code:frontend/src/views/app/OverviewView.vue,code:frontend/src/components/search/SearchFilters.vue,code:frontend/src/views/app/SearchView.vue,code:frontend/src/components/search/SearchResults.vue | A:今日概览与高级搜索体验修复 | S:-
 04-tasks-pagination-complete.md[SB7T]: F:规划待办游标分页、快速添加可见性与完成反馈的三项修复，覆盖服务端today窗口和前端分组 | R:code:src/meridian/api/v1/tasks.py,code:frontend/src/views/app/TasksView.vue,code:frontend/src/components/tasks/TaskList.vue,code:frontend/src/components/tasks/grouping.ts,code:frontend/src/components/tasks/complete.ts | A:待办分页、可见性和完成态 | S:服务端today窗口含逾期及今天；有后续页时空页仍需可继续加载
@@ -175,14 +177,14 @@ README.md[SG6T]: F:规定ADR背景、决策、否决方案与后果的记录格�
 15-calendar-remaining.md[SB6T]: F:归档日历日期深链、全天显示、详情动作、布局、滚动、筛选、拖拽和快捷键的剩余问题 | R:code:frontend/src/views/app/CalendarView.vue,code:frontend/src/components/calendar/CalendarEngine.vue,code:frontend/src/components/calendar/deepLink.ts,code:frontend/src/components/calendar/hitTo.ts,code:frontend/src/components/calendar/RecurrenceEditor.vue | A:日历视图与事件交互收尾 | S:分屏门槛按内容列宽1200px，未单独立项不得改阈值
 16-tasks-remaining.md[SB6T]: F:归档待办重复日期、筛选语义、窄屏工具栏、列表分组、只读集合与冲突草稿等剩余问题 | R:code:frontend/src/components/tasks/grouping.ts,code:frontend/src/components/tasks/TaskFilters.vue,code:frontend/src/components/tasks/TaskRow.vue,code:frontend/src/components/tasks/TaskGroup.vue,code:frontend/src/components/tasks/RecurrenceScopeDialog.vue | A:待办列表和筛选收尾 | S:重复实例日期优先使用该次instance_start；仅缺少实例信息时才回退母件due
 17-contacts-remaining.md[SB6T]: F:归档联系人头像刷新、字母索引、裁剪上传、联系信息、编辑表单与详情列表的剩余问题 | R:code:frontend/src/views/app/ContactsList.vue,code:frontend/src/components/contacts/ContactPhoto.vue,code:frontend/src/components/contacts/AvatarCropper.vue,code:frontend/src/components/contacts/fields.ts | A:联系人列表、头像和剩余表单交互 | S:-
-18-by-design.md[SU6T]: F:归档由产品设计明确允许或禁止的用户侧行为，区分真实缺陷与设计意图，并记录设计变更前置条件 | R:code:docs/bugs/archive/2026-08-24/02-smart-text-trigger.md | A:拟改这些交互前先核对并更新 docs/11-ui-design.md | S:选中#标签写入独立CATEGORIES；@引用保留类型、集合与资源ID
+18-by-design.md[SG4T]: F:汇总依产品设计判定为非缺陷的历史行为 | R:code:docs/bugs/README.md | A:设计记录 | S:-
 README.md[SQ4T]: F:标记2026-08-21用户侧审计编号01–18已落地并移入归档 | R:code:docs/bugs/README.md | A:新问题与修复顺序查上级README | S:01–18不要再按旧编号修
 
 ===/<repository>/docs/bugs/archive/2026-08-24/===
 01-grid-create-date.md[SQ5T]: F:记录日历点格创建的日期偏移、空全天槽高度及直接打开编辑侧栏问题 | R:code:frontend/src/views/app/CalendarView.vue,code:frontend/src/lib/datetime.ts | A:统一全天日期开闭区间与用户时区；格子创建使用选区并保留侧栏流程 | S:全天DTEND仅写API时加一天；展示用闭区间且不以UTC换算日期
 01-task-context-delete.md[SQ5T]: F:归档待办右键删除项在明暗主题对比度不足的修复记录 | R:code:frontend/src/components/ui/context-menu/ContextMenuItem.vue | A:菜单危险文字色对齐text-destructive并保留只读禁用 | S:不要把全局destructive-foreground改作菜单色，它用于实心危险按钮
 02-addressbook-context.md[SQ5T]: F:记录通讯录侧栏集合缺少右键改名改色及详情入口的修复范围 | R:code:frontend/src/components/contacts/AddressbookCollectionNav.vue,code:frontend/src/components/calendar/CalendarCollectionNav.vue | A:复用通讯录patch与现有改名、颜色控件；详情保持独立薄面板 | S:没有集合级默认通讯录API；勿借用待办排序预设的is_default
-02-smart-text-trigger.md[SQ5T]: F:记录SmartTextInput中间位置的#/@建议触发及取消后无法再次建议的问题 | R:code:frontend/src/components/common/SmartTextInput.vue,code:docs/bugs/archive/2026-08-21/18-by-design.md | A:让触发器支持行内文本，并在触发器消失时清理dismissed状态 | S:修触发逻辑时保留标签存入CATEGORIES及@引用ID格式
+02-smart-text-trigger.md[SG4T]: F:记录 SmartTextInput 中间位置标签与提及触发历史问题 | R:code:docs/bugs/README.md | A:历史缺陷 | S:-
 03-calendar-event-bar.md[SQ6T]: F:汇总日历事件条的待办标识、进行中状态、多行信息、标签芯片和悬停摘要改进 | R:code:frontend/src/components/calendar/CalendarEventBar.vue,code:frontend/src/styles/fullcalendar-theme.css | A:保留showMeta门槛；复用现有Badge和Tooltip，短条不强塞元信息 | S:日历网格与listWeek共用CalendarEventBar；本批不改eventMinHeight
 03-sidebar-unsaved.md[SQ6T]: F:定义编辑、详情与历史共用单侧栏，以及脏草稿跨关闭、切换和路由离开的保护范围 | R:code:frontend/src/components/common/ResponsiveDetailPanel.vue,code:frontend/src/composables/useUnsavedGuard.ts | A:离开前统一询问保存、放弃或取消，并覆盖beforeunload | S:放弃需二次确认；只有第二次确认成功才允许离开
 04-draft-and-selection.md[SQ5T]: F:记录日历拖选新建时保留浅色草稿，以及当前详情条的网格描边设计 | R:code:frontend/src/views/app/CalendarView.vue,code:frontend/src/components/calendar/CalendarEngine.vue | A:关闭或保存时再清除选区；用独立selected状态标识当前条 | S:当前条描边不得复用搜索深链的highlighted状态
@@ -224,88 +226,14 @@ README.md[SG4T]: F:记录GitLab 25至27已合入修复批次的归档位置与�
 ===/<repository>/docs/bugs/archive/2026-09-27/===
 01-unsaved-discard.md[SU7T]: F:记录共用未保存确认流程中二次确认被误判为取消的修复计划 | R:code:docs/11-ui-design.md,code:frontend/src/components/common/ConfirmDialog.vue,code:frontend/src/composables/useConfirm.ts,code:frontend/src/composables/useUnsavedGuard.ts | A:放弃更改确认 | S:关闭确认层时若discard结果仍待解析，不得立即把Promise按取消结算
 02-dark-markdown.md[SU7T]: F:记录Vditor编辑器与详情正文暗色主题失配的统一修复方案 | R:code:docs/11-ui-design.md,code:docs/adr/0015-markdown-details.md,code:frontend/src/styles/vditor-theme.css | A:富文本主题 | S:编辑器chrome主题与正文content主题是独立设置；正文选择器需覆盖Vditor默认CSS
-README.md[SG4T]: F:索引GitLab 28与29已修复问题的2026-09-27归档 | R:code:docs/bugs/archive/2026-09-27/01-unsaved-discard.md,code:docs/bugs/archive/2026-09-27/02-dark-markdown.md | A:修复归档索引 | S:两项均标记已修复；不要按归档编号继续处理根目录缺陷
-
-===/<repository>/docs/bugs/needs-human/===
-04-overlay-second-edit-db.md[SR5T]: F:记录只读覆盖层二次保存问题的CI根因、修复状态与人工收尾项 | R:code:docs/adr/0014-readonly-calendar-overlay.md,code:docs/bugs/04-overlay-second-edit-500.md | A:集成问题记录 | S:本地无PostgreSQL未完成复现；CI成功不等于本地执行过集成测试
+README.md[SG4T]: F:索引 GitLab 28 与 29 已完成缺陷的归档记录 | R:code:docs/bugs/README.md | A:归档索引 | S:-
 
 ===/<repository>/docs/plan/===
-README.md[SW7T]: F:定义阶段计划结构、勾选方式、阶段状态回写及并行批次协作规则 | R:code:docs/08-roadmap.md,code:docs/plan/admin-logs-and-tasks/README.md,code:docs/plan/calendar-ux/05-synced-display-mode-contract.md | A:计划流程 | S:阶段完成后更新路线图；共享文件或有依赖的工作必须串行收口
-phase-00-foundation.md[SG8S]: F:规划Python应用骨架、数据库schema、iCalendar/vCard解析序列化、统一资源写入、CLI与文档基线 | R:code:docs/01-architecture.md,code:docs/03-data-model.md,code:docs/05-core-mechanisms.md,code:docs/adr/0001-raw-data-as-source-of-truth.md | A:ResourceService统一写入与投影重建 | S:raw_data是协议资源事实来源；写入事务须幂等并原子维护投影、历史和sync_seq
-phase-01-caldav-core.md[SB8S]: F:规划WebDAV与CalDAV基础发现、集合属性、资源CRUD及基础REPORT，使客户端可全量同步 | R:code:docs/plan/phase-00-foundation.md,code:docs/05-core-mechanisms.md,code:docs/adr/0001-raw-data-as-source-of-truth.md | A:/dav发现、资源读写与calendar-query | S:本阶段不含增量同步和重复实例展开；只读集合拒绝资源写入，删除走软删除
-phase-02-caldav-sync.md[SB9S]: F:规划CalDAV增量同步、重复事件、时区、提醒、历史恢复及Full与Compat双视图 | R:code:docs/plan/phase-01-caldav-core.md,code:docs/adr/0003-compat-dav-field-merge.md,code:docs/adr/0002-collection-scoped-sync-seq.md | A:sync-collection与calendar-query完整语义 | S:Compat视图只影响输出和容错，不改存储；Compat PUT按字段合并，Full PUT缺字段即删除
-phase-03-carddav.md[SB8S]: F:规划通讯录集合、CardDAV CRUD与查询、vCard 3/4转换、联系人投影、自定义字段和Compat | R:code:docs/plan/phase-01-caldav-core.md,code:docs/plan/phase-02-caldav-sync.md,code:docs/adr/0003-compat-dav-field-merge.md | A:/dav/addressbooks与vCard解析投影 | S:未知X-*属性及参数必须留在raw_vcard；部分address-data避免首次同步拉取全部PHOTO
-phase-04a-settings-registry.md[SC8M]: F:规划声明式设置注册表、RuntimeSettings快照、热更新动作、CLI配置管理和Tier分层 | R:code:docs/adr/0007-hot-reload-and-restart.md,code:docs/09-settings.md,code:docs/06-conventions.md,code:docs/plan/phase-04c-jobs-platform.md | A:SettingDescriptor与AppSettingsService | S:按消费时机区分启动环境值与运行时设置；密钥和数据库连接仅环境层，插件键不进主注册表
-phase-04b-highlights.md[SB8S]: F:规划由联系人日期生成只读Highlights派生日历、逐年事件、窗口重算及vCard无年份处理 | R:code:docs/plan/phase-03-carddav.md,code:docs/plan/phase-04a-settings-registry.md,code:docs/adr/0005-highlights-yearly-events.md | A:HighlightsService.reconcile_contact与每日对账 | S:每年独立VEVENT且不写RRULE；删除须写collection_changes；仅系统job通道可写generated集合
-phase-04c-jobs-platform.md[SW9M]: F:规划统一PostgreSQL任务队列、进程内worker、任务上下文、调度器、重试恢复和管理CLI | R:code:docs/adr/0006-jobs-platform.md,code:docs/adr/0007-hot-reload-and-restart.md,code:docs/plan/phase-04a-settings-registry.md,code:docs/plan/phase-06-external-sync.md | A:JobDescriptor、JobContext与job_queue/job_runs | S:cron只负责入队；worker以FOR UPDATE SKIP LOCKED领取；不引入Redis、Celery或独立队列
-phase-05-rest-search.md[SG9S]: F:规划认证会话、事件待办联系人CRUD、标签、统一搜索、历史回收站、导入导出与OpenAPI | R:code:docs/plan/phase-02-caldav-sync.md,code:docs/plan/phase-03-carddav.md,code:docs/plan/phase-04a-settings-registry.md,code:docs/00-product.md | A:/api/v1与domain/search/service.py | S:Web UI和MCP共用同一Search Service；写操作使用If-Match并经过统一资源管线
-phase-06-external-sync.md[SI8S]: F:规划外部CalDAV只读镜像、凭证加密、增量同步、退避调度、订阅管理和复制到本地 | R:code:docs/plan/phase-02-caldav-sync.md,code:docs/plan/phase-04c-jobs-platform.md,code:docs/adr/0006-jobs-platform.md | A:sync/engine.py与external_sync job | S:外部集合只读；凭证加密且不得进入日志或API响应；单源任务互斥并分批提交
-phase-07-mcp.md[SI8S]: F:规划经MCP向Agent开放日历、待办、联系人、历史、标签与统一搜索工具 | R:code:docs/plan/phase-05-rest-search.md,code:docs/adr/0008-mcp-token-auth.md,code:docs/adr/0009-mcp-tool-conventions.md | A:/mcp Streamable HTTP与Domain Layer Adapter | S:MCP不得直接访问PostgreSQL；Bearer token仅存摘要且所有操作写审计，公网匿名访问禁止
-phase-08-user-web-ui.md[SU9S]: F:规划日历、待办、联系人、搜索和回收站的响应式用户Web UI及可访问交互 | R:code:docs/plan/phase-05-rest-search.md,code:docs/11-ui-design.md,code:docs/adr/0010-frontend-component-library.md,code:docs/plan/phase-06-external-sync.md | A:/app Vue前端与统一REST客户端 | S:外部与generated日历只读；编辑后必须保留未识别协议字段；核心系统设置不复制到用户偏好页
-phase-09-admin-web-ui.md[SO8S]: F:规划/admin运维界面的系统状态、用户凭据、DAV、外部同步、全局历史、任务、设置与调试 | R:code:docs/plan/phase-04a-settings-registry.md,code:docs/plan/phase-06-external-sync.md,code:docs/plan/phase-08-user-web-ui.md,code:docs/10-jobs.md | A:/api/v1/admin与管理页面 | S:单用户部署下app/admin分区不是多租户权限模型；DAV调试内容包含资源正文，必须受开关保护
-phase-10-widget.md[SU8S]: F:规划容器查询响应式今日看板、日程待办与生日聚合、刷新、iframe嵌入及只读token | R:code:docs/adr/0011-widget-dashboard-and-url-token.md,code:docs/12-widget-ui.md,code:docs/plan/phase-04b-highlights.md,code:docs/plan/phase-09-admin-web-ui.md | A:/widget与GET /api/v1/widget/today | S:Widget Token只授权widget路由且与MCP隔离；API不得从query读取token，未认证不跳登录
+README.md[SG4T]: F:仅索引仍待执行的 Phase 11 兼容性与发布计划 | R:code:docs/08-roadmap.md | A:计划索引 | S:-
 phase-11-compatibility.md[SQ8S]: F:规划多客户端协议矩阵、压力容量、安全检查、部署备份恢复、文档收口和v1发布 | R:code:docs/plan/phase-09-admin-web-ui.md,code:docs/plan/phase-10-widget.md,code:docs/00-product.md,code:docs/compatibility.md | A:发布前验证与运维演练 | S:真实设备矩阵、完整恢复演练和连续观察是发布验收；未勾选项不能视为已完成
 
-===/<repository>/docs/plan/admin-logs-and-tasks/===
-01-adr-and-contracts.md[SO7T]: F:规划错误日志与任务详情的ADR、数据模型、设置、路由及UI契约更新 | R:code:docs/03-data-model.md,code:docs/04-url-namespace.md,code:docs/09-settings.md,code:docs/10-jobs.md,code:docs/11-ui-design.md | A:后台日志契约 | S:错误日志不替代audit、DAV调试、同步错误或job_runs.error
-02-error-log-backend.md[SO8T]: F:规划错误日志阈值入库、system/plugin区分、管理列表API与保留清理 | R:code:docs/plan/admin-logs-and-tasks/01-adr-and-contracts.md,code:docs/adr/0016-error-log-store.md,code:docs/09-settings.md | A:错误日志后端 | S:入库故障不得拖垮请求或任务；stdout日志继续保留且不另建logger栈
-03-job-detail-api.md[SW7T]: F:规划按ID读取完整job run与queue详情、权限处理及接口类型文档 | R:code:docs/10-jobs.md,code:docs/04-url-namespace.md,code:docs/plan/admin-logs-and-tasks/01-adr-and-contracts.md | A:任务详情API | S:详情复用已有error字段；不得另造错误字段或聚合同步last_error
-04-jobs-ui.md[SU7T]: F:规划后台任务列表筛选、保留筛选条件的游标分页与完整详情Dialog | R:code:docs/11-ui-design.md,code:docs/plan/admin-logs-and-tasks/03-job-detail-api.md,code:docs/plan/admin-logs-and-tasks/05-error-log-ui.md | A:任务管理界面 | S:加载更多请求必须携带当前筛选；详情需通过GET获取完整新鲜数据
-05-error-log-ui.md[SO7T]: F:规划/admin/logs错误日志列表、筛选、游标加载和轻量详情界面 | R:code:docs/11-ui-design.md,code:docs/plan/admin-logs-and-tasks/02-error-log-backend.md | A:错误日志界面 | S:页面不混入audit或DAV请求记录；默认不查询DEBUG日志
-README.md[SW7T]: F:索引后台错误日志与任务筛选详情计划的范围、批次及依赖顺序 | R:code:docs/plan/admin-logs-and-tasks/01-adr-and-contracts.md,code:docs/plan/admin-logs-and-tasks/02-error-log-backend.md,code:docs/plan/admin-logs-and-tasks/03-job-detail-api.md,code:docs/plan/admin-logs-and-tasks/04-jobs-ui.md | A:后台任务计划 | S:按01→02→03顺序执行；04与05仅在共享文件冲突受控时并行
-
-===/<repository>/docs/plan/admin-logs-and-tasks/needs-human/===
-02-integration-tests-no-postgres.md[SQ4T]: F:记录错误日志与任务详情集成测试因本机无PostgreSQL而未执行及后续建议 | R:code:docs/plan/admin-logs-and-tasks/02-error-log-backend.md,code:docs/plan/admin-logs-and-tasks/03-job-detail-api.md | A:集成测试状态 | S:-
-
-===/<repository>/docs/plan/calendar-ux/===
-05-synced-display-mode-contract.md[SU8T]: F:规定跨设备同步的日历重叠显示模式及用户资料API字段 | R:code:docs/03-data-model.md,code:docs/04-url-namespace.md,code:docs/09-settings.md,code:docs/11-ui-design.md,code:docs/plan/calendar-ux/06-overlap-layout-modes.md | A:日历显示偏好 | S:仅允许overlay、separate、readable且默认overlay；存入users类型化字段，不用localStorage或app_settings
-06-overlap-layout-modes.md[SU8T]: F:规划账号同步的三种重叠日程布局模式及FullCalendar引擎消费方式 | R:code:docs/11-ui-design.md,code:docs/plan/calendar-ux/05-synced-display-mode-contract.md,code:docs/plan/calendar-ux/07-related-calendar-items.md | A:重叠布局 | S:readable仅重排TimeGrid定时事件；定位依赖事件包装层，尺寸或数据变化需重新测量
-07-related-calendar-items.md[SU7T]: F:规划事件详情相近日程与待办的时区窗口查询、可见日历过滤及导航 | R:code:docs/11-ui-design.md,code:docs/plan/calendar-ux/06-overlap-layout-modes.md | A:详情关联项 | S:定时事件取前后各一小时、全天取用户时区同一民用日；关联待办不受网格显示开关影响
-README.md[SU7T]: F:索引跨设备日历重叠模式、布局与详情关联项的计划批次，05至07已归档完成 | R:code:docs/00-product.md,code:docs/03-data-model.md,code:docs/09-settings.md,code:docs/11-ui-design.md | A:批次导航与先后依赖 | S:显示模式走用户类型化字段跨设备同步；关联项按当前侧栏勾选日历筛选
-
 ===/<repository>/docs/bugs/===
-01-global-search-results.md[SU6T]: F:记录命令面板异步搜索结果被CommandGroup隐藏的问题及已完成修复批次，根因是注册变化未重算过滤组 | R:code:frontend/src/components/ui/command/Command.vue,code:frontend/src/components/ui/command/CommandGroup.vue,code:frontend/src/components/shell/CommandPaletteBody.vue | A:修复Command注册与过滤同步 | S:不改高级搜索页或后端搜索API
-02-readonly-event-lock-icon.md[SU4T]: F:记录只读日程锁图标在多行事件条中落到最下方的问题及已完成的局部调整 | R:code:frontend/src/components/calendar/CalendarEventBar.vue,code:frontend/src/components/calendar/__tests__/calendarEventBar.spec.ts | A:只读事件条标题图标布局 | S:-
-03-advanced-search-filters.md[SU5T]: F:记录高级搜索筛选挤在固定高度工具栏且未分类的问题及已完成处理范围 | R:code:frontend/src/views/app/SearchView.vue,code:frontend/src/components/search/SearchFilters.vue,code:frontend/src/components/tasks/TaskFilters.vue,code:frontend/src/components/search/__tests__/searchFilters.spec.ts | A:仅调整搜索页布局与筛选分组 | S:保持全局ContentToolbar默认和搜索API不变
-04-overlay-second-edit-500.md[SR7T]: F:记录已有只读覆盖层再次PATCH返回HTTP 500的待复现故障，要求先区分500、412与400再定位写路径 | R:code:src/meridian/domain/overlay/service.py,code:src/meridian/domain/overlay/repository.py,code:src/meridian/domain/overlay/patch.py,code:src/meridian/domain/events/write.py,code:src/meridian/domain/tasks/write.py,code:tests/integration/test_api_events.py | A:PATCH /api/v1/events与tasks | S:根因尚未证实；禁止将修复写回只读raw_data
-README.md[SG6T]: F:索引GitLab #31、#32、#34、#41的四个用户侧缺陷批次，给出顺序、范围与并行边界 | R:code:docs/bugs/01-global-search-results.md,code:docs/bugs/02-readonly-event-lock-icon.md,code:docs/bugs/03-advanced-search-filters.md,code:docs/bugs/04-overlay-second-edit-500.md,code:docs/adr/0014-readonly-calendar-overlay.md,code:docs/11-ui-design.md | A:按编号依次执行缺陷批次 | S:一次只处理一批；代码落地后再关闭对应issue
-
-===/<repository>/docs/plan/plugin-support/needs-human/===
-integration-tests-no-postgres.md[SQ5T]: F:记录插件SDK、搜索、设置与示例插件集成用例因本机缺PostgreSQL和Docker而未执行的状态 | R:code:docs/plan/plugin-support/04-host-sdk.md,code:docs/plan/plugin-support/05-search-live.md,code:docs/plan/plugin-support/07-example-plugin.md | A:在可用PostgreSQL环境补跑列出的集成与DAV用例 | S:集成用例被环境跳过不等于实现或测试失败
-
-===/<repository>/docs/plan/readonly-calendar-overlay/===
-10-list-lock-and-edit-banner.md[SU5T]: F:规划只读资源有覆盖时的开锁标记及编辑页覆盖层保存提示 | R:code:frontend/src/components/calendar/CalendarEventBar.vue,code:frontend/src/components/tasks/TaskRow.vue,code:docs/plan/readonly-calendar-overlay/11-detail-overlay-panel.md | A:列表依据overlay状态区分锁图标；编辑时仅提示保存目标，不改写入管线 | S:只读源编辑仍可保存到覆盖层，不应因此禁用保存
-11-detail-overlay-panel.md[SU6T]: F:规划事件与待办详情的可点覆盖层说明、原文对照和清除入口收敛 | R:code:frontend/src/components/calendar/EventDetails.vue,code:frontend/src/components/tasks/TaskDetailSummary.vue,code:docs/plan/readonly-calendar-overlay/10-list-lock-and-edit-banner.md | A:复用详情面板与clear API，移除重复的底部清除按钮 | S:清除覆盖是clear而非删除资源；overlay-add没有原文可对照
-12-overlay-delete-caldav.md[SN7T]: F:钉死只读资源删除走overlay hide且不污染原文视图的CalDAV契约与回归 | R:code:src/meridian/domain/overlay/service.py,code:src/meridian/dav/caldav/resource.py,code:docs/adr/0014-readonly-calendar-overlay.md | A:先验证raw_data、sync_seq和原文凭据，再仅在泄漏时修写路径 | S:默认覆盖后CalDAV视图省略hide；不得写回远端或改变原文字节与sync_seq
-README.md[SG7T]: F:组织只读日历覆盖层展示增强与删除契约的10至12批次、依赖及显式范围 | R:code:docs/adr/0014-readonly-calendar-overlay.md,code:docs/plan/readonly-calendar-overlay/archive/2026-10-02/README.md | A:默认按10、11、12顺序推进并遵守每批依赖 | S:Widget与搜索开锁、覆盖层历史和写回远端均明确不在本计划范围
-
-===/<repository>/docs/plan/readonly-calendar-overlay/archive/2026-10-02/===
-01-adr-and-contracts.md[SG7T]: F:记录覆盖层ADR及产品、架构、数据模型、URL、设置和UI契约的先后更新步骤 | R:code:docs/adr/0014-readonly-calendar-overlay.md,code:docs/00-product.md,code:docs/03-data-model.md | A:先完成ADR再同步其他文档；只补覆盖层相关段落 | S:覆盖层是sidecar；原文raw_data与sync_seq保持不变
-02-overlay-store.md[SD8T]: F:定义只读日历新增、字段补丁、隐藏与清除的sidecar表、身份键及统一apply服务 | R:code:src/meridian/domain/overlay/service.py,code:src/meridian/db/models/calendar_overlay.py,code:docs/adr/0014-readonly-calendar-overlay.md | A:先建迁移和ORM模型，再实现OverlayService写入与按重复窗口应用 | S:overlay行不得登记到calendar_occurrences，reindex会清掉它们
-03-token-flags.md[SS7T]: F:规划DAV应用密码与MCP令牌的show_original身份旗标及签发、更新和请求上下文 | R:code:src/meridian/db/models/mcp_token.py,code:src/meridian/dav/auth.py,code:src/meridian/mcp/context.py | A:先完成令牌列和请求身份，再接CLI、管理API、设置与面板 | S:show_original属于逐令牌属性，不进app_settings；Widget令牌不加此旗标
-04-rest-read-write.md[SB7T]: F:定义REST列表与详情默认应用覆盖层，并将只读事件和待办写操作分流到sidecar | R:code:src/meridian/domain/events/service.py,code:src/meridian/domain/tasks/write.py,code:src/meridian/domain/overlay/service.py | A:先统一领域list的apply，再按source_type分流现有REST写路由 | S:管理端原始资源GET不应用覆盖；REST隐藏项仍返回并以overlay标记表达
-05-caldav-synthetic.md[SN8T]: F:定义按DAV凭据选择原文或合成CalDAV视图，以及合成ETag、sync-token、特权和写入分流 | R:code:src/meridian/dav/caldav/resource.py,code:src/meridian/dav/caldav/calendar_data.py,code:src/meridian/dav/caldav/sync.py | A:先打通GET、REPORT、sync与特权，再把覆盖后PUT和DELETE接到OverlayService | S:原文凭据始终读raw_data且只读；覆盖凭据写sidecar，不能改原集合sync_seq
-06-mcp-overlay-tools.md[SG7T]: F:规划MCP主工具按令牌选择原文或覆盖视图，并按开关注册overlay专用读写工具 | R:code:src/meridian/mcp/tools/events.py,code:src/meridian/mcp/tools/__init__.py,code:docs/plan/readonly-calendar-overlay/archive/2026-10-02/03-token-flags.md | A:先改主工具读写路径，再注册overlay工具并核对list暴露条件 | S:overlay工具仅覆盖后令牌且总开关开启时暴露；写入仍受mcp.write_enabled约束
-07-search-export-widget.md[SG6T]: F:规划搜索、ICS导出和Widget读取覆盖后字段而不重复实现合成逻辑 | R:code:src/meridian/domain/search/repository.py,code:src/meridian/domain/imex/service.py,code:src/meridian/api/v1/widget.py | A:待REST与CalDAV合成完成后并行接入各读面，导出复用同一合成器 | S:overlay不是calendar_index权威数据；搜索与导出不得推动原集合sync_seq
-08-calendar-ui.md[SU7T]: F:规划日历UI对只读事件的覆盖标记、隐藏淡显、自然编辑、删除及拖动写入 | R:code:frontend/src/views/app/CalendarView.vue,code:frontend/src/components/calendar/CalendarEventBar.vue,code:docs/plan/readonly-calendar-overlay/archive/2026-10-02/04-rest-read-write.md | A:先加overlay DTO和样式，再开放编辑、拖动与创建入口 | S:隐藏样式不能复用CANCELLED删除线；源只读的锁与斜纹仍保留
-09-tasks-ui.md[SU6T]: F:规划只读待办的覆盖层勾选、编辑、隐藏与清除，并对齐日历及会话Widget行为 | R:code:frontend/src/views/app/TasksView.vue,code:frontend/src/components/tasks/TaskEditForm.vue,code:docs/plan/readonly-calendar-overlay/archive/2026-10-02/04-rest-read-write.md | A:先接只读完成态写入，再开放待办编辑面板 | S:wdg令牌或interactive=0的Widget继续不可写；hide仍以浅色行显示
-README.md[SQ5T]: F:标记覆盖层主干GitLab计划01至09全部落地并归档，并指向展示增强后续批次 | R:code:docs/plan/readonly-calendar-overlay/README.md | A:新工作从上级计划10起评估，不重做已归档批次 | S:01–09均已完成；后续展示增强与删除回归见上级目录
-
-===/<repository>/docs/plan/readonly-calendar-overlay/needs-human/===
-03-integration-tests-no-postgres.md[SQ5T]: F:记录令牌旗标实现已完成但集成与DAV验证因本机Docker镜像和PostgreSQL不可用而跳过 | R:code:docs/plan/readonly-calendar-overlay/archive/2026-10-02/03-token-flags.md,code:tests/integration/test_mcp_token_service.py,code:tests/dav/test_auth.py | A:在可用PostgreSQL环境补跑列出的令牌签发、缓存失效和DAV身份测试 | S:单元测试通过且集成测试未执行；不能把环境跳过记成集成通过
-
-===/<repository>/docs/plan/resource-comments/===
-01-comment-contract.md[SG7T]: F:定义事件、待办、联系人及overlay-add评论的身份、Markdown正文、生命周期与协议边界 | R:code:docs/adr/0017-resource-comments.md,code:docs/adr/0015-markdown-details.md,code:docs/plan/resource-comments/02-comment-domain-api.md | A:先完成ADR，再同步产品与数据模型文档，然后实施持久化 | S:评论是独立sidecar，不进入raw_data、DAV导出或sync_seq；重复事件按系列共享
-02-comment-domain-api.md[SD7T]: F:规划评论sidecar的模型迁移、资源目标解析、统一领域服务与REST CRUD契约 | R:code:docs/plan/resource-comments/01-comment-contract.md,code:src/meridian/domain/overlay/resolve.py,code:src/meridian/api/v1/__init__.py | A:按契约串行完成迁移、目标校验、服务与REST路由，再更新生成类型 | S:评论不得挂到overlay patch/hide，也不得改资源ETag、版本、sync序号或DAV内容
-03-comment-mcp-webui.md[SG6T]: F:规划复用评论服务的MCP CRUD工具、共享详情评论组件及事件待办联系人接入 | R:code:docs/plan/resource-comments/02-comment-domain-api.md,code:frontend/src/components/common/MarkdownBody.vue,code:frontend/src/components/calendar/EventDetails.vue | A:等领域REST契约稳定后并行接MCP和WebUI，并核对三端语义一致 | S:评论沿用GFM Markdown与消毒；不改详情DESCRIPTION或NOTE字段
-README.md[SG6T]: F:组织资源评论GitLab计划的三批依赖、目标类型、接入渠道与明确排除项 | R:code:docs/adr/0017-resource-comments.md,code:docs/adr/0014-readonly-calendar-overlay.md,code:docs/adr/0015-markdown-details.md | A:按01契约、02领域API、03 MCP与WebUI顺序推进 | S:评论可见于WebUI、REST与MCP，不进入CalDAV/CardDAV
-
-===/<repository>/docs/plan/rich-text-details/===
-01-adr-and-contracts.md[SG7T]: F:定义详情Markdown存于协议文本字段的ADR及产品、机制、UI文档同步次序 | R:code:docs/adr/0015-markdown-details.md,code:docs/00-product.md,code:docs/05-core-mechanisms.md | A:先完成ADR再同步产品和UI契约；实现批次仅引用既定语义 | S:描述与备注保存协议TEXT源码；联系人NOTE不抽取#tag
-02-vditor-wrapper.md[SU7T]: F:规划自托管Vditor依赖、动态加载、Markdown编辑器与只读渲染组件的实现和验证 | R:code:frontend/src/components/form/MarkdownEditor.vue,code:frontend/src/components/common/MarkdownBody.vue,code:docs/adr/0015-markdown-details.md | A:先锁定依赖与自托管静态资源，再实现共用编辑和渲染封装 | S:运行时禁止公网CDN；用户HTML须消毒且不接图片上传或data URI
-03-edit-fields.md[SU6T]: F:规划事件与待办描述、联系人备注接入MarkdownEditor并保持协议字段字符串接口 | R:code:frontend/src/components/calendar/EventEditorFields.vue,code:frontend/src/components/tasks/TaskEditForm.vue,code:src/meridian/domain/contacts/write.py | A:等待共享封装稳定后分别接入三种表单，并移除备注标签补全 | S:联系人NOTE原样保留#文本；标签仅从FN末尾和显式categories/tags提取
-04-view-render.md[SU6T]: F:规划事件、待办和联系人详情使用MarkdownBody渲染描述与备注 | R:code:docs/plan/rich-text-details/02-vditor-wrapper.md,code:docs/plan/rich-text-details/03-edit-fields.md,code:docs/11-ui-design.md | A:详情Markdown渲染 | S:仅详情正文渲染Markdown；标题、姓名和列表摘要继续使用纯文本语法
-README.md[SU7T]: F:统筹资源详情Markdown编辑与查看的四批计划、语法边界和明确不做事项 | R:code:docs/adr/0015-markdown-details.md,code:docs/plan/rich-text-details/01-adr-and-contracts.md,code:docs/plan/rich-text-details/02-vditor-wrapper.md,code:docs/plan/rich-text-details/03-edit-fields.md,code:docs/plan/rich-text-details/04-view-render.md | A:富文本详情计划 | S:正文仍以iCalendar DESCRIPTION与vCard NOTE纯文本存储；禁用原始HTML和上传图片
+README.md[SG4T]: F:说明当前没有已确认待修缺陷并链接历史记录 | R:code:docs/known-issues.md | A:缺陷索引 | S:-
 
 ===/<repository>/docs/research/===
 classisland-integration.md[SN8T]: F:研究ClassIsland双侧插件、单向数据展示和由Meridian触发的提醒投递方案 | R:code:docs/adr/0013-plugin-runtime.md,code:docs/adr/0008-mcp-token-auth.md,code:docs/12-widget-ui.md,code:docs/plan/plugin-support/README.md | A:ClassIsland集成研究 | S:提醒触发、模板与去重留在Meridian；ClassIsland不得本地重计时或修改事件
@@ -376,39 +304,6 @@ time.ts[IB5T]: F:封装计时记录的分页汇总读取、运行记录读取、
 trash.ts[ID5T]: F:定义回收站条目类型，封装条目分页读取及按资源种类恢复 | R:code:frontend/src/api/client.ts,code:frontend/src/api/generated/schema.d.ts | A:连接回收站界面与恢复 API，并规范分页游标为空值 | S:-
 types.ts[CG5T]: F:声明前端认证会话和常用当前用户资料形状 | R:code:frontend/src/api/generated/schema.d.ts | A:在 API 生成类型之上集中暴露前端账号、区域设置和同步偏好类型 | S:week_start 使用 ISO 星期编号 1 至 7，传给 FullCalendar 前需转换为其 firstDay 值
 widget.ts[IU4T]: F:封装今日 Widget 数据读取和 Widget 会话创建 | R:code:frontend/src/api/client.ts,code:frontend/src/api/generated/schema.d.ts | A:为嵌入式 Widget 界面连接专用数据与会话端点 | S:-
-
-===/<repository>/docs/plan/calendar-ux/archive/2026-10-28/===
-01-task-list-contrast-default.md[SU5T]: F:记录待办默认视图改为all及深色着色行复选框提高对比度的已完成批次 | R:code:frontend/src/components/tasks/urlState.ts,code:frontend/src/components/tasks/TaskRow.vue,code:docs/11-ui-design.md | A:待办视图缺省与行级样式 | S:只调整行级复选框，不改全局Checkbox默认或各视图筛选语义
-02-sidebar-select-all-persist.md[SU6T]: F:记录日历和通讯录侧栏隐藏状态持久化、全部显隐API及标题全选控件的已完成批次 | R:code:frontend/src/stores/calendarFilter.ts,code:frontend/src/stores/addressbookFilter.ts,code:frontend/src/components/shell/AppSidebar.vue,code:docs/11-ui-design.md | A:侧栏集合可见性状态 | S:侧栏hiddenIds是本地UI偏好，不与账号同步，也不等于今日页独立日历多选
-03-overview-home-settings.md[SU7T]: F:记录今日页日程、待办、重要日期的范围、完成态、日历与区块显隐偏好 | R:code:frontend/src/views/app/SettingsView.vue,code:frontend/src/views/app/OverviewView.vue,code:frontend/src/components/overview/recentTasks.ts,code:docs/11-ui-design.md | A:localStorage偏好驱动今日页请求和渲染 | S:今日页日历多选独立于侧栏隐藏列表；不改Widget API或Widget今日视图
-04-create-event-ux.md[SU7T]: F:记录拖选后可改时间、点新建显示选区、选择事件或待办及切全天保留日期的完成方案 | R:code:frontend/src/views/app/CalendarView.vue,code:frontend/src/components/calendar/CalendarEngine.vue,code:frontend/src/components/calendar/EventEditorFields.vue,code:frontend/src/components/calendar/eventTime.ts | A:共享待建选区与编辑器时间同步 | S:拖选、快捷新建和表单共用同一选区状态；不另建ghost event数据源
-README.md[SU4T]: F:归档2026-10-28完成的日历UX批次01至04及对应提交 | R:code:docs/plan/calendar-ux/README.md | A:已完成计划导航 | S:01至04已完成归档，后续执行不得按原编号重复实施
-
-===/<repository>/docs/plan/calendar-ux/needs-human/===
-01-manual-acceptance.md[SQ6T]: F:登记日历重叠模式和相近日程所需的真实登录页面验收步骤，当前因无应用环境而待人工 | R:code:docs/plan/calendar-ux/README.md,code:docs/plan/calendar-ux/06-overlap-layout-modes.md,code:docs/plan/calendar-ux/07-related-calendar-items.md | A:真实账号、跨设备与日历筛选验收 | S:自动化通过不能替代跨设备同步和真实页面交互验收
-
-===/<repository>/docs/plan/plugin-sdk-gaps/===
-01-task-facade.md[SE7T]: F:规划PluginTasks门面，使generated待办走系统ResourceService写入而local待办复用TaskWriteService | R:code:src/meridian/plugins/sdk.py,code:src/meridian/domain/tasks/write.py,code:docs/adr/0012-sidecar-webui-domains.md | A:PluginHost.tasks的get/create/update/delete | S:generated VTODO不得经TaskWriteService创建，否则会进入overlay而非raw_data；不建插件映射表
-02-uid-and-list.md[SE7T]: F:规划SDK创建时接受外部稳定UID与href/etag，并按用户集合列出现存资源 | R:code:src/meridian/plugins/sdk.py,code:src/meridian/domain/resources/service.py,code:src/meridian/domain/events/write.py,code:src/meridian/domain/tasks/write.py | A:资源同步对账的创建与list_live门面 | S:UID仍须在用户全部集合内唯一；列举先验证集合归属且不返回软删除资源
-03-collection-setting.md[SE6T]: F:规划插件用户设置的集合类型描述符、当前用户集合校验、选择器和创建后回填 | R:code:src/meridian/core/settings_registry.py,code:src/meridian/domain/plugin_settings/service.py,code:frontend/src/components/admin/SettingRow.vue,code:frontend/src/components/form/CollectionPicker.vue | A:COLLECTION设置类型与集合选择 | S:保存集合ID整数；PATCH校验当前用户所有权和calendar/addressbook类型，不新建集合API
-04-credential-settings.md[SE7T]: F:规划插件设置描述符secret标记、密文存储、HTTP脱敏和插件运行时解密读取 | R:code:src/meridian/core/settings_registry.py,code:src/meridian/domain/plugin_settings/service.py,code:src/meridian/sync/credentials.py,code:src/meridian/api/v1/admin_plugins.py | A:PluginSettingsService secret写入与读取 | S:HTTP value/default返回null；数据库存密文，内部插件回调解密后取值；凭据不得记录到日志
-05-job-schedule-from-settings.md[SE6T]: F:规划插件job从插件管理设置读取cron时刻或间隔，并在保存后重排本进程调度器 | R:code:src/meridian/core/job_registry.py,code:src/meridian/jobs/scheduler.py,code:src/meridian/domain/jobs/schedule.py,code:src/meridian/domain/plugin_settings/service.py | A:JobDescriptor调度键与RESCHEDULE_JOBS动作 | S:插件调度键位于插件设置通道，不进入主RuntimeSettings；复用既有scheduler，不造新队列
-06-collection-writable-and-visible.md[SE6T]: F:规划插件集合设置的writable_only过滤与依赖项显隐，统一服务端PATCH校验和设置UI | R:code:src/meridian/core/settings_registry.py,code:src/meridian/domain/plugin_settings/service.py,code:frontend/src/components/admin/SettingRow.vue,code:frontend/src/components/form/CollectionPicker.vue | A:集合描述符旗标和visible_when依赖 | S:writable_only同时约束选项列表和PATCH；默认行为仍允许选择generated集合
-07-dynamic-user-settings.md[SE7T]: F:规划插件在全部register完成后运行用户设置工厂，以依赖宿主登记结果生成描述符 | R:code:src/meridian/plugins/context.py,code:src/meridian/plugins/loader.py,code:src/meridian/domain/plugin_settings/service.py | A:PluginContext.register_user_settings_factory | S:工厂在所有插件注册后仅运行一次；失败须暴露并阻断加载，静态设置行为保持兼容
-08-sync-items.md[SE7T]: F:规划插件登记带命名空间和异步读取回调的用户级同步数据项及live刷新类型 | R:code:src/meridian/plugins/context.py,code:src/meridian/plugins/sync_items.py,code:src/meridian/api/v1/widget.py | A:register_sync_item目录与快照读取 | S:目录只含启用插件；读取回调使用当前用户和session，插件负责用户权限过滤与结果形状
-09-plugin-api-auth-and-snapshot.md[SE9T]: F:规划独立用户API Token、插件路由权限、宿主统一授权及覆盖后事件待办只读快照SDK | R:code:src/meridian/plugins/context.py,code:src/meridian/api/v1/admin_plugins.py,code:src/meridian/domain/overlay/resolve.py,code:docs/adr/0012-sidecar-webui-domains.md | A:插件API授权上下文与实例查询门面 | S:程序化API Token独立于Widget Token；宿主先校验用户、插件启用和权限；SDK不暴露raw_data
-README.md[SE7T]: F:索引插件宿主通用SDK缺口01至09，标明01至08已落地且09待实现 | R:code:docs/plan/plugin-sdk-gaps/01-task-facade.md,code:docs/plan/plugin-sdk-gaps/04-credential-settings.md,code:docs/plan/plugin-sdk-gaps/08-sync-items.md,code:docs/plan/plugin-sdk-gaps/09-plugin-api-auth-and-snapshot.md,code:docs/adr/0012-sidecar-webui-domains.md | A:插件通用能力需求导航 | S:插件专属协议留给插件；不建resource_plugin_data、不把插件键并入主注册表，也不做第三方沙箱
-
-===/<repository>/docs/plan/plugin-support/===
-01-adr-and-loader.md[SE7T]: F:规划插件运行时ADR、内置与目录插件发现、Manifest、PluginContext收集器和启动加载 | R:code:docs/adr/0013-plugin-runtime.md,code:src/meridian/plugins/manifest.py,code:src/meridian/plugins/context.py,code:src/meridian/plugins/loader.py | A:load_plugins与register(ctx)入口 | S:插件代码增删改需进程重启；enabled旗标可热生效；目录只扫描指定目录一层
-02-plugin-settings.md[SE7T]: F:规划插件管理与用户设置两条描述符、存储服务、启用状态和HTTP API | R:code:src/meridian/domain/plugin_settings/service.py,code:src/meridian/db/models/user_plugin_setting.py,code:src/meridian/api/v1/admin_plugins.py,code:docs/09-settings.md | A:PluginSettingsService与plugins设置路由 | S:管理值走app_settings插件命名空间；用户值走独立user_plugin_settings；不进入主RuntimeSettings
-03-jobs-rest-mcp.md[SE8T]: F:规划将插件REST路由、MCP工具和JobDescriptor挂接宿主并纳入统一调度 | R:code:src/meridian/plugins/context.py,code:src/meridian/jobs/scheduler.py,code:src/meridian/mcp/server.py,code:src/meridian/api/v1/__init__.py | A:/api/v1/plugins命名空间、plugin MCP工具和统一job queue | S:禁用插件不对外暴露或调度；不另建队列，也不改一等MCP工具名
-04-host-sdk.md[SE8T]: F:规划插件创建集合及事件、联系人、工时CRUD的薄SDK门面，复用宿主领域服务 | R:code:src/meridian/plugins/sdk.py,code:src/meridian/domain/resources/service.py,code:src/meridian/domain/contacts/service.py,code:src/meridian/domain/time_records/service.py | A:PluginHost的collections/events/contacts/time服务 | S:插件不直接导入meridian.db；按请求或job session使用service，不创建EAV或第二套etag
-05-search-live.md[SE7T]: F:规划插件搜索kind与live事件登记、REST搜索结果扩展及前端动态消费 | R:code:src/meridian/domain/search/service.py,code:src/meridian/core/live.py,code:frontend/src/components/search/urlState.ts,code:frontend/src/composables/useLiveInvalidation.ts | A:plugin_<id>_命名空间与SearchOut.plugin_hits | S:保留现有一等搜索结果字段；禁用插件不参与搜索或live，MCP本轮不返回plugin_hits
-06-plugin-settings-ui.md[SE6T]: F:规划管理和用户插件设置入口、路由、列表页及由宿主描述符驱动的表单 | R:code:frontend/src/router/admin.routes.ts,code:frontend/src/router/app.routes.ts,code:frontend/src/components/admin/SettingRow.vue,code:frontend/src/components/shell/nav.ts | A:/admin/plugins与/app/settings/plugins | S:插件提供描述符而非Vue页面；用户插件值不与核心System注册表混为一处
-07-example-plugin.md[SE7T]: F:规划内置kitchen-sink插件登记设置、job、REST、MCP、搜索与live钩子并补齐文档 | R:code:src/meridian/plugins/example/__init__.py,code:docs/09-settings.md,code:docs/10-jobs.md,code:docs/02-project-structure.md,code:docs/04-url-namespace.md | A:example插件仅示范宿主扩展点 | S:示例不连外网、不需密钥、不模拟同步、不建集合或调用CRUD SDK
-08-reminders.md[SM7T]: F:描述插件登记提醒类型和提供商、模板渲染、用户路由、幂等触发及直接发送接口 | R:code:src/meridian/plugins/sdk.py,code:src/meridian/domain/reminders/service.py,code:src/meridian/jobs/tasks/reminders.py,code:docs/10-jobs.md | A:host.reminders.trigger与send_direct | S:模板只访问声明变量并受限沙箱渲染；每客户端最多缓存128条事件，正文保留7天
-README.md[SE7T]: F:索引插件运行时、设置、SDK、jobs、REST、MCP、搜索、提醒与示例插件的支持批次 | R:code:docs/adr/0013-plugin-runtime.md,code:docs/plan/plugin-support/01-adr-and-loader.md,code:docs/plan/plugin-support/02-plugin-settings.md,code:docs/plan/plugin-support/04-host-sdk.md,code:docs/plan/plugin-support/08-reminders.md | A:插件支持路线与边界导航 | S:插件代码更新需重启但启用状态可热改；本轮不做EAV、第三方沙箱或进程内代码卸载
 
 ===/<repository>/frontend/src/api/generated/===
 schema.d.ts[FG8L]: F:承载后端OpenAPI导出的TypeScript REST契约，提供paths、operations与schemas供前端API客户端共享 | R:code:frontend/src/api/types.ts,code:scripts/gen-api-types.sh,code:scripts/dump-openapi.py,code:.github/workflows/ci.yml | A:通过make gen-types从应用OpenAPI重生成此文件；不要直接编辑生成内容 | S:生成CLI锁定openapi-typescript@7.13.0且不装入devDependencies以规避TypeScript 6的peer冲突；CI重生成并比对diff
@@ -1589,3 +1484,117 @@ reindex.py[RW8S]: F:从资源raw_data按资源或集合范围异步重建日历�
 reminders.py[RW8T]: F:周期扫描服务端提醒并派发提供商outbox中的待投递通知 | R:code:src/meridian/domain/reminders/scanner.py,code:src/meridian/domain/reminders/outbox.py,code:src/meridian/jobs/context.py | A:先扫描提醒生成outbox，再按运行时设置向提供商派发 | S:该任务以15秒interval运行；扫描写入与后续派发分属各自事务
 restart.py[RR7T]: F:在执行进程重启策略前先把当前job run提交为成功 | R:code:src/meridian/domain/jobs/service.py,code:src/meridian/jobs/restart.py,code:src/meridian/core/config.py | A:持久化strategy统计后发出重启信号 | S:必须在SIGTERM前commit；worker之后的complete在run已结束时为空操作
 tags.py[DW8S]: F:分块改写日历与联系人CATEGORIES并最终完成标签重命名、合并或删除 | R:code:src/meridian/domain/tags/service.py,code:src/meridian/domain/resources/schemas.py,code:src/meridian/jobs/context.py | A:按用户和标签校验payload；每轮重查50条存活资源，最后更新标签行 | S:重查允许失败重试继续处理；客户端PUT可能在finalize后重新写入旧类别，任务不锁住标签
+
+===/<repository>/docs/archive/===
+README.md[SG4T]: F:索引已归档开发计划、缺陷记录与架构决策记录的位置 | R:code:docs/current-state.md,code:docs/archive/plans/README.md,code:docs/bugs/README.md,code:docs/adr/README.md | A:工程历史归档入口 | S:归档计划不等同于全部验收完成
+
+===/<repository>/docs/archive/plans/===
+README.md[SG5T]: F:概述已完成阶段和功能批次的实现记录、当前处理状态及自动化移除决定 | R:code:docs/current-state.md,code:docs/14-plugin-api.md,code:docs/automations.md,code:docs/adr/README.md | A:历史计划索引 | S:归档计划只作历史参考，当前状态以代码和当前状态页为准
+phase-00-foundation.md[SG5T]: F:记录Meridian服务骨架、数据库模型、格式解析层和统一写入管线的建设计划 | R:code:docs/00-product.md,code:docs/01-architecture.md,code:docs/03-data-model.md | A:基础架构实施历史 | S:原始iCalendar与vCard内容保留为权威数据
+phase-01-caldav-core.md[SG5T]: F:记录WebDAV基础设施、CalDAV服务发现、集合属性、资源读写和基础REPORT计划 | R:code:docs/05-core-mechanisms.md,code:docs/04-url-namespace.md | A:CalDAV核心实施历史 | S:资源写入复用统一领域服务
+phase-02-caldav-sync.md[SG5T]: F:记录CalDAV增量同步、重复日程、历史回滚、回收站和Compat视图计划 | R:code:docs/05-core-mechanisms.md,code:docs/01-architecture.md | A:CalDAV同步实施历史 | S:sync-token以collection级变更序号递增
+phase-03-carddav.md[SG5T]: F:记录CardDAV通讯录、vCard版本兼容、联系人投影与字段保真计划 | R:code:docs/03-data-model.md,code:docs/05-core-mechanisms.md | A:CardDAV实施历史 | S:未知vCard属性保留在原始数据中
+phase-04a-settings-registry.md[SC5M]: F:记录实例配置注册表、类型描述符、热重载动作与CLI管理计划 | R:code:docs/09-settings.md,code:docs/adr/0004-two-tier-settings.md,code:docs/adr/0007-hot-reload-and-restart.md | A:设置注册表实施历史 | S:当前分层以ADR 0007与设置清单为准
+phase-04b-highlights.md[SD4M]: F:记录将联系人生日纪念日和自定义日期生成为只读Highlights日历的计划 | R:code:docs/05-core-mechanisms.md,code:docs/adr/0005-highlights-yearly-events.md | A:Highlights实施历史 | S:派生日期按年度独立物化，不使用YEARLY RRULE
+phase-04c-jobs-platform.md[SW5M]: F:记录统一后台任务队列、重试、取消、进度和CLI任务管理的实施计划 | R:code:docs/10-jobs.md,code:docs/adr/0006-jobs-platform.md | A:后台任务平台实施历史 | S:PostgreSQL队列只在worker执行任务；cron tick只负责入队
+phase-05-rest-search.md[SN5M]: F:记录REST API、认证会话、统一搜索与导入导出能力的实施计划 | R:code:docs/04-url-namespace.md,code:docs/01-architecture.md | A:REST与搜索实施历史 | S:REST适配器通过领域服务读写资源
+phase-06-external-sync.md[SI5M]: F:记录外部CalDAV源配置、单向拉取、对账和凭据加密计划 | R:code:docs/10-jobs.md,code:docs/adr/0006-jobs-platform.md,code:docs/00-product.md | A:外部同步实施历史 | S:外部日历原始数据只读；同步方向为远端到Meridian
+phase-07-mcp.md[SI5M]: F:记录MCP适配器、工具契约、鉴权和领域服务复用计划 | R:code:docs/04-url-namespace.md,code:docs/adr/0008-mcp-token-auth.md,code:docs/adr/0009-mcp-tool-conventions.md | A:MCP实施历史 | S:MCP通过专用哈希token鉴权并调用领域服务
+phase-08-user-web-ui.md[SU5M]: F:记录用户Web界面的日历、待办、联系人、搜索和设置建设计划 | R:code:docs/11-ui-design.md,code:docs/adr/0010-frontend-component-library.md | A:用户Web界面实施历史 | S:前端组件通过REST API调用服务端领域能力
+phase-09-admin-web-ui.md[SU5M]: F:记录管理Web界面的用户、设置、任务和运维页面建设计划 | R:code:docs/09-settings.md,code:docs/10-jobs.md,code:docs/11-ui-design.md | A:管理Web界面实施历史 | S:实例配置仍为全局设置，不按用户复制
+phase-10-widget.md[SU4M]: F:记录Widget今日看板聚合接口、令牌授权和响应式布局计划 | R:code:docs/12-widget-ui.md,code:docs/adr/0011-widget-dashboard-and-url-token.md | A:Widget实施历史 | S:Widget token只读且限定widget API
+
+===/<repository>/docs/archive/plans/admin-logs-and-tasks/===
+01-adr-and-contracts.md[SG4T]: F:规划错误日志入库、管理员筛选和任务详情API的契约 | R:code:docs/archive/plans/admin-logs-and-tasks/02-error-log-backend.md,code:docs/archive/plans/admin-logs-and-tasks/03-job-detail-api.md | A:后台日志与任务功能的历史契约批次 | S:-
+02-error-log-backend.md[SG4T]: F:规划结构化错误日志存储、管理查询接口和保留期清理 | R:code:docs/archive/plans/admin-logs-and-tasks/01-adr-and-contracts.md,code:docs/archive/plans/admin-logs-and-tasks/05-error-log-ui.md | A:后台错误日志的历史后端批次 | S:-
+03-job-detail-api.md[SG4T]: F:规划管理端查询完整job run与queue详情的REST接口 | R:code:docs/archive/plans/admin-logs-and-tasks/01-adr-and-contracts.md,code:docs/archive/plans/admin-logs-and-tasks/04-jobs-ui.md | A:后台任务详情的历史API批次 | S:-
+04-jobs-ui.md[SG4T]: F:规划后台任务筛选、分页和详情Dialog交互 | R:code:docs/archive/plans/admin-logs-and-tasks/03-job-detail-api.md,code:docs/archive/plans/admin-logs-and-tasks/05-error-log-ui.md | A:后台任务界面的历史实现批次 | S:-
+05-error-log-ui.md[SG4T]: F:规划管理员错误日志页、筛选和侧栏导航 | R:code:docs/archive/plans/admin-logs-and-tasks/02-error-log-backend.md,code:docs/archive/plans/admin-logs-and-tasks/04-jobs-ui.md | A:错误日志界面的历史实现批次 | S:-
+README.md[SG4T]: F:汇总后台错误日志与任务筛选详情的需求、批次和实现决策 | R:code:docs/00-product.md,code:docs/09-settings.md,code:docs/10-jobs.md,code:docs/adr/0006-jobs-platform.md | A:后台管理功能历史计划 | S:错误日志、DAV调试、审计和job运行错误是不同数据管道
+
+===/<repository>/docs/archive/plans/admin-logs-and-tasks/needs-human/===
+02-integration-tests-no-postgres.md[SG3T]: F:记录错误日志与job详情集成测试未在本机PostgreSQL环境执行的历史情况 | R:code:docs/archive/plans/admin-logs-and-tasks/02-error-log-backend.md,code:docs/archive/plans/admin-logs-and-tasks/03-job-detail-api.md | A:测试环境记录 | S:历史单元测试结果不能替代未运行的集成测试
+
+===/<repository>/docs/archive/plans/calendar-ux/===
+05-synced-display-mode-contract.md[SG4T]: F:定义随用户账号同步的三种日历重叠显示模式及profile API字段 | R:code:docs/archive/plans/calendar-ux/06-overlap-layout-modes.md,code:docs/03-data-model.md,code:docs/04-url-namespace.md | A:日历显示偏好契约批次 | S:偏好存储于users类型化字段而非通用user_settings
+06-overlap-layout-modes.md[SG5T]: F:实现直接叠加、全部分开和避免文字遮挡三种日程布局模式 | R:code:docs/archive/plans/calendar-ux/05-synced-display-mode-contract.md,code:docs/archive/plans/calendar-ux/07-related-calendar-items.md,code:docs/archive/plans/calendar-ux/needs-human/01-manual-acceptance.md,code:docs/11-ui-design.md | A:日历布局功能批次 | S:FullCalendar单个重叠组没有公开布局接口；手工验收尚未完成
+07-related-calendar-items.md[SG4T]: F:在事件详情展示当前时间范围内相近日程与待办 | R:code:docs/archive/plans/calendar-ux/06-overlap-layout-modes.md,code:docs/archive/plans/calendar-ux/needs-human/01-manual-acceptance.md | A:事件详情关联项功能批次 | S:全天关联按用户时区同一天筛选；定时事件取前后各一小时候选
+README.md[SG4T]: F:记录日历显示模式、事件关联项和侧栏/今日页UX功能批次 | R:code:docs/current-state.md,code:docs/11-ui-design.md,code:docs/archive/plans/calendar-ux/needs-human/01-manual-acceptance.md | A:日历UX历史计划索引 | S:重叠布局和关联项仍待设备页面手工验收
+
+===/<repository>/docs/archive/plans/calendar-ux/archive/2026-10-28/===
+01-task-list-contrast-default.md[SG3T]: F:记录待办默认视图和深色主题行复选框对比度调整 | R:code:docs/archive/plans/calendar-ux/archive/2026-10-28/README.md | A:已完成日历UX历史批次 | S:-
+02-sidebar-select-all-persist.md[SG3T]: F:记录日历与通讯录侧栏全选及显隐状态持久化 | R:code:docs/archive/plans/calendar-ux/archive/2026-10-28/README.md | A:已完成日历UX历史批次 | S:日历与通讯录隐藏id分别存储
+03-overview-home-settings.md[SG4T]: F:规划今日页内容范围、日历筛选和区块显隐的用户偏好 | R:code:docs/archive/plans/calendar-ux/archive/2026-10-28/README.md,code:docs/11-ui-design.md | A:已完成今日页偏好功能批次 | S:今日页偏好与侧栏日历显隐分别维护
+04-create-event-ux.md[SG4T]: F:规划拖选创建、事件与待办类型选择及全天切换日期保留行为 | R:code:docs/archive/plans/calendar-ux/archive/2026-10-28/README.md | A:已完成日历创建交互批次 | S:待建选区与表单共用一个时间范围状态
+README.md[SG3T]: F:索引2026-10-28完成的四个日历与今日页UX批次 | R:code:docs/archive/plans/calendar-ux/README.md | A:已完成批次历史索引 | S:-
+
+===/<repository>/docs/archive/plans/calendar-ux/needs-human/===
+01-manual-acceptance.md[SG4T]: F:列出日历重叠布局和事件详情相邻项待真实页面人工验收的步骤 | R:code:docs/archive/plans/calendar-ux/06-overlap-layout-modes.md,code:docs/archive/plans/calendar-ux/07-related-calendar-items.md | A:人工验收记录 | S:自动化测试通过不能替代跨设备和真实页面交互验收
+
+===/<repository>/docs/archive/plans/plugin-sdk-gaps/===
+01-task-facade.md[SG4T]: F:插件为事件与待办提供统一 CRUD 门面 | R:- | A:历史批次 | S:-
+02-uid-and-list.md[SG4T]: F:插件同步支持稳定 UID 更新与集合存活资源对账 | R:- | A:历史批次 | S:-
+03-collection-setting.md[SG4T]: F:插件用户设置可引用并创建当前用户集合 | R:- | A:历史批次 | S:-
+04-credential-settings.md[SG4T]: F:插件凭据设置描述符支持加密存储与脱敏响应 | R:- | A:历史批次 | S:-
+05-job-schedule-from-settings.md[SG4T]: F:插件任务调度可读取设置并在变更后重排 | R:- | A:历史批次 | S:-
+06-collection-writable-and-visible.md[SG4T]: F:插件集合设置支持可写过滤与条件显隐 | R:- | A:历史批次 | S:-
+07-dynamic-user-settings.md[SG4T]: F:插件可在全部插件登记后生成用户设置 | R:- | A:历史批次 | S:-
+08-sync-items.md[SG4T]: F:插件可登记供同步客户端读取的用户级数据项 | R:- | A:历史批次 | S:-
+09-plugin-api-auth-and-snapshot.md[SG4T]: F:插件 API 使用用户级令牌授权并读取覆盖后快照 | R:- | A:历史批次 | S:-
+README.md[SG4T]: F:汇总宿主插件 SDK 缺口及已实现的九个批次 | R:- | A:历史批次 | S:-
+
+===/<repository>/docs/archive/plans/plugin-support/===
+01-adr-and-loader.md[SG4T]: F:定义插件运行契约并实现启动加载器 | R:- | A:历史批次 | S:-
+02-plugin-settings.md[SG4T]: F:为插件管理设置和用户设置提供持久化与 API | R:- | A:历史批次 | S:-
+03-jobs-rest-mcp.md[SG4T]: F:将插件路由、MCP 工具与任务接入宿主 | R:- | A:历史批次 | S:-
+04-host-sdk.md[SG4T]: F:为插件封装集合、事件、联系人和工时领域服务 | R:- | A:历史批次 | S:-
+05-search-live.md[SG4T]: F:插件扩展搜索类型与实时变更通知 | R:- | A:历史批次 | S:-
+06-plugin-settings-ui.md[SG4T]: F:宿主根据描述符渲染管理端和用户端插件设置 | R:- | A:历史批次 | S:-
+07-example-plugin.md[SG4T]: F:用内置示例覆盖插件运行时扩展点并收正文档 | R:- | A:历史批次 | S:-
+08-reminders.md[SG4T]: F:说明插件提醒类型、提供商、模板与保留约束 | R:- | A:历史批次 | S:-
+README.md[SG4T]: F:汇总插件支持开发批次与产品边界 | R:- | A:历史批次 | S:-
+
+===/<repository>/docs/archive/plans/plugin-support/needs-human/===
+integration-tests-no-postgres.md[SG4T]: F:记录插件集成测试因本机缺少 PostgreSQL 未执行 | R:- | A:历史批次 | S:-
+
+===/<repository>/docs/archive/plans/readonly-calendar-overlay/===
+10-list-lock-and-edit-banner.md[SG4T]: F:只读覆盖项列表标记与编辑提示的已完成计划 | R:- | A:历史批次 | S:-
+11-detail-overlay-panel.md[SG4T]: F:事件与待办详情覆盖面板及清除入口计划 | R:- | A:历史批次 | S:-
+12-overlay-delete-caldav.md[SG4T]: F:约束只读删除不写回源且隐藏项从 CalDAV 合成结果省略 | R:- | A:历史批次 | S:-
+README.md[SG4T]: F:汇总覆盖层展示增强和只读删除回归批次 | R:- | A:历史批次 | S:-
+
+===/<repository>/docs/archive/plans/readonly-calendar-overlay/archive/2026-10-02/===
+01-adr-and-contracts.md[SG4T]: F:定义只读覆盖层 ADR 及跨文档产品契约 | R:- | A:历史批次 | S:-
+02-overlay-store.md[SG4T]: F:设计覆盖层 sidecar 存储与字段应用 | R:- | A:历史批次 | S:-
+03-token-flags.md[SG4T]: F:记录原文视图令牌开关和授权行为 | R:- | A:历史批次 | S:-
+04-rest-read-write.md[SG4T]: F:规划覆盖层 REST 读取与写入语义 | R:- | A:历史批次 | S:-
+05-caldav-synthetic.md[SG4T]: F:规划覆盖后 CalDAV 合成视图和删除行为 | R:- | A:历史批次 | S:-
+06-mcp-overlay-tools.md[SG4T]: F:规划受令牌选项控制的 MCP 覆盖层工具 | R:- | A:历史批次 | S:-
+07-search-export-widget.md[SG4T]: F:规划搜索、ICS 导出和 Widget 使用覆盖后数据 | R:- | A:历史批次 | S:-
+08-calendar-ui.md[SG4T]: F:规划只读日历事件的覆盖编辑与视觉状态 | R:- | A:历史批次 | S:-
+09-tasks-ui.md[SG4T]: F:规划只读待办的覆盖完成与编辑体验 | R:- | A:历史批次 | S:-
+README.md[SG4T]: F:标记覆盖层主干批次 01–09 已归档完成 | R:- | A:历史批次 | S:-
+
+===/<repository>/docs/archive/plans/readonly-calendar-overlay/needs-human/===
+03-integration-tests-no-postgres.md[SG4T]: F:记录覆盖层令牌集成与 DAV 测试未执行 | R:- | A:历史批次 | S:-
+
+===/<repository>/docs/archive/plans/resource-comments/===
+01-comment-contract.md[SG4T]: F:定义资源评论 sidecar 身份与 Markdown 契约 | R:- | A:历史批次 | S:-
+02-comment-domain-api.md[SG4T]: F:规划资源评论领域服务和 REST CRUD 接口 | R:- | A:历史批次 | S:-
+03-comment-mcp-webui.md[SG4T]: F:规划资源评论 MCP 工具与详情界面 | R:- | A:历史批次 | S:-
+README.md[SG4T]: F:汇总评论 sidecar 的产品边界和三阶段实现计划 | R:code:docs/archive/plans/resource-comments/01-comment-contract.md | A:规划索引 | S:-
+
+===/<repository>/docs/archive/plans/rich-text-details/===
+01-adr-and-contracts.md[SG4T]: F:定义详情 Markdown 存储、语法与编辑查看契约 | R:code:docs/adr/0015-markdown-details.md | A:契约计划 | S:-
+02-vditor-wrapper.md[SG4T]: F:规划自托管 Vditor 编辑与渲染组件 | R:code:docs/adr/0015-markdown-details.md | A:组件计划 | S:-
+03-edit-fields.md[SG4T]: F:规划事件待办描述与联系人备注的 Markdown 编辑 | R:code:docs/adr/0015-markdown-details.md | A:表单计划 | S:-
+04-view-render.md[SG4T]: F:规划事件待办与联系人详情的 Markdown 渲染 | R:code:docs/adr/0015-markdown-details.md | A:查看计划 | S:-
+README.md[SG4T]: F:汇总详情 Markdown 的产品边界与实现批次 | R:code:docs/adr/0015-markdown-details.md | A:规划索引 | S:-
+
+===/<repository>/docs/bugs/archive/2026-11-28/===
+01-global-search-results.md[SG4T]: F:保留命令面板异步搜索结果显示问题及修复范围 | R:code:docs/bugs/README.md | A:已处理缺陷 | S:-
+02-readonly-event-lock-icon.md[SG4T]: F:保留只读日历事件条锁图标位置缺陷记录 | R:code:docs/bugs/README.md | A:已处理缺陷 | S:-
+03-advanced-search-filters.md[SG4T]: F:保留高级搜索筛选布局与分类问题记录 | R:code:docs/bugs/README.md | A:已处理缺陷 | S:-
+04-overlay-second-edit-500.md[SG4T]: F:记录只读覆盖二次编辑 500 及 CI 确认的修复 | R:code:docs/bugs/archive/2026-11-28/04-overlay-second-edit-db.md | A:已处理缺陷 | S:-
+04-overlay-second-edit-db.md[SG4T]: F:记录 #41 数据库复现限制和 pipeline 通过证据 | R:code:docs/bugs/archive/2026-11-28/04-overlay-second-edit-500.md | A:验证记录 | S:-
+README.md[SG4T]: F:索引已处理缺陷并注明 #41 后续确认状态未知 | R:code:docs/bugs/README.md | A:归档索引 | S:-

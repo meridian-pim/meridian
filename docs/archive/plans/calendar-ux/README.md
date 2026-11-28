@@ -2,7 +2,7 @@
 
 本目录当前计划增加可跨设备同步的日程重叠显示模式，以及事件详情底部的相近日程和待办。原 #35、#37、#38、#39 的 01–04 批已于 2026-10-28 归档。
 
-对照：[00-product](../../00-product.md) §六、[03-data-model](../../03-data-model.md)、[04-url-namespace](../../04-url-namespace.md)、[09-settings](../../09-settings.md)、[11-ui-design](../../11-ui-design.md) §7.1 / §9 / §11、[ADR 0010](../../adr/0010-frontend-component-library.md)、现有 CalendarEngine.vue、CalendarView.vue、EventDetails.vue、SettingsView.vue、/api/v1/auth/me 与 /api/v1/me。
+对照：[00-product](../../../00-product.md) §六、[03-data-model](../../../03-data-model.md)、[04-url-namespace](../../../04-url-namespace.md)、[09-settings](../../../09-settings.md)、[11-ui-design](../../../11-ui-design.md) §7.1 / §9 / §11、[ADR 0010](../../../adr/0010-frontend-component-library.md)、现有 CalendarEngine.vue、CalendarView.vue、EventDetails.vue、SettingsView.vue、/api/v1/auth/me 与 /api/v1/me。
 
 ## 怎么做
 

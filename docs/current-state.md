@@ -1,0 +1,45 @@
+# 当前实现状态
+
+本页描述当前检出的 `dev` 分支快照，不代表 `main` 或其他部署实例。审查时 `pyproject.toml` 版本为 **1.8.2**，数据库迁移目录最新编号为 **0038**。代码、测试和配置发生变化后，应先核对源码再更新本页。
+
+## 产品边界
+
+Meridian 是自托管的个人信息管理服务器，核心数据为日历、待办和联系人。用户通过 CalDAV、CardDAV、REST API、MCP 和 Web UI 访问同一领域服务。当前有多账号数据隔离；账号由管理员管理。日历共享、协作编辑和 ACL 尚未实现。实例级产品配置由所有用户共用。
+
+扩展和系统联动优先使用宿主 Plugin SDK、REST API 与 MCP。插件通过宿主提供的上下文和服务接入，插件专属协议及字段映射归插件维护。插件与 Meridian 同进程运行，当前没有第三方代码沙箱。
+
+## 当前能力
+
+| 状态 | 范围 | 依据与边界 |
+|---|---|---|
+| 已实现 | CalDAV / CardDAV、REST API、MCP、`/app` 用户界面、`/admin` 管理界面、`/widget` 看板 | 入口由 FastAPI 提供；测试分布在 `tests/` 与前端 Vitest / Playwright 配置中。客户端兼容性不等同于完整真机验收。 |
+| 已实现 | PostgreSQL 持久化、Alembic 迁移、原始 iCalendar / vCard 数据及可重建投影 | `raw_data` 是 DAV 数据权威来源；投影服务 Web、REST、MCP 与搜索。最新迁移以源码为准。 |
+| 已实现 | 用户数据写入管线、历史记录、回收/恢复、只读源覆盖层、资源评论和 Markdown 详情 | 产品边界和数据约束见 [架构文档](01-architecture.md)、[核心机制](05-core-mechanisms.md) 与 [ADR](adr/README.md)。 |
+| 已实现 | 外部 CalDAV 日历单向同步、ICS 订阅、Highlights 派生日历及后台任务队列 | 当前代码提供同步任务和调度；不要描述为双向外部同步。 |
+| 已实现 | Plugin SDK、插件 API Token / scope 授权、插件管理和示例插件 | 插件代码需重启加载；设置热重载与代码加载的边界见 [ADR 0007](adr/0007-hot-reload-and-restart.md) 和 [Plugin API](14-plugin-api.md)。 |
+| 已实现，待移除 | Python 自动化规则、REST / Web UI 管理、webhook、事件触发与定时执行 | 执行器在宿主 worker 内使用 `exec`，进程权限与 Meridian 相同，Python 同进程沙箱不成立。未来移除此能力；新扩展优先采用 Plugin SDK、REST API 和 MCP。详见[自动化记录](automations.md)。 |
+| 已废弃 | `MCP_SECRET` 环境变量鉴权方案 | 当前使用数据库中的 MCP token；旧方案不应再出现在新部署说明中。 |
+
+## 待验证
+
+这些事项有实现或自动化测试覆盖，仍需目标客户端、真实部署或运维流程确认：
+
+- Apple 日历 / 通讯录等 DAV 客户端的端到端兼容性，包括完整同步、重复事件、头像和字段保真。
+- 外部 CalDAV 源的真实服务联调，以及同步异常和凭据轮换的运维验证。
+- MCP 与目标 MCP 客户端（历史资料提到 Hermes）的真实连接和授权流程。
+- 重叠日历布局、相近日历项、Widget 投屏 / OBS / 小窗等设备和窗口尺寸验收。相关记录见 [`archive/plans/`](archive/plans) 中的日历 UX 和 Phase 10 计划。
+- 首次部署、迁移升级、备份恢复、优雅关闭和长期运行流程。Phase 11 尚未开始，见[兼容性与发布计划](plan/phase-11-compatibility.md)。
+- GitLab #41 是否已关闭及真实客户端手工复核结果；修复已由当前回归测试和历史 pipeline 记录覆盖，详见[归档缺陷](bugs/archive/2026-11-28/README.md)。
+
+## 计划中与移除项
+
+- **计划中：** Phase 11 兼容性测试与发布准备。当前没有其他已确认的在执行计划；已完成的计划移至 [`archive/plans/`](archive/plans)。
+- **计划移除：** 自动化规则及其 API / UI / worker / 数据库对象。本次只整理文档，不修改或停用代码；在实际移除完成前，旧能力仍可运行且应按同权限不可信脚本风险管理。
+- **建议优先方向：** 通过 Plugin SDK、REST API 和 MCP 提供扩展能力。具体功能在单独设计和确认后进入计划。
+
+## 技术栈
+
+- 服务端：Python 3.13+、FastAPI / Starlette、SQLAlchemy 2 async、asyncpg、PostgreSQL、Alembic、Uvicorn。
+- 协议与领域：icalendar、python-dateutil、vobject、lxml、官方 `mcp` Python SDK、APScheduler 和 PostgreSQL job queue。
+- Web：Vue 3、TypeScript、Vite、Tailwind CSS、Pinia、Vue Router、TanStack Vue Query；Node 版本约束见 `frontend/package.json`。
+- 开发与交付：uv workspace、Docker Compose、GitLab CI 和 GitHub Actions。详细分层与依赖方向见[架构文档](01-architecture.md)。

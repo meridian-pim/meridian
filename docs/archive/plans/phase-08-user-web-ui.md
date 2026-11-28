@@ -115,7 +115,7 @@ Dockerfile（前端构建阶段）
 
 ## 验收标准
 
-[产品定义](../00-product.md) 第四十节「Web UI」相关项：
+[产品定义](../../00-product.md) 第四十节「Web UI」相关项：
 
 1. 可以完全通过 Web 管理 Calendar / Tasks / Contacts —— 连续一周不打开原生客户端。
 2. 手机和桌面均可正常使用。

@@ -23,7 +23,7 @@
 ## 挂 REST 与 MCP
 
 - **目标：** 插件在 `register` 里交出的 router / MCP 工具在进程启动后可用；命名空间不跟一等撞车；`enabled=false` 时对外消失。
-- **位置：** REST 挂在 `/api/v1/plugins/{id}/...`（插件 router 不要自带此前缀以外的顶层路径）。MCP 工具名遵守 [0009](../../adr/0009-mcp-tool-conventions.md)，前缀 `plugin_<id>_` 或 `plugin.<id>.`（与现有 `snake_case` 工具名选一种并在 ADR 0013 里写死）。`mount_mcp` / `build_mcp_server` 在加载插件之后登记。`create_app` 对每个已加载且 enabled 的插件 `include_router`。禁用：中间件或依赖里读 02 的 `enabled`，下一请求 404；MCP 每请求（或每次 list tools）过滤，以便热关。
+- **位置：** REST 挂在 `/api/v1/plugins/{id}/...`（插件 router 不要自带此前缀以外的顶层路径）。MCP 工具名遵守 [0009](../../../adr/0009-mcp-tool-conventions.md)，前缀 `plugin_<id>_` 或 `plugin.<id>.`（与现有 `snake_case` 工具名选一种并在 ADR 0013 里写死）。`mount_mcp` / `build_mcp_server` 在加载插件之后登记。`create_app` 对每个已加载且 enabled 的插件 `include_router`。禁用：中间件或依赖里读 02 的 `enabled`，下一请求 404；MCP 每请求（或每次 list tools）过滤，以便热关。
 - **思路：** 复用 FastAPI `APIRouter` 和现有 `server.tool`。不要让插件 `include_router` 到 `/api/v1` 根上。不要改 `mcp.enabled` 的 404 语义。OpenAPI 会随已加载插件变化；CI 的 `make gen-types` 只保证一等 + 内置示例（07）出现。第三方插件的路径不要求写进 `schema.d.ts`。
 
 ---

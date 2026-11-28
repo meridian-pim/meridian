@@ -5,7 +5,7 @@
 
 ## 背景
 
-配置注册表（[0004](0004-two-tier-settings.md)、[phase-04a](../plan/phase-04a-settings-registry.md)）把
+配置注册表（[0004](0004-two-tier-settings.md)、[phase-04a](../archive/plans/phase-04a-settings-registry.md)）把
 「每个模块 `settings.py` + 显式 import」写成将来的插件接缝，但仓库里没有加载器、
 没有插件身份、也没有启用开关。GitLab #17 要求检查并完善插件支持：先不考虑
 第三方代码安全；热重装优先，必须重启也可以，部分热、部分重启也可以。

@@ -1,6 +1,6 @@
 # Phase 0 · 架构与数据模型
 
-> [产品定义](../00-product.md) 要求："此阶段优先完成单元测试，不急于开发 UI。"
+> [产品定义](../../00-product.md) 要求："此阶段优先完成单元测试，不急于开发 UI。"
 
 ## 目标
 
@@ -44,7 +44,7 @@ Phase 0 做扎实，Phase 1/2 就只是"把 XML 接上去"。反之，这里偷�
 
 - [x] `db/base.py`：`DeclarativeBase` + 索引/约束命名约定 + `TimestampMixin` / `SoftDeleteMixin`
 - [x] `db/session.py`：async engine、`expire_on_commit=False`、事务上下文管理器
-- [x] `db/models/*`：按 [`03-data-model.md`](../03-data-model.md) 定义全部 ORM 模型
+- [x] `db/models/*`：按 [`03-data-model.md`](../../03-data-model.md) 定义全部 ORM 模型
 - [x] Alembic 异步 `env.py`
 - [x] 迁移 `0001_extensions`：`pg_trgm` / `btree_gin`
 - [x] 迁移 `0002_identity`：`users` / `dav_credentials`
@@ -91,7 +91,7 @@ Phase 0 做扎实，Phase 1/2 就只是"把 XML 接上去"。反之，这里偷�
 - [x] `domain/history`：版本追加、版本列表、按版本取内容、restore
 - [x] `domain/tags`：`CATEGORIES` ⇄ `tags`/`resource_tags` 同步、`#tag` 语法解析
 - [x] `domain/resources`：**`ResourceService.put/delete/restore`**，
-      严格按 [`01-architecture.md`](../01-architecture.md) 第 2 节 11 步实现，
+      严格按 [`01-architecture.md`](../../01-architecture.md) 第 2 节 11 步实现，
       单事务、幂等短路、投影重建
 - [x] `domain/events` / `domain/tasks`：投影构建 + 范围查询 + occurrence 查询
       （窗口内查表，窗口外实时展开）
