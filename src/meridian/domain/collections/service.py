@@ -46,6 +46,22 @@ def _notify_live(session: AsyncSession, user_id: int) -> None:
     queue_live_notify(session, user_id, "collections")
 
 
+def _cascade_write_meta(source_type: str, meta: WriteMeta | None) -> WriteMeta | None:
+    """为集合级联资源变更选择与集合来源相符的内部写入身份。"""
+
+    from meridian.domain.resources.schemas import WriteMeta
+
+    if source_type == SourceType.GENERATED:
+        return WriteMeta(actor_type=ActorType.SYSTEM, source=ChangeSource.JOB)
+    if source_type == SourceType.EXTERNAL:
+        return WriteMeta(
+            actor_type=ActorType.EXTERNAL,
+            source=ChangeSource.SYNC,
+            actor_id=meta.actor_id if meta else None,
+        )
+    return meta
+
+
 def resolve_plugin_association(collection: DavCollection) -> tuple[str, str | None]:
     """解析 generated 集合与插件的关联。
 
@@ -456,7 +472,6 @@ class CollectionService:
         Highlights 除外）；未 force 时要求确认。
         """
         from meridian.domain.resources.repository import ResourceRepository
-        from meridian.domain.resources.schemas import WriteMeta
         from meridian.domain.resources.service import ResourceService
 
         collection = await self.get_for_update(session, collection_id)
@@ -481,15 +496,7 @@ class CollectionService:
 
         live = await ResourceRepository().list_live(session, collection_id)
         resource_service = ResourceService(runtime)
-        child_meta = (
-            WriteMeta(
-                actor_type=ActorType.EXTERNAL,
-                source=ChangeSource.SYNC,
-                actor_id=meta.actor_id if meta else None,
-            )
-            if collection.source_type == SourceType.EXTERNAL
-            else meta
-        )
+        child_meta = _cascade_write_meta(collection.source_type, meta)
         now = get_clock().now()
         for resource in live:
             await resource_service.delete(session, resource_id=resource.id, meta=child_meta)
@@ -523,7 +530,6 @@ class CollectionService:
         generated 集合若已被墓碑（正常路径删不掉）同样允许恢复。
         """
         from meridian.domain.resources.repository import ResourceRepository
-        from meridian.domain.resources.schemas import WriteMeta
         from meridian.domain.resources.service import ResourceService
 
         collection = await self.get_for_update(session, collection_id, include_deleted=True)
@@ -553,15 +559,7 @@ class CollectionService:
 
         tombstones = await ResourceRepository().list_deleted_in_collection(session, collection.id)
         resource_service = ResourceService(runtime)
-        child_meta = (
-            WriteMeta(
-                actor_type=ActorType.EXTERNAL,
-                source=ChangeSource.SYNC,
-                actor_id=meta.actor_id if meta else None,
-            )
-            if collection.source_type == SourceType.EXTERNAL
-            else meta
-        )
+        child_meta = _cascade_write_meta(collection.source_type, meta)
         for resource in tombstones:
             if resource.deleted_at is None or resource.deleted_at < cutoff:
                 continue

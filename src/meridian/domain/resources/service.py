@@ -707,11 +707,19 @@ class ResourceService:
         self._assert_write_allowed(collection, meta)
         default_tzid = await self._default_tzid(session, collection.user_id)
 
-        if version_no is None:
-            source_version = await self.history.last_content(session, resource.id)
-        else:
+        restored_from: int | None
+        if version_no is not None:
             source_version = await self.history.get_version(session, resource.id, version_no)
-        raw_data = source_version.raw_data
+            raw_data = source_version.raw_data
+            restored_from = source_version.version_no
+        elif collection.source_type == SourceType.GENERATED:
+            # 系统生成写入不保存内容历史；软删除保留 raw_data，作为该类资源的恢复源。
+            raw_data = resource.raw_data
+            restored_from = None
+        else:
+            source_version = await self.history.last_content(session, resource.id)
+            raw_data = source_version.raw_data
+            restored_from = source_version.version_no
         if raw_data is None:
             raise InvalidPayloadError("该版本没有可恢复的内容", version_no=version_no)
 
@@ -739,7 +747,7 @@ class ResourceService:
             actor_id=meta.actor_id,
             source=meta.source,
             client_info=meta.client_info,
-            restored_from=source_version.version_no,
+            restored_from=restored_from,
         )
         seq = await self.sync.append(
             session,
