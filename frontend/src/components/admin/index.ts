@@ -8,8 +8,3 @@ export {
 } from './debug'
 export { isSettingOverridden, restoreDefaultWrite } from './settings'
 export { userGuards } from './selfUser'
-export {
-  issuedSecretFromDav,
-  issuedSecretFromMcp,
-  withoutOneTimeSecret,
-} from './secrets'

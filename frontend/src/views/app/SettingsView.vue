@@ -19,6 +19,7 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import SettingsPasswordForm from '@/components/settings/SettingsPasswordForm.vue'
+import MyCredentialManagement from '@/components/settings/MyCredentialManagement.vue'
 import HighlightsSettingsPanel from '@/components/settings/HighlightsSettingsPanel.vue'
 import OverviewPrefsForm from '@/components/settings/OverviewPrefsForm.vue'
 import ReminderSettingsPanel from '@/components/settings/ReminderSettingsPanel.vue'
@@ -93,6 +94,7 @@ const sections = [
   'today',
   'highlights',
   'account',
+  'security',
   'reminders',
   'sync',
   'plugins',
@@ -464,6 +466,9 @@ function resetCalendarSnapMinutesDraft(): void {
     </div>
 
     <SettingsProfileForm v-if="section === 'account'" />
-    <SettingsPasswordForm v-if="section === 'account'" />
+    <div v-if="section === 'security'" class="flex flex-col gap-8">
+      <SettingsPasswordForm />
+      <MyCredentialManagement />
+    </div>
   </section>
 </template>

@@ -177,16 +177,21 @@ test('#tag 在标题里是 chip；interactive=0 不能勾选', async ({ page }) 
 
 test('hash token 无登录只读展示', async ({ page, browser }) => {
   await loginViaUi(page)
-  const me = await apiJson<{ user: { id: number } }>(page, 'GET', '/api/v1/auth/me')
-  const issued = await apiJson<{ id: number; token: string }>(page, 'POST', '/api/v1/admin/widget-tokens', {
-    data: { user_id: me.user.id, label: unique('kiosk') },
-  })
+  const issued = await apiJson<{ id: number; token: string }>(
+    page,
+    'POST',
+    '/api/v1/me/widget-tokens',
+    {
+      data: {
+        label: unique('kiosk'),
+        expires_at: new Date(Date.now() + 90 * 24 * 60 * 60 * 1000).toISOString(),
+      },
+    },
+  )
   const kiosk = await browser.newContext()
   const kioskPage = await kiosk.newPage()
   try {
-    await kioskPage.goto(
-      `/widget?theme=dark&chrome=0#token=${encodeURIComponent(issued.token)}`,
-    )
+    await kioskPage.goto(`/widget?theme=dark&chrome=0#token=${encodeURIComponent(issued.token)}`)
     await expect(kioskPage).toHaveURL(/\/widget/)
     await expect(kioskPage.getByTestId('widget-board')).toBeVisible()
     await expect(kioskPage.getByTestId('widget-clock')).toBeVisible()
@@ -195,7 +200,7 @@ test('hash token 无登录只读展示', async ({ page, browser }) => {
     await expect(kioskPage.getByRole('button', { name: /drill|练习|Backup/ })).toHaveCount(0)
   } finally {
     await kiosk.close()
-    await apiFetch(page, 'DELETE', `/api/v1/admin/widget-tokens/${issued.id}`).catch(() => undefined)
+    await apiFetch(page, 'DELETE', `/api/v1/me/widget-tokens/${issued.id}`).catch(() => undefined)
   }
 })
 

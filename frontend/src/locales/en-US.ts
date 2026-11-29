@@ -323,6 +323,7 @@ const enUS: typeof zhCN = {
         today: 'Today view',
         highlights: 'Important dates',
         account: 'Account',
+        security: 'Account & security',
         reminders: 'Reminders',
         plugins: 'Plugins',
       },
@@ -381,6 +382,57 @@ const enUS: typeof zhCN = {
         minimal: 'Minimal',
         balanced: 'Balanced',
         expressive: 'Expressive',
+      },
+      credentials: {
+        title: 'Access credentials',
+        description:
+          'Manage personal credentials for DAV, MCP, widgets, and plugin APIs. Secrets are shown only once when created.',
+        kind: {
+          dav: 'DAV application password',
+          mcp: 'MCP token',
+          widget: 'Widget token',
+          pluginApi: 'Plugin API token',
+        },
+        hint: {
+          dav: 'Create a separate password for CalDAV clients and revoke it at any time.',
+          mcp: 'For MCP clients that call Meridian tools.',
+          widget:
+            'Read-only access for widgets. Treat token URLs like credentials and share them carefully.',
+          pluginApi: 'Grant only the permissions declared by the selected plugins.',
+        },
+        label: 'Name',
+        scopes: 'Granted scopes',
+        created: 'Created',
+        lastUsed: 'Last used',
+        expires: 'Expires',
+        status: 'Status',
+        active: 'Active',
+        expired: 'Expired',
+        revoked: 'Revoked',
+        never: 'Never',
+        includeRevoked: 'Show revoked',
+        create: 'Create credential',
+        createTitle: 'Create {kind}',
+        empty: 'No {kind} yet',
+        expiry: 'Lifetime',
+        days: '{count} days',
+        default90: '90 days (default)',
+        custom: 'Custom duration',
+        customDays: 'Lifetime in days',
+        invalidExpiry: 'Enter a positive whole number of days.',
+        labelRequired: 'Enter a name.',
+        scopesRequired: 'Select at least one scope.',
+        missingSecret:
+          'The server did not return the new credential. Check the request and try again.',
+        issued: 'Credential created',
+        revokedToast: 'Credential revoked',
+        revokeTitle: 'Revoke “{label}”?',
+        revokeDescription: 'This {kind} will stop working immediately. This cannot be undone.',
+        adminReadOnlyHint:
+          'Admins can review credential status and force revocation. Users create their own credentials.',
+        adminRevokeTitle: 'Force revoke “{label}”?',
+        adminRevokeDescription:
+          'The user’s {kind} will stop working immediately. This cannot be undone.',
       },
       overview: {
         title: 'Today view',
@@ -485,7 +537,8 @@ const enUS: typeof zhCN = {
       changePassword: 'Change password',
       passwordChanged:
         'Password changed. Sessions on other devices are now invalid; this device stays signed in.',
-      passwordConflict: 'The password or sign-in state changed. Refresh your session and try again.',
+      passwordConflict:
+        'The password or sign-in state changed. Refresh your session and try again.',
       plugins: {
         title: 'Plugins',
         hint: 'Only enabled plugins that expose user options. Admin options live in the admin area.',

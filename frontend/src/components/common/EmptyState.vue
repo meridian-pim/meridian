@@ -8,7 +8,7 @@ import { Kbd } from '@/components/ui/kbd'
 defineProps<{
   /** 为什么是空的。不要写「无数据」。 */
   description: string
-  actionLabel: string
+  actionLabel?: string
   actionTo?: RouteLocationRaw
   /** 可选图标，最多一个，size-8 muted。 */
   icon?: Component
@@ -32,7 +32,7 @@ const emit = defineEmits<{
     <Button v-if="actionTo" as-child>
       <RouterLink :to="actionTo">{{ actionLabel }}</RouterLink>
     </Button>
-    <Button v-else type="button" @click="emit('action')">{{ actionLabel }}</Button>
+    <Button v-else-if="actionLabel" type="button" @click="emit('action')">{{ actionLabel }}</Button>
     <Kbd v-if="kbd">{{ kbd }}</Kbd>
   </div>
 </template>

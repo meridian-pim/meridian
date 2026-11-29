@@ -67,7 +67,7 @@ function onOpenChange(value: boolean): void {
         <DialogDescription>{{ t('admin.secret.warning') }}</DialogDescription>
       </DialogHeader>
       <div v-if="issued" class="flex flex-col gap-3">
-        <p class="text-sm">
+        <p v-if="issued.username" class="text-sm">
           <span class="text-content-muted">{{ t('admin.common.label') }} · </span>
           {{ issued.label }}
           <span class="text-content-muted"> · {{ issued.username }}</span>

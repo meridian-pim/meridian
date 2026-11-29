@@ -181,4 +181,10 @@ export const queryKeys = {
   icsSubscriptions: {
     all: ['ics-subscriptions'] as const,
   },
+  meCredentials: {
+    all: ['me', 'credentials'] as const,
+    list: (kind: string, params: Record<string, unknown>) =>
+      ['me', 'credentials', kind, params] as const,
+    pluginApiPermissions: ['me', 'plugin-api-permissions'] as const,
+  },
 } as const
