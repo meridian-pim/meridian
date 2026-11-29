@@ -1,7 +1,7 @@
 {
   "version": 1,
   "created_at": "2026-11-21T03:22:14Z",
-  "updated_at": "2026-11-29T09:14:18Z",
+  "updated_at": "2026-11-29T09:54:59Z",
   "files": {
     ".agents/skills/bug-fix-plan/SKILL.md": {
       "role": "index",
@@ -227,9 +227,9 @@
     },
     ".env.example": {
       "role": "index",
-      "sha256": "ce21ebf1ecd3e6959d6f578eddd0fe0613167d9f2aef6a9f8f6204f56c274eb2",
-      "size": 3605,
-      "normalized_sha256": "ce21ebf1ecd3e6959d6f578eddd0fe0613167d9f2aef6a9f8f6204f56c274eb2"
+      "sha256": "3f67d0fe309e5de9ded07887cc1bbfbfabe6a95b32fc5c5ed793d51ecbba8eb3",
+      "size": 3688,
+      "normalized_sha256": "3f67d0fe309e5de9ded07887cc1bbfbfabe6a95b32fc5c5ed793d51ecbba8eb3"
     },
     ".gitattributes": {
       "role": "index",
@@ -239,9 +239,15 @@
     },
     ".github/workflows/ci.yml": {
       "role": "index",
-      "sha256": "2903165337422744461134083a438836a9c7eefcc8165accf0ff3fc17b9f9c07",
-      "size": 6045,
-      "normalized_sha256": "2903165337422744461134083a438836a9c7eefcc8165accf0ff3fc17b9f9c07"
+      "sha256": "b53c6773eb99f364fa86db7d6f689b2106d81cda095d39602ea3dc106d77e44f",
+      "size": 1746,
+      "normalized_sha256": "b53c6773eb99f364fa86db7d6f689b2106d81cda095d39602ea3dc106d77e44f"
+    },
+    ".github/workflows/release.yml": {
+      "role": "index",
+      "sha256": "215e7e0e50cbee592d4c5b9300bf1fb4f746c5c32bb1780584d174407d788a9d",
+      "size": 2157,
+      "normalized_sha256": "215e7e0e50cbee592d4c5b9300bf1fb4f746c5c32bb1780584d174407d788a9d"
     },
     ".gitignore": {
       "role": "index",
@@ -251,9 +257,9 @@
     },
     ".gitlab-ci.yml": {
       "role": "index",
-      "sha256": "b77277a737eb38374f5714c72a07479b79edb170f9e261ad1288cb521ce11702",
-      "size": 16889,
-      "normalized_sha256": "b77277a737eb38374f5714c72a07479b79edb170f9e261ad1288cb521ce11702"
+      "sha256": "a48565f82367f937c862c628dc4641fda665832bdf22c3f0fd158f2077127a13",
+      "size": 13865,
+      "normalized_sha256": "a48565f82367f937c862c628dc4641fda665832bdf22c3f0fd158f2077127a13"
     },
     ".pre-commit-config.yaml": {
       "role": "index",
@@ -275,9 +281,9 @@
     },
     "CHANGELOG.md": {
       "role": "index",
-      "sha256": "e70ad5704a5e392dabb38954d098365885c54fb1edf0094ebf29c26b3daf0139",
-      "size": 3826,
-      "normalized_sha256": "e70ad5704a5e392dabb38954d098365885c54fb1edf0094ebf29c26b3daf0139"
+      "sha256": "55052b955ad3c89b420b4f9b7ae7b45b838631870a080c9733580233db5ea827",
+      "size": 4549,
+      "normalized_sha256": "55052b955ad3c89b420b4f9b7ae7b45b838631870a080c9733580233db5ea827"
     },
     "Dockerfile": {
       "role": "index",
@@ -305,9 +311,9 @@
     },
     "README.md": {
       "role": "index",
-      "sha256": "dde5e2bd0b614fb93c93f1c1964e27defcb136572b0c8aaa8ee26ee40c4c418e",
-      "size": 9170,
-      "normalized_sha256": "dde5e2bd0b614fb93c93f1c1964e27defcb136572b0c8aaa8ee26ee40c4c418e"
+      "sha256": "a41dc9d124d3e997fd70e65e90676861f899c4b25ec8a87b59f82274aa43f30c",
+      "size": 9696,
+      "normalized_sha256": "a41dc9d124d3e997fd70e65e90676861f899c4b25ec8a87b59f82274aa43f30c"
     },
     "alembic.ini": {
       "role": "index",
@@ -317,9 +323,9 @@
     },
     "aoci.code.txt": {
       "role": "index",
-      "sha256": "73ee6dc4bf0f8f5a3e69fde7768690f20954b354fa8799b6c911fb39d6cd7734",
-      "size": 410698,
-      "normalized_sha256": "73ee6dc4bf0f8f5a3e69fde7768690f20954b354fa8799b6c911fb39d6cd7734"
+      "sha256": "aa309430d541eff121a4963866138da71f69d22f88663f84379576afc925f228",
+      "size": 412890,
+      "normalized_sha256": "aa309430d541eff121a4963866138da71f69d22f88663f84379576afc925f228"
     },
     "aoci.meta.txt": {
       "role": "index",
@@ -357,11 +363,17 @@
       "size": 489,
       "normalized_sha256": "4d51c9a13d0f82ae0ec6a85bb6e264622af5e0d8d7e3fbd3e2a8cc7099288ee9"
     },
+    "docker-compose.postgres.yml": {
+      "role": "index",
+      "sha256": "f97ccc85afeeecdfd86ba0f8d52622aa449c22f5cb06635ce1932668981d5ebf",
+      "size": 981,
+      "normalized_sha256": "f97ccc85afeeecdfd86ba0f8d52622aa449c22f5cb06635ce1932668981d5ebf"
+    },
     "docker-compose.yml": {
       "role": "index",
-      "sha256": "83b056b6e36f763f2471e66684d5245198c07d6389dd5591d6f5726157a6bdc1",
-      "size": 2067,
-      "normalized_sha256": "83b056b6e36f763f2471e66684d5245198c07d6389dd5591d6f5726157a6bdc1"
+      "sha256": "722bb772eb83d490dd129ca6523a26af8ad50c1adb0a694e7d59c9d1a2ddda57",
+      "size": 2285,
+      "normalized_sha256": "722bb772eb83d490dd129ca6523a26af8ad50c1adb0a694e7d59c9d1a2ddda57"
     },
     "docs/00-product.md": {
       "role": "index",
@@ -455,9 +467,9 @@
     },
     "docs/README.md": {
       "role": "index",
-      "sha256": "950425aed3bcf2ee6506745c3a6285a50100f09551c4d871a2f11fd342b05950",
-      "size": 2686,
-      "normalized_sha256": "950425aed3bcf2ee6506745c3a6285a50100f09551c4d871a2f11fd342b05950"
+      "sha256": "a9c8be5608886fa3e539600bf63aa2d7d2bb87dd5a066a1423204c1d793bf315",
+      "size": 2835,
+      "normalized_sha256": "a9c8be5608886fa3e539600bf63aa2d7d2bb87dd5a066a1423204c1d793bf315"
     },
     "docs/adr/0001-raw-data-as-source-of-truth.md": {
       "role": "index",
@@ -1469,9 +1481,15 @@
     },
     "docs/current-state.md": {
       "role": "index",
-      "sha256": "f031b7e3ad5c3db1f76deacb53b0d3fcb4823352702b3f6006769c362907269d",
-      "size": 5346,
-      "normalized_sha256": "f031b7e3ad5c3db1f76deacb53b0d3fcb4823352702b3f6006769c362907269d"
+      "sha256": "13506c22a44b076123e8db59e8db3e3ce6b37024f7cb9ea0d0fd0290e6c2e3d5",
+      "size": 5783,
+      "normalized_sha256": "13506c22a44b076123e8db59e8db3e3ce6b37024f7cb9ea0d0fd0290e6c2e3d5"
+    },
+    "docs/deployment-operations.md": {
+      "role": "index",
+      "sha256": "30121fa85bf09ef48704cc95ce87f3ba21e21207426a9651554846fff1d0c1a7",
+      "size": 8565,
+      "normalized_sha256": "30121fa85bf09ef48704cc95ce87f3ba21e21207426a9651554846fff1d0c1a7"
     },
     "docs/known-issues.md": {
       "role": "index",
@@ -1697,9 +1715,9 @@
     },
     "docs/plan/phase-11-compatibility.md": {
       "role": "index",
-      "sha256": "9963a1377cae03d5fbdcd27ba8467964b0d9f6a86438e7d80a11543ea1e0aaf0",
-      "size": 5542,
-      "normalized_sha256": "9963a1377cae03d5fbdcd27ba8467964b0d9f6a86438e7d80a11543ea1e0aaf0"
+      "sha256": "ee0ba79f43507cd49937ef19508f7dbd616bb026bf1f0c73e6f6a3d2be543e14",
+      "size": 5665,
+      "normalized_sha256": "ee0ba79f43507cd49937ef19508f7dbd616bb026bf1f0c73e6f6a3d2be543e14"
     },
     "docs/plan/plugin-sdk-gaps/01-task-facade.md": {
       "role": "index",

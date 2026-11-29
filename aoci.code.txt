@@ -2,23 +2,24 @@
 
 ===/<repository>/===
 .dockerignore[FV5T]: F:排除容器构建上下文中的依赖、构建产物、版本控制、测试文档和本地敏感文件 | R:code:Dockerfile | A:缩小并净化Docker构建上下文 | S:排除.env与私钥但保留.env.example；排除宿主node_modules以免覆盖容器安装的原生依赖
-.env.example[FC7S]: F:列出启动前环境变量、运行重启策略、插件目录和备份脚本参数的配置模板 | R:code:src/meridian/core/config.py,code:docs/09-settings.md,code:docs/adr/0007-hot-reload-and-restart.md,code:scripts/backup.sh | A:提供.env创建与启动配置参考 | S:产品运行旋钮放数据库注册表；DATABASE_URL或APP_SECRET缺失及过短密钥会拒绝启动，不能设默认值
+.env.example[FC7T]: F:列出应用启动所需环境变量、重启策略、插件路径及数据库备份参数 | R:code:src/meridian/core/config.py,code:docker-compose.yml,code:docker-compose.postgres.yml,code:scripts/backup.sh,code:docs/09-settings.md | A:供新实例复制并填写启动配置 | S:APP_SECRET 不得设置默认值且缺失或过短时拒绝启动；内置PostgreSQL overlay覆盖DATABASE_URL，POSTGRES_PASSWORD必须使用可安全放入连接串的值
 .gitattributes[FC4T]: F:令仓库文本文件跨平台检出为LF，保持AOCI原始字节指纹稳定 | R:- | A:统一Git检出行尾策略 | S:二进制仍由Git自动识别
 .gitignore[FC5T]: F:排除本地缓存、数据库、构建产物和秘密文件，并忽略机器绑定的Codex MCP配置 | R:code:.env.example,code:Dockerfile,code:Makefile | A:定义Git工作树忽略边界 | S:.env*默认忽略但保留.env.example；.codex/config.toml含绝对路径，不应提交
-.gitlab-ci.yml[OV8L]: F:定义 GitLab 的代码检查、SAST、离线浏览器验证及发行镜像构建流水线 | R:code:.github/workflows/ci.yml,code:Dockerfile,code:.dockerignore,code:scripts/check-coverage.py | A:按变更范围与 ref 类型编排流水线 | S:镜像基础版本使用摘要固定；仅受保护的 vX.Y.Z tag 发布镜像；前端 lint 门禁使用只读 lint:check
+.gitlab-ci.yml[RV8M]: F:编排GitLab代码分支轻量检查、main重型质量门禁、手动Playwright及受保护版本镜像发布 | R:code:.github/workflows/ci.yml,code:.github/workflows/release.yml,code:Dockerfile,code:scripts/check-coverage.py | A:按变更路径、流水线来源和版本标签选择检查与镜像操作 | S:文档-only修改不创建流水线；已有MR时抑制分支push重复流水线；SAST与PostgreSQL/前端生产/Docker重型检查只在main相关代码变化触发；Playwright仅手动；发行tag须受保护且指向main历史
 .pre-commit-config.yaml[XQ5T]: F:配置提交前文本格式、YAML/TOML、密钥检测、Ruff和mypy hooks | R:code:pyproject.toml,code:.github/workflows/ci.yml | A:在Git提交阶段执行快速质量检查 | S:ruff-check带--fix会修改代码；mypy由uv run执行且不接收文件名
 .python-version[FV4T]: F:将仓库使用的Python版本固定为3.13 | R:code:pyproject.toml,code:.github/workflows/ci.yml | A:供uv和工具链选择Python版本 | S:-
 AGENTS.md[SG8M]: F:规定仓库Agent的工程风格、审查提交协作要求及AOCI认知工作流程 | R:code:.agents/skills/commit-and-push/SKILL.md,code:.agents/skills/review-security-scope/SKILL.md,code:.cursor/skills/plan-executor/SKILL.md | A:约束Agent任务执行与仓库资产维护 | S:AOCI索引必须依据当前Guide和实际源码创作；提交与推送分离，推送须获明确授权
-CHANGELOG.md[SV3T]: F:记录未发布兼容变更、功能移除、修复与工程改进 | R:code:README.md,code:docs/current-state.md,code:docs/known-issues.md,code:docs/adr/0019-credential-management.md | A:维护版本变更、迁移影响与已移除功能记录 | S:区分破坏性 API 变更、永久数据删除和可回退的空表结构
+CHANGELOG.md[SV3T]: F:记录未发布兼容变更、功能移除、修复及部署和交付流程改动 | R:code:README.md,code:docs/current-state.md,code:docs/deployment-operations.md,code:.gitlab-ci.yml | A:维护版本变更、迁移影响、运维文档和CI策略记录 | S:区分破坏性API变更、永久数据删除和可回退的空表结构
 Dockerfile[OV8S]: F:以多阶段构建Vue静态文件和Python应用镜像，注入构建版本信息并以单worker启动 | R:code:.dockerignore,code:docker-compose.yml,code:src/meridian/domain/app_settings/build_info.py,code:src/meridian/web/static.py | A:构建生产运行镜像 | S:前端绑定依赖glibc，不能改用musl Alpine；信任转发头仅在Compose端口绑定回环时安全；单worker避免重复定时任务
 LICENSE[SZ2T]: F:为Meridian代码和文档声明MIT许可及无担保免责声明 | R:code:NOTICE | A:定义软件使用与再分发许可 | S:-
 Makefile[XV6S]: F:统一封装本地启动、依赖、数据库迁移、测试检查、前端构建和部署命令 | R:code:docker-compose.yml,code:docker-compose.dev.yml,code:Dockerfile,code:scripts/backup.sh,code:scripts/gen-api-types.sh | A:将常用开发和运维步骤映射到uv、npm、Docker和Alembic | S:make db-reset会删除开发数据库卷及其中数据
 NOTICE[SZ2T]: F:说明Meridian作者、仓库来源和可选的产品署名请求 | R:code:LICENSE | A:提供项目版权与署名信息 | S:署名请求明确为友好建议，并非MIT许可义务
-README.md[SG8S]: F:介绍Meridian产品能力、运行配置、启动方法、常用命令及工程文档入口 | R:code:docs/00-product.md,code:docs/README.md,code:docs/current-state.md,code:docs/known-issues.md,code:docs/adr/0018-remove-python-automations.md,code:CHANGELOG.md,code:.env.example,code:docker-compose.yml | A:作为使用者和开发者的仓库入门页 | S:首次启动需要有效DATABASE_URL和APP_SECRET；MCP HTTP使用签发的token而非环境变量密钥
+README.md[SG8M]: F:介绍Meridian产品能力、运行配置、开发启动、生产Compose部署和工程文档入口 | R:code:docs/00-product.md,code:docs/README.md,code:docs/current-state.md,code:docs/adr/0018-remove-python-automations.md,code:docs/deployment-operations.md,code:CHANGELOG.md,code:.env.example,code:docker-compose.yml | A:作为使用者和开发者的仓库入门页 | S:首次启动需有效DATABASE_URL和APP_SECRET；MCP HTTP使用签发Token而非环境变量密钥；生产部署应使用已发布镜像而非要求用户本机构建
 alembic.ini[FD6T]: F:设置Alembic迁移脚本目录、导入路径、迁移命名和格式化后处理钩子 | R:code:src/meridian/db/migrations/env.py,code:src/meridian/core/config.py | A:配置数据库迁移命令 | S:sqlalchemy.url留空，由迁移环境从Settings读取，避免在仓库保存连接串
 docker-compose.dev.yml[FD5T]: F:定义仅用于本地开发的PostgreSQL服务、健康检查和持久化数据卷 | R:code:docker-compose.local.yml,code:docker-compose.yml | A:为开发环境提供本机数据库 | S:数据库端口只绑定127.0.0.1；默认账号密码仅供本地开发
 docker-compose.local.yml[FC5T]: F:为本地一键启动覆盖应用数据库地址并等待开发PostgreSQL健康 | R:code:docker-compose.yml,code:docker-compose.dev.yml | A:连接应用容器和Compose数据库服务 | S:容器内DATABASE_URL必须使用服务名postgres，不能使用宿主机localhost
-docker-compose.yml[OV7T]: F:定义连接外部PostgreSQL的Meridian应用容器、构建版本参数、健康检查和运行隔离 | R:code:Dockerfile,code:.env.example,code:deploy/caddy/Caddyfile | A:启动单实例生产应用容器 | S:本文件不创建数据库；应用端口只映射到127.0.0.1，容器只读且启用no-new-privileges
+docker-compose.postgres.yml[FR7T]: F:为生产Compose叠加PostgreSQL服务、持久卷、健康检查和应用连接配置 | R:code:docker-compose.yml,code:.env.example,code:docs/deployment-operations.md | A:提供内置PostgreSQL的默认生产部署组合 | S:数据库不发布宿主机端口；数据库口令必须配置且应用等待PostgreSQL健康后启动
+docker-compose.yml[OV7T]: F:定义连接DATABASE_URL指定PostgreSQL的Meridian应用容器、构建参数、就绪检查和运行隔离 | R:code:Dockerfile,code:.env.example,code:docker-compose.postgres.yml,code:deploy/caddy/Caddyfile,code:docs/deployment-operations.md | A:启动单实例生产应用并支持外部数据库兼容模式 | S:基础文件不创建数据库；应用端口只映射到127.0.0.1，根文件系统只读且启用no-new-privileges；/ready检查数据库
 pyproject.toml[FC6S]: F:定义Python包元数据、运行依赖、构建入口及Ruff、Mypy、Pytest和覆盖率策略 | R:code:uv.lock | A:声明Python版本和src布局；注册CLI入口；配置依赖组；设置严格类型与质量规则 | S:运行环境要求Python≥3.13；构建使用uv_build；Mypy strict覆盖src/meridian和tests
 skills-lock.json[FV2T]: F:锁定仓库使用的shadcn-vue Skill来源和校验哈希 | R:- | A:声明锁文件版本；记录GitHub源、Skill路径和computedHash | S:-
 uv.lock[FV8L]: F:锁定Meridian直接和传递Python依赖的版本、来源、依赖边及可安装制品，供uv复现环境。 | R:code:pyproject.toml | A:项目包固定1.8.2且要求Python>=3.13；记录包含平台条件依赖、sdist及多平台wheel。 | S:制品条目带SHA-256并按解释器与平台marker选择；保留哈希及marker才能复现各目标环境的锁定结果。
@@ -48,7 +49,8 @@ SKILL.md[XS6T]: F:调用一个Security Review子代理审查本地差异并输�
 SKILL.md[XQ3T]: F:为Review请求提供Bugbot或Security Review的选择入口 | R:code:.cursor/skills/review-bugbot/SKILL.md,code:.cursor/skills/review-security/SKILL.md | A:询问用户后运行所选审查 | S:-
 
 ===/<repository>/.github/workflows/===
-ci.yml[OQ7S]: F:定义 GitHub Actions 的代码变更检查、覆盖率门禁和镜像构建 | R:code:.gitlab-ci.yml,code:Makefile,code:Dockerfile,code:scripts/check-coverage.py | A:按变更路径选择检查并提供稳定 CI 门禁 | S:前端 CI 运行只读 lint:check；main 推送构建但不推送镜像；文档专属改动由 ci 汇总任务成功结束
+ci.yml[RQ7T]: F:对未来GitHub公开镜像中的外部代码Pull Request运行轻量检查 | R:code:.gitlab-ci.yml,code:Makefile,code:pyproject.toml,code:frontend/package.json | A:校验Python静态检查与单元测试、前端类型/lint/单测及生成API类型 | S:仅pull_request事件且路径过滤限定构建与代码输入；不在镜像分支push或文档改动时执行，不运行PostgreSQL集成、Playwright或容器构建
+release.yml[RV7T]: F:将版本标签对应的GitLab Registry镜像复制到GitHub Packages并创建GitHub Release | R:code:.gitlab-ci.yml,code:docker-compose.yml,code:docs/deployment-operations.md | A:为未来配置的公开镜像仓库发布容器版本 | S:目标GHCR地址取自github.repository；源镜像路径与GitLab读取凭据由仓库配置提供，等待源版本镜像出现后复制且不在GitHub上重建镜像
 
 ===/<repository>/deploy/caddy/===
 Caddyfile[ON5T]: F:提供Meridian的Caddy反向代理、DAV发现、请求体限制和长同步超时示例 | R:code:deploy/nginx/meridian.conf,code:docker-compose.yml,code:src/meridian/core/config.py | A:将公网HTTPS请求代理到本机应用 | S:CalDAV/CardDAV well-known对所有方法301重定向；请求体限制10MB需与应用资源上限一致
@@ -72,8 +74,9 @@ meridian.conf[ON5T]: F:提供带TLS的Nginx反代、DAV服务发现、转发头�
 12-widget-ui.md[SU8L]: F:定义/widget的容器查询布局、信息区块、凭据体验、只读交互与嵌入规范 | R:code:docs/04-url-namespace.md,code:docs/11-ui-design.md,code:docs/adr/0011-widget-dashboard-and-url-token.md,code:docs/adr/0014-readonly-calendar-overlay.md | A:Widget看板 | S:API忽略query与hash中的token；URL凭据只由SPA转成Authorization头
 13-ui-foundation.md[SU5S]: F:概述跨页面视觉与交互基线、前端技术栈及实现入口 | R:code:docs/11-ui-design.md,code:docs/12-widget-ui.md | A:前端基线 | S:-
 14-plugin-api.md[SE7T]: F:规定插件用户级 API Token 的签发、默认期限、scope 路由保护、principal 身份与 SDK 数据读取边界 | R:code:docs/04-url-namespace.md,code:docs/adr/0013-plugin-runtime.md,code:docs/adr/0019-credential-management.md | A:说明插件客户端 API、Token 自助管理及部署契约 | S:Token 绑定单一 user_id；新 Token 默认90天但可永久；scope限制宿主API调用，不隔离同进程插件代码
-README.md[SG5T]: F:索引产品与架构文档、开发运行说明、当前状态、问题记录、变更记录和历史归档 | R:code:docs/01-architecture.md,code:docs/08-roadmap.md,code:docs/00-product.md,code:docs/current-state.md,code:docs/known-issues.md,code:docs/archive/README.md,code:docs/adr/README.md,code:CHANGELOG.md | A:工程文档入口 | S:实现状态以当前代码、测试和配置为准；旧计划保留历史用途
-current-state.md[SG4T]: F:定义当前dev快照的产品边界、功能状态、技术栈、凭据管理实现与验证缺口 | R:code:docs/README.md,code:CHANGELOG.md,code:docs/known-issues.md,code:docs/adr/0019-credential-management.md | A:区分已实现、待验证、计划中、已移除和已废弃事项 | S:状态以当前源码、测试与配置核对；迁移0039删除自动化存量，0040保留原凭据并增加可空期限
+README.md[SG5T]: F:索引产品与架构文档、开发运行和生产部署说明、当前状态、问题记录及历史归档 | R:code:docs/01-architecture.md,code:docs/00-product.md,code:docs/current-state.md,code:docs/known-issues.md,code:docs/deployment-operations.md,code:docs/archive/README.md,code:docs/adr/README.md,code:CHANGELOG.md | A:工程文档入口 | S:实现状态以当前代码、测试和配置为准；旧计划保留历史用途
+current-state.md[SG4T]: F:定义当前dev快照的产品边界、功能状态、技术栈、凭据管理和部署验证缺口 | R:code:CHANGELOG.md,code:docs/known-issues.md,code:docs/adr/0019-credential-management.md,code:docs/deployment-operations.md,code:pyproject.toml | A:区分已实现、待验证、计划中、已移除和已废弃事项 | S:状态以当前源码、测试与配置核对；迁移0039删除自动化存量，0040保留凭据并增加可空期限；ARM64未验证时不声明支持
+deployment-operations.md[SG8S]: F:说明生产Compose部署选项、首次初始化、升级、健康状态、备份恢复、安全边界与CI发布分工 | R:code:docs/current-state.md,code:docker-compose.yml,code:docker-compose.postgres.yml,code:.env.example,code:scripts/backup.sh,code:.gitlab-ci.yml,code:.github/workflows/ci.yml,code:.github/workflows/release.yml | A:指导实例管理员部署和运维Meridian | S:APP_SECRET必须与数据库备份共同保管；应用保持单worker及本机反向代理边界；插件以宿主权限运行而不构成沙箱；外部pg_restore使用libpq参数，SQLAlchemy DATABASE_URL不能直接传入；ARM64和恢复演练未经验证不得宣称支持或完成
 known-issues.md[SG4T]: F:记录已修复问题、源码确认的部署风险与可选质量改进，并标记复核状态 | R:code:docs/current-state.md,code:docs/14-plugin-api.md,code:docs/09-settings.md,code:docs/adr/0019-credential-management.md | A:按证据说明问题、影响、处理决定和验收边界 | S:保留自托管私网CalDAV/ICS；托管部署需限制egress；旧插件明文Secret轮换依赖描述符加载
 
 ===/<repository>/.agents/skills/bug-fix-plan/===
@@ -231,7 +234,7 @@ README.md[SG4T]: F:索引 GitLab 28 与 29 已完成缺陷的归档记录 | R:co
 
 ===/<repository>/docs/plan/===
 README.md[SG4T]: F:索引当前待执行的Phase 11与用户访问凭据管理计划 | R:code:docs/08-roadmap.md,code:docs/plan/phase-11-compatibility.md,code:docs/plan/credential-management/README.md | A:当前开发计划入口 | S:计划状态不能作为功能已实现的证据
-phase-11-compatibility.md[SQ8S]: F:规划多客户端协议矩阵、压力容量、安全检查、部署备份恢复、文档收口和v1发布 | R:code:docs/plan/phase-09-admin-web-ui.md,code:docs/plan/phase-10-widget.md,code:docs/00-product.md,code:docs/compatibility.md | A:发布前验证与运维演练 | S:真实设备矩阵、完整恢复演练和连续观察是发布验收；未勾选项不能视为已完成
+phase-11-compatibility.md[SQ8S]: F:规划多客户端协议矩阵、性能与安全检查、部署备份恢复演练、文档收口和发布验收 | R:code:docs/plan/phase-09-admin-web-ui.md,code:docs/plan/phase-10-widget.md,code:docs/00-product.md,code:docs/compatibility.md,code:docs/deployment-operations.md | A:管理兼容性测试与运维发布准备 | S:真实设备矩阵、完整恢复演练和连续观察仍是发布验收条件；操作文档完成不代表实际恢复演练完成
 
 ===/<repository>/docs/bugs/===
 README.md[SG4T]: F:说明当前没有已确认待修缺陷并索引历史记录 | R:code:docs/known-issues.md,code:docs/bugs/archive/2026-11-28/README.md | A:汇总归档问题与跟踪状态 | S:历史问题须由当前代码和外部状态再次确认
