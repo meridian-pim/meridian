@@ -119,3 +119,11 @@ def decrypt_plugin_setting(stored: str, *, app_secret: str) -> str:
         info=PLUGIN_HKDF_INFO,
         _error_message=_PLUGIN_DECRYPT_FAILED,
     )
+
+
+def reencrypt_plugin_setting(stored: str, *, old_secret: str, new_secret: str) -> str:
+    """轮换插件 Secret，并将无版本前缀的已知旧明文升级为密文。"""
+    if not stored.startswith(PLUGIN_ENCRYPT_PREFIX):
+        return encrypt_plugin_setting(stored, app_secret=new_secret)
+    plaintext = decrypt_plugin_setting(stored, app_secret=old_secret)
+    return encrypt_plugin_setting(plaintext, app_secret=new_secret)
