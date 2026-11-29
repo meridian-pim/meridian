@@ -4,6 +4,10 @@
 
 产品定义与总计划书在 [`docs/00-product.md`](docs/00-product.md)。工程文档索引在 [`docs/README.md`](docs/README.md)。
 
+## 许可与致谢
+
+Meridian 使用 MIT License，欢迎商业使用、修改和再分发。如果方便，希望你在产品文档、“关于”页面或 README 中提及 Meridian 和开发者 XiangLong He (Loong)。这只是自愿的致谢请求，不是 MIT 许可条件，也不限制许可证授予的任何权利。
+
 ## 当前状态
 
 当前工作区 `dev` 分支对应版本为 1.8.2，Alembic 最新迁移为 `0040`。功能状态、待验证事项和产品边界见 [`docs/current-state.md`](docs/current-state.md)。兼容性与发布准备见 Phase 11；ARM64 尚未验证。
@@ -121,7 +125,7 @@ curl -s http://127.0.0.1:8000/ready    # 数据库可达时 200；含 pending_re
 uv run meridian create-user --username loong --admin
 ```
 
-可选演示数据（用户 `seed` / 密码 `seed-password`，含一条带 RRULE 的事件、展开 occurrence、写入历史、删除再恢复）：
+可选演示数据（仅用于隔离的本地开发或测试数据库；不要在生产实例运行，数据内容见 `scripts/seed.py`）：
 
 ```bash
 make seed

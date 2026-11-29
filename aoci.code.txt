@@ -5,7 +5,7 @@
 .env.example[FC7T]: F:列出应用启动所需环境变量、重启策略、插件路径及数据库备份参数 | R:code:src/meridian/core/config.py,code:docker-compose.yml,code:docker-compose.postgres.yml,code:scripts/backup.sh,code:docs/09-settings.md | A:供新实例复制并填写启动配置 | S:APP_SECRET 不得设置默认值且缺失或过短时拒绝启动；内置PostgreSQL overlay覆盖DATABASE_URL，POSTGRES_PASSWORD必须使用可安全放入连接串的值
 .gitattributes[FC4T]: F:令仓库文本文件跨平台检出为LF，保持AOCI原始字节指纹稳定 | R:- | A:统一Git检出行尾策略 | S:二进制仍由Git自动识别
 .gitignore[FC5T]: F:排除本地缓存、数据库、构建产物和秘密文件，并忽略机器绑定的Codex MCP配置 | R:code:.env.example,code:Dockerfile,code:Makefile | A:定义Git工作树忽略边界 | S:.env*默认忽略但保留.env.example；.codex/config.toml含绝对路径，不应提交
-.gitlab-ci.yml[RV8M]: F:编排GitLab代码分支轻量检查、main重型质量门禁、手动Playwright及受保护版本镜像发布 | R:code:.github/workflows/ci.yml,code:.github/workflows/release.yml,code:Dockerfile,code:scripts/check-coverage.py | A:按变更路径、流水线来源和版本标签选择检查与镜像操作 | S:文档-only修改不创建流水线；已有MR时抑制分支push重复流水线；SAST与PostgreSQL/前端生产/Docker重型检查只在main相关代码变化触发；Playwright仅手动；发行tag须受保护且指向main历史
+.gitlab-ci.yml[RV8M]: F:编排代码检查、main质量门禁、手动Playwright及受保护版本镜像发布 | R:code:.github/workflows/ci.yml,code:.github/workflows/release.yml,code:Dockerfile,code:scripts/check-coverage.py | A:按变更路径、流水线来源和版本标签选择检查与镜像操作 | S:文档-only修改不创建流水线；已有MR时抑制分支push重复流水线；重型检查只在main相关代码变化时触发；Playwright仅手动；发行tag须受保护且指向main历史
 .pre-commit-config.yaml[XQ5T]: F:配置提交前文本格式、YAML/TOML、密钥检测、Ruff和mypy hooks | R:code:pyproject.toml,code:.github/workflows/ci.yml | A:在Git提交阶段执行快速质量检查 | S:ruff-check带--fix会修改代码；mypy由uv run执行且不接收文件名
 .python-version[FV4T]: F:将仓库使用的Python版本固定为3.13 | R:code:pyproject.toml,code:.github/workflows/ci.yml | A:供uv和工具链选择Python版本 | S:-
 AGENTS.md[SG8M]: F:规定仓库Agent的工程风格、审查提交协作要求及AOCI认知工作流程 | R:code:.agents/skills/commit-and-push/SKILL.md,code:.agents/skills/review-security-scope/SKILL.md,code:.cursor/skills/plan-executor/SKILL.md | A:约束Agent任务执行与仓库资产维护 | S:AOCI索引必须依据当前Guide和实际源码创作；提交与推送分离，推送须获明确授权
@@ -13,14 +13,15 @@ CHANGELOG.md[SV3T]: F:记录未发布兼容变更、功能移除、修复及部�
 Dockerfile[OV8S]: F:以多阶段构建Vue静态文件和Python应用镜像，注入构建版本信息并以单worker启动 | R:code:.dockerignore,code:docker-compose.yml,code:src/meridian/domain/app_settings/build_info.py,code:src/meridian/web/static.py | A:构建生产运行镜像 | S:前端绑定依赖glibc，不能改用musl Alpine；信任转发头仅在Compose端口绑定回环时安全；单worker避免重复定时任务
 LICENSE[SZ2T]: F:为Meridian代码和文档声明MIT许可及无担保免责声明 | R:code:NOTICE | A:定义软件使用与再分发许可 | S:-
 Makefile[XV6S]: F:统一封装本地启动、依赖、数据库迁移、测试检查、前端构建和部署命令 | R:code:docker-compose.yml,code:docker-compose.dev.yml,code:Dockerfile,code:scripts/backup.sh,code:scripts/gen-api-types.sh | A:将常用开发和运维步骤映射到uv、npm、Docker和Alembic | S:make db-reset会删除开发数据库卷及其中数据
-NOTICE[SZ2T]: F:说明Meridian作者、仓库来源和可选的产品署名请求 | R:code:LICENSE | A:提供项目版权与署名信息 | S:署名请求明确为友好建议，并非MIT许可义务
-README.md[SG8M]: F:介绍Meridian产品能力、运行配置、开发启动、生产Compose部署和工程文档入口 | R:code:docs/00-product.md,code:docs/README.md,code:docs/current-state.md,code:docs/adr/0018-remove-python-automations.md,code:docs/deployment-operations.md,code:CHANGELOG.md,code:.env.example,code:docker-compose.yml | A:作为使用者和开发者的仓库入门页 | S:首次启动需有效DATABASE_URL和APP_SECRET；MCP HTTP使用签发Token而非环境变量密钥；生产部署应使用已发布镜像而非要求用户本机构建
+NOTICE[SV4T]: F:说明Meridian版权主体和可选的产品署名请求，并指向第三方通知清单 | R:code:LICENSE,code:THIRD-PARTY-NOTICES.md | A:补充MIT许可外的项目版权与友好署名信息 | S:署名请求明确为自愿建议，不构成MIT许可条件
+README.md[SG8M]: F:介绍Meridian能力、运行配置、开发启动、生产部署及工程文档入口 | R:code:docs/00-product.md,code:docs/README.md,code:docs/current-state.md,code:docs/adr/0018-remove-python-automations.md,code:docs/deployment-operations.md,code:CHANGELOG.md,code:.env.example,code:docker-compose.yml | A:作为使用者与开发者的仓库入门页 | S:首次启动需要有效DATABASE_URL和APP_SECRET；MCP HTTP使用签发Token；生产部署应使用已发布镜像；README署名为非强制请求；种子数据仅用于隔离的开发或测试数据库
+THIRD-PARTY-NOTICES.md[SV7T]: F:登记依赖和随前端发布资产的许可证核验状态及发行前待办 | R:code:frontend/package-lock.json,code:NOTICE | A:为开源发行保留第三方版权与许可证审查证据 | S:Vditor整目录分发包含尚未确认来源、版本和许可证的嵌入资产；全部核实并随发行物保留所需文本前不得宣称许可证审查完成
 alembic.ini[FD6T]: F:设置Alembic迁移脚本目录、导入路径、迁移命名和格式化后处理钩子 | R:code:src/meridian/db/migrations/env.py,code:src/meridian/core/config.py | A:配置数据库迁移命令 | S:sqlalchemy.url留空，由迁移环境从Settings读取，避免在仓库保存连接串
 docker-compose.dev.yml[FD5T]: F:定义仅用于本地开发的PostgreSQL服务、健康检查和持久化数据卷 | R:code:docker-compose.local.yml,code:docker-compose.yml | A:为开发环境提供本机数据库 | S:数据库端口只绑定127.0.0.1；默认账号密码仅供本地开发
 docker-compose.local.yml[FC5T]: F:为本地一键启动覆盖应用数据库地址并等待开发PostgreSQL健康 | R:code:docker-compose.yml,code:docker-compose.dev.yml | A:连接应用容器和Compose数据库服务 | S:容器内DATABASE_URL必须使用服务名postgres，不能使用宿主机localhost
 docker-compose.postgres.yml[FR7T]: F:为生产Compose叠加PostgreSQL服务、持久卷、健康检查和应用连接配置 | R:code:docker-compose.yml,code:.env.example,code:docs/deployment-operations.md | A:提供内置PostgreSQL的默认生产部署组合 | S:数据库不发布宿主机端口；数据库口令必须配置且应用等待PostgreSQL健康后启动
 docker-compose.yml[OV7T]: F:定义连接DATABASE_URL指定PostgreSQL的Meridian应用容器、构建参数、就绪检查和运行隔离 | R:code:Dockerfile,code:.env.example,code:docker-compose.postgres.yml,code:deploy/caddy/Caddyfile,code:docs/deployment-operations.md | A:启动单实例生产应用并支持外部数据库兼容模式 | S:基础文件不创建数据库；应用端口只映射到127.0.0.1，根文件系统只读且启用no-new-privileges；/ready检查数据库
-pyproject.toml[FC6S]: F:定义Python包元数据、运行依赖、构建入口及Ruff、Mypy、Pytest和覆盖率策略 | R:code:uv.lock | A:声明Python版本和src布局；注册CLI入口；配置依赖组；设置严格类型与质量规则 | S:运行环境要求Python≥3.13；构建使用uv_build；Mypy strict覆盖src/meridian和tests
+pyproject.toml[FC6S]: F:定义Python包元数据、运行依赖、构建入口及Ruff、Mypy、Pytest和覆盖率策略 | R:code:uv.lock | A:声明Python版本和src布局；注册CLI入口；配置依赖组；设置严格类型与质量规则 | S:运行环境要求Python≥3.13；构建使用uv_build；作者元数据保留版权主体名称而不发布个人联系邮箱
 skills-lock.json[FV2T]: F:锁定仓库使用的shadcn-vue Skill来源和校验哈希 | R:- | A:声明锁文件版本；记录GitHub源、Skill路径和computedHash | S:-
 uv.lock[FV8L]: F:锁定Meridian直接和传递Python依赖的版本、来源、依赖边及可安装制品，供uv复现环境。 | R:code:pyproject.toml | A:项目包固定1.8.2且要求Python>=3.13；记录包含平台条件依赖、sdist及多平台wheel。 | S:制品条目带SHA-256并按解释器与平台marker选择；保留哈希及marker才能复现各目标环境的锁定结果。
 
@@ -1555,13 +1556,13 @@ README.md[SG4T]: F:汇总宿主插件 SDK 缺口及已实现的九个批次 | R:
 README.md[SG4T]: F:汇总插件支持开发批次与产品边界 | R:- | A:历史批次 | S:-
 
 ===/<repository>/docs/archive/plans/plugin-support/needs-human/===
-integration-tests-no-postgres.md[SG4T]: F:记录插件集成测试因本机缺少 PostgreSQL 未执行 | R:- | A:历史批次 | S:-
+integration-tests-no-postgres.md[TQ2T]: F:记录插件集成测试因当时本地容器环境不可用而未执行 | R:- | A:保留历史批次验证限制 | S:-
 
 ===/<repository>/docs/archive/plans/readonly-calendar-overlay/===
 10-list-lock-and-edit-banner.md[SG4T]: F:只读覆盖项列表标记与编辑提示的已完成计划 | R:- | A:历史批次 | S:-
 11-detail-overlay-panel.md[SG4T]: F:事件与待办详情覆盖面板及清除入口计划 | R:- | A:历史批次 | S:-
 12-overlay-delete-caldav.md[SG4T]: F:约束只读删除不写回源且隐藏项从 CalDAV 合成结果省略 | R:- | A:历史批次 | S:-
-README.md[SG4T]: F:汇总覆盖层展示增强和只读删除回归批次 | R:- | A:历史批次 | S:-
+README.md[SV3T]: F:汇总只读日历覆盖层展示增强和回归批次 | R:code:docs/adr/0014-readonly-calendar-overlay.md,code:docs/11-ui-design.md | A:保留已归档计划的范围与关联文档 | S:-
 
 ===/<repository>/docs/archive/plans/readonly-calendar-overlay/archive/2026-10-02/===
 01-adr-and-contracts.md[SG4T]: F:定义只读覆盖层 ADR 及跨文档产品契约 | R:- | A:历史批次 | S:-
@@ -1582,14 +1583,14 @@ README.md[SG4T]: F:标记覆盖层主干批次 01–09 已归档完成 | R:- | A
 01-comment-contract.md[SG4T]: F:定义资源评论 sidecar 身份与 Markdown 契约 | R:- | A:历史批次 | S:-
 02-comment-domain-api.md[SG4T]: F:规划资源评论领域服务和 REST CRUD 接口 | R:- | A:历史批次 | S:-
 03-comment-mcp-webui.md[SG4T]: F:规划资源评论 MCP 工具与详情界面 | R:- | A:历史批次 | S:-
-README.md[SG4T]: F:汇总评论 sidecar 的产品边界和三阶段实现计划 | R:code:docs/archive/plans/resource-comments/01-comment-contract.md | A:规划索引 | S:-
+README.md[SV3T]: F:汇总资源评论sidecar的产品边界和实现计划 | R:code:docs/adr/0012-sidecar-webui-domains.md,code:docs/adr/0014-readonly-calendar-overlay.md,code:docs/adr/0015-markdown-details.md | A:保留已归档计划的范围与关联文档 | S:-
 
 ===/<repository>/docs/archive/plans/rich-text-details/===
 01-adr-and-contracts.md[SG4T]: F:定义详情 Markdown 存储、语法与编辑查看契约 | R:code:docs/adr/0015-markdown-details.md | A:契约计划 | S:-
 02-vditor-wrapper.md[SG4T]: F:规划自托管 Vditor 编辑与渲染组件 | R:code:docs/adr/0015-markdown-details.md | A:组件计划 | S:-
 03-edit-fields.md[SG4T]: F:规划事件待办描述与联系人备注的 Markdown 编辑 | R:code:docs/adr/0015-markdown-details.md | A:表单计划 | S:-
 04-view-render.md[SG4T]: F:规划事件待办与联系人详情的 Markdown 渲染 | R:code:docs/adr/0015-markdown-details.md | A:查看计划 | S:-
-README.md[SG4T]: F:汇总详情 Markdown 的产品边界与实现批次 | R:code:docs/adr/0015-markdown-details.md | A:规划索引 | S:-
+README.md[SV3T]: F:汇总详情Markdown的产品边界、相关ADR和实现批次 | R:code:docs/adr/0015-markdown-details.md | A:保留已归档计划的范围与关联文档 | S:-
 
 ===/<repository>/docs/bugs/archive/2026-11-28/===
 01-global-search-results.md[SG4T]: F:保留命令面板异步搜索结果显示问题及修复范围 | R:code:docs/bugs/README.md | A:已处理缺陷 | S:-

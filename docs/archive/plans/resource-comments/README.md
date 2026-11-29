@@ -2,7 +2,7 @@
 
 为事件、待办、联系人提供多条可单独管理的富文本评论；评论按时间展示，可新增、编辑、删除，并通过 WebUI、REST API、MCP 访问，不进入 CalDAV/CardDAV。
 
-对照：[GitLab #33](https://code.everpast.cn/hexianglong/Meridian/-/work_items/33)、[ADR 0012](../../../adr/0012-sidecar-webui-domains.md)、[ADR 0014](../../../adr/0014-readonly-calendar-overlay.md)、[ADR 0015](../../../adr/0015-markdown-details.md)、[00-product](../../../00-product.md)、[03-data-model](../../../03-data-model.md)、[11-ui-design](../../../11-ui-design.md)。
+对照：GitLab #33、[ADR 0012](../../../adr/0012-sidecar-webui-domains.md)、[ADR 0014](../../../adr/0014-readonly-calendar-overlay.md)、[ADR 0015](../../../adr/0015-markdown-details.md)、[00-product](../../../00-product.md)、[03-data-model](../../../03-data-model.md)、[11-ui-design](../../../11-ui-design.md)。
 
 ## 怎么做
 

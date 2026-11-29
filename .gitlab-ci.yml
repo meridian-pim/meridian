@@ -1,16 +1,12 @@
 # 先跑与 GitHub CI 同构的检查，通过后再打生产镜像推到本实例 Registry。
-# 镜像名由 GitLab 注入，例如 registry.example.com/hexianglong/meridian
+# 镜像名由 GitLab 注入。
 #
 # Docker Hub 基础镜像走 1ms.run；uv 使用官方 GHCR，因为代理未提供已 pin 的摘要。
 # npm → npmmirror；PyPI → 清华。
 # test job 用 cimg/python:*-node（预装 Python / Node / uv / git / make），免每次 apt。
 # 可在 GitLab CI/CD Variables 里覆盖下面 DOCKERHUB_MIRROR 等。
 #
-# 打镜像：DinD 只听 TCP。本 Runner 会把宿主机 docker.sock 挂进 job，
-# dockerd 再绑 unix socket 会直接退出；检测到 sock 就改用它（与流水线 307 相同）。
-#
-# Runner 与 GitLab 若在同一台 NAS：/etc/hosts 里把
-# registry.example.com 指到内网或 127.0.0.1，避免解析到公网 IP 后 hairpin 失败。
+# 镜像构建兼容 DinD 与 Runner 提供的 Docker socket。
 #
 # 策略：代码分支 push / MR 执行轻量检查；main 代码变更执行 PostgreSQL 重型检查；
 # Playwright 仅手动触发；纯文档不创建流水线；受保护发行 tag 发布 GitLab Registry 镜像。

@@ -2,7 +2,7 @@
 
 在已落地的 sidecar 覆盖层（#22，批次 01–09 已归档）之上：把「有覆盖」在列表/详情/编辑里标清楚，并钉死只读删除不写回远端、不污染原文 CalDAV 凭据。
 
-对照：[GitLab #30](https://code.everpast.cn/hexianglong/Meridian/-/work_items/30)、[ADR 0014](../../../adr/0014-readonly-calendar-overlay.md)、[11-ui-design](../../../11-ui-design.md) §3.4 / 覆盖层相关、归档 [archive/2026-10-02](archive/2026-10-02/README.md)。
+对照：GitLab #30、[ADR 0014](../../../adr/0014-readonly-calendar-overlay.md)、[11-ui-design](../../../11-ui-design.md) §3.4 / 覆盖层相关、归档 [archive/2026-10-02](archive/2026-10-02/README.md)。
 
 ## 怎么做
 

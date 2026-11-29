@@ -1,7 +1,7 @@
 {
   "version": 1,
   "created_at": "2026-11-21T03:22:14Z",
-  "updated_at": "2026-11-29T09:54:59Z",
+  "updated_at": "2026-11-29T11:29:30Z",
   "files": {
     ".agents/skills/bug-fix-plan/SKILL.md": {
       "role": "index",
@@ -257,9 +257,9 @@
     },
     ".gitlab-ci.yml": {
       "role": "index",
-      "sha256": "a48565f82367f937c862c628dc4641fda665832bdf22c3f0fd158f2077127a13",
-      "size": 13865,
-      "normalized_sha256": "a48565f82367f937c862c628dc4641fda665832bdf22c3f0fd158f2077127a13"
+      "sha256": "a5dd649b390d5baa0a1d02ada33efc2d91b39efcb7614bbb2a204571dbe46330",
+      "size": 13519,
+      "normalized_sha256": "a5dd649b390d5baa0a1d02ada33efc2d91b39efcb7614bbb2a204571dbe46330"
     },
     ".pre-commit-config.yaml": {
       "role": "index",
@@ -305,15 +305,21 @@
     },
     "NOTICE": {
       "role": "index",
-      "sha256": "380ad01cdf21f4670d802a7602a28c10568cade19a5e10faba0352254cd4c5e9",
-      "size": 1309,
-      "normalized_sha256": "380ad01cdf21f4670d802a7602a28c10568cade19a5e10faba0352254cd4c5e9"
+      "sha256": "29aaf04c760c88eeb7aa14b70592639cb576f3a23940667cf666736ac1b6933d",
+      "size": 1216,
+      "normalized_sha256": "29aaf04c760c88eeb7aa14b70592639cb576f3a23940667cf666736ac1b6933d"
     },
     "README.md": {
       "role": "index",
-      "sha256": "a41dc9d124d3e997fd70e65e90676861f899c4b25ec8a87b59f82274aa43f30c",
-      "size": 9696,
-      "normalized_sha256": "a41dc9d124d3e997fd70e65e90676861f899c4b25ec8a87b59f82274aa43f30c"
+      "sha256": "c2b465881f97bbac4a34bff8473ed215c3baac05ca55b5a67766f53191e505e0",
+      "size": 10012,
+      "normalized_sha256": "c2b465881f97bbac4a34bff8473ed215c3baac05ca55b5a67766f53191e505e0"
+    },
+    "THIRD-PARTY-NOTICES.md": {
+      "role": "index",
+      "sha256": "49a31d73beac7de2b72e69f6282729cb0cf55ff9551a67b1c7b2cdb8c1dd343f",
+      "size": 2932,
+      "normalized_sha256": "49a31d73beac7de2b72e69f6282729cb0cf55ff9551a67b1c7b2cdb8c1dd343f"
     },
     "alembic.ini": {
       "role": "index",
@@ -323,9 +329,9 @@
     },
     "aoci.code.txt": {
       "role": "index",
-      "sha256": "aa309430d541eff121a4963866138da71f69d22f88663f84379576afc925f228",
-      "size": 412890,
-      "normalized_sha256": "aa309430d541eff121a4963866138da71f69d22f88663f84379576afc925f228"
+      "sha256": "c9f5a3de54918ab07836336daebca00861cd457a78da7fd7b241895fcb55f6c0",
+      "size": 413632,
+      "normalized_sha256": "c9f5a3de54918ab07836336daebca00861cd457a78da7fd7b241895fcb55f6c0"
     },
     "aoci.meta.txt": {
       "role": "index",
@@ -899,9 +905,9 @@
     },
     "docs/archive/plans/plugin-support/needs-human/integration-tests-no-postgres.md": {
       "role": "index",
-      "sha256": "1f66ca0a960c8953adb2cb34687ba56ae1b5517b445cd3bb4e9cc86467d8f75c",
-      "size": 1733,
-      "normalized_sha256": "1f66ca0a960c8953adb2cb34687ba56ae1b5517b445cd3bb4e9cc86467d8f75c"
+      "sha256": "4663a6ec184365c256ddd41544350cb80cf14131504d988086595f2a34906473",
+      "size": 1730,
+      "normalized_sha256": "4663a6ec184365c256ddd41544350cb80cf14131504d988086595f2a34906473"
     },
     "docs/archive/plans/readonly-calendar-overlay/10-list-lock-and-edit-banner.md": {
       "role": "index",
@@ -923,9 +929,9 @@
     },
     "docs/archive/plans/readonly-calendar-overlay/README.md": {
       "role": "index",
-      "sha256": "3cb9b28f330db33b38ecf302678f4393a584d09b16a15d47908cee56d156a419",
-      "size": 3149,
-      "normalized_sha256": "3cb9b28f330db33b38ecf302678f4393a584d09b16a15d47908cee56d156a419"
+      "sha256": "afdee5e11a2b14134e803937cbaaa02d210ee70eb884ba563cd972e386b45baa",
+      "size": 3084,
+      "normalized_sha256": "afdee5e11a2b14134e803937cbaaa02d210ee70eb884ba563cd972e386b45baa"
     },
     "docs/archive/plans/readonly-calendar-overlay/archive/2026-10-02/01-adr-and-contracts.md": {
       "role": "index",
@@ -1013,9 +1019,9 @@
     },
     "docs/archive/plans/resource-comments/README.md": {
       "role": "index",
-      "sha256": "2a348885ef294a5ecac0af617dc9a8615635e0ba65361b455c3446496a36bb87",
-      "size": 2504,
-      "normalized_sha256": "2a348885ef294a5ecac0af617dc9a8615635e0ba65361b455c3446496a36bb87"
+      "sha256": "c70a80e667bd3ccd005edc8773dc6399e6f050b2f0465bdd2f0b61166fbfea55",
+      "size": 2439,
+      "normalized_sha256": "c70a80e667bd3ccd005edc8773dc6399e6f050b2f0465bdd2f0b61166fbfea55"
     },
     "docs/archive/plans/rich-text-details/01-adr-and-contracts.md": {
       "role": "index",
@@ -1043,9 +1049,9 @@
     },
     "docs/archive/plans/rich-text-details/README.md": {
       "role": "index",
-      "sha256": "fd044f66d644f44b6e5157b6cdcf2297dc8d205f6d689e708fd9764e07c36b03",
-      "size": 3890,
-      "normalized_sha256": "fd044f66d644f44b6e5157b6cdcf2297dc8d205f6d689e708fd9764e07c36b03"
+      "sha256": "9a1a917d59800e09d503d8bbae7b4e8537bf803e12295c2f6fcf1f346d2ba450",
+      "size": 3825,
+      "normalized_sha256": "9a1a917d59800e09d503d8bbae7b4e8537bf803e12295c2f6fcf1f346d2ba450"
     },
     "docs/automations.md": {
       "role": "index",
@@ -6323,9 +6329,9 @@
     },
     "pyproject.toml": {
       "role": "index",
-      "sha256": "05a924173dc4cc3db3c215ea9630dba756cbdbe87e1fb37682f2158f5d35df25",
-      "size": 4326,
-      "normalized_sha256": "05a924173dc4cc3db3c215ea9630dba756cbdbe87e1fb37682f2158f5d35df25"
+      "sha256": "337d59852d91de1ca5d5a424df1f772eba90efeffa5a55c2ee503f925b8157f8",
+      "size": 4287,
+      "normalized_sha256": "337d59852d91de1ca5d5a424df1f772eba90efeffa5a55c2ee503f925b8157f8"
     },
     "scripts/backup.sh": {
       "role": "index",

@@ -1,7 +1,7 @@
 # 集成测试：本机无 PostgreSQL / Docker
 
 - 计划：04、05、07（以及 02 留下的同类限制）
-- 情况：`make db-up` 连不上 `unix:///var/run/docker.sock`，`localhost:5432` 拒绝连接。
+- 情况：当时的本地容器运行环境未启动，`make db-up` 无法启动 PostgreSQL。
 - 已跳过：
   - `tests/integration/test_plugin_sdk.py`（04）未能在本机跑绿。
   - `tests/integration/test_plugin_search.py`（05）未能在本机跑绿。
