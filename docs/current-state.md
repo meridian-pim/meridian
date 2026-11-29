@@ -17,6 +17,7 @@ Meridian 是自托管的个人信息管理服务器，核心数据为日历、�
 | 已实现 | 用户数据写入管线、历史记录、回收/恢复、只读源覆盖层、资源评论和 Markdown 详情 | 产品边界和数据约束见 [架构文档](01-architecture.md)、[核心机制](05-core-mechanisms.md) 与 [ADR](adr/README.md)。 |
 | 已实现 | 外部 CalDAV 日历单向同步、ICS 订阅、Highlights 派生日历及后台任务队列 | 当前代码提供同步任务和调度；不要描述为双向外部同步。 |
 | 已实现 | Plugin SDK、插件 API Token / scope 授权、插件管理和示例插件 | 插件代码需重启加载；设置热重载与代码加载的边界见 [ADR 0007](adr/0007-hot-reload-and-restart.md) 和 [Plugin API](14-plugin-api.md)。 |
+| 已实现 | 用户在“账户与安全”自助管理 DAV、MCP、Widget 与 Plugin API 凭据 | DAV 默认永久，其余 Token 默认 90 天，四类可自定义期限；管理员只跨用户查看元数据与强制撤销。存量凭据不受迁移期限影响；接口和轮换边界见 [ADR 0019](adr/0019-credential-management.md)。 |
 | 已移除 | 实验性 Python 自动化规则、webhook、资源触发与定时脚本 | 自动化专属 API、UI、worker、模型和规则表已移除。迁移 `0039` 删除存量规则、自动化队列消息及运行记录；通用任务队列和调度器保留。未来扩展优先使用 Plugin SDK、REST API 和 MCP，详见[ADR 0018](adr/0018-remove-python-automations.md)。 |
 | 已废弃 | `MCP_SECRET` 环境变量鉴权方案 | 当前使用数据库中的 MCP token；旧方案不应再出现在新部署说明中。 |
 
@@ -24,7 +25,7 @@ Meridian 是自托管的个人信息管理服务器，核心数据为日历、�
 
 这些事项有实现或自动化测试覆盖，仍需目标客户端、真实部署或运维流程确认：
 
-- 2026-11-29 工程检查已修复并通过严格 Mypy、Vue/TypeScript 类型检查、Ruff、Oxlint 与 ESLint；自动化移除迁移的数据库往返测试已补充 `0039` 降级验证，但当前环境未配置测试所需的 `DATABASE_URL` 与 `APP_SECRET`，尚未执行集成测试。
+- 2026-11-29 基础工程检查已通过严格 Mypy、Vue/TypeScript 类型检查、Ruff、Oxlint 与 ESLint。凭据重构相关服务、API、迁移、轮换和权限用例已在任务专用 PostgreSQL 上验证；全量套件和真实外部服务客户端仍未验证。
 - Apple 日历 / 通讯录等 DAV 客户端的端到端兼容性，包括完整同步、重复事件、头像和字段保真。
 - 外部 CalDAV 源的真实服务联调，以及同步异常和凭据轮换的运维验证。
 - MCP 与目标 MCP 客户端（历史资料提到 Hermes）的真实连接和授权流程。
