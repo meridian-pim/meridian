@@ -27,7 +27,6 @@ from meridian.plugins.context import (
 from meridian.plugins.loader import load_plugins, reset_loaded_plugins
 from tests.conftest import TEST_USER_TZID
 from tests.integration.conftest import (
-    csrf_headers,
     login,
     mcp_call,
     mcp_envelope,
@@ -105,24 +104,23 @@ def test_example_admin_user_settings_and_status(
         names = {item["name"] for item in jobs.json()["descriptors"]}
         assert "plugin.example.tick" in names
 
-        users = client.get("/api/v1/admin/users", headers=admin_headers)
-        assert users.status_code == 200, users.text
-        api_user = next(
-            item for item in users.json()["items"] if item["username"] == api_account[0]
-        )
-        issued = client.post(
+        assert client.post(
             "/api/v1/admin/plugin-api-tokens",
+            json={"user_id": 1, "label": "admin issue blocked", "scopes": ["example.status.read"]},
+            headers=admin_headers,
+        ).status_code == 405
+        user_headers = login(client, api_account)
+        issued = client.post(
+            "/api/v1/me/plugin-api-tokens",
             json={
-                "user_id": api_user["id"],
                 "label": "example status test",
                 "scopes": ["example.status.read"],
             },
-            headers=csrf_headers(client),
+            headers=user_headers,
         )
         assert issued.status_code == 201, issued.text
         plugin_headers = {"Authorization": f"Bearer {issued.json()['token']}"}
 
-        user_headers = login(client, api_account)
         visible = client.get("/api/v1/plugins", headers=user_headers)
         assert visible.status_code == 200, visible.text
         assert any(item["id"] == "example" for item in visible.json()["items"])
@@ -195,6 +193,21 @@ async def test_plugin_api_token_lifecycle_and_user_binding(
             runtime=runtime_settings,
         )
         service = PluginApiTokenService()
+        default = await service.issue_for_user(
+            db_session,
+            user_id=owner.id,
+            label="default expiry",
+            scopes=["example.status.read"],
+        )
+        permanent = await service.issue_for_user(
+            db_session,
+            user_id=owner.id,
+            label="permanent",
+            scopes=["example.status.read"],
+            expires_at=None,
+        )
+        assert default.expires_at == default.created_at + timedelta(days=90)
+        assert permanent.expires_at is None
         issued = await service.issue_for_user(
             db_session,
             user_id=owner.id,

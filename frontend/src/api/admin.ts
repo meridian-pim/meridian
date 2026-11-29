@@ -19,21 +19,9 @@ export type AdminUserCreateIn = components['schemas']['AdminUserCreateIn']
 export type AdminUserPatchIn = components['schemas']['AdminUserPatchIn']
 export type AdminPasswordResetIn = components['schemas']['AdminPasswordResetIn']
 export type AdminDavCredentialOut = components['schemas']['AdminDavCredentialOut']
-export type AdminDavCredentialCreatedOut = components['schemas']['AdminDavCredentialCreatedOut']
-export type AdminDavCredentialCreateIn = components['schemas']['AdminDavCredentialCreateIn']
-export type AdminDavCredentialPatchIn = components['schemas']['AdminDavCredentialPatchIn']
 export type AdminMcpTokenOut = components['schemas']['AdminMcpTokenOut']
-export type AdminMcpTokenCreatedOut = components['schemas']['AdminMcpTokenCreatedOut']
-export type AdminMcpTokenCreateIn = components['schemas']['AdminMcpTokenCreateIn']
-export type AdminMcpTokenPatchIn = components['schemas']['AdminMcpTokenPatchIn']
 export type AdminWidgetTokenOut = components['schemas']['AdminWidgetTokenOut']
-export type AdminWidgetTokenCreatedOut = components['schemas']['AdminWidgetTokenCreatedOut']
-export type AdminWidgetTokenCreateIn = components['schemas']['AdminWidgetTokenCreateIn']
-export type AdminPluginApiPermissionOut = components['schemas']['AdminPluginApiPermissionOut']
-export type AdminPluginApiPermissionsOut = components['schemas']['AdminPluginApiPermissionsOut']
 export type AdminPluginApiTokenOut = components['schemas']['AdminPluginApiTokenOut']
-export type AdminPluginApiTokenCreateIn = components['schemas']['AdminPluginApiTokenCreateIn']
-export type AdminPluginApiTokenCreatedOut = components['schemas']['AdminPluginApiTokenCreatedOut']
 export type AdminAuditEntryOut = components['schemas']['AdminAuditEntryOut']
 export type AdminHistoryEntryOut = components['schemas']['AdminHistoryEntryOut']
 export type AdminHistoryRestoreOut = components['schemas']['AdminHistoryRestoreOut']
@@ -217,19 +205,6 @@ export function fetchAdminDavCredentials(
     .then(asPage)
 }
 
-export function createAdminDavCredential(
-  body: AdminDavCredentialCreateIn,
-): Promise<AdminDavCredentialCreatedOut> {
-  return api.post<AdminDavCredentialCreatedOut>('/admin/dav-credentials', body)
-}
-
-export function patchAdminDavCredential(
-  credentialId: number,
-  body: AdminDavCredentialPatchIn,
-): Promise<AdminDavCredentialOut> {
-  return api.patch<AdminDavCredentialOut>(`/admin/dav-credentials/${credentialId}`, body)
-}
-
 export function revokeAdminDavCredential(credentialId: number): Promise<void> {
   return api.delete<void>(`/admin/dav-credentials/${credentialId}`)
 }
@@ -241,17 +216,6 @@ export function fetchAdminMcpTokens(
   return api
     .get<components['schemas']['PageOut_AdminMcpTokenOut_']>('/admin/mcp-tokens', { query, signal })
     .then(asPage)
-}
-
-export function createAdminMcpToken(body: AdminMcpTokenCreateIn): Promise<AdminMcpTokenCreatedOut> {
-  return api.post<AdminMcpTokenCreatedOut>('/admin/mcp-tokens', body)
-}
-
-export function patchAdminMcpToken(
-  tokenId: number,
-  body: AdminMcpTokenPatchIn,
-): Promise<AdminMcpTokenOut> {
-  return api.patch<AdminMcpTokenOut>(`/admin/mcp-tokens/${tokenId}`, body)
 }
 
 export function revokeAdminMcpToken(tokenId: number): Promise<void> {
@@ -270,20 +234,8 @@ export function fetchAdminWidgetTokens(
     .then(asPage)
 }
 
-export function createAdminWidgetToken(
-  body: AdminWidgetTokenCreateIn,
-): Promise<AdminWidgetTokenCreatedOut> {
-  return api.post<AdminWidgetTokenCreatedOut>('/admin/widget-tokens', body)
-}
-
 export function revokeAdminWidgetToken(tokenId: number): Promise<void> {
   return api.delete<void>(`/admin/widget-tokens/${tokenId}`)
-}
-
-export function fetchAdminPluginApiPermissions(
-  signal?: AbortSignal,
-): Promise<AdminPluginApiPermissionsOut> {
-  return api.get<AdminPluginApiPermissionsOut>('/admin/plugin-api-permissions', { signal })
 }
 
 export function fetchAdminPluginApiTokens(
@@ -296,12 +248,6 @@ export function fetchAdminPluginApiTokens(
       signal,
     })
     .then(asPage)
-}
-
-export function createAdminPluginApiToken(
-  body: AdminPluginApiTokenCreateIn,
-): Promise<AdminPluginApiTokenCreatedOut> {
-  return api.post<AdminPluginApiTokenCreatedOut>('/admin/plugin-api-tokens', body)
 }
 
 export function revokeAdminPluginApiToken(tokenId: number): Promise<void> {

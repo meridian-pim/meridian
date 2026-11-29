@@ -267,26 +267,9 @@ class AdminDavCredentialOut(BaseModel):
     created_at: datetime
     last_used_at: datetime | None
     last_user_agent: str | None
+    expires_at: datetime | None
     revoked_at: datetime | None
     show_original: bool
-
-
-class AdminDavCredentialCreateIn(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    user_id: int
-    label: str = Field(min_length=1, max_length=255)
-    show_original: bool = False
-
-
-class AdminDavCredentialPatchIn(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    show_original: bool
-
-
-class AdminDavCredentialCreatedOut(AdminDavCredentialOut):
-    """签发响应。``password`` 只在这一次出现，之后任何接口都取不到。"""
-
-    password: str
 
 
 class AdminMcpTokenOut(BaseModel):
@@ -301,24 +284,9 @@ class AdminMcpTokenOut(BaseModel):
     prefix: str
     created_at: datetime
     last_used_at: datetime | None
+    expires_at: datetime | None
     revoked_at: datetime | None
     show_original: bool
-
-
-class AdminMcpTokenCreateIn(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    user_id: int
-    label: str = Field(min_length=1, max_length=255)
-    show_original: bool = False
-
-
-class AdminMcpTokenPatchIn(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    show_original: bool
-
-
-class AdminMcpTokenCreatedOut(AdminMcpTokenOut):
-    token: str
 
 
 class AdminWidgetTokenOut(BaseModel):
@@ -332,28 +300,8 @@ class AdminWidgetTokenOut(BaseModel):
     allowed_cidrs: str
     created_at: datetime
     last_used_at: datetime | None
+    expires_at: datetime | None
     revoked_at: datetime | None
-
-
-class AdminWidgetTokenCreateIn(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    user_id: int
-    label: str = Field(min_length=1, max_length=255)
-    allowed_cidrs: str = ""
-
-
-class AdminWidgetTokenCreatedOut(AdminWidgetTokenOut):
-    token: str
-
-
-class AdminPluginApiPermissionOut(BaseModel):
-    """当前启用插件登记的一项 API 权限。"""
-
-    plugin_id: str
-    key: str
-    scope: str
-    title: str
-    description: str
 
 
 class AdminPluginApiTokenOut(BaseModel):
@@ -369,28 +317,6 @@ class AdminPluginApiTokenOut(BaseModel):
     expires_at: datetime | None
     last_used_at: datetime | None
     revoked_at: datetime | None
-
-
-class AdminPluginApiTokenCreateIn(BaseModel):
-    """管理员签发插件 API Token 的请求参数。"""
-
-    model_config = ConfigDict(extra="forbid")
-    user_id: int
-    label: str = Field(min_length=1, max_length=255)
-    scopes: list[str] = Field(min_length=1)
-    expires_at: datetime | None = None
-
-
-class AdminPluginApiTokenCreatedOut(AdminPluginApiTokenOut):
-    """签发响应；Token 明文只在此响应出现一次。"""
-
-    token: str
-
-
-class AdminPluginApiPermissionsOut(BaseModel):
-    """当前可授予插件 API Token 的权限清单。"""
-
-    items: list[AdminPluginApiPermissionOut]
 
 
 class AdminAuditEntryOut(BaseModel):

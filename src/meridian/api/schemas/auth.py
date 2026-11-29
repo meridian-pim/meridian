@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Self
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -78,6 +79,133 @@ class LoginIn(BaseModel):
 class AuthSessionOut(BaseModel):
     user: UserOut
     csrf_token: str
+
+
+class MyDavCredentialOut(BaseModel):
+    """当前用户 DAV 应用密码的安全元数据。"""
+
+    id: int
+    label: str
+    display_id: str
+    created_at: datetime
+    last_used_at: datetime | None
+    last_user_agent: str | None
+    expires_at: datetime | None
+    revoked_at: datetime | None
+    show_original: bool
+
+
+class MyDavCredentialCreatedOut(MyDavCredentialOut):
+    """DAV 应用密码签发响应；password 只返回一次。"""
+
+    password: str
+
+
+class MyMcpTokenOut(BaseModel):
+    """当前用户 MCP Token 的安全元数据。"""
+
+    id: int
+    label: str
+    prefix: str
+    created_at: datetime
+    last_used_at: datetime | None
+    expires_at: datetime | None
+    revoked_at: datetime | None
+    show_original: bool
+
+
+class MyMcpTokenCreatedOut(MyMcpTokenOut):
+    """MCP Token 签发响应；token 只返回一次。"""
+
+    token: str
+
+
+class MyWidgetTokenOut(BaseModel):
+    """当前用户 Widget Token 的安全元数据。"""
+
+    id: int
+    label: str
+    prefix: str
+    allowed_cidrs: str
+    created_at: datetime
+    last_used_at: datetime | None
+    expires_at: datetime | None
+    revoked_at: datetime | None
+
+
+class MyWidgetTokenCreatedOut(MyWidgetTokenOut):
+    """Widget Token 签发响应；token 只返回一次。"""
+
+    token: str
+
+
+class MyPluginApiTokenOut(BaseModel):
+    """当前用户插件 API Token 的安全元数据。"""
+
+    id: int
+    label: str
+    prefix: str
+    scopes: list[str]
+    created_at: datetime
+    expires_at: datetime | None
+    last_used_at: datetime | None
+    revoked_at: datetime | None
+
+
+class MyPluginApiTokenCreatedOut(MyPluginApiTokenOut):
+    """插件 API Token 签发响应；token 只返回一次。"""
+
+    token: str
+
+
+class MyPluginApiPermissionsOut(BaseModel):
+    """当前启用插件登记、可授予本人 Token 的 API 权限。"""
+
+    items: list[MyPluginApiPermissionOut]
+
+
+class MyPluginApiPermissionOut(BaseModel):
+    """当前用户可选的一项插件 API 权限。"""
+
+    plugin_id: str
+    key: str
+    scope: str
+    title: str
+    description: str
+
+
+class MyCredentialCreateIn(BaseModel):
+    """创建当前用户访问凭据的通用元数据。"""
+
+    model_config = ConfigDict(extra="forbid")
+    label: str = Field(min_length=1, max_length=120)
+    expires_at: datetime | None = None
+    show_original: bool = False
+
+
+class MyWidgetTokenCreateIn(BaseModel):
+    """创建当前用户 Widget Token 的元数据。"""
+
+    model_config = ConfigDict(extra="forbid")
+    label: str = Field(min_length=1, max_length=120)
+    expires_at: datetime | None = None
+    allowed_cidrs: str = Field(default="", max_length=2048)
+
+
+class MyPluginApiTokenCreateIn(BaseModel):
+    """创建当前用户插件 API Token 的元数据。"""
+
+    model_config = ConfigDict(extra="forbid")
+    label: str = Field(min_length=1, max_length=120)
+    expires_at: datetime | None = None
+    scopes: list[str] = Field(min_length=1, max_length=100)
+
+
+class MyCredentialPatchIn(BaseModel):
+    """更新当前用户凭据允许调整的展示选项。"""
+
+    model_config = ConfigDict(extra="forbid")
+    show_original: bool
 
 
 class MeUpdateIn(BaseModel):

@@ -20,7 +20,7 @@ from meridian.db.session import create_engine, create_session_factory, session_s
 from meridian.domain.app_settings.runtime import RuntimeSettings
 from meridian.domain.users.service import UserService
 from tests.conftest import TEST_USER_TZID
-from tests.integration.conftest import login
+from tests.integration.conftest import csrf_headers, login
 
 pytestmark = pytest.mark.integration
 
@@ -286,114 +286,57 @@ async def test_last_active_admin_cannot_be_removed(
         await UserService().soft_delete(db_session, user, actor_id=user.id)
 
 
-def test_admin_dav_and_mcp_secrets_shown_once(
+def test_admin_credential_routes_are_read_only_and_force_revoke(
     api_client: TestClient, admin_account: tuple[str, str]
 ) -> None:
-    headers = login(api_client, admin_account)
-    target = _create_user(api_client, headers)
+    admin_headers = login(api_client, admin_account)
+    target = _create_user(api_client, admin_headers)
+    target_account = (target["username"], _PASSWORD)
     user_id = int(target["id"])
 
-    dav = api_client.post(
+    assert api_client.post(
         "/api/v1/admin/dav-credentials",
-        json={"user_id": user_id, "label": "iPhone"},
-        headers=headers,
-    )
-    assert dav.status_code == 201, dav.text
-    dav_body = dav.json()
-    password = dav_body["password"]
-    assert password
-    assert dav_body["show_original"] is False
-    assert dav_body["display_id"].startswith("dav_")
-    # display_id 只是短标识，不能是明文密码的前缀，否则等于泄露密码开头。
-    assert not password.startswith(dav_body["display_id"])
-    dav_list = api_client.get("/api/v1/admin/dav-credentials", params={"user_id": user_id})
-    assert dav_list.status_code == 200
-    dav_blob = json.dumps(dav_list.json())
-    assert password not in dav_blob
-    assert "password_hash" not in dav_blob
-    assert "password" not in dav_blob
-    assert any(item["display_id"] == dav_body["display_id"] for item in dav_list.json()["items"])
-
-    mcp = api_client.post(
-        "/api/v1/admin/mcp-tokens",
-        json={"user_id": user_id, "label": "Hermes"},
-        headers=headers,
-    )
-    assert mcp.status_code == 201, mcp.text
-    token = mcp.json()["token"]
-    prefix = mcp.json()["prefix"]
-    assert mcp.json()["show_original"] is False
-    assert token.startswith(prefix + "_")
-    mcp_list = api_client.get("/api/v1/admin/mcp-tokens", params={"user_id": user_id})
-    assert mcp_list.status_code == 200
-    mcp_blob = json.dumps(mcp_list.json())
-    assert token not in mcp_blob
-    assert "token_hash" not in mcp_blob
-    assert '"token"' not in mcp_blob
-    assert any(item["prefix"] == prefix for item in mcp_list.json()["items"])
-
-    widget = api_client.post(
-        "/api/v1/admin/widget-tokens",
-        json={"user_id": user_id, "label": "Kiosk", "allowed_cidrs": "10.0.0.0/8"},
-        headers=headers,
-    )
-    assert widget.status_code == 201, widget.text
-    widget_token = widget.json()["token"]
-    widget_prefix = widget.json()["prefix"]
-    assert widget_token.startswith(widget_prefix + "_")
-    assert widget.json()["allowed_cidrs"] == "10.0.0.0/8"
-    widget_list = api_client.get("/api/v1/admin/widget-tokens", params={"user_id": user_id})
-    assert widget_list.status_code == 200
-    widget_blob = json.dumps(widget_list.json())
-    assert widget_token not in widget_blob
-    assert "token_hash" not in widget_blob
-    assert '"token"' not in widget_blob
-    assert any(item["prefix"] == widget_prefix for item in widget_list.json()["items"])
-
-    dav_id = int(dav_body["id"])
-    mcp_id = int(mcp.json()["id"])
-    widget_id = int(widget.json()["id"])
-    dav_patch = api_client.patch(
-        f"/api/v1/admin/dav-credentials/{dav_id}",
+        json={"user_id": user_id, "label": "not allowed"},
+        headers=admin_headers,
+    ).status_code == 405
+    assert api_client.patch(
+        "/api/v1/admin/mcp-tokens/1",
         json={"show_original": True},
-        headers=headers,
+        headers=admin_headers,
+    ).status_code == 405
+
+    api_client.post("/api/v1/auth/logout", headers=csrf_headers(api_client))
+    owner_headers = login(api_client, target_account)
+    issued = api_client.post(
+        "/api/v1/me/dav-credentials",
+        json={"label": "owner-created", "expires_at": None},
+        headers=owner_headers,
     )
-    assert dav_patch.status_code == 200, dav_patch.text
-    assert dav_patch.json()["show_original"] is True
-    mcp_patch = api_client.patch(
-        f"/api/v1/admin/mcp-tokens/{mcp_id}",
-        json={"show_original": True},
-        headers=headers,
+    assert issued.status_code == 201, issued.text
+    secret = issued.json()["password"]
+    credential_id = int(issued.json()["id"])
+    assert secret
+    assert issued.json()["expires_at"] is None
+
+    api_client.post("/api/v1/auth/logout", headers=csrf_headers(api_client))
+    admin_headers = login(api_client, admin_account)
+    admin_list = api_client.get(
+        "/api/v1/admin/dav-credentials", params={"user_id": user_id}, headers=admin_headers
     )
-    assert mcp_patch.status_code == 200, mcp_patch.text
-    assert mcp_patch.json()["show_original"] is True
-    original_dav = api_client.post(
-        "/api/v1/admin/dav-credentials",
-        json={"user_id": user_id, "label": "Original", "show_original": True},
-        headers=headers,
+    assert admin_list.status_code == 200
+    assert secret not in json.dumps(admin_list.json())
+    assert any(item["id"] == credential_id for item in admin_list.json()["items"])
+    assert api_client.delete(
+        f"/api/v1/me/dav-credentials/{credential_id}", headers=admin_headers
+    ).status_code == 404
+    revoked = api_client.delete(
+        f"/api/v1/admin/dav-credentials/{credential_id}", headers=admin_headers
     )
-    assert original_dav.status_code == 201, original_dav.text
-    assert original_dav.json()["show_original"] is True
-    assert (
-        api_client.delete(
-            f"/api/v1/admin/dav-credentials/{int(original_dav.json()['id'])}",
-            headers=headers,
-        ).status_code
-        == 204
-    )
-    assert (
-        api_client.delete(f"/api/v1/admin/dav-credentials/{dav_id}", headers=headers).status_code
-        == 204
-    )
-    assert (
-        api_client.delete(f"/api/v1/admin/mcp-tokens/{mcp_id}", headers=headers).status_code == 204
-    )
-    assert (
-        api_client.delete(f"/api/v1/admin/widget-tokens/{widget_id}", headers=headers).status_code
-        == 204
-    )
-    listed_dav = api_client.get("/api/v1/admin/dav-credentials", params={"user_id": user_id})
-    assert listed_dav.json()["items"][0]["revoked_at"] is not None
+    assert revoked.status_code == 204
+
+    assert api_client.get(
+        "/api/v1/admin/dav-credentials", params={"user_id": user_id}, headers=admin_headers
+    ).json()["items"][0]["revoked_at"] is not None
 
 
 async def test_admin_user_actions_write_audit(
@@ -404,16 +347,17 @@ async def test_admin_user_actions_write_audit(
     headers = login(api_client, admin_account)
     created = _create_user(api_client, headers)
     user_id = int(created["id"])
-    api_client.post(
-        "/api/v1/admin/dav-credentials",
-        json={"user_id": user_id, "label": "Pad"},
-        headers=headers,
+    target_account = (created["username"], _PASSWORD)
+    api_client.post("/api/v1/auth/logout", headers=csrf_headers(api_client))
+    owner_headers = login(api_client, target_account)
+    issued = api_client.post(
+        "/api/v1/me/dav-credentials", json={"label": "Pad"}, headers=owner_headers
     )
-    cred_id = int(
-        api_client.get("/api/v1/admin/dav-credentials", params={"user_id": user_id}).json()[
-            "items"
-        ][0]["id"]
-    )
+    assert issued.status_code == 201, issued.text
+    secret = issued.json()["password"]
+    cred_id = int(issued.json()["id"])
+    api_client.post("/api/v1/auth/logout", headers=csrf_headers(api_client))
+    headers = login(api_client, admin_account)
     api_client.delete(f"/api/v1/admin/dav-credentials/{cred_id}", headers=headers)
     api_client.delete(f"/api/v1/admin/users/{user_id}", headers=headers)
 
@@ -428,5 +372,6 @@ async def test_admin_user_actions_write_audit(
         assert "users.create" in actions
         assert "users.delete" in actions
         assert "dav_credentials.revoke" in actions
+        assert all(secret not in json.dumps(row.detail) for row in rows)
     finally:
         await engine.dispose()

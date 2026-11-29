@@ -5,9 +5,10 @@
 
 ## 客户端 Token
 
-管理员在「管理 → 用户与凭证 → 插件 API Token」中选择用户、客户端标签和权限签发 Token。
-明文只在签发成功的响应中出现一次；数据库只保存随机密钥的 SHA-256 摘要。Token 通过
-`Authorization: Bearer mra_<id>_<secret>` 发送，可设置过期时间，也可随时吊销。
+用户在「账户与安全」签发和撤销本人的 Plugin API Token，并为每个 Token 选择标签、权限和
+期限（默认 90 天，也可自定义或永久有效）。明文只在本人签发成功的响应中出现一次；数据库
+只保存随机密钥的 SHA-256 摘要。Token 通过 `Authorization: Bearer mra_<id>_<secret>` 发送。
+管理员仅可跨用户查看元数据并强制撤销，不会收到 Token 明文。
 ClassIsland 客户端仅对本机回环地址使用 HTTP；远程服务地址必须使用 HTTPS，以保护 Bearer Token。
 
 Token 绑定单一用户。插件路由的用户身份来自 Token，不接受请求参数切换用户。每次请求都

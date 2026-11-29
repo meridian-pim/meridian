@@ -119,6 +119,11 @@ URL 布局必须在 Phase 0 一次定好。DAV 客户端会把发现到的 URL �
 
 /api/v1/me                      PATCH   改 display_name / email / default_tzid / week_start / calendar_overlap_mode
 /api/v1/me/password             POST    改密码，作废其它会话并重签当前 cookie
+/api/v1/me/dav-credentials      GET POST   本人 DAV 应用密码；`/{id}` 支持 PATCH show_original / DELETE
+/api/v1/me/mcp-tokens           GET POST   本人 MCP Token；`/{id}` 支持 PATCH show_original / DELETE
+/api/v1/me/widget-tokens        GET POST   本人 Widget Token；`/{id}` DELETE
+/api/v1/me/plugin-api-permissions GET    当前可选 scope
+/api/v1/me/plugin-api-tokens    GET POST   本人 Plugin API Token；`/{id}` DELETE
 
 /api/v1/calendars               GET POST
 /api/v1/calendars/{id}          GET PATCH DELETE
@@ -174,7 +179,10 @@ URL 布局必须在 Phase 0 一次定好。DAV 客户端会把发现到的 URL �
 /api/v1/admin/system            GET
 /api/v1/admin/users             GET POST
 /api/v1/admin/users/{id}        GET PATCH DELETE
-/api/v1/admin/dav-credentials   GET POST
+/api/v1/admin/dav-credentials   GET     跨用户凭据元数据；`/{id}` DELETE 为强制撤销
+/api/v1/admin/mcp-tokens        GET     跨用户凭据元数据；`/{id}` DELETE 为强制撤销
+/api/v1/admin/widget-tokens     GET     跨用户凭据元数据；`/{id}` DELETE 为强制撤销
+/api/v1/admin/plugin-api-tokens GET     跨用户凭据元数据；`/{id}` DELETE 为强制撤销
 /api/v1/admin/jobs              GET                 ?job=&state=&status=&include_hidden=&limit=&cursor=&runs_cursor=
 /api/v1/admin/jobs              POST                入队
 /api/v1/admin/jobs/{queue_id}/cancel POST

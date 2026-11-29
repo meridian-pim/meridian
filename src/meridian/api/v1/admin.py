@@ -22,10 +22,7 @@ from meridian.api.schemas.admin import (
     AdminDatabaseOut,
     AdminDavClientOut,
     AdminDavClientProfile,
-    AdminDavCredentialCreatedOut,
-    AdminDavCredentialCreateIn,
     AdminDavCredentialOut,
-    AdminDavCredentialPatchIn,
     AdminHistoryChangeType,
     AdminHistoryEntryOut,
     AdminHistoryRestoreOut,
@@ -37,16 +34,9 @@ from meridian.api.schemas.admin import (
     AdminJobRunOut,
     AdminJobRunPageOut,
     AdminJobsOut,
-    AdminMcpTokenCreatedOut,
-    AdminMcpTokenCreateIn,
     AdminMcpTokenOut,
-    AdminMcpTokenPatchIn,
     AdminMigrationsOut,
     AdminPasswordResetIn,
-    AdminPluginApiPermissionOut,
-    AdminPluginApiPermissionsOut,
-    AdminPluginApiTokenCreatedOut,
-    AdminPluginApiTokenCreateIn,
     AdminPluginApiTokenOut,
     AdminRateLimitLockOut,
     AdminResourceKind,
@@ -63,8 +53,6 @@ from meridian.api.schemas.admin import (
     AdminUserCreateIn,
     AdminUserOut,
     AdminUserPatchIn,
-    AdminWidgetTokenCreatedOut,
-    AdminWidgetTokenCreateIn,
     AdminWidgetTokenOut,
     DavRequestLogOut,
 )
@@ -86,7 +74,6 @@ from meridian.dav.client_stats import flush_client_stats_into
 from meridian.dav.compat.profiles import match_profile
 from meridian.dav.paths import COMPAT_ROOT, DAV_ROOT, collection_path
 from meridian.db.models.jobs import JobQueueItem, JobRun
-from meridian.db.models.plugin_api_token import PluginApiToken
 from meridian.db.models.user import User
 from meridian.db.types import JobRunStatus, JobState, JobTrigger
 from meridian.domain.app_settings.build_info import BUILD_TIME
@@ -113,7 +100,6 @@ from meridian.domain.mcp_tokens.service import McpTokenService
 from meridian.domain.plugin_api_tokens.service import (
     PluginApiTokenService,
     plugin_api_token_prefix,
-    registered_plugin_api_permissions,
 )
 from meridian.domain.resources.service import ResourceService
 from meridian.domain.users.service import UNSET, DavCredentialListItem, UserListItem, UserService
@@ -747,14 +733,10 @@ def _dav_out(item: DavCredentialListItem) -> AdminDavCredentialOut:
         created_at=row.created_at,
         last_used_at=row.last_used_at,
         last_user_agent=row.last_user_agent,
+        expires_at=row.expires_at,
         revoked_at=row.revoked_at,
         show_original=row.show_original,
     )
-
-
-def _dav_created_out(item: DavCredentialListItem, password: str) -> AdminDavCredentialCreatedOut:
-    base = _dav_out(item)
-    return AdminDavCredentialCreatedOut.model_validate({**base.model_dump(), "password": password})
 
 
 def _mcp_out(row: Any, username: str) -> AdminMcpTokenOut:
@@ -766,6 +748,7 @@ def _mcp_out(row: Any, username: str) -> AdminMcpTokenOut:
         prefix=mcp_token_prefix(row.id),
         created_at=row.created_at,
         last_used_at=row.last_used_at,
+        expires_at=row.expires_at,
         revoked_at=row.revoked_at,
         show_original=row.show_original,
     )
@@ -780,6 +763,23 @@ def _widget_out(row: Any, username: str) -> AdminWidgetTokenOut:
         prefix=widget_token_prefix(row.id),
         allowed_cidrs=row.allowed_cidrs,
         created_at=row.created_at,
+        last_used_at=row.last_used_at,
+        expires_at=row.expires_at,
+        revoked_at=row.revoked_at,
+    )
+
+
+def _plugin_api_token_out(row: Any, username: str) -> AdminPluginApiTokenOut:
+    """把插件 API Token 行映射为不含密钥的管理 DTO。"""
+    return AdminPluginApiTokenOut(
+        id=row.id,
+        user_id=row.user_id,
+        username=username,
+        label=row.label,
+        prefix=plugin_api_token_prefix(row.id),
+        scopes=list(row.scopes),
+        created_at=row.created_at,
+        expires_at=row.expires_at,
         last_used_at=row.last_used_at,
         revoked_at=row.revoked_at,
     )
@@ -1094,7 +1094,6 @@ async def admin_delete_user(
     service = UserService()
     target = await service.get(session, user_id)
     await service.soft_delete(session, target, actor_id=user.id)
-    await McpTokenService().revoke_all_for_user(session, target.id)
     await _audit_admin(
         request,
         session,
@@ -1164,39 +1163,6 @@ async def admin_list_dav_credentials(
     return PageOut(items=[_dav_out(item) for item in page], next_cursor=next_cursor)
 
 
-@router.post(
-    "/dav-credentials",
-    summary="签发 DAV 应用密码",
-    response_model=AdminDavCredentialCreatedOut,
-    status_code=201,
-)
-async def admin_create_dav_credential(
-    body: AdminDavCredentialCreateIn,
-    request: Request,
-    session: ApiSession,
-    user: ApiAdmin,
-) -> AdminDavCredentialCreatedOut:
-    service = UserService()
-    created = await service.create_dav_password_for_user(
-        session, user_id=body.user_id, label=body.label, show_original=body.show_original
-    )
-    row = await service.get_dav_credential(session, created.id)
-    target = await service.get(session, created.user_id)
-    await _audit_admin(
-        request,
-        session,
-        user,
-        action="dav_credentials.issue",
-        target_type="dav_credential",
-        target_id=created.id,
-        detail={"user_id": created.user_id, "label": created.label},
-    )
-    return _dav_created_out(
-        DavCredentialListItem(credential=row, username=target.username),
-        created.password,
-    )
-
-
 @router.delete(
     "/dav-credentials/{credential_id}",
     summary="吊销 DAV 应用密码",
@@ -1221,35 +1187,6 @@ async def admin_revoke_dav_credential(
     )
     response.status_code = 204
     return response
-
-
-@router.patch(
-    "/dav-credentials/{credential_id}",
-    summary="更新 DAV 应用密码覆盖层视图",
-    response_model=AdminDavCredentialOut,
-)
-async def admin_patch_dav_credential(
-    credential_id: int,
-    body: AdminDavCredentialPatchIn,
-    request: Request,
-    session: ApiSession,
-    user: ApiAdmin,
-) -> AdminDavCredentialOut:
-    service = UserService()
-    row = await service.update_dav_show_original(
-        session, credential_id, show_original=body.show_original
-    )
-    target = await service.get(session, row.user_id)
-    await _audit_admin(
-        request,
-        session,
-        user,
-        action="dav_credentials.update",
-        target_type="dav_credential",
-        target_id=row.id,
-        detail={"show_original": body.show_original},
-    )
-    return _dav_out(DavCredentialListItem(credential=row, username=target.username))
 
 
 @router.get(
@@ -1284,45 +1221,6 @@ async def admin_list_mcp_tokens(
     )
 
 
-@router.post(
-    "/mcp-tokens",
-    summary="签发 MCP token",
-    response_model=AdminMcpTokenCreatedOut,
-    status_code=201,
-)
-async def admin_create_mcp_token(
-    body: AdminMcpTokenCreateIn,
-    request: Request,
-    session: ApiSession,
-    user: ApiAdmin,
-) -> AdminMcpTokenCreatedOut:
-    issued = await McpTokenService().issue_for_user(
-        session, user_id=body.user_id, label=body.label, show_original=body.show_original
-    )
-    target = await UserService().get(session, issued.user_id)
-    await _audit_admin(
-        request,
-        session,
-        user,
-        action="mcp_tokens.issue",
-        target_type="mcp_token",
-        target_id=issued.token_id,
-        detail={"user_id": issued.user_id, "label": issued.label},
-    )
-    return AdminMcpTokenCreatedOut(
-        id=issued.token_id,
-        user_id=issued.user_id,
-        username=target.username,
-        label=issued.label,
-        prefix=mcp_token_prefix(issued.token_id),
-        created_at=issued.created_at,
-        last_used_at=None,
-        revoked_at=None,
-        show_original=issued.show_original,
-        token=issued.token,
-    )
-
-
 @router.delete(
     "/mcp-tokens/{token_id}",
     summary="吊销 MCP token",
@@ -1347,34 +1245,6 @@ async def admin_revoke_mcp_token(
     )
     response.status_code = 204
     return response
-
-
-@router.patch(
-    "/mcp-tokens/{token_id}",
-    summary="更新 MCP token 覆盖层视图",
-    response_model=AdminMcpTokenOut,
-)
-async def admin_patch_mcp_token(
-    token_id: int,
-    body: AdminMcpTokenPatchIn,
-    request: Request,
-    session: ApiSession,
-    user: ApiAdmin,
-) -> AdminMcpTokenOut:
-    row = await McpTokenService().update_show_original(
-        session, token_id, show_original=body.show_original
-    )
-    target = await UserService().get(session, row.user_id)
-    await _audit_admin(
-        request,
-        session,
-        user,
-        action="mcp_tokens.update",
-        target_type="mcp_token",
-        target_id=row.id,
-        detail={"show_original": body.show_original},
-    )
-    return _mcp_out(row, target.username)
 
 
 @router.get(
@@ -1409,52 +1279,6 @@ async def admin_list_widget_tokens(
     )
 
 
-@router.post(
-    "/widget-tokens",
-    summary="签发 widget token",
-    response_model=AdminWidgetTokenCreatedOut,
-    status_code=201,
-)
-async def admin_create_widget_token(
-    body: AdminWidgetTokenCreateIn,
-    request: Request,
-    session: ApiSession,
-    user: ApiAdmin,
-) -> AdminWidgetTokenCreatedOut:
-    issued = await WidgetTokenService().issue_for_user(
-        session,
-        user_id=body.user_id,
-        label=body.label,
-        allowed_cidrs=body.allowed_cidrs,
-    )
-    target = await UserService().get(session, issued.user_id)
-    await _audit_admin(
-        request,
-        session,
-        user,
-        action="widget_tokens.issue",
-        target_type="widget_token",
-        target_id=issued.token_id,
-        detail={
-            "user_id": issued.user_id,
-            "label": issued.label,
-            "allowed_cidrs": issued.allowed_cidrs,
-        },
-    )
-    return AdminWidgetTokenCreatedOut(
-        id=issued.token_id,
-        user_id=issued.user_id,
-        username=target.username,
-        label=issued.label,
-        prefix=widget_token_prefix(issued.token_id),
-        allowed_cidrs=issued.allowed_cidrs,
-        created_at=issued.created_at,
-        last_used_at=None,
-        revoked_at=None,
-        token=issued.token,
-    )
-
-
 @router.delete(
     "/widget-tokens/{token_id}",
     summary="吊销 widget token",
@@ -1479,46 +1303,6 @@ async def admin_revoke_widget_token(
     )
     response.status_code = 204
     return response
-
-
-@router.get(
-    "/plugin-api-permissions",
-    summary="当前插件登记的 API 权限",
-    response_model=AdminPluginApiPermissionsOut,
-)
-async def admin_list_plugin_api_permissions(
-    user: ApiAdmin,
-) -> AdminPluginApiPermissionsOut:
-    """列出当前启用插件登记的 API 权限。"""
-    del user
-    return AdminPluginApiPermissionsOut(
-        items=[
-            AdminPluginApiPermissionOut(
-                plugin_id=item.plugin_id,
-                key=item.key,
-                scope=item.scope,
-                title=item.title,
-                description=item.description,
-            )
-            for item in registered_plugin_api_permissions()
-        ]
-    )
-
-
-def _plugin_api_token_out(row: PluginApiToken, username: str) -> AdminPluginApiTokenOut:
-    """把插件 API Token 行映射为不含密钥的管理 DTO。"""
-    return AdminPluginApiTokenOut(
-        id=row.id,
-        user_id=row.user_id,
-        username=username,
-        label=row.label,
-        prefix=plugin_api_token_prefix(row.id),
-        scopes=list(row.scopes),
-        created_at=row.created_at,
-        expires_at=row.expires_at,
-        last_used_at=row.last_used_at,
-        revoked_at=row.revoked_at,
-    )
 
 
 @router.get(
@@ -1551,51 +1335,6 @@ async def admin_list_plugin_api_tokens(
     return PageOut(
         items=[_plugin_api_token_out(token, username) for token, username in page],
         next_cursor=next_cursor,
-    )
-
-
-@router.post(
-    "/plugin-api-tokens",
-    summary="签发程序化插件客户端 Token",
-    response_model=AdminPluginApiTokenCreatedOut,
-    status_code=201,
-)
-async def admin_create_plugin_api_token(
-    body: AdminPluginApiTokenCreateIn,
-    request: Request,
-    session: ApiSession,
-    user: ApiAdmin,
-) -> AdminPluginApiTokenCreatedOut:
-    """为指定用户签发带权限范围的插件 API Token。"""
-    issued = await PluginApiTokenService().issue_for_user(
-        session,
-        user_id=body.user_id,
-        label=body.label,
-        scopes=body.scopes,
-        expires_at=body.expires_at,
-    )
-    target = await UserService().get(session, issued.user_id)
-    await _audit_admin(
-        request,
-        session,
-        user,
-        action="plugin_api_tokens.issue",
-        target_type="plugin_api_token",
-        target_id=issued.token_id,
-        detail={"user_id": issued.user_id, "label": issued.label, "scopes": list(issued.scopes)},
-    )
-    return AdminPluginApiTokenCreatedOut(
-        id=issued.token_id,
-        user_id=issued.user_id,
-        username=target.username,
-        label=issued.label,
-        prefix=plugin_api_token_prefix(issued.token_id),
-        scopes=list(issued.scopes),
-        created_at=issued.created_at,
-        expires_at=issued.expires_at,
-        last_used_at=None,
-        revoked_at=None,
-        token=issued.token,
     )
 
 

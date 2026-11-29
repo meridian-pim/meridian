@@ -9,18 +9,24 @@ from pydantic import ValidationError
 
 from meridian.api.schemas.admin import (
     AdminAuditEntryOut,
-    AdminDavCredentialCreatedOut,
-    AdminDavCredentialCreateIn,
     AdminDavCredentialOut,
-    AdminDavCredentialPatchIn,
     AdminHistoryEntryOut,
-    AdminMcpTokenCreatedOut,
     AdminMcpTokenOut,
-    AdminMcpTokenPatchIn,
     AdminPasswordResetIn,
     AdminUserCreateIn,
     AdminUserOut,
     AdminUserPatchIn,
+)
+from meridian.api.schemas.auth import (
+    MyCredentialCreateIn,
+    MyCredentialPatchIn,
+    MyDavCredentialCreatedOut,
+    MyDavCredentialOut,
+    MyMcpTokenCreatedOut,
+    MyMcpTokenOut,
+    MyWidgetTokenCreatedOut,
+    MyWidgetTokenCreateIn,
+    MyWidgetTokenOut,
 )
 from meridian.domain.mcp_tokens.schemas import mcp_token_prefix
 from meridian.domain.users.service import MIN_PASSWORD_LENGTH
@@ -77,25 +83,27 @@ def test_dav_list_item_omits_password_and_hash() -> None:
         created_at=_NOW,
         last_used_at=None,
         last_user_agent=None,
+        expires_at=None,
         revoked_at=None,
         show_original=False,
     ).model_dump()
     assert "password" not in dumped
     assert "password_hash" not in dumped
-    created = AdminDavCredentialCreatedOut.model_validate(
-        {**dumped, "password": "once-only-secret"}
+    owner_item = MyDavCredentialOut.model_validate(
+        {**dumped, "expires_at": None}
+    ).model_dump()
+    assert "password" not in owner_item
+    created = MyDavCredentialCreatedOut.model_validate(
+        {**dumped, "expires_at": None, "password": "once-only-secret"}
     ).model_dump()
     assert created["password"] == "once-only-secret"
     with pytest.raises(ValidationError):
-        AdminDavCredentialCreateIn.model_validate({"user_id": 1, "label": "x", "extra": 1})
-    assert (
-        AdminDavCredentialCreateIn.model_validate({"user_id": 1, "label": "x"}).show_original
-        is False
-    )
-    patched = AdminDavCredentialPatchIn.model_validate({"show_original": True})
+        MyCredentialCreateIn.model_validate({"label": "x", "user_id": 1})
+    assert MyCredentialCreateIn.model_validate({"label": "x"}).show_original is False
+    patched = MyCredentialPatchIn.model_validate({"show_original": True})
     assert patched.show_original is True
     with pytest.raises(ValidationError):
-        AdminDavCredentialPatchIn.model_validate({"show_original": True, "label": "x"})
+        MyCredentialPatchIn.model_validate({"show_original": True, "label": "x"})
 
 
 def test_mcp_list_item_omits_token_and_hash() -> None:
@@ -107,23 +115,28 @@ def test_mcp_list_item_omits_token_and_hash() -> None:
         prefix=mcp_token_prefix(42),
         created_at=_NOW,
         last_used_at=None,
+        expires_at=None,
         revoked_at=None,
         show_original=False,
     ).model_dump()
     assert dumped["prefix"] == "mrd_1a"
     assert "token" not in dumped
     assert "token_hash" not in dumped
-    created = AdminMcpTokenCreatedOut.model_validate(
+    owner_item = MyMcpTokenOut.model_validate(
+        {**dumped, "expires_at": None}
+    ).model_dump()
+    assert "token" not in owner_item
+    created = MyMcpTokenCreatedOut.model_validate(
         {**dumped, "token": "mrd_1a_secret"}
     ).model_dump()
     assert created["token"] == "mrd_1a_secret"
     assert dumped["show_original"] is False
     with pytest.raises(ValidationError):
-        AdminMcpTokenPatchIn.model_validate({"show_original": False, "extra": 1})
+        MyCredentialPatchIn.model_validate({"show_original": False, "extra": 1})
 
 
 def test_widget_list_item_omits_token_and_hash() -> None:
-    from meridian.api.schemas.admin import AdminWidgetTokenCreatedOut, AdminWidgetTokenOut
+    from meridian.api.schemas.admin import AdminWidgetTokenOut
     from meridian.domain.widget_tokens.schemas import widget_token_prefix
 
     dumped = AdminWidgetTokenOut(
@@ -135,12 +148,16 @@ def test_widget_list_item_omits_token_and_hash() -> None:
         allowed_cidrs="10.0.0.0/8",
         created_at=_NOW,
         last_used_at=None,
+        expires_at=None,
         revoked_at=None,
     ).model_dump()
     assert dumped["prefix"] == "wdg_1a"
     assert "token" not in dumped
     assert "token_hash" not in dumped
-    created = AdminWidgetTokenCreatedOut.model_validate(
+    owner_item = MyWidgetTokenOut.model_validate({**dumped, "expires_at": None}).model_dump()
+    assert "token" not in owner_item
+    assert MyWidgetTokenCreateIn.model_validate({"label": "kiosk"}).allowed_cidrs == ""
+    created = MyWidgetTokenCreatedOut.model_validate(
         {**dumped, "token": "wdg_1a_secret"}
     ).model_dump()
     assert created["token"] == "wdg_1a_secret"

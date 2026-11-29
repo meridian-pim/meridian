@@ -167,58 +167,44 @@ def test_admin_list_routes_use_parameterized_page_out(settings: Settings) -> Non
     assert lock_names >= {"limit", "cursor"}
 
 
-def test_admin_credential_list_omits_secrets_in_openapi(settings: Settings) -> None:
+def test_credential_issuance_is_self_service_and_admin_routes_are_read_only(
+    settings: Settings,
+) -> None:
     spec = _spec(settings)
-    dav = _page_item(spec, "/api/v1/admin/dav-credentials")
-    assert "password" not in dav["properties"]
-    assert "password_hash" not in dav["properties"]
-    # display_id 而不是 prefix：DAV 密码是不透明随机串，没有可展示的前缀。
-    assert "prefix" not in dav["properties"]
-    assert set(dav["properties"]) >= {
-        "id",
-        "user_id",
-        "username",
-        "label",
-        "display_id",
-        "created_at",
-        "last_used_at",
-        "last_user_agent",
-        "revoked_at",
-        "show_original",
+    for credential_path in (
+        "/api/v1/admin/dav-credentials",
+        "/api/v1/admin/mcp-tokens",
+        "/api/v1/admin/widget-tokens",
+        "/api/v1/admin/plugin-api-tokens",
+    ):
+        assert "get" in spec["paths"][credential_path]
+        assert "post" not in spec["paths"][credential_path]
+        item_path = credential_path + "/{credential_id}" if credential_path.endswith("dav-credentials") else credential_path + "/{token_id}"
+        assert "delete" in spec["paths"][item_path]
+        assert "patch" not in spec["paths"][item_path]
+
+    owner_paths = {
+        "/api/v1/me/dav-credentials": "password",
+        "/api/v1/me/mcp-tokens": "token",
+        "/api/v1/me/widget-tokens": "token",
+        "/api/v1/me/plugin-api-tokens": "token",
     }
-    dav_patch = spec["paths"]["/api/v1/admin/dav-credentials/{credential_id}"]["patch"]
-    assert dav_patch["responses"]["200"]["content"]["application/json"]["schema"]["$ref"].endswith(
-        "AdminDavCredentialOut"
-    )
-    created_ref = spec["paths"]["/api/v1/admin/dav-credentials"]["post"]["responses"]["201"][
-        "content"
-    ]["application/json"]["schema"]["$ref"]
-    created = spec["components"]["schemas"][created_ref.rsplit("/", 1)[-1]]
-    assert "password" in created["properties"]
+    for path, secret_field in owner_paths.items():
+        assert "get" in spec["paths"][path]
+        created_ref = spec["paths"][path]["post"]["responses"]["201"]["content"][
+            "application/json"
+        ]["schema"]["$ref"]
+        created = spec["components"]["schemas"][created_ref.rsplit("/", 1)[-1]]
+        assert secret_field in created["properties"]
+        list_ref = spec["paths"][path]["get"]["responses"]["200"]["content"][
+            "application/json"
+        ]["schema"]["$ref"]
+        page = spec["components"]["schemas"][list_ref.rsplit("/", 1)[-1]]
+        item = spec["components"]["schemas"][page["properties"]["items"]["items"]["$ref"].rsplit("/", 1)[-1]]
+        assert secret_field not in item["properties"]
+        assert "token_hash" not in item["properties"]
 
-    mcp = _page_item(spec, "/api/v1/admin/mcp-tokens")
-    assert "token" not in mcp["properties"]
-    assert "token_hash" not in mcp["properties"]
-    assert "show_original" in mcp["properties"]
-    mcp_patch = spec["paths"]["/api/v1/admin/mcp-tokens/{token_id}"]["patch"]
-    assert mcp_patch["responses"]["200"]["content"]["application/json"]["schema"]["$ref"].endswith(
-        "AdminMcpTokenOut"
-    )
-    issued_ref = spec["paths"]["/api/v1/admin/mcp-tokens"]["post"]["responses"]["201"]["content"][
-        "application/json"
-    ]["schema"]["$ref"]
-    issued = spec["components"]["schemas"][issued_ref.rsplit("/", 1)[-1]]
-    assert "token" in issued["properties"]
-
-    widget = _page_item(spec, "/api/v1/admin/widget-tokens")
-    assert "token" not in widget["properties"]
-    assert "token_hash" not in widget["properties"]
-    assert "allowed_cidrs" in widget["properties"]
-    widget_issued_ref = spec["paths"]["/api/v1/admin/widget-tokens"]["post"]["responses"]["201"][
-        "content"
-    ]["application/json"]["schema"]["$ref"]
-    widget_issued = spec["components"]["schemas"][widget_issued_ref.rsplit("/", 1)[-1]]
-    assert "token" in widget_issued["properties"]
+    assert "/api/v1/me/plugin-api-permissions" in spec["paths"]
 
 
 def test_admin_history_change_type_is_closed(settings: Settings) -> None:
