@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+from datetime import datetime
 from typing import cast
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from meridian.db.models.mcp_token import McpToken
@@ -14,8 +15,14 @@ class McpTokenRepository:
     async def get(self, session: AsyncSession, token_id: int) -> McpToken | None:
         return await session.get(McpToken, token_id)
 
-    async def get_active(self, session: AsyncSession, token_id: int) -> McpToken | None:
-        stmt = select(McpToken).where(McpToken.id == token_id, McpToken.revoked_at.is_(None))
+    async def get_active(
+        self, session: AsyncSession, token_id: int, *, now: datetime
+    ) -> McpToken | None:
+        stmt = select(McpToken).where(
+            McpToken.id == token_id,
+            McpToken.revoked_at.is_(None),
+            or_(McpToken.expires_at.is_(None), McpToken.expires_at > now),
+        )
         return cast(McpToken | None, await session.scalar(stmt))
 
     async def list_for_user(self, session: AsyncSession, user_id: int) -> list[McpToken]:

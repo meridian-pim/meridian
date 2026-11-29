@@ -156,3 +156,125 @@ def test_alembic_upgrade_downgrade_upgrade(integration_settings: object) -> None
     finally:
         os.environ["DATABASE_URL"] = previous
         get_settings.cache_clear()
+
+
+def test_access_credential_expiry_migration_preserves_existing_rows(
+    integration_settings: object,
+) -> None:
+    """验证0040只增加期限元数据，不改变旧凭据或降级删除凭据。"""
+    import asyncio
+
+    url = make_url(os.environ["DATABASE_URL"])
+    migrate_url = url.set(database="meridian_access_credential_migration_test").render_as_string(
+        hide_password=False
+    )
+    asyncio.run(ensure_database(migrate_url))
+    previous = os.environ["DATABASE_URL"]
+    os.environ["DATABASE_URL"] = migrate_url
+    get_settings.cache_clear()
+    try:
+        downgrade_base()
+        command.upgrade(alembic_config(sqlalchemy_url=migrate_url), "0039")
+
+        async def _seed() -> None:
+            from sqlalchemy import text
+            from sqlalchemy.ext.asyncio import create_async_engine
+
+            engine = create_async_engine(migrate_url)
+            try:
+                async with engine.begin() as connection:
+                    user_id = int(
+                        (
+                            await connection.execute(
+                                text(
+                                    "INSERT INTO users (username, display_name, password_hash) "
+                                    "VALUES ('credential-migration', 'Credential migration', 'user-hash') "
+                                    "RETURNING id"
+                                )
+                            )
+                        ).scalar_one()
+                    )
+                    await connection.execute(
+                        text("INSERT INTO dav_credentials (user_id, label, password_hash) VALUES (:user_id, 'dav', 'dav-hash')"),
+                        {"user_id": user_id},
+                    )
+                    await connection.execute(
+                        text("INSERT INTO mcp_tokens (user_id, label, token_hash) VALUES (:user_id, 'mcp', 'mcp-hash')"),
+                        {"user_id": user_id},
+                    )
+                    await connection.execute(
+                        text("INSERT INTO widget_tokens (user_id, label, token_hash) VALUES (:user_id, 'widget', 'widget-hash')"),
+                        {"user_id": user_id},
+                    )
+                    await connection.execute(
+                        text("INSERT INTO plugin_api_tokens (user_id, label, token_hash, scopes) VALUES (:user_id, 'plugin', 'plugin-hash', '[\"sample.read\"]'::jsonb)"),
+                        {"user_id": user_id},
+                    )
+            finally:
+                await engine.dispose()
+
+        async def _snapshots() -> dict[str, tuple[str, ...]]:
+            from sqlalchemy import text
+            from sqlalchemy.ext.asyncio import create_async_engine
+
+            engine = create_async_engine(migrate_url)
+            try:
+                async with engine.connect() as connection:
+                    queries = {
+                        "dav_credentials": "SELECT password_hash FROM dav_credentials ORDER BY id",
+                        "mcp_tokens": "SELECT token_hash FROM mcp_tokens ORDER BY id",
+                        "widget_tokens": "SELECT token_hash FROM widget_tokens ORDER BY id",
+                        "plugin_api_tokens": "SELECT token_hash FROM plugin_api_tokens ORDER BY id",
+                    }
+                    return {
+                        table: tuple(
+                            str(value)
+                            for value in (
+                                await connection.execute(text(query))
+                            ).scalars()
+                        )
+                        for table, query in queries.items()
+                    }
+            finally:
+                await engine.dispose()
+
+        asyncio.run(_seed())
+        before = asyncio.run(_snapshots())
+        upgrade_head()
+        assert asyncio.run(_snapshots()) == before
+
+        command.downgrade(alembic_config(sqlalchemy_url=migrate_url), "0039")
+        assert asyncio.run(_snapshots()) == before
+        upgrade_head()
+
+        async def _expiration_values() -> dict[str, tuple[object, ...]]:
+            from sqlalchemy import text
+            from sqlalchemy.ext.asyncio import create_async_engine
+
+            engine = create_async_engine(migrate_url)
+            try:
+                async with engine.connect() as connection:
+                    queries = {
+                        "dav_credentials": "SELECT expires_at FROM dav_credentials ORDER BY id",
+                        "mcp_tokens": "SELECT expires_at FROM mcp_tokens ORDER BY id",
+                        "widget_tokens": "SELECT expires_at FROM widget_tokens ORDER BY id",
+                    }
+                    return {
+                        table: tuple(
+                            (
+                                await connection.execute(text(query))
+                            ).scalars()
+                        )
+                        for table, query in queries.items()
+                    }
+            finally:
+                await engine.dispose()
+
+        assert asyncio.run(_expiration_values()) == {
+            "dav_credentials": (None,),
+            "mcp_tokens": (None,),
+            "widget_tokens": (None,),
+        }
+    finally:
+        os.environ["DATABASE_URL"] = previous
+        get_settings.cache_clear()

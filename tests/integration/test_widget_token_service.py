@@ -8,10 +8,12 @@ from collections.abc import Iterator
 from datetime import timedelta
 
 import pytest
+from sqlalchemy import update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from meridian.core.clock import FrozenClock, reset_clock, set_clock
+from meridian.core.clock import FrozenClock, get_clock, reset_clock, set_clock
 from meridian.core.errors import InvalidPayloadError, NotFoundError
+from meridian.db.models.widget_token import WidgetToken
 from meridian.domain.app_settings.runtime import RuntimeSettings
 from meridian.domain.users.service import UserService
 from meridian.domain.widget_tokens.schemas import client_ip_allowed, format_widget_token
@@ -54,6 +56,36 @@ async def test_issue_then_verify(
     assert verified.token_id == issued.token_id
     assert verified.user_id == user.id
     assert verified.label == "kiosk"
+    assert issued.expires_at is not None
+    assert issued.expires_at == issued.created_at + timedelta(days=90)
+
+
+async def test_expiration_can_be_custom_or_permanent(
+    db_session: AsyncSession,
+    runtime_settings: RuntimeSettings,
+    frozen_clock: FrozenClock,
+) -> None:
+    previous = set_clock(frozen_clock)
+    try:
+        username = await _create_user(db_session, runtime_settings)
+        service = WidgetTokenService()
+        custom = await service.issue(
+            db_session,
+            username=username,
+            label="custom",
+            expires_at=frozen_clock.now() + timedelta(days=7),
+        )
+        permanent = await service.issue(
+            db_session, username=username, label="permanent", expires_at=None
+        )
+        assert custom.expires_at == frozen_clock.now() + timedelta(days=7)
+        assert permanent.expires_at is None
+        frozen_clock.advance(timedelta(days=8))
+        assert await service.verify(db_session, custom.token) is None
+        assert await service.verify(db_session, permanent.token) is not None
+    finally:
+        set_clock(previous)
+        reset_clock()
 
 
 async def test_verify_rejects_wrong_secret_and_mcp_prefix(
@@ -157,3 +189,19 @@ async def test_verify_cache_skips_touch_within_ttl(
     finally:
         set_clock(previous)
         reset_clock()
+
+
+async def test_cached_token_checks_database_revocation_from_another_process(
+    db_session: AsyncSession, runtime_settings: RuntimeSettings
+) -> None:
+    username = await _create_user(db_session, runtime_settings)
+    service = WidgetTokenService()
+    issued = await service.issue(db_session, username=username, label="cached")
+    assert await service.verify(db_session, issued.token) is not None
+    await db_session.execute(
+        update(WidgetToken)
+        .where(WidgetToken.id == issued.token_id)
+        .values(revoked_at=get_clock().now())
+    )
+    await db_session.flush()
+    assert await service.verify(db_session, issued.token) is None

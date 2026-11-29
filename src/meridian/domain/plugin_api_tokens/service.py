@@ -16,7 +16,12 @@ from meridian.core.errors import InvalidPayloadError, NotFoundError
 from meridian.core.logging import get_logger
 from meridian.db.models.plugin_api_token import PluginApiToken
 from meridian.db.models.user import User
-from meridian.domain.users.service import UserService
+from meridian.domain.users.service import (
+    UNSET,
+    AccessTokenExpiration,
+    UserService,
+    resolve_access_token_expiration,
+)
 from meridian.plugins.context import PluginApiPermission
 from meridian.plugins.loader import get_loaded_plugins
 
@@ -94,7 +99,7 @@ class PluginApiTokenService:
         user_id: int,
         label: str,
         scopes: list[str],
-        expires_at: datetime | None = None,
+        expires_at: AccessTokenExpiration = UNSET,
     ) -> IssuedPluginApiToken:
         """为指定用户签发 API Token；写入仅 flush，不提交事务。"""
         user = await self._users.get_active(session, user_id)
@@ -111,8 +116,7 @@ class PluginApiTokenService:
                 scopes=sorted(unknown_scopes),
             )
         now = self._clock.now()
-        if expires_at is not None and (expires_at.tzinfo is None or expires_at <= now):
-            raise InvalidPayloadError("expires_at 必须是未来的时区感知时间")
+        resolved_expiry = resolve_access_token_expiration(expires_at, now=now)
 
         secret = secrets.token_urlsafe(32)
         row = PluginApiToken(
@@ -120,7 +124,7 @@ class PluginApiTokenService:
             label=stripped_label,
             token_hash=_secret_digest(secret),
             scopes=sorted(scopes),
-            expires_at=expires_at,
+            expires_at=resolved_expiry,
             created_at=now,
         )
         session.add(row)
@@ -167,10 +171,12 @@ class PluginApiTokenService:
         rows = (await session.execute(stmt)).all()
         return [(token, str(username)) for token, username in rows]
 
-    async def revoke_by_id(self, session: AsyncSession, token_id: int) -> PluginApiToken:
+    async def revoke_by_id(
+        self, session: AsyncSession, token_id: int, *, user_id: int | None = None
+    ) -> PluginApiToken:
         """吊销指定 Token；已吊销或不存在时抛出 NotFoundError。"""
         row = await session.get(PluginApiToken, token_id)
-        if row is None or row.revoked_at is not None:
+        if row is None or row.revoked_at is not None or (user_id is not None and row.user_id != user_id):
             raise NotFoundError("插件 API Token 不存在", token_id=token_id)
         row.revoked_at = self._clock.now()
         await session.flush()

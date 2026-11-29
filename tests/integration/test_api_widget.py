@@ -108,12 +108,51 @@ def test_widget_session_cookie_is_readonly(api_client: TestClient, widget_token:
     cookie = boot.headers.get("set-cookie", "")
     assert "meridian_widget=" in cookie.lower()
     assert "httponly" in cookie.lower()
-    assert "max-age=15552000" in cookie.lower() or "Max-Age=15552000" in cookie
+    cookie_age = int(
+        next(
+            value.split("=", 1)[1]
+            for value in cookie.split("; ")
+            if value.lower().startswith("max-age=")
+        )
+    )
+    assert 0 < cookie_age <= 90 * 24 * 60 * 60
     assert "path=/" in cookie.lower()
     assert "path=/widget" not in cookie.lower()
     today = api_client.get("/api/v1/widget/today")
     assert today.status_code == 200, today.text
     assert today.json()["writable"] is False
+
+
+async def test_widget_session_cookie_does_not_outlive_token(
+    api_client: TestClient,
+    api_account: tuple[str, str],
+    integration_settings: Settings,
+) -> None:
+    username, _password = api_account
+    engine = create_engine(integration_settings)
+    factory = create_session_factory(engine)
+    try:
+        async with session_scope(factory) as session:
+            issued = await WidgetTokenService().issue(
+                session,
+                username=username,
+                label="short-lived",
+                expires_at=datetime.now().astimezone() + timedelta(seconds=90),
+            )
+            token = issued.token
+    finally:
+        await engine.dispose()
+    boot = api_client.post("/api/v1/widget/session", json={"token": token})
+    assert boot.status_code == 204, boot.text
+    cookie = boot.headers["set-cookie"]
+    cookie_age = int(
+        next(
+            value.split("=", 1)[1]
+            for value in cookie.split("; ")
+            if value.lower().startswith("max-age=")
+        )
+    )
+    assert 0 < cookie_age <= 90
 
 
 def test_widget_referrer_policy(api_client: TestClient) -> None:

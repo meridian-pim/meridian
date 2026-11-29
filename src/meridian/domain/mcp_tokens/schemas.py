@@ -22,6 +22,7 @@ class IssuedMcpToken:
     label: str
     token: str
     created_at: datetime
+    expires_at: datetime | None
     show_original: bool
 
 
@@ -32,6 +33,7 @@ class McpTokenInfo:
     created_at: datetime
     last_used_at: datetime | None
     revoked_at: datetime | None
+    expires_at: datetime | None
     show_original: bool
 
 

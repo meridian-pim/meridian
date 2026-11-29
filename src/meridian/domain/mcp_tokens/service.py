@@ -27,7 +27,12 @@ from meridian.domain.mcp_tokens.schemas import (
     format_mcp_token,
     parse_mcp_token,
 )
-from meridian.domain.users.service import UserService
+from meridian.domain.users.service import (
+    UNSET,
+    AccessTokenExpiration,
+    UserService,
+    resolve_access_token_expiration,
+)
 
 _PLACEHOLDER_HASH = "unset"
 _CACHE_TTL_SECONDS = 60.0
@@ -78,10 +83,17 @@ class McpTokenService:
         username: str,
         label: str,
         show_original: bool = False,
+        expires_at: AccessTokenExpiration = UNSET,
     ) -> IssuedMcpToken:
         """签发一条 MCP token。明文只在返回值里出现一次。只 flush，不 commit。"""
         user = await self._users.get_by_username(session, username)
-        return await self._issue(session, user=user, label=label, show_original=show_original)
+        return await self._issue(
+            session,
+            user=user,
+            label=label,
+            show_original=show_original,
+            expires_at=expires_at,
+        )
 
     async def issue_for_user(
         self,
@@ -90,10 +102,17 @@ class McpTokenService:
         user_id: int,
         label: str,
         show_original: bool = False,
+        expires_at: AccessTokenExpiration = UNSET,
     ) -> IssuedMcpToken:
         """按 user_id 签发 MCP token。明文只在返回值里出现一次。只 flush。"""
         user = await self._users.get(session, user_id)
-        return await self._issue(session, user=user, label=label, show_original=show_original)
+        return await self._issue(
+            session,
+            user=user,
+            label=label,
+            show_original=show_original,
+            expires_at=expires_at,
+        )
 
     async def _issue(
         self,
@@ -102,17 +121,21 @@ class McpTokenService:
         user: User,
         label: str,
         show_original: bool = False,
+        expires_at: AccessTokenExpiration = UNSET,
     ) -> IssuedMcpToken:
         stripped = label.strip()
         if not stripped:
             raise InvalidPayloadError("label 不能为空")
         secret = secrets.token_urlsafe(32)
+        now = get_clock().now()
+        resolved_expiry = resolve_access_token_expiration(expires_at, now=now)
         row = McpToken(
             user_id=user.id,
             label=stripped,
             token_hash=_PLACEHOLDER_HASH,
             show_original=show_original,
-            created_at=get_clock().now(),
+            created_at=now,
+            expires_at=resolved_expiry,
         )
         await self._repo.add(session, row)
         row.token_hash = await asyncio.to_thread(hash_password, secret)
@@ -123,6 +146,7 @@ class McpTokenService:
             label=stripped,
             token=format_mcp_token(row.id, secret),
             created_at=row.created_at,
+            expires_at=row.expires_at,
             show_original=row.show_original,
         )
 
@@ -137,6 +161,7 @@ class McpTokenService:
                 created_at=row.created_at,
                 last_used_at=row.last_used_at,
                 revoked_at=row.revoked_at,
+                expires_at=row.expires_at,
                 show_original=row.show_original,
             )
             for row in rows
@@ -183,21 +208,6 @@ class McpTokenService:
         _invalidate_cache_for_token(token_id)
         return row
 
-    async def revoke_all_for_user(self, session: AsyncSession, user_id: int) -> int:
-        """吊销该用户全部未吊销 token。只 flush。返回吊销条数。"""
-        rows = await self._repo.list_for_user(session, user_id)
-        now = get_clock().now()
-        n = 0
-        for row in rows:
-            if row.revoked_at is not None:
-                continue
-            row.revoked_at = now
-            _invalidate_cache_for_token(row.id)
-            n += 1
-        if n:
-            await session.flush()
-        return n
-
     async def list_page(
         self,
         session: AsyncSession,
@@ -230,12 +240,25 @@ class McpTokenService:
         """
         cached = _cache_get(token)
         if cached is not None:
-            return cached
+            now = get_clock().now()
+            row = await self._repo.get_active(session, cached.token_id, now=now)
+            if row is None:
+                return None
+            try:
+                user = await self._users.get_active(session, row.user_id)
+            except NotFoundError:
+                return None
+            return VerifiedMcpToken(
+                token_id=row.id,
+                user_id=user.id,
+                label=row.label,
+                show_original=row.show_original,
+            )
         parsed = parse_mcp_token(token)
         if parsed is None:
             return None
         token_id, secret = parsed
-        row = await self._repo.get_active(session, token_id)
+        row = await self._repo.get_active(session, token_id, now=get_clock().now())
         if row is None:
             return None
         try:

@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import secrets
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 from enum import StrEnum
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError, available_timezones
 
@@ -16,7 +16,9 @@ from meridian.core.clock import Clock, get_clock
 from meridian.core.errors import ConflictError, InvalidPayloadError, NotFoundError
 from meridian.core.passwords import hash_password, verify_password
 from meridian.db.models.mcp_token import McpToken
+from meridian.db.models.plugin_api_token import PluginApiToken
 from meridian.db.models.user import DavCredential, User
+from meridian.db.models.widget_token import WidgetToken
 from meridian.domain.app_settings.runtime import RuntimeSettings
 from meridian.domain.collections.service import CollectionService
 
@@ -24,6 +26,7 @@ _USER_AGENT_MAX_LEN = 512
 MIN_PASSWORD_LENGTH = 8
 _WEEK_START_MIN = 1
 _WEEK_START_MAX = 7
+DEFAULT_ACCESS_TOKEN_TTL = timedelta(days=90)
 
 
 class CalendarOverlapMode(StrEnum):
@@ -48,6 +51,22 @@ class _Unset:
 
 _UNSET = _Unset()
 UNSET = _UNSET
+type AccessTokenExpiration = datetime | _Unset | None
+
+
+def resolve_access_token_expiration(
+    expires_at: AccessTokenExpiration,
+    *,
+    now: datetime,
+) -> datetime | None:
+    """解析 Bearer 访问凭据有效期；省略时默认90天，显式None代表永久。"""
+    if isinstance(expires_at, _Unset):
+        return now + DEFAULT_ACCESS_TOKEN_TTL
+    if expires_at is None:
+        return None
+    if expires_at.tzinfo is None or expires_at <= now:
+        raise InvalidPayloadError("expires_at 必须是未来的时区感知时间")
+    return expires_at
 
 
 @dataclass(frozen=True)
@@ -57,6 +76,7 @@ class CreatedDavPassword:
     label: str
     password: str
     created_at: datetime
+    expires_at: datetime | None
     show_original: bool
 
 
@@ -138,11 +158,21 @@ class UserService:
         return int(n or 0)
 
     async def create_dav_password(
-        self, session: AsyncSession, *, username: str, label: str, show_original: bool = False
+        self,
+        session: AsyncSession,
+        *,
+        username: str,
+        label: str,
+        show_original: bool = False,
+        expires_at: datetime | None = None,
     ) -> CreatedDavPassword:
         user = await self.get_by_username(session, username)
         return await self.create_dav_password_for_user(
-            session, user_id=user.id, label=label, show_original=show_original
+            session,
+            user_id=user.id,
+            label=label,
+            show_original=show_original,
+            expires_at=expires_at,
         )
 
     async def create_dav_password_for_user(
@@ -152,6 +182,7 @@ class UserService:
         user_id: int,
         label: str,
         show_original: bool = False,
+        expires_at: datetime | None = None,
     ) -> CreatedDavPassword:
         """签发一条 DAV 应用密码。明文只在返回值里出现一次。只 flush，不 commit。"""
         user = await self.get(session, user_id)
@@ -161,12 +192,14 @@ class UserService:
         password = secrets.token_urlsafe(24)
         hashed = await asyncio.to_thread(hash_password, password)
         now = get_clock().now()
+        resolved_expiry = resolve_access_token_expiration(expires_at, now=now)
         row = DavCredential(
             user_id=user.id,
             label=stripped,
             password_hash=hashed,
             show_original=show_original,
             created_at=now,
+            expires_at=resolved_expiry,
         )
         session.add(row)
         await session.flush()
@@ -176,6 +209,7 @@ class UserService:
             label=stripped,
             password=password,
             created_at=row.created_at,
+            expires_at=row.expires_at,
             show_original=row.show_original,
         )
 
@@ -347,6 +381,10 @@ class UserService:
             .where(
                 DavCredential.user_id == user.id,
                 DavCredential.revoked_at.is_(None),
+                (
+                    DavCredential.expires_at.is_(None)
+                    | (DavCredential.expires_at > get_clock().now())
+                ),
             )
             .order_by(DavCredential.id)
         )
@@ -499,6 +537,7 @@ class UserService:
                 user.is_active = next_active
                 if not next_active:
                     await self.bump_session_epoch(session, user)
+                    await self.revoke_all_access_credentials(session, user.id)
             changed = True
         if not changed:
             raise InvalidPayloadError("没有可更新的字段")
@@ -517,10 +556,9 @@ class UserService:
         return user
 
     async def soft_delete(self, session: AsyncSession, user: User, *, actor_id: int) -> User:
-        """软删除用户：停用、吊销全部 DAV 应用密码、递增会话世代。
+        """软删除用户：停用、吊销全部访问凭据并递增会话世代。
 
         事务边界：调用方持有 session；只 flush，不 commit。
-        MCP token 由调用方另行吊销（避免与 McpTokenService 循环依赖）。
         拒绝删除自己，以及删除最后一名在职管理员。
         """
         if user.is_admin and user.is_active:
@@ -530,13 +568,26 @@ class UserService:
         user.deleted_at = now
         user.is_active = False
         await self.bump_session_epoch(session, user)
-        await session.execute(
-            update(DavCredential)
-            .where(DavCredential.user_id == user.id, DavCredential.revoked_at.is_(None))
-            .values(revoked_at=now)
-        )
+        await self.revoke_all_access_credentials(session, user.id, now=now)
         await session.flush()
         return user
+
+    async def revoke_all_access_credentials(
+        self,
+        session: AsyncSession,
+        user_id: int,
+        *,
+        now: datetime | None = None,
+    ) -> None:
+        """在调用方事务中统一吊销用户的四类访问凭据。"""
+        revoked_at = now or get_clock().now()
+        for model in (DavCredential, McpToken, WidgetToken, PluginApiToken):
+            await session.execute(
+                update(model)
+                .where(model.user_id == user_id, model.revoked_at.is_(None))
+                .values(revoked_at=revoked_at)
+            )
+        await session.flush()
 
     async def list_dav_credentials_page(
         self,
@@ -574,11 +625,11 @@ class UserService:
         return row
 
     async def revoke_dav_credential(
-        self, session: AsyncSession, credential_id: int
+        self, session: AsyncSession, credential_id: int, *, user_id: int | None = None
     ) -> DavCredential:
         """吊销 DAV 应用密码。已吊销或不存在时抛 NotFoundError。只 flush。"""
         row = await self.get_dav_credential(session, credential_id)
-        if row.revoked_at is not None:
+        if row.revoked_at is not None or (user_id is not None and row.user_id != user_id):
             raise NotFoundError("DAV 应用密码不存在", credential_id=credential_id)
         row.revoked_at = get_clock().now()
         await session.flush()

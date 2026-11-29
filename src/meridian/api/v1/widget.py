@@ -402,11 +402,15 @@ async def create_widget_session(
         raise AuthenticationError("widget token 无效或已吊销")
     check_widget_rate_limit(runtime, ip=ip, token_id=verified.token_id, ip_already_checked=True)
     secret = request.app.state.settings.app_secret
+    max_age = runtime.widget.session_max_age
+    if verified.expires_at is not None:
+        remaining_seconds = int((verified.expires_at - get_clock().now()).total_seconds())
+        max_age = min(max_age, max(0, remaining_seconds))
     set_widget_cookie(
         response,
         request,
         dump_widget_cookie(secret, user_id=verified.user_id, token_id=verified.token_id),
-        max_age=runtime.widget.session_max_age,
+        max_age=max_age,
         require_https=runtime.security.require_https,
     )
     response.status_code = 204
