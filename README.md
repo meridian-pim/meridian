@@ -6,13 +6,13 @@
 
 ## 当前状态
 
-当前工作区 `dev` 分支对应版本为 1.8.2，Alembic 迁移编号到 0039。功能状态、待验证事项和产品边界见 [`docs/current-state.md`](docs/current-state.md)。兼容性与发布准备仍在 Phase 11，计划尚未开始。
+当前工作区 `dev` 分支对应版本为 1.8.2，Alembic 最新迁移为 `0040`。功能状态、待验证事项和产品边界见 [`docs/current-state.md`](docs/current-state.md)。兼容性与发布准备见 Phase 11；ARM64 尚未验证。
 
 现在能用的：
 
 | 能力 | 说明 |
 |---|---|
-| 数据库迁移 | Alembic 迁移到 `0039`。空库启动时自动 `upgrade head` |
+| 数据库迁移 | Alembic 最新迁移为 `0040`。空库启动时自动 `upgrade head` |
 | HTTP | `GET /health`、`GET /ready`（数据库 + `pending_restart` / `restart_strategy` / `base_url`） |
 | CalDAV | `/.well-known/caldav` → `/dav/`；另有 `/compat/`。PROPFIND / PUT / DELETE / REPORT（含 sync-collection） |
 | CardDAV | `/.well-known/carddav` → `/dav/`。`/dav/addressbooks/{user}/` 与 `/compat/addressbooks/`。PUT `.vcf` 时头像可能很大，`dav.max_resource_size` 默认 10 MiB，不要设太小 |
@@ -55,7 +55,7 @@ openssl rand -hex 32   # 填进 APP_SECRET，至少 32 个字符
 
 | 变量 | 示例 | 说明 |
 |---|---|---|
-| `DATABASE_URL` | `postgresql+asyncpg://meridian:meridian@localhost:5432/meridian` | 异步驱动连接串。宿主机测试 / `make db-up` 用 `localhost`；`make start` 会在容器里改成 `postgres` 主机名 |
+| `DATABASE_URL` | `postgresql+asyncpg://meridian:meridian@localhost:5432/meridian` | 异步驱动连接串。外部 PostgreSQL 模式填生产地址；内置 PostgreSQL Compose 模式会覆盖此值 |
 | `APP_SECRET` | `openssl rand -hex 32` 的输出 | 会话签名与凭证加密的派生源；过短会拒绝启动 |
 
 启动时：缺少 `.env` / `DATABASE_URL` / `APP_SECRET`、连不上库 → 进程退出（不会自动 `CREATE DATABASE`）。空库会建表。库不完整（部分表或 revision 对不上）→ 拒绝启动。已有库落后 head 时默认退出，请 `meridian migrate`；仅当 `AUTO_MIGRATE=true` 才自动升级。
@@ -76,22 +76,30 @@ LOG_FORMAT=console
 
 ## 启动
 
-生产和开发都走 Compose。热重载（`make dev`）是改代码用的，不是实例启动。
+生产使用已发布容器镜像，不需要在服务器安装开发工具或构建镜像。数据库部署选项、初始化、升级和恢复步骤见[部署与运维](docs/deployment-operations.md)。热重载（`make dev`）是改代码用的，不是实例启动。
 
 ```bash
 cp .env.example .env
 openssl rand -hex 32   # 填进 APP_SECRET
 
-# 本地一键：开发库 + 应用（空库会建表）
+# 本地开发：开发库 + 本机构建的应用（空库会建表）
 make start
 # 等价于：
 # docker compose -f docker-compose.yml -f docker-compose.dev.yml -f docker-compose.local.yml up --build
 ```
 
-已有 PostgreSQL 的生产环境：`.env` 里填好真实 `DATABASE_URL`，然后：
+生产推荐 Compose 管理 PostgreSQL：设置 `APP_SECRET`、`POSTGRES_PASSWORD` 和可用的 `MERIDIAN_IMAGE` 后：
 
 ```bash
-docker compose up --build
+docker compose -f docker-compose.yml -f docker-compose.postgres.yml pull
+docker compose -f docker-compose.yml -f docker-compose.postgres.yml up -d --no-build
+```
+
+已有 PostgreSQL 的环境继续只用基础 `docker-compose.yml`，并在 `.env` 中设置真实 `DATABASE_URL`：
+
+```bash
+docker compose pull
+docker compose up -d --no-build
 ```
 
 打开 http://127.0.0.1:8000/ ，还没有用户时会进入 `/setup` 创建第一个管理员（默认日历 / 通讯录 / Highlights 一并创建）。日历客户端另外需要应用密码：

@@ -1,6 +1,6 @@
 # 当前实现状态
 
-本页描述当前检出的 `dev` 分支快照，不代表 `main` 或其他部署实例。审查时 `pyproject.toml` 版本为 **1.8.2**，数据库迁移目录最新编号为 **0039**。代码、测试和配置发生变化后，应先核对源码再更新本页。
+本页描述当前检出的 `dev` 分支快照，不代表 `main` 或其他部署实例。审查时 `pyproject.toml` 版本为 **1.8.2**，数据库迁移目录最新编号为 **0040**。代码、测试和配置发生变化后，应先核对源码再更新本页。
 
 ## 产品边界
 
@@ -20,6 +20,7 @@ Meridian 是自托管的个人信息管理服务器，核心数据为日历、�
 | 已实现 | 用户在“账户与安全”自助管理 DAV、MCP、Widget 与 Plugin API 凭据 | DAV 默认永久，其余 Token 默认 90 天，四类可自定义期限；管理员只跨用户查看元数据与强制撤销。存量凭据不受迁移期限影响；接口和轮换边界见 [ADR 0019](adr/0019-credential-management.md)。 |
 | 已移除 | 实验性 Python 自动化规则、webhook、资源触发与定时脚本 | 自动化专属 API、UI、worker、模型和规则表已移除。迁移 `0039` 删除存量规则、自动化队列消息及运行记录；通用任务队列和调度器保留。未来扩展优先使用 Plugin SDK、REST API 和 MCP，详见[ADR 0018](adr/0018-remove-python-automations.md)。 |
 | 已废弃 | `MCP_SECRET` 环境变量鉴权方案 | 当前使用数据库中的 MCP token；旧方案不应再出现在新部署说明中。 |
+| 已实现 / 待验证 | 容器部署 | 同时支持 Compose 管理 PostgreSQL 和既有外部 PostgreSQL；初始化、升级、备份恢复说明见[部署与运维](deployment-operations.md)，真实恢复演练尚未完成。 |
 
 ## 待验证
 
@@ -30,7 +31,7 @@ Meridian 是自托管的个人信息管理服务器，核心数据为日历、�
 - 外部 CalDAV 源的真实服务联调，以及同步异常和凭据轮换的运维验证。
 - MCP 与目标 MCP 客户端（历史资料提到 Hermes）的真实连接和授权流程。
 - 重叠日历布局、相近日历项、Widget 投屏 / OBS / 小窗等设备和窗口尺寸验收。相关记录见 [`archive/plans/`](archive/plans) 中的日历 UX 和 Phase 10 计划。
-- 首次部署、迁移升级、备份恢复、优雅关闭和长期运行流程。Phase 11 尚未开始，见[兼容性与发布计划](plan/phase-11-compatibility.md)。
+- 在隔离环境完成迁移升级及备份恢复演练，并验证优雅关闭和长期运行。操作说明已整理，但真实部署验收仍未完成，见[兼容性与发布计划](plan/phase-11-compatibility.md)。
 - GitLab #41 是否已关闭及真实客户端手工复核结果；修复已由当前回归测试和历史 pipeline 记录覆盖，详见[归档缺陷](bugs/archive/2026-11-28/README.md)。
 
 ## 计划中与移除项
@@ -44,4 +45,5 @@ Meridian 是自托管的个人信息管理服务器，核心数据为日历、�
 - 服务端：Python 3.13+、FastAPI / Starlette、SQLAlchemy 2 async、asyncpg、PostgreSQL、Alembic、Uvicorn。
 - 协议与领域：icalendar、python-dateutil、vobject、lxml、官方 `mcp` Python SDK、APScheduler 和 PostgreSQL job queue。
 - Web：Vue 3、TypeScript、Vite、Tailwind CSS、Pinia、Vue Router、TanStack Vue Query；Node 版本约束见 `frontend/package.json`。
-- 开发与交付：uv workspace、Docker Compose、GitLab CI 和 GitHub Actions。详细分层与依赖方向见[架构文档](01-architecture.md)。
+- 开发与交付：uv workspace、Docker Compose、GitLab CI 和 GitHub Actions。CI 分工、发布和容器安全说明见[部署与运维](deployment-operations.md)；详细分层与依赖方向见[架构文档](01-architecture.md)。
+- 容器目前未完成 ARM64 验证，不声明 ARM64 支持。

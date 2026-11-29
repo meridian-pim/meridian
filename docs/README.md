@@ -21,6 +21,7 @@
 |---|---|
 | [06-conventions.md](06-conventions.md) | 代码约定、测试层次和提交规范。 |
 | [07-development-setup.md](07-development-setup.md) | 本地环境与常用命令。 |
+| [deployment-operations.md](deployment-operations.md) | 生产 Compose、初始化、升级、备份恢复、安全边界及 CI / 发布职责。 |
 | [09-settings.md](09-settings.md) | 运行时设置注册表。 |
 | [10-jobs.md](10-jobs.md) | 后台任务、worker、CLI 和重启行为。 |
 | [11-ui-design.md](11-ui-design.md) | Web UI 设计 token 和交互约定。 |
