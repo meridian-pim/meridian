@@ -2,6 +2,8 @@
 
 本页区分已修复问题、仍成立的部署限制和可选质量改进。P1 表示发布前应阻断，P2 表示需要结合部署条件处理，P3 表示收益明确时再安排。条目只记录已由当前代码或测试确认的行为。
 
+2026-11-29 复核：表中四项优先缺陷仍由当前 `dev` 修复覆盖，定向重跑 CalDAV 14 项、离线查询 6 项、集合级联集成 18 项均通过；前端 lint 与类型检查通过。它们不再是待修复问题。
+
 ## 本轮已修复
 
 | 问题 | 修复 | 回归验证 |
@@ -21,7 +23,7 @@
 - **依据：** 已认证用户可配置自己的外部源；服务端按配置连接地址。CalDAV 允许初始 URL 指向私网，ICS 抓取也允许一般私网与 IPv6 ULA，且 CalDAV 只拒绝跨源认证重定向，不做 DNS/IP egress 过滤。
 - **影响：** 在允许不受信任用户自行配置源的托管部署中，用户可能借此访问 Meridian 网络可达的服务。此能力也支持自托管用户连接家庭或企业内网中的 CalDAV 服务。
 - **处理决定：** 保留私网访问和跨源无凭据重定向能力，不做通用内网地址封禁。账号管理员应只向可信用户开放源配置；托管环境应通过网络出站策略限制服务端可达范围。部署网络若允许访问云元数据等敏感服务，需在网络层阻断。
-- **验收边界：** 私网 CalDAV / ICS 保持可用；带凭据的跨源重定向不得携带凭据。对不可信用户开放 URL 配置的部署必须具备 egress 限制。本仓库不承诺防 DNS 重绑定或提供按租户的 SSRF 隔离。
+- **验收边界：** 私网 CalDAV / ICS 保持可用；带凭据的跨源重定向不得携带凭据。`tests/unit/test_ics_feed.py` 验证 RFC1918 / ULA 保持允许，loopback、link-local 和云元数据目标拒绝。对不可信用户开放 URL 配置的部署必须具备 egress 限制。本仓库不承诺防 DNS 重绑定或提供按租户的 SSRF 隔离。
 
 ### P2 · 提交后副作用没有持久化重试
 
@@ -75,6 +77,6 @@
 
 ## 已从缺陷记录确认的历史问题
 
-只读日历覆盖层二次编辑曾触发 HTTP 500。`tests/integration/test_api_events.py` 中的 `test_readonly_second_patch_merges_overlay` 覆盖再次 PATCH；历史记录注明修复后 GitLab MR pipeline #368 成功。Issue 关闭状态和手工客户端复核状态尚未从仓库资料确认，见 [`bugs/archive/2026-11-28/`](bugs/archive/2026-11-28)。
+只读日历覆盖层二次编辑曾触发 HTTP 500。`tests/integration/test_api_events.py` 中的 `test_readonly_second_patch_merges_overlay` 覆盖再次 PATCH；GitLab Issue #41 当前为关闭，MR !14 的 pipeline #368 状态为成功。仓库未记录真实客户端手工复核，见 [`bugs/archive/2026-11-28/`](bugs/archive/2026-11-28)。这是历史问题，不是当前待修复项。
 
 本轮集合集成测试（18 项）及 `test_alembic_upgrade_downgrade_upgrade` 在临时 PostgreSQL 容器中通过，覆盖迁移完整升级、降级和再次升级；未连接生产数据库。
