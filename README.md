@@ -125,7 +125,7 @@ curl -s http://127.0.0.1:8000/ready    # 数据库可达时 200；含 pending_re
 uv run meridian create-user --username loong --admin
 ```
 
-可选演示数据（仅用于隔离的本地开发或测试数据库；不要在生产实例运行，数据内容见 `scripts/seed.py`）：
+可选演示数据（仅用于隔离的本地开发或测试数据库；不要在生产实例运行，数据内容见 `scripts/seed.py`）。默认关闭；运行前在本地 `.env` 显式设置 `MERIDIAN_DEMO_SEED_ENABLED=true`，并为 `MERIDIAN_DEMO_SEED_PASSWORD` 提供至少 12 个字符的自定义口令。脚本只会新建非管理员 `seed` 账号，若该用户名已存在便停止，不会复用或改写已有账号：
 
 ```bash
 make seed

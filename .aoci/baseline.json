@@ -1,7 +1,7 @@
 {
   "version": 1,
   "created_at": "2026-11-21T03:22:14Z",
-  "updated_at": "2026-11-29T11:29:30Z",
+  "updated_at": "2026-12-01T03:30:52Z",
   "files": {
     ".agents/skills/bug-fix-plan/SKILL.md": {
       "role": "index",
@@ -221,15 +221,15 @@
     },
     ".dockerignore": {
       "role": "index",
-      "sha256": "57e5f99a22a9625797da40b50d2041922c52d5d7a2e9f80452b04468207c18e1",
-      "size": 1138,
-      "normalized_sha256": "57e5f99a22a9625797da40b50d2041922c52d5d7a2e9f80452b04468207c18e1"
+      "sha256": "58a3aeb7fe10e6a57f24e9dfc69a53c031121e4cc8b26f2fd102ecb6193c980c",
+      "size": 1255,
+      "normalized_sha256": "58a3aeb7fe10e6a57f24e9dfc69a53c031121e4cc8b26f2fd102ecb6193c980c"
     },
     ".env.example": {
       "role": "index",
-      "sha256": "3f67d0fe309e5de9ded07887cc1bbfbfabe6a95b32fc5c5ed793d51ecbba8eb3",
-      "size": 3688,
-      "normalized_sha256": "3f67d0fe309e5de9ded07887cc1bbfbfabe6a95b32fc5c5ed793d51ecbba8eb3"
+      "sha256": "d5353997b07a8af2a0440070f0939c4cefe10cda797060799e60ae2bbe8048ad",
+      "size": 4006,
+      "normalized_sha256": "d5353997b07a8af2a0440070f0939c4cefe10cda797060799e60ae2bbe8048ad"
     },
     ".gitattributes": {
       "role": "index",
@@ -287,9 +287,9 @@
     },
     "Dockerfile": {
       "role": "index",
-      "sha256": "70f5a1e77efc277820fb7e9f37aca5dc99e85479b2d9e0a0570ead42314b21b4",
-      "size": 5749,
-      "normalized_sha256": "70f5a1e77efc277820fb7e9f37aca5dc99e85479b2d9e0a0570ead42314b21b4"
+      "sha256": "03d872297ace5c556e2a3a2458fe148d9b943f9d861664b0bb0039d503b8b78b",
+      "size": 6188,
+      "normalized_sha256": "03d872297ace5c556e2a3a2458fe148d9b943f9d861664b0bb0039d503b8b78b"
     },
     "LICENSE": {
       "role": "index",
@@ -299,9 +299,9 @@
     },
     "Makefile": {
       "role": "index",
-      "sha256": "dba416b09e4a153451c94fe120e88b77142bd7231d9707a84817888db67fa676",
-      "size": 5173,
-      "normalized_sha256": "dba416b09e4a153451c94fe120e88b77142bd7231d9707a84817888db67fa676"
+      "sha256": "5602cb4f7a81f54e02881fd7dc40d2433a2a8a61343e0d228a1139ebb7352d82",
+      "size": 5233,
+      "normalized_sha256": "5602cb4f7a81f54e02881fd7dc40d2433a2a8a61343e0d228a1139ebb7352d82"
     },
     "NOTICE": {
       "role": "index",
@@ -311,15 +311,15 @@
     },
     "README.md": {
       "role": "index",
-      "sha256": "c2b465881f97bbac4a34bff8473ed215c3baac05ca55b5a67766f53191e505e0",
-      "size": 10012,
-      "normalized_sha256": "c2b465881f97bbac4a34bff8473ed215c3baac05ca55b5a67766f53191e505e0"
+      "sha256": "de943c2d34a2c3ae0959baffe4d62f875fe646d428d5ad116582d462df2a3323",
+      "size": 10304,
+      "normalized_sha256": "de943c2d34a2c3ae0959baffe4d62f875fe646d428d5ad116582d462df2a3323"
     },
     "THIRD-PARTY-NOTICES.md": {
       "role": "index",
-      "sha256": "49a31d73beac7de2b72e69f6282729cb0cf55ff9551a67b1c7b2cdb8c1dd343f",
-      "size": 2932,
-      "normalized_sha256": "49a31d73beac7de2b72e69f6282729cb0cf55ff9551a67b1c7b2cdb8c1dd343f"
+      "sha256": "e72f2bf7b2d92393e0f45eb331604584cb75b97fb3fed292c677c332d1b61989",
+      "size": 5218,
+      "normalized_sha256": "e72f2bf7b2d92393e0f45eb331604584cb75b97fb3fed292c677c332d1b61989"
     },
     "alembic.ini": {
       "role": "index",
@@ -329,9 +329,9 @@
     },
     "aoci.code.txt": {
       "role": "index",
-      "sha256": "c9f5a3de54918ab07836336daebca00861cd457a78da7fd7b241895fcb55f6c0",
-      "size": 413632,
-      "normalized_sha256": "c9f5a3de54918ab07836336daebca00861cd457a78da7fd7b241895fcb55f6c0"
+      "sha256": "0b9a08a398eb192ba157c0651c4bf7a93aaf924bd63d2d1fcb63d99725c42197",
+      "size": 423282,
+      "normalized_sha256": "0b9a08a398eb192ba157c0651c4bf7a93aaf924bd63d2d1fcb63d99725c42197"
     },
     "aoci.meta.txt": {
       "role": "index",
@@ -1989,6 +1989,30 @@
       "size": 3872,
       "normalized_sha256": "4aae03086097f8bc035c71df1e6ae21eba726b126480c3e3775bcc566692ab9e"
     },
+    "docs/release/dependency-license-audit.md": {
+      "role": "index",
+      "sha256": "d5a8274031ed681d3a339af25273c16c8cf24c385711630b4232ab4a65f14a79",
+      "size": 4494,
+      "normalized_sha256": "d5a8274031ed681d3a339af25273c16c8cf24c385711630b4232ab4a65f14a79"
+    },
+    "docs/release/git-identity-history-rewrite.md": {
+      "role": "index",
+      "sha256": "1d8e20e512e09e070d1072ec3da23b380608e1457857be6211b71daa76298202",
+      "size": 6625,
+      "normalized_sha256": "1d8e20e512e09e070d1072ec3da23b380608e1457857be6211b71daa76298202"
+    },
+    "docs/release/npm-dependency-licenses.json": {
+      "role": "index",
+      "sha256": "f85e1b3d374dd5540afc7c95b5997ac1b614f4fd90697d61a95e656af8989efa",
+      "size": 125926,
+      "normalized_sha256": "f85e1b3d374dd5540afc7c95b5997ac1b614f4fd90697d61a95e656af8989efa"
+    },
+    "docs/release/python-dependency-licenses.json": {
+      "role": "index",
+      "sha256": "f7f4efcd5567159305d65531957d207b9a92e47bddec2ecd6264940ab8505c07",
+      "size": 39569,
+      "normalized_sha256": "f7f4efcd5567159305d65531957d207b9a92e47bddec2ecd6264940ab8505c07"
+    },
     "docs/research/classisland-integration.md": {
       "role": "index",
       "sha256": "dad78d8b48f17e6c7f63ea96029ac734522d9b9c52c3f5f71baa0348f55208c4",
@@ -2162,6 +2186,24 @@
       "sha256": "3f61edb13ba93b93873f112088a0795c76f6d7eba177aca43ead69ccbe08fc9b",
       "size": 807,
       "normalized_sha256": "3f61edb13ba93b93873f112088a0795c76f6d7eba177aca43ead69ccbe08fc9b"
+    },
+    "frontend/npm-license-overrides/+vue+devtools-api@6.6.4.txt": {
+      "role": "index",
+      "sha256": "050bbca6960784db52ff387271bf2ecc5cbed7cf8581b415d528a6ecb6585015",
+      "size": 1083,
+      "normalized_sha256": "050bbca6960784db52ff387271bf2ecc5cbed7cf8581b415d528a6ecb6585015"
+    },
+    "frontend/npm-license-overrides/+vue+devtools-api@8.2.1.txt": {
+      "role": "index",
+      "sha256": "d0ac09e8df2b54625ea1606dfae75d5b6af1cbc5d28a17eca1350be9c367175c",
+      "size": 1067,
+      "normalized_sha256": "d0ac09e8df2b54625ea1606dfae75d5b6af1cbc5d28a17eca1350be9c367175c"
+    },
+    "frontend/npm-license-overrides/jsesc@3.1.0.txt": {
+      "role": "index",
+      "sha256": "bee2a00ed204cd9562c22820deba5ca64eba8cae3b5ce62a069c0db2011a1b55",
+      "size": 1090,
+      "normalized_sha256": "bee2a00ed204cd9562c22820deba5ca64eba8cae3b5ce62a069c0db2011a1b55"
     },
     "frontend/package-lock.json": {
       "role": "observe",
@@ -6303,6 +6345,186 @@
       "size": 555,
       "normalized_sha256": "5577264cb720c8c7c7218e8578a05b499420b44ea3e13557d2d8f73a1ce8ec84"
     },
+    "frontend/vditor-licenses/Ant-Design-Icons-MIT.txt": {
+      "role": "index",
+      "sha256": "5d367fb0a07340571542eb4ee8eb1add62d37b71bad6786a57c2e9a86bf76c70",
+      "size": 1099,
+      "normalized_sha256": "5d367fb0a07340571542eb4ee8eb1add62d37b71bad6786a57c2e9a86bf76c70"
+    },
+    "frontend/vditor-licenses/D3-MIT.txt": {
+      "role": "index",
+      "sha256": "0747bebeb06b10954913149be9b9a8bdf6fad3e6fdcbd9f9524e7a94c13d2cea",
+      "size": 1475,
+      "normalized_sha256": "0747bebeb06b10954913149be9b9a8bdf6fad3e6fdcbd9f9524e7a94c13d2cea"
+    },
+    "frontend/vditor-licenses/DOMPurify-MIT-MPL-2.0.txt": {
+      "role": "index",
+      "sha256": "9374d882678a2c713ae0811acfefd84e8cc23c540555b34668f63dda4824fae0",
+      "size": 27728,
+      "normalized_sha256": "9374d882678a2c713ae0811acfefd84e8cc23c540555b34668f63dda4824fae0"
+    },
+    "frontend/vditor-licenses/ECharts-Apache-2.0.txt": {
+      "role": "index",
+      "sha256": "634293835b43a6dd2094fa39182a3d9a6b9ca43b7fdb9ac354e8037af2a3093a",
+      "size": 11990,
+      "normalized_sha256": "634293835b43a6dd2094fa39182a3d9a6b9ca43b7fdb9ac354e8037af2a3093a"
+    },
+    "frontend/vditor-licenses/ECharts-NOTICE.txt": {
+      "role": "index",
+      "sha256": "fa99ac3af859d0e13166906dc53a73ad34a08898da7e8ae83407275496e9e30c",
+      "size": 168,
+      "normalized_sha256": "fa99ac3af859d0e13166906dc53a73ad34a08898da7e8ae83407275496e9e30c"
+    },
+    "frontend/vditor-licenses/Expat-MIT.txt": {
+      "role": "index",
+      "sha256": "31b15de82aa19a845156169a17a5488bf597e561b2c318d159ed583139b25e87",
+      "size": 1144,
+      "normalized_sha256": "31b15de82aa19a845156169a17a5488bf597e561b2c318d159ed583139b25e87"
+    },
+    "frontend/vditor-licenses/Google-Material-Icons-Apache-2.0.txt": {
+      "role": "index",
+      "sha256": "58d1e17ffe5109a7ae296caafcadfdbe6a7d176f0bc4ab01e12a689b0499d8bd",
+      "size": 11357,
+      "normalized_sha256": "58d1e17ffe5109a7ae296caafcadfdbe6a7d176f0bc4ab01e12a689b0499d8bd"
+    },
+    "frontend/vditor-licenses/Graphviz-EPL-1.0.html": {
+      "role": "index",
+      "sha256": "32286d1fe980eba2f5b75dee7557b28793de67ae9f23dd0c9a10c804f66cf3f9",
+      "size": 12633,
+      "normalized_sha256": "32286d1fe980eba2f5b75dee7557b28793de67ae9f23dd0c9a10c804f66cf3f9"
+    },
+    "frontend/vditor-licenses/KaTeX-MIT.txt": {
+      "role": "index",
+      "sha256": "766ccc1f306c885aa45542a9846bbd0a505b27a0374f146778171c2254ce18e3",
+      "size": 1107,
+      "normalized_sha256": "766ccc1f306c885aa45542a9846bbd0a505b27a0374f146778171c2254ce18e3"
+    },
+    "frontend/vditor-licenses/Lute-Mulan-PSL-2.0.txt": {
+      "role": "index",
+      "sha256": "d7136cebc1c0c2a50e02013928fc283b8d69cb805a994e21e6a8cc3983f45131",
+      "size": 9549,
+      "normalized_sha256": "d7136cebc1c0c2a50e02013928fc283b8d69cb805a994e21e6a8cc3983f45131"
+    },
+    "frontend/vditor-licenses/MathJax-Apache-2.0.txt": {
+      "role": "index",
+      "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+      "size": 11358,
+      "normalized_sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+    },
+    "frontend/vditor-licenses/Mermaid-MIT.txt": {
+      "role": "index",
+      "sha256": "ec9fb67dcb25eccc416ed56e1aab819222c805a2a4bfe4cb19e7556bf2ffde80",
+      "size": 1089,
+      "normalized_sha256": "ec9fb67dcb25eccc416ed56e1aab819222c805a2a4bfe4cb19e7556bf2ffde80"
+    },
+    "frontend/vditor-licenses/Raphael-MIT.txt": {
+      "role": "index",
+      "sha256": "4cafcc8112392ea76caa7e4362c7aa557bcc613b9730a897828b2c858e857f1f",
+      "size": 1083,
+      "normalized_sha256": "4cafcc8112392ea76caa7e4362c7aa557bcc613b9730a897828b2c858e857f1f"
+    },
+    "frontend/vditor-licenses/SmilesDrawer-MIT.txt": {
+      "role": "index",
+      "sha256": "919c7fa7363867d5785a1362aeb1df8ffa62f976db7f963fd57c397c2cbadeb4",
+      "size": 1106,
+      "normalized_sha256": "05136fae56914844c83e7e5b72b8f796ef93adf3e093af5e0dad10313f5d6aad"
+    },
+    "frontend/vditor-licenses/Vditor-MIT.txt": {
+      "role": "index",
+      "sha256": "c50d6e1944c4c1558ef12a5cfa4f0a4e8c927a56908c1a587c9d60400eef66fe",
+      "size": 1088,
+      "normalized_sha256": "c50d6e1944c4c1558ef12a5cfa4f0a4e8c927a56908c1a587c9d60400eef66fe"
+    },
+    "frontend/vditor-licenses/Viz.js-MIT.txt": {
+      "role": "index",
+      "sha256": "b9a0b3fcb35b2b675f3a199c31eb19edd1dec3aa08687be4fb0d317e865e35cd",
+      "size": 1063,
+      "normalized_sha256": "b9a0b3fcb35b2b675f3a199c31eb19edd1dec3aa08687be4fb0d317e865e35cd"
+    },
+    "frontend/vditor-licenses/WaveDrom-MIT.txt": {
+      "role": "index",
+      "sha256": "68f6442e5967ddb6a75ec8a4570215cac8cc415ea293c05cf857843c73fa5a57",
+      "size": 1092,
+      "normalized_sha256": "68f6442e5967ddb6a75ec8a4570215cac8cc415ea293c05cf857843c73fa5a57"
+    },
+    "frontend/vditor-licenses/WaveDrom-dist-MIT.txt": {
+      "role": "index",
+      "sha256": "68f6442e5967ddb6a75ec8a4570215cac8cc415ea293c05cf857843c73fa5a57",
+      "size": 1092,
+      "normalized_sha256": "68f6442e5967ddb6a75ec8a4570215cac8cc415ea293c05cf857843c73fa5a57"
+    },
+    "frontend/vditor-licenses/abcjs-MIT.txt": {
+      "role": "index",
+      "sha256": "9e9cbf4d04a23d7260e300c00d72f4a50d16eca5d0cb2b93ea6c9f900c67a6a9",
+      "size": 1135,
+      "normalized_sha256": "9e9cbf4d04a23d7260e300c00d72f4a50d16eca5d0cb2b93ea6c9f900c67a6a9"
+    },
+    "frontend/vditor-licenses/chroma.js-BSD-3-Clause.txt": {
+      "role": "index",
+      "sha256": "c266032eef15ef0c01e7b0cca314b2944399d357f18d591e6ca72699d667cd23",
+      "size": 2418,
+      "normalized_sha256": "c266032eef15ef0c01e7b0cca314b2944399d357f18d591e6ca72699d667cd23"
+    },
+    "frontend/vditor-licenses/flowchart.js-MIT.txt": {
+      "role": "index",
+      "sha256": "4cf3808ac00de455f0eeb7b1072c36597e111d81357219ecb015d5e6eb6c9691",
+      "size": 1058,
+      "normalized_sha256": "4cf3808ac00de455f0eeb7b1072c36597e111d81357219ecb015d5e6eb6c9691"
+    },
+    "frontend/vditor-licenses/highlight.js-BSD-3-Clause.txt": {
+      "role": "index",
+      "sha256": "6c081431591d9df696c82dc598fe1423765b8a299b200ed00b281afd0f64c490",
+      "size": 1514,
+      "normalized_sha256": "6c081431591d9df696c82dc598fe1423765b8a299b200ed00b281afd0f64c490"
+    },
+    "frontend/vditor-licenses/highlight.js-dist-BSD-3-Clause.txt": {
+      "role": "index",
+      "sha256": "6c081431591d9df696c82dc598fe1423765b8a299b200ed00b281afd0f64c490",
+      "size": 1514,
+      "normalized_sha256": "6c081431591d9df696c82dc598fe1423765b8a299b200ed00b281afd0f64c490"
+    },
+    "frontend/vditor-licenses/highlightjs-solidity-WTFPL.txt": {
+      "role": "index",
+      "sha256": "d5e97bbdc565eb9b3098989481d009ded9cbfbfaea54ffe29cffd95f4db37bfc",
+      "size": 490,
+      "normalized_sha256": "d5e97bbdc565eb9b3098989481d009ded9cbfbfaea54ffe29cffd95f4db37bfc"
+    },
+    "frontend/vditor-licenses/js-yaml-MIT.txt": {
+      "role": "index",
+      "sha256": "a07bc24468b9654ce76a547d47a2db282d07733b715db4c73a98bd63961f9550",
+      "size": 1084,
+      "normalized_sha256": "a07bc24468b9654ce76a547d47a2db282d07733b715db4c73a98bd63961f9550"
+    },
+    "frontend/vditor-licenses/lodash-es-MIT.txt": {
+      "role": "index",
+      "sha256": "f71e8ed126b46346494aad5486874cd8f0aafe95092ed67d2e3cb6110f939abc",
+      "size": 1952,
+      "normalized_sha256": "f71e8ed126b46346494aad5486874cd8f0aafe95092ed67d2e3cb6110f939abc"
+    },
+    "frontend/vditor-licenses/markmap-lib-MIT.txt": {
+      "role": "index",
+      "sha256": "6595d9ee0cf25c14d247e7d78f82f9e3b291bb6a2265e34cb084dc46bdab7cf4",
+      "size": 1063,
+      "normalized_sha256": "6595d9ee0cf25c14d247e7d78f82f9e3b291bb6a2265e34cb084dc46bdab7cf4"
+    },
+    "frontend/vditor-licenses/markmap-view-MIT.txt": {
+      "role": "index",
+      "sha256": "6595d9ee0cf25c14d247e7d78f82f9e3b291bb6a2265e34cb084dc46bdab7cf4",
+      "size": 1063,
+      "normalized_sha256": "6595d9ee0cf25c14d247e7d78f82f9e3b291bb6a2265e34cb084dc46bdab7cf4"
+    },
+    "frontend/vditor-licenses/plantuml-encoder-MIT.txt": {
+      "role": "index",
+      "sha256": "5da39888b50f5869f3f687812809b02bed56970bfc74cefad10896d730e78d35",
+      "size": 1061,
+      "normalized_sha256": "5da39888b50f5869f3f687812809b02bed56970bfc74cefad10896d730e78d35"
+    },
+    "frontend/vditor-licenses/zlib-License.txt": {
+      "role": "index",
+      "sha256": "e32ff4e00d9d94930537635291da39e7e612703334bf6fde8c7f1686fe8a45a2",
+      "size": 1002,
+      "normalized_sha256": "e32ff4e00d9d94930537635291da39e7e612703334bf6fde8c7f1686fe8a45a2"
+    },
     "frontend/vite-offline.ts": {
       "role": "index",
       "sha256": "86162a42cd264d5398eb8e189b38e6890cdc353eb2c62282f18e6adc3516b9cf",
@@ -6311,9 +6533,9 @@
     },
     "frontend/vite-vditor-assets.ts": {
       "role": "index",
-      "sha256": "624609071b092c13faba85e8d447effb5af208c0fa09c846aae9d66028d0caad",
-      "size": 2528,
-      "normalized_sha256": "624609071b092c13faba85e8d447effb5af208c0fa09c846aae9d66028d0caad"
+      "sha256": "c5957ccb2a41a02c45bb9ccafab51ca223eddec4117cc8c22655ced5c5e3aecd",
+      "size": 6845,
+      "normalized_sha256": "c5957ccb2a41a02c45bb9ccafab51ca223eddec4117cc8c22655ced5c5e3aecd"
     },
     "frontend/vite.config.ts": {
       "role": "index",
@@ -6365,9 +6587,9 @@
     },
     "scripts/seed.py": {
       "role": "index",
-      "sha256": "292127e122abbd22f123b88e410de14a3512c33f419a693fa40257d71af4561f",
-      "size": 5080,
-      "normalized_sha256": "292127e122abbd22f123b88e410de14a3512c33f419a693fa40257d71af4561f"
+      "sha256": "f8c1c55a1f493eb627468699491b82aacce39ee688885ca5fba9a71d0b588734",
+      "size": 5844,
+      "normalized_sha256": "f8c1c55a1f493eb627468699491b82aacce39ee688885ca5fba9a71d0b588734"
     },
     "skills-lock.json": {
       "role": "index",
@@ -6743,9 +6965,9 @@
     },
     "src/meridian/core/config.py": {
       "role": "index",
-      "sha256": "90bf00439dc6397c3061c57e65b6d4ce5a2f5ae5860ede8c2dc0b435de0bf88e",
-      "size": 3618,
-      "normalized_sha256": "90bf00439dc6397c3061c57e65b6d4ce5a2f5ae5860ede8c2dc0b435de0bf88e"
+      "sha256": "df17ffab3e93be5e8d51ca9595bfbc97c04d8e91202e0e429a462c14637d9d83",
+      "size": 3970,
+      "normalized_sha256": "df17ffab3e93be5e8d51ca9595bfbc97c04d8e91202e0e429a462c14637d9d83"
     },
     "src/meridian/core/errors.py": {
       "role": "index",

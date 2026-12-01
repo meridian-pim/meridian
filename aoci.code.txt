@@ -1,8 +1,8 @@
 #AOCI-CODE-VOLUME: 1
 
 ===/<repository>/===
-.dockerignore[FV5T]: F:排除容器构建上下文中的依赖、构建产物、版本控制、测试文档和本地敏感文件 | R:code:Dockerfile | A:缩小并净化Docker构建上下文 | S:排除.env与私钥但保留.env.example；排除宿主node_modules以免覆盖容器安装的原生依赖
-.env.example[FC7T]: F:列出应用启动所需环境变量、重启策略、插件路径及数据库备份参数 | R:code:src/meridian/core/config.py,code:docker-compose.yml,code:docker-compose.postgres.yml,code:scripts/backup.sh,code:docs/09-settings.md | A:供新实例复制并填写启动配置 | S:APP_SECRET 不得设置默认值且缺失或过短时拒绝启动；内置PostgreSQL overlay覆盖DATABASE_URL，POSTGRES_PASSWORD必须使用可安全放入连接串的值
+.dockerignore[FV5T]: F:排除容器构建上下文中的依赖、构建产物、版本控制、测试文档和本地敏感文件 | R:code:Dockerfile,code:docs/release/dependency-license-audit.md,code:docs/release/python-dependency-licenses.json | A:缩小并净化Docker构建上下文 | S:排除.env与私钥但保留.env.example；排除宿主node_modules以免覆盖容器原生依赖；仅重新纳入运行时许可证审查报告与Python依赖清单
+.env.example[FC7T]: F:列出应用启动所需变量及本地演示种子设置 | R:code:src/meridian/core/config.py,code:scripts/seed.py,code:docs/deployment-operations.md | A:供新实例复制配置并明确可选开发工具的开关 | S:演示种子默认关闭；运行前须显式启用并自设至少12字符口令，生产环境不得启用
 .gitattributes[FC4T]: F:令仓库文本文件跨平台检出为LF，保持AOCI原始字节指纹稳定 | R:- | A:统一Git检出行尾策略 | S:二进制仍由Git自动识别
 .gitignore[FC5T]: F:排除本地缓存、数据库、构建产物和秘密文件，并忽略机器绑定的Codex MCP配置 | R:code:.env.example,code:Dockerfile,code:Makefile | A:定义Git工作树忽略边界 | S:.env*默认忽略但保留.env.example；.codex/config.toml含绝对路径，不应提交
 .gitlab-ci.yml[RV8M]: F:编排代码检查、main质量门禁、手动Playwright及受保护版本镜像发布 | R:code:.github/workflows/ci.yml,code:.github/workflows/release.yml,code:Dockerfile,code:scripts/check-coverage.py | A:按变更路径、流水线来源和版本标签选择检查与镜像操作 | S:文档-only修改不创建流水线；已有MR时抑制分支push重复流水线；重型检查只在main相关代码变化时触发；Playwright仅手动；发行tag须受保护且指向main历史
@@ -10,12 +10,12 @@
 .python-version[FV4T]: F:将仓库使用的Python版本固定为3.13 | R:code:pyproject.toml,code:.github/workflows/ci.yml | A:供uv和工具链选择Python版本 | S:-
 AGENTS.md[SG8M]: F:规定仓库Agent的工程风格、审查提交协作要求及AOCI认知工作流程 | R:code:.agents/skills/commit-and-push/SKILL.md,code:.agents/skills/review-security-scope/SKILL.md,code:.cursor/skills/plan-executor/SKILL.md | A:约束Agent任务执行与仓库资产维护 | S:AOCI索引必须依据当前Guide和实际源码创作；提交与推送分离，推送须获明确授权
 CHANGELOG.md[SV3T]: F:记录未发布兼容变更、功能移除、修复及部署和交付流程改动 | R:code:README.md,code:docs/current-state.md,code:docs/deployment-operations.md,code:.gitlab-ci.yml | A:维护版本变更、迁移影响、运维文档和CI策略记录 | S:区分破坏性API变更、永久数据删除和可回退的空表结构
-Dockerfile[OV8S]: F:以多阶段构建Vue静态文件和Python应用镜像，注入构建版本信息并以单worker启动 | R:code:.dockerignore,code:docker-compose.yml,code:src/meridian/domain/app_settings/build_info.py,code:src/meridian/web/static.py | A:构建生产运行镜像 | S:前端绑定依赖glibc，不能改用musl Alpine；信任转发头仅在Compose端口绑定回环时安全；单worker避免重复定时任务
+Dockerfile[OV8S]: F:以多阶段构建Vue静态文件与Python应用镜像，保留应用及依赖许可材料并以单worker运行 | R:code:.dockerignore,code:docker-compose.yml,code:src/meridian/domain/app_settings/build_info.py,code:src/meridian/web/static.py,code:THIRD-PARTY-NOTICES.md,code:frontend/vite-vditor-assets.ts,code:docs/release/dependency-license-audit.md | A:构建并组装生产应用镜像 | S:前端绑定依赖glibc，不能改用musl Alpine；信任转发头仅在Compose端口绑定回环时安全；单worker避免重复定时任务；运行镜像保留Python发行包许可、前端清单和审查报告
 LICENSE[SZ2T]: F:为Meridian代码和文档声明MIT许可及无担保免责声明 | R:code:NOTICE | A:定义软件使用与再分发许可 | S:-
-Makefile[XV6S]: F:统一封装本地启动、依赖、数据库迁移、测试检查、前端构建和部署命令 | R:code:docker-compose.yml,code:docker-compose.dev.yml,code:Dockerfile,code:scripts/backup.sh,code:scripts/gen-api-types.sh | A:将常用开发和运维步骤映射到uv、npm、Docker和Alembic | S:make db-reset会删除开发数据库卷及其中数据
+Makefile[XV6S]: F:统一封装本地启动、依赖、数据库迁移、检查、前端构建和部署命令 | R:code:docker-compose.yml,code:docker-compose.dev.yml,code:Dockerfile,code:scripts/backup.sh,code:scripts/gen-api-types.sh,code:scripts/seed.py | A:将常用开发与运维动作映射到uv、npm、Docker和Alembic | S:make seed要求显式启用演示种子并提供自定义口令；make db-reset会删除开发数据库卷及其中数据
 NOTICE[SV4T]: F:说明Meridian版权主体和可选的产品署名请求，并指向第三方通知清单 | R:code:LICENSE,code:THIRD-PARTY-NOTICES.md | A:补充MIT许可外的项目版权与友好署名信息 | S:署名请求明确为自愿建议，不构成MIT许可条件
-README.md[SG8M]: F:介绍Meridian能力、运行配置、开发启动、生产部署及工程文档入口 | R:code:docs/00-product.md,code:docs/README.md,code:docs/current-state.md,code:docs/adr/0018-remove-python-automations.md,code:docs/deployment-operations.md,code:CHANGELOG.md,code:.env.example,code:docker-compose.yml | A:作为使用者与开发者的仓库入门页 | S:首次启动需要有效DATABASE_URL和APP_SECRET；MCP HTTP使用签发Token；生产部署应使用已发布镜像；README署名为非强制请求；种子数据仅用于隔离的开发或测试数据库
-THIRD-PARTY-NOTICES.md[SV7T]: F:登记依赖和随前端发布资产的许可证核验状态及发行前待办 | R:code:frontend/package-lock.json,code:NOTICE | A:为开源发行保留第三方版权与许可证审查证据 | S:Vditor整目录分发包含尚未确认来源、版本和许可证的嵌入资产；全部核实并随发行物保留所需文本前不得宣称许可证审查完成
+README.md[SG8M]: F:介绍Meridian功能边界、运行配置、开发启动、生产部署与工程文档入口 | R:code:docs/README.md,code:docs/current-state.md,code:docs/adr/0018-remove-python-automations.md,code:docs/deployment-operations.md,code:CHANGELOG.md,code:.env.example,code:docker-compose.yml,code:scripts/seed.py | A:作为使用者与开发者的仓库入口 | S:首次启动需要有效DATABASE_URL与APP_SECRET；生产部署使用已发布镜像；演示种子默认关闭，只能用操作者自设口令新建非管理员seed账号且不得用于生产
+THIRD-PARTY-NOTICES.md[SV7T]: F:记录第三方依赖及随发行资产分发的许可证文本、组件来源和兼容性核查 | R:code:frontend/package-lock.json,code:uv.lock,code:frontend/vite-vditor-assets.ts,code:frontend/vditor-licenses,code:NOTICE,code:docs/release/dependency-license-audit.md | A:随发行物提供许可文本并记录许可证差异与审查范围 | S:Vditor与内嵌组件许可证、ECharts NOTICE及生产静态依赖许可文本随前端构建；逐包依赖审计清单随镜像提供
 alembic.ini[FD6T]: F:设置Alembic迁移脚本目录、导入路径、迁移命名和格式化后处理钩子 | R:code:src/meridian/db/migrations/env.py,code:src/meridian/core/config.py | A:配置数据库迁移命令 | S:sqlalchemy.url留空，由迁移环境从Settings读取，避免在仓库保存连接串
 docker-compose.dev.yml[FD5T]: F:定义仅用于本地开发的PostgreSQL服务、健康检查和持久化数据卷 | R:code:docker-compose.local.yml,code:docker-compose.yml | A:为开发环境提供本机数据库 | S:数据库端口只绑定127.0.0.1；默认账号密码仅供本地开发
 docker-compose.local.yml[FC5T]: F:为本地一键启动覆盖应用数据库地址并等待开发PostgreSQL健康 | R:code:docker-compose.yml,code:docker-compose.dev.yml | A:连接应用容器和Compose数据库服务 | S:容器内DATABASE_URL必须使用服务名postgres，不能使用宿主机localhost
@@ -261,7 +261,7 @@ tsconfig.json[FV3T]: F:声明前端Node、应用和Vitest三个TypeScript项目�
 tsconfig.node.json[FV3T]: F:配置Vite等Node工具配置文件的TypeScript检查范围 | R:code:frontend/vite.config.ts,code:frontend/vite-vditor-assets.ts,code:frontend/vitest.config.ts | A:继承Node 24配置；限定工具类型；采用bundler解析且禁止输出 | S:-
 tsconfig.vitest.json[TQ4T]: F:为前端单元测试和测试工具提供独立TypeScript检查配置 | R:code:frontend/tsconfig.app.json,code:frontend/vitest.config.ts | A:继承应用配置；纳入src测试、e2e和测试配置；启用Node及Vitest全局类型 | S:覆盖父配置的exclude为空数组，使应用配置排除的__tests__仍被类型检查
 vite-offline.ts[XR5T]: F:构建时生成只缓存静态资源的离线页面Service Worker | R:code:frontend/src/lib/pageCache.ts | A:枚举构建资产与Vditor文件；生成资源清单和内容版本哈希；输出离线Worker脚本 | S:预缓存失败会删除新缓存并让安装失败；Worker不缓存任何API响应
-vite-vditor-assets.ts[XV5T]: F:开发时安全托管并在构建时复制Vditor dist资源 | R:code:frontend/src/lib/markdown/cdn.ts,code:frontend/src/lib/markdown/loadVditor.ts | A:解析并限制静态资源路径；开发服务器设置MIME与缓存头；生产构建复制dist目录 | S:仅允许访问Vditor包内dist路径，解码失败返回400，越界或不存在的文件返回404
+vite-vditor-assets.ts[XV5S]: F:开发时安全托管Vditor资产与许可文本，生产构建复制Vditor及依赖许可证 | R:code:frontend/src/lib/markdown/cdn.ts,code:frontend/src/lib/markdown/loadVditor.ts,code:frontend/package-lock.json,code:frontend/vditor-licenses,code:frontend/npm-license-overrides,code:THIRD-PARTY-NOTICES.md | A:限制开发资源路径并设置MIME与缓存头；复制Vditor dist、许可目录及锁文件中生产静态依赖的许可文件和清单 | S:资源仅位于Vditor dist或独立许可目录；路径解码失败400，越界或不存在文件404；生产依赖缺少许可文本且无固定版本覆盖时构建失败
 vite.config.ts[FV5T]: F:配置Vue前端插件、路径别名、开发代理及后端静态构建目录 | R:code:frontend/vite-offline.ts,code:frontend/vite-vditor-assets.ts | A:注册Vue、Tailwind、开发工具及离线资源插件；将API等同源请求代理至后端；构建到后端web/dist | S:后端开发地址由MERIDIAN_BACKEND覆盖，默认localhost:8000
 vitest.config.ts[TQ4T]: F:配置前端Vitest环境、测试范围、初始化和覆盖率排除项 | R:code:frontend/tsconfig.vitest.json,code:frontend/src/test/setup.ts | A:设置jsdom和路径别名；限定单元测试文件并排除e2e；安装测试setup；设置超时与覆盖率排除 | S:视图测试超时与hook超时均为20秒；e2e由Playwright负责
 
@@ -962,7 +962,7 @@ check-coverage.py[TQ4T]: F:读取coverage.json并断言formats和resources的覆
 dump-openapi.py[XV4T]: F:不经HTTP和数据库初始化FastAPI应用并导出OpenAPI JSON | R:code:src/meridian/main.py,code:src/meridian/core/config.py | A:校验输出路径参数；构造不依赖本机环境的虚拟设置；创建应用并写入JSON文档 | S:显式不读取.env，避免生成类型依赖本机密钥或数据库
 gen-api-types.sh[XV4T]: F:导出后端OpenAPI并用固定版本生成前端TypeScript类型 | R:code:scripts/dump-openapi.py | A:创建并清理临时规范文件；运行OpenAPI导出脚本；调用openapi-typescript写入生成文件 | S:固定使用openapi-typescript 7.13.0并通过npx运行，避免其TypeScript 5 peer约束与项目TypeScript 6冲突
 import_ics.py[XB6S]: F:临时将ICS文件按UID导入指定用户日历并可选择覆盖现有资源 | R:code:src/meridian/domain/resources/service.py,code:src/meridian/formats/ical/structure.py,code:src/meridian/db/session.py | A:拆分多UID日历并复制共享时区；查找活动UID；默认跳过已存在项；写入资源并汇总失败 | S:多UID输入拆为每UID一个资源；单UID保留原始字节；只有--update才覆盖既有活动UID
-seed.py[XB4S]: F:不经HTTP执行演示用户、事件写入、历史、删除和恢复闭环 | R:code:src/meridian/domain/resources/service.py,code:src/meridian/formats/ical/serialize.py | A:创建或复用seed用户和默认集合；创建循环事件；验证实例展开；更新资源并检查版本；删除后恢复并检查投影 | S:-
+seed.py[XB5S]: F:在隔离开发数据库中创建演示用户并验证资源写入、历史、删除与恢复闭环 | R:code:src/meridian/core/config.py,code:src/meridian/domain/users/service.py,code:src/meridian/domain/resources/service.py,code:src/meridian/formats/ical/serialize.py | A:校验种子配置后创建seed用户与默认集合，写入并检查循环事件后执行更新、删除和恢复 | S:必须显式启用且自设至少12字符口令；已存在seed用户名即拒绝且不修改其数据；完整性校验失败回滚整个事务；不赋予管理员权限
 
 ===/<repository>/src/meridian/===
 __init__.py[EG2T]: F:声明Meridian Python包版本并提供包级版本导出 | R:- | A:设置__version__；声明公开导出列表 | S:-
@@ -1131,7 +1131,7 @@ script.py.mako[PV4T]: F:定义 Alembic 新迁移脚本模板，包含 revision �
 ===/<repository>/src/meridian/core/===
 __init__.py[CG7T]: F:声明core作为可供各层依赖的共享基础包 | R:- | A:依赖方向契约 | S:core不得反向导入其他应用层
 clock.py[CG6T]: F:提供可替换的系统时钟与冻结时钟供日期敏感逻辑使用 | R:- | A:Clock,FrozenClock,get_clock,set_clock,reset_clock | S:FrozenClock拒绝无时区datetime；按日期运算需使用用户时区
-config.py[CC8T]: F:加载并验证进程级部署配置，区分环境变量与产品设置 | R:code:src/meridian/core/settings_registry.py | A:配置模型,环境读取,缓存单例,启动校验 | S:这是唯一读取环境变量的模块；database_url和app_secret必需且app_secret至少32字符，不提供弱默认值
+config.py[CC8T]: F:加载并验证进程级部署配置，区分环境变量与产品设置 | R:code:src/meridian/core/settings_registry.py,code:scripts/seed.py | A:配置模型、环境读取、缓存单例与启动校验 | S:这是唯一读取环境变量的模块；database_url和app_secret必需且app_secret至少32字符，不提供弱默认值；演示种子开关默认关闭，口令按秘密类型保存
 errors.py[CG8S]: F:定义带稳定公开错误码的领域与应用异常供边界层映射 | R:- | A:MeridianError,认证与权限错误,冲突与前置条件错误 | S:PreconditionFailed代表ETag并发前置条件失败，不得静默降级为覆盖写入
 hashing.py[CG6T]: F:提供规范字节SHA-256、强ETag和条件请求头解析工具 | R:- | A:SHA-256,ETag生成,If-Match解析,If-None-Match解析 | S:调用方负责生成规范化字节；强ETag使用带引号的前32位SHA-256十六进制
 ids.py[CG6T]: F:生成资源UID与href并校验外部稳定标识和集合slug | R:- | A:UUID生成,href校验,slug校验 | S:REST href使用16位十六进制且拒绝斜杠和..；slug为独立的小写URL安全格式，最长64字符
@@ -1606,3 +1606,46 @@ README.md[SG4T]: F:索引2026-11-28已处理缺陷并记录GitLab #41与pipeline
 03-account-security-ui.md[SG5T]: F:将个人资料、密码、会话操作及四类本人访问凭据并入账户与安全设置 | R:code:frontend/src/views/app/SettingsView.vue,code:frontend/src/router/app.routes.ts,code:frontend/src/components/admin/SecretOnceDialog.vue,code:docs/11-ui-design.md,code:docs/plan/credential-management/02-credential-api.md | A:界定本人凭据列表、一次性展示与管理员审计交互 | S:沿用account路由；会话不提供逐设备管理
 04-encryption-rotation.md[SG5T]: F:补齐APP_SECRET对CalDAV凭据、ICS URL及插件全局与用户Secret的事务性重加密 | R:code:src/meridian/sync/credentials.py,code:src/meridian/cli.py,code:src/meridian/domain/plugin_settings/service.py,code:src/meridian/db/models/external.py,code:docs/adr/0019-credential-management.md | A:规定用途域分离、完整预检、原子轮换和失败验收 | S:任一凭据无法识别或解密时必须零写入退出
 README.md[SG5T]: F:编排四类凭据生命周期、用户自助API、账户安全页面及APP_SECRET重加密实施 | R:code:docs/adr/0019-credential-management.md,code:docs/adr/0008-mcp-token-auth.md,code:docs/adr/0011-widget-dashboard-and-url-token.md,code:docs/11-ui-design.md,code:docs/14-plugin-api.md | A:索引实施批次、依赖、期限决策与完成状态 | S:01后接02再接03；04与01文件范围独立
+
+===/<repository>/frontend/vditor-licenses/===
+Ant-Design-Icons-MIT.txt[SV6T]: F:保存随Vditor发行的Ant Design图标MIT许可证 | R:code:THIRD-PARTY-NOTICES.md,code:frontend/vite-vditor-assets.ts | A:随前端发行物提供图标许可文本 | S:-
+D3-MIT.txt[SV6T]: F:保存随Vditor发行的D3组件MIT许可证 | R:code:THIRD-PARTY-NOTICES.md,code:frontend/vite-vditor-assets.ts | A:随前端发行物提供第三方许可文本 | S:-
+DOMPurify-MIT-MPL-2.0.txt[SV6L]: F:保存随Vditor发行的DOMPurify双许可文本 | R:code:THIRD-PARTY-NOTICES.md,code:frontend/vite-vditor-assets.ts | A:随前端发行物提供第三方许可文本 | S:文件同时包含MIT与MPL-2.0许可证正文
+ECharts-Apache-2.0.txt[SV6M]: F:保存Apache ECharts的Apache License 2.0正文 | R:code:THIRD-PARTY-NOTICES.md,code:frontend/vite-vditor-assets.ts | A:随前端发行物提供ECharts许可文本 | S:NOTICE另作为独立文件一并发行
+ECharts-NOTICE.txt[SV5T]: F:保存ECharts发行包附带的第三方NOTICE内容 | R:code:THIRD-PARTY-NOTICES.md,code:frontend/vite-vditor-assets.ts | A:向ECharts Apache许可文本提供对应NOTICE | S:-
+Expat-MIT.txt[SV6T]: F:保存Viz.js内嵌Expat组件的MIT许可证 | R:code:THIRD-PARTY-NOTICES.md,code:frontend/vite-vditor-assets.ts | A:随Graphviz/Viz.js相关发行资源提供许可文本 | S:-
+Google-Material-Icons-Apache-2.0.txt[SV6M]: F:保存随Vditor发行的Google Material图标Apache 2.0许可证 | R:code:THIRD-PARTY-NOTICES.md,code:frontend/vite-vditor-assets.ts | A:随前端发行物提供图标许可文本 | S:-
+Graphviz-EPL-1.0.html[SV6M]: F:保存Graphviz 2.40.1适用的EPL 1.0许可正文 | R:code:THIRD-PARTY-NOTICES.md,code:frontend/vite-vditor-assets.ts | A:随Vditor Graphviz资源提供许可文本 | S:开发服务按HTML MIME提供该文件
+KaTeX-MIT.txt[SV6T]: F:保存随Vditor发行的KaTeX MIT许可证 | R:code:THIRD-PARTY-NOTICES.md,code:frontend/vite-vditor-assets.ts | A:随KaTeX代码和字体资源提供许可文本 | S:-
+Lute-Mulan-PSL-2.0.txt[SV6S]: F:保存Vditor内嵌Lute组件的木兰宽松许可证第2版 | R:code:THIRD-PARTY-NOTICES.md,code:frontend/vite-vditor-assets.ts | A:随前端发行物提供Lute许可文本 | S:-
+MathJax-Apache-2.0.txt[SV6M]: F:保存随Vditor发行的MathJax Apache License 2.0正文 | R:code:THIRD-PARTY-NOTICES.md,code:frontend/vite-vditor-assets.ts | A:与Vditor原有dist许可文件一并提供MathJax许可文本 | S:-
+Mermaid-MIT.txt[SV6T]: F:保存随Vditor发行的Mermaid MIT许可证 | R:code:THIRD-PARTY-NOTICES.md,code:frontend/vite-vditor-assets.ts | A:随前端发行物提供Mermaid许可文本 | S:-
+Raphael-MIT.txt[SV6T]: F:保存flowchart.js依赖Raphael的MIT许可证 | R:code:THIRD-PARTY-NOTICES.md,code:frontend/vite-vditor-assets.ts | A:随前端发行物提供Raphael许可文本 | S:-
+SmilesDrawer-MIT.txt[SV6T]: F:保存随Vditor发行的SmilesDrawer MIT许可证 | R:code:THIRD-PARTY-NOTICES.md,code:frontend/vite-vditor-assets.ts | A:随前端发行物提供SmilesDrawer许可文本 | S:-
+Vditor-MIT.txt[SV6T]: F:保存Vditor 4.0.0的MIT许可正文 | R:code:THIRD-PARTY-NOTICES.md,code:frontend/vite-vditor-assets.ts | A:随Vditor前端资产提供项目自身许可文本 | S:-
+Viz.js-MIT.txt[SV6T]: F:保存Viz.js 2.1.2的MIT许可与版权声明 | R:code:THIRD-PARTY-NOTICES.md,code:frontend/vite-vditor-assets.ts | A:随Graphviz/Viz.js相关发行资源提供许可文本 | S:-
+WaveDrom-MIT.txt[SV6T]: F:保存WaveDrom组件的MIT许可证 | R:code:THIRD-PARTY-NOTICES.md,code:frontend/vite-vditor-assets.ts | A:随前端发行物提供WaveDrom许可文本 | S:-
+WaveDrom-dist-MIT.txt[SV6T]: F:保存Vditor发行目录中WaveDrom的MIT许可副本 | R:code:THIRD-PARTY-NOTICES.md,code:frontend/vite-vditor-assets.ts | A:保持上游发行许可与独立许可索引同时可用 | S:-
+abcjs-MIT.txt[SV6T]: F:保存随Vditor发行的abcjs MIT许可证 | R:code:THIRD-PARTY-NOTICES.md,code:frontend/vite-vditor-assets.ts | A:随前端发行物提供abcjs许可文本 | S:-
+chroma.js-BSD-3-Clause.txt[SV6T]: F:保存随Vditor发行的chroma.js BSD 3-Clause许可证 | R:code:THIRD-PARTY-NOTICES.md,code:frontend/vite-vditor-assets.ts | A:随前端发行物提供第三方许可文本 | S:-
+flowchart.js-MIT.txt[SV6T]: F:保存flowchart.js组件的MIT许可证 | R:code:THIRD-PARTY-NOTICES.md,code:frontend/vite-vditor-assets.ts | A:随前端发行物提供第三方许可文本 | S:-
+highlight.js-BSD-3-Clause.txt[SV6T]: F:保存highlight.js原始分发所附BSD 3-Clause许可证 | R:code:THIRD-PARTY-NOTICES.md,code:frontend/vite-vditor-assets.ts | A:随前端发行物提供highlight.js许可文本 | S:-
+highlight.js-dist-BSD-3-Clause.txt[SV6T]: F:保存Vditor随包highlight.js分发目录中的BSD 3-Clause许可副本 | R:code:THIRD-PARTY-NOTICES.md,code:frontend/vite-vditor-assets.ts | A:保留上游许可证副本并额外提供许可索引文件 | S:-
+highlightjs-solidity-WTFPL.txt[SV6T]: F:保存highlightjs-solidity 2.0.5 tarball所附WTFPL第2版许可证 | R:code:THIRD-PARTY-NOTICES.md,code:frontend/vite-vditor-assets.ts | A:随Vditor内嵌Solidity语言扩展提供许可证文本 | S:npm元数据标注MIT但随包LICENSE为WTFPL，差异记录在NOTICE
+js-yaml-MIT.txt[SV6T]: F:保存随Vditor组件发行的js-yaml MIT许可证 | R:code:THIRD-PARTY-NOTICES.md,code:frontend/vite-vditor-assets.ts | A:随前端发行物提供第三方许可文本 | S:-
+lodash-es-MIT.txt[SV6T]: F:保存随Vditor组件发行的lodash-es MIT许可证 | R:code:THIRD-PARTY-NOTICES.md,code:frontend/vite-vditor-assets.ts | A:随前端发行物提供第三方许可文本 | S:-
+markmap-lib-MIT.txt[SV6T]: F:保存markmap-lib组件MIT许可证 | R:code:THIRD-PARTY-NOTICES.md,code:frontend/vite-vditor-assets.ts | A:随Markmap资源提供许可文本 | S:-
+markmap-view-MIT.txt[SV6T]: F:保存markmap-view组件MIT许可证 | R:code:THIRD-PARTY-NOTICES.md,code:frontend/vite-vditor-assets.ts | A:随Markmap资源提供许可文本 | S:-
+plantuml-encoder-MIT.txt[SV6T]: F:保存plantuml-encoder组件MIT许可证 | R:code:THIRD-PARTY-NOTICES.md,code:frontend/vite-vditor-assets.ts | A:随前端发行物提供第三方许可文本 | S:-
+zlib-License.txt[SV6T]: F:保存Viz.js发行中zlib组件许可声明 | R:code:THIRD-PARTY-NOTICES.md,code:frontend/vite-vditor-assets.ts | A:随Graphviz/Viz.js相关资源提供zlib许可文本 | S:-
+
+===/<repository>/docs/release/===
+dependency-license-audit.md[SV6T]: F:汇总Python和npm锁定依赖的运行、开发及发行分类与许可证义务 | R:code:uv.lock,code:frontend/package-lock.json,code:Dockerfile,code:frontend/vite-vditor-assets.ts,code:THIRD-PARTY-NOTICES.md | A:记录逐包审查结果、兼容性及发行物核验要求 | S:依赖升级后须复核许可证元数据和实际发行物文件
+git-identity-history-rewrite.md[SV5T]: F:制定确认最终身份后统一Git历史Author与Committer的风险评估和操作计划 | R:code:docs/release/dependency-license-audit.md | A:比较mailmap与历史重写并规定备份、验证、推送和回滚步骤 | S:当前仅为计划；须另获姓名邮箱确认及重写推送授权
+npm-dependency-licenses.json[SV7L]: F:逐包记录npm锁定依赖的版本、分类、许可证元数据及许可证文件核查 | R:code:frontend/package-lock.json,code:frontend/vite-vditor-assets.ts,code:THIRD-PARTY-NOTICES.md | A:供许可证审查与升级复核使用 | S:-
+python-dependency-licenses.json[SV7L]: F:逐包记录Python锁定分发项的版本、分类、许可证元数据及许可证文件核查 | R:code:uv.lock,code:pyproject.toml,code:Dockerfile,code:THIRD-PARTY-NOTICES.md | A:供许可证审查与升级复核使用 | S:-
+
+===/<repository>/frontend/npm-license-overrides/===
++vue+devtools-api@6.6.4.txt[SV6T]: F:保存Vue Devtools API 6.6.4发行包未携带的MIT许可文本 | R:code:frontend/vite-vditor-assets.ts,code:docs/release/npm-dependency-licenses.json | A:补齐生产依赖许可证文件并供静态发行构建复制 | S:仅对已核验的固定包版本生效
++vue+devtools-api@8.2.1.txt[SV6T]: F:保存Vue Devtools API 8.2.1发行包未携带的MIT许可文本 | R:code:frontend/vite-vditor-assets.ts,code:docs/release/npm-dependency-licenses.json | A:补齐生产依赖许可证文件并供静态发行构建复制 | S:仅对已核验的固定包版本生效
+jsesc@3.1.0.txt[SV6T]: F:保存jsesc 3.1.0发行包未携带的MIT许可文本 | R:code:frontend/vite-vditor-assets.ts,code:docs/release/npm-dependency-licenses.json | A:补齐生产依赖许可证文件并供静态发行构建复制 | S:仅对已核验的固定包版本生效
