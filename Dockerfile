@@ -25,6 +25,7 @@ COPY frontend/package.json frontend/package-lock.json* ./
 RUN npm ci && node --input-type=module -e "await import('rolldown')"
 
 COPY frontend/ ./
+COPY THIRD-PARTY-NOTICES.md ./THIRD-PARTY-NOTICES.md
 # vite.config.ts 的 outDir 指向仓库内的 src/meridian/web/dist，
 # 在容器里改为构建到 /build/dist，由下一阶段复制。
 #
@@ -57,7 +58,8 @@ RUN --mount=type=cache,target=/root/.cache/uv \
     --mount=type=bind,source=pyproject.toml,target=pyproject.toml \
     uv sync --frozen --no-install-project --no-dev
 
-COPY pyproject.toml uv.lock README.md LICENSE ./
+COPY pyproject.toml uv.lock README.md LICENSE THIRD-PARTY-NOTICES.md ./
+COPY docs/release/dependency-license-audit.md docs/release/python-dependency-licenses.json /app/share/licenses/
 COPY src/ ./src/
 
 # 版本戳。构建方传入，例如：
@@ -113,6 +115,9 @@ WORKDIR /app
 
 COPY --from=deps --chown=meridian:meridian /app/.venv /app/.venv
 COPY --from=deps --chown=meridian:meridian /app/src /app/src
+COPY --from=deps --chown=meridian:meridian /app/share/licenses /app/share/licenses
+COPY --from=deps --chown=meridian:meridian /app/LICENSE /app/LICENSE
+COPY --from=deps --chown=meridian:meridian /app/THIRD-PARTY-NOTICES.md /app/THIRD-PARTY-NOTICES.md
 COPY --chown=meridian:meridian alembic.ini ./
 # 与 meridian.web.static.DEFAULT_DIST_DIR（包内 web/dist）对齐。
 # 本镜像 uv sync 是 editable 安装，运行时从 /app/src 加载包。

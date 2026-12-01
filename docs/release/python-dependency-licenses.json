@@ -1,0 +1,1386 @@
+{
+  "format": "meridian-python-license-inventory/v1",
+  "source": "uv.lock, installed wheel metadata and license files; conditional distributions checked against PyPI metadata",
+  "packages": [
+    {
+      "name": "alembic",
+      "version": "1.19.1",
+      "distribution": "runtime",
+      "selected_for_linux_python313": true,
+      "spdx_licenses_reviewed": [
+        "MIT"
+      ],
+      "declared_license_metadata": null,
+      "license_classifiers": [],
+      "license_documents_in_environment": [
+        "alembic-1.19.1.dist-info/licenses/LICENSE"
+      ]
+    },
+    {
+      "name": "annotated-doc",
+      "version": "0.0.5",
+      "distribution": "runtime",
+      "selected_for_linux_python313": true,
+      "spdx_licenses_reviewed": [
+        "MIT"
+      ],
+      "declared_license_metadata": null,
+      "license_classifiers": [],
+      "license_documents_in_environment": [
+        "annotated_doc-0.0.5.dist-info/licenses/LICENSE"
+      ]
+    },
+    {
+      "name": "annotated-types",
+      "version": "0.8.0",
+      "distribution": "runtime",
+      "selected_for_linux_python313": true,
+      "spdx_licenses_reviewed": [
+        "MIT"
+      ],
+      "declared_license_metadata": null,
+      "license_classifiers": [
+        "License :: OSI Approved :: MIT License"
+      ],
+      "license_documents_in_environment": [
+        "annotated_types-0.8.0.dist-info/licenses/LICENSE"
+      ]
+    },
+    {
+      "name": "anyio",
+      "version": "4.14.2",
+      "distribution": "runtime",
+      "selected_for_linux_python313": true,
+      "spdx_licenses_reviewed": [
+        "MIT"
+      ],
+      "declared_license_metadata": null,
+      "license_classifiers": [],
+      "license_documents_in_environment": [
+        "anyio-4.14.2.dist-info/licenses/LICENSE"
+      ]
+    },
+    {
+      "name": "apscheduler",
+      "version": "3.11.3",
+      "distribution": "runtime",
+      "selected_for_linux_python313": true,
+      "spdx_licenses_reviewed": [
+        "MIT"
+      ],
+      "declared_license_metadata": "MIT",
+      "license_classifiers": [
+        "License :: OSI Approved :: MIT License"
+      ],
+      "license_documents_in_environment": [
+        "apscheduler-3.11.3.dist-info/licenses/LICENSE.txt"
+      ]
+    },
+    {
+      "name": "argon2-cffi",
+      "version": "25.1.0",
+      "distribution": "runtime",
+      "selected_for_linux_python313": true,
+      "spdx_licenses_reviewed": [
+        "MIT"
+      ],
+      "declared_license_metadata": null,
+      "license_classifiers": [],
+      "license_documents_in_environment": [
+        "argon2_cffi-25.1.0.dist-info/licenses/LICENSE"
+      ]
+    },
+    {
+      "name": "argon2-cffi-bindings",
+      "version": "25.1.0",
+      "distribution": "runtime",
+      "selected_for_linux_python313": true,
+      "spdx_licenses_reviewed": [
+        "MIT"
+      ],
+      "declared_license_metadata": null,
+      "license_classifiers": [],
+      "license_documents_in_environment": [
+        "argon2_cffi_bindings-25.1.0.dist-info/licenses/LICENSE"
+      ]
+    },
+    {
+      "name": "ast-serialize",
+      "version": "0.8.0",
+      "distribution": "development-or-build",
+      "selected_for_linux_python313": true,
+      "spdx_licenses_reviewed": [
+        "MIT"
+      ],
+      "declared_license_metadata": null,
+      "license_classifiers": [],
+      "license_documents_in_environment": [
+        "ast_serialize-0.8.0.dist-info/licenses/LICENSE",
+        "ast_serialize-0.8.0.dist-info/licenses/crates/LICENSE"
+      ]
+    },
+    {
+      "name": "asyncpg",
+      "version": "0.31.0",
+      "distribution": "runtime",
+      "selected_for_linux_python313": true,
+      "spdx_licenses_reviewed": [
+        "Apache-2.0"
+      ],
+      "declared_license_metadata": null,
+      "license_classifiers": [],
+      "license_documents_in_environment": [
+        "asyncpg-0.31.0.dist-info/licenses/LICENSE"
+      ]
+    },
+    {
+      "name": "attrs",
+      "version": "26.1.0",
+      "distribution": "runtime",
+      "selected_for_linux_python313": true,
+      "spdx_licenses_reviewed": [
+        "MIT"
+      ],
+      "declared_license_metadata": null,
+      "license_classifiers": [],
+      "license_documents_in_environment": [
+        "attrs-26.1.0.dist-info/licenses/LICENSE"
+      ]
+    },
+    {
+      "name": "certifi",
+      "version": "2026.7.22",
+      "distribution": "runtime",
+      "selected_for_linux_python313": true,
+      "spdx_licenses_reviewed": [
+        "MPL-2.0",
+        "Apache-2.0"
+      ],
+      "declared_license_metadata": "MPL-2.0",
+      "license_classifiers": [
+        "License :: OSI Approved :: Mozilla Public License 2.0 (MPL 2.0)"
+      ],
+      "license_documents_in_environment": [
+        "certifi-2026.7.22.dist-info/licenses/LICENSE"
+      ]
+    },
+    {
+      "name": "cffi",
+      "version": "2.1.1",
+      "distribution": "runtime",
+      "selected_for_linux_python313": true,
+      "spdx_licenses_reviewed": [
+        "MIT"
+      ],
+      "declared_license_metadata": null,
+      "license_classifiers": [],
+      "license_documents_in_environment": [
+        "cffi-2.1.1.dist-info/licenses/LICENSE"
+      ]
+    },
+    {
+      "name": "cfgv",
+      "version": "3.5.0",
+      "distribution": "development-or-build",
+      "selected_for_linux_python313": true,
+      "spdx_licenses_reviewed": [
+        "MIT"
+      ],
+      "declared_license_metadata": "MIT",
+      "license_classifiers": [],
+      "license_documents_in_environment": [
+        "cfgv-3.5.0.dist-info/LICENSE"
+      ]
+    },
+    {
+      "name": "click",
+      "version": "8.4.2",
+      "distribution": "runtime",
+      "selected_for_linux_python313": true,
+      "spdx_licenses_reviewed": [
+        "BSD-3-Clause"
+      ],
+      "declared_license_metadata": null,
+      "license_classifiers": [],
+      "license_documents_in_environment": [
+        "click-8.4.2.dist-info/licenses/LICENSE.txt"
+      ]
+    },
+    {
+      "name": "colorama",
+      "version": "0.4.6",
+      "distribution": "runtime",
+      "selected_for_linux_python313": false,
+      "spdx_licenses_reviewed": [
+        "BSD-3-Clause"
+      ],
+      "declared_license_metadata": null,
+      "license_classifiers": [],
+      "license_documents_in_environment": []
+    },
+    {
+      "name": "coverage",
+      "version": "7.15.4",
+      "distribution": "development-or-build",
+      "selected_for_linux_python313": true,
+      "spdx_licenses_reviewed": [
+        "Apache-2.0"
+      ],
+      "declared_license_metadata": "Apache-2.0",
+      "license_classifiers": [],
+      "license_documents_in_environment": [
+        "coverage-7.15.4.dist-info/licenses/LICENSE.txt",
+        "coverage-7.15.4.dist-info/licenses/NOTICE.txt"
+      ]
+    },
+    {
+      "name": "cryptography",
+      "version": "50.0.0",
+      "distribution": "runtime",
+      "selected_for_linux_python313": true,
+      "spdx_licenses_reviewed": [
+        "Apache-2.0",
+        "BSD-3-Clause"
+      ],
+      "declared_license_metadata": null,
+      "license_classifiers": [],
+      "license_documents_in_environment": [
+        "cryptography-50.0.0.dist-info/licenses/LICENSE",
+        "cryptography-50.0.0.dist-info/licenses/LICENSE.APACHE",
+        "cryptography-50.0.0.dist-info/licenses/LICENSE.BSD"
+      ]
+    },
+    {
+      "name": "distlib",
+      "version": "0.4.3",
+      "distribution": "development-or-build",
+      "selected_for_linux_python313": true,
+      "spdx_licenses_reviewed": [
+        "PSF-2.0"
+      ],
+      "declared_license_metadata": "PSF-2.0",
+      "license_classifiers": [
+        "License :: OSI Approved :: Python Software Foundation License"
+      ],
+      "license_documents_in_environment": [
+        "distlib-0.4.3.dist-info/licenses/LICENSE.txt"
+      ]
+    },
+    {
+      "name": "fastapi",
+      "version": "0.141.1",
+      "distribution": "runtime",
+      "selected_for_linux_python313": true,
+      "spdx_licenses_reviewed": [
+        "MIT"
+      ],
+      "declared_license_metadata": null,
+      "license_classifiers": [],
+      "license_documents_in_environment": [
+        "fastapi-0.141.1.dist-info/licenses/LICENSE"
+      ]
+    },
+    {
+      "name": "filelock",
+      "version": "3.32.3",
+      "distribution": "development-or-build",
+      "selected_for_linux_python313": true,
+      "spdx_licenses_reviewed": [
+        "MIT"
+      ],
+      "declared_license_metadata": null,
+      "license_classifiers": [
+        "License :: OSI Approved :: MIT License"
+      ],
+      "license_documents_in_environment": [
+        "filelock-3.32.3.dist-info/licenses/LICENSE"
+      ]
+    },
+    {
+      "name": "greenlet",
+      "version": "3.5.5",
+      "distribution": "runtime",
+      "selected_for_linux_python313": true,
+      "spdx_licenses_reviewed": [
+        "PSF-2.0",
+        "MIT"
+      ],
+      "declared_license_metadata": null,
+      "license_classifiers": [],
+      "license_documents_in_environment": [
+        "greenlet-3.5.5.dist-info/licenses/LICENSE",
+        "greenlet-3.5.5.dist-info/licenses/LICENSE.PSF"
+      ]
+    },
+    {
+      "name": "h11",
+      "version": "0.16.0",
+      "distribution": "runtime",
+      "selected_for_linux_python313": true,
+      "spdx_licenses_reviewed": [
+        "MIT"
+      ],
+      "declared_license_metadata": "MIT",
+      "license_classifiers": [
+        "License :: OSI Approved :: MIT License"
+      ],
+      "license_documents_in_environment": [
+        "h11-0.16.0.dist-info/licenses/LICENSE.txt"
+      ]
+    },
+    {
+      "name": "httpcore",
+      "version": "1.0.9",
+      "distribution": "runtime",
+      "selected_for_linux_python313": true,
+      "spdx_licenses_reviewed": [
+        "BSD-3-Clause"
+      ],
+      "declared_license_metadata": null,
+      "license_classifiers": [
+        "License :: OSI Approved :: BSD License"
+      ],
+      "license_documents_in_environment": [
+        "httpcore-1.0.9.dist-info/licenses/LICENSE.md"
+      ]
+    },
+    {
+      "name": "httpcore2",
+      "version": "2.10.0",
+      "distribution": "runtime",
+      "selected_for_linux_python313": true,
+      "spdx_licenses_reviewed": [
+        "BSD-3-Clause"
+      ],
+      "declared_license_metadata": null,
+      "license_classifiers": [
+        "License :: OSI Approved :: BSD License"
+      ],
+      "license_documents_in_environment": [
+        "httpcore2-2.10.0.dist-info/licenses/LICENSE.md"
+      ]
+    },
+    {
+      "name": "httptools",
+      "version": "0.8.0",
+      "distribution": "runtime",
+      "selected_for_linux_python313": true,
+      "spdx_licenses_reviewed": [
+        "MIT"
+      ],
+      "declared_license_metadata": null,
+      "license_classifiers": [],
+      "license_documents_in_environment": [
+        "httptools-0.8.0.dist-info/licenses/LICENSE",
+        "httptools-0.8.0.dist-info/licenses/vendor/http-parser/LICENSE-MIT",
+        "httptools-0.8.0.dist-info/licenses/vendor/llhttp/LICENSE"
+      ]
+    },
+    {
+      "name": "httpx",
+      "version": "0.28.1",
+      "distribution": "runtime",
+      "selected_for_linux_python313": true,
+      "spdx_licenses_reviewed": [
+        "BSD-3-Clause"
+      ],
+      "declared_license_metadata": "BSD-3-Clause",
+      "license_classifiers": [
+        "License :: OSI Approved :: BSD License"
+      ],
+      "license_documents_in_environment": [
+        "httpx-0.28.1.dist-info/licenses/LICENSE.md"
+      ]
+    },
+    {
+      "name": "httpx2",
+      "version": "2.10.0",
+      "distribution": "runtime",
+      "selected_for_linux_python313": true,
+      "spdx_licenses_reviewed": [
+        "BSD-3-Clause"
+      ],
+      "declared_license_metadata": null,
+      "license_classifiers": [
+        "License :: OSI Approved :: BSD License"
+      ],
+      "license_documents_in_environment": [
+        "httpx2-2.10.0.dist-info/licenses/LICENSE.md"
+      ]
+    },
+    {
+      "name": "httpx2-jsfetch",
+      "version": "1.0",
+      "distribution": "runtime",
+      "selected_for_linux_python313": false,
+      "spdx_licenses_reviewed": [
+        "BSD-3-Clause"
+      ],
+      "declared_license_metadata": null,
+      "license_classifiers": [],
+      "license_documents_in_environment": []
+    },
+    {
+      "name": "icalendar",
+      "version": "7.2.2",
+      "distribution": "runtime",
+      "selected_for_linux_python313": true,
+      "spdx_licenses_reviewed": [
+        "BSD-3-Clause"
+      ],
+      "declared_license_metadata": null,
+      "license_classifiers": [
+        "License :: OSI Approved :: BSD License"
+      ],
+      "license_documents_in_environment": [
+        "icalendar-7.2.2.dist-info/licenses/LICENSE.rst"
+      ]
+    },
+    {
+      "name": "identify",
+      "version": "2.6.19",
+      "distribution": "development-or-build",
+      "selected_for_linux_python313": true,
+      "spdx_licenses_reviewed": [
+        "MIT"
+      ],
+      "declared_license_metadata": "MIT",
+      "license_classifiers": [],
+      "license_documents_in_environment": [
+        "identify-2.6.19.dist-info/LICENSE"
+      ]
+    },
+    {
+      "name": "idna",
+      "version": "3.18",
+      "distribution": "runtime",
+      "selected_for_linux_python313": true,
+      "spdx_licenses_reviewed": [
+        "BSD-3-Clause"
+      ],
+      "declared_license_metadata": null,
+      "license_classifiers": [],
+      "license_documents_in_environment": [
+        "idna-3.18.dist-info/licenses/LICENSE.md"
+      ]
+    },
+    {
+      "name": "iniconfig",
+      "version": "2.3.0",
+      "distribution": "development-or-build",
+      "selected_for_linux_python313": true,
+      "spdx_licenses_reviewed": [
+        "MIT"
+      ],
+      "declared_license_metadata": null,
+      "license_classifiers": [],
+      "license_documents_in_environment": [
+        "iniconfig-2.3.0.dist-info/licenses/LICENSE"
+      ]
+    },
+    {
+      "name": "itsdangerous",
+      "version": "2.2.0",
+      "distribution": "runtime",
+      "selected_for_linux_python313": true,
+      "spdx_licenses_reviewed": [
+        "BSD-3-Clause"
+      ],
+      "declared_license_metadata": null,
+      "license_classifiers": [
+        "License :: OSI Approved :: BSD License"
+      ],
+      "license_documents_in_environment": [
+        "itsdangerous-2.2.0.dist-info/LICENSE.txt"
+      ]
+    },
+    {
+      "name": "jinja2",
+      "version": "3.1.6",
+      "distribution": "runtime",
+      "selected_for_linux_python313": true,
+      "spdx_licenses_reviewed": [
+        "BSD-3-Clause"
+      ],
+      "declared_license_metadata": null,
+      "license_classifiers": [
+        "License :: OSI Approved :: BSD License"
+      ],
+      "license_documents_in_environment": [
+        "jinja2-3.1.6.dist-info/licenses/LICENSE.txt"
+      ]
+    },
+    {
+      "name": "jsonschema",
+      "version": "4.26.0",
+      "distribution": "runtime",
+      "selected_for_linux_python313": true,
+      "spdx_licenses_reviewed": [
+        "MIT"
+      ],
+      "declared_license_metadata": null,
+      "license_classifiers": [],
+      "license_documents_in_environment": [
+        "jsonschema-4.26.0.dist-info/licenses/COPYING"
+      ]
+    },
+    {
+      "name": "jsonschema-specifications",
+      "version": "2025.9.1",
+      "distribution": "runtime",
+      "selected_for_linux_python313": true,
+      "spdx_licenses_reviewed": [
+        "MIT"
+      ],
+      "declared_license_metadata": null,
+      "license_classifiers": [],
+      "license_documents_in_environment": [
+        "jsonschema_specifications-2025.9.1.dist-info/licenses/COPYING"
+      ]
+    },
+    {
+      "name": "librt",
+      "version": "0.15.0",
+      "distribution": "development-or-build",
+      "selected_for_linux_python313": true,
+      "spdx_licenses_reviewed": [
+        "PSF-2.0",
+        "MIT",
+        "BSD-3-Clause"
+      ],
+      "declared_license_metadata": null,
+      "license_classifiers": [],
+      "license_documents_in_environment": [
+        "librt-0.15.0.dist-info/licenses/LICENSE"
+      ]
+    },
+    {
+      "name": "lxml",
+      "version": "6.1.1",
+      "distribution": "runtime",
+      "selected_for_linux_python313": true,
+      "spdx_licenses_reviewed": [
+        "BSD-3-Clause"
+      ],
+      "declared_license_metadata": "BSD-3-Clause",
+      "license_classifiers": [],
+      "license_documents_in_environment": [
+        "lxml-6.1.1.dist-info/licenses/LICENSE.txt",
+        "lxml-6.1.1.dist-info/licenses/LICENSES.txt"
+      ]
+    },
+    {
+      "name": "lxml-stubs",
+      "version": "0.5.1",
+      "distribution": "development-or-build",
+      "selected_for_linux_python313": true,
+      "spdx_licenses_reviewed": [
+        "Apache-2.0",
+        "MIT"
+      ],
+      "declared_license_metadata": null,
+      "license_classifiers": [
+        "License :: OSI Approved :: Apache Software License"
+      ],
+      "license_documents_in_environment": [
+        "lxml_stubs-0.5.1.dist-info/LICENSE"
+      ]
+    },
+    {
+      "name": "mako",
+      "version": "1.4.1",
+      "distribution": "runtime",
+      "selected_for_linux_python313": true,
+      "spdx_licenses_reviewed": [
+        "MIT"
+      ],
+      "declared_license_metadata": null,
+      "license_classifiers": [],
+      "license_documents_in_environment": [
+        "mako-1.4.1.dist-info/licenses/LICENSE"
+      ]
+    },
+    {
+      "name": "markupsafe",
+      "version": "3.0.3",
+      "distribution": "runtime",
+      "selected_for_linux_python313": true,
+      "spdx_licenses_reviewed": [
+        "BSD-3-Clause"
+      ],
+      "declared_license_metadata": null,
+      "license_classifiers": [],
+      "license_documents_in_environment": [
+        "markupsafe-3.0.3.dist-info/licenses/LICENSE.txt"
+      ]
+    },
+    {
+      "name": "mcp",
+      "version": "2.0.0",
+      "distribution": "runtime",
+      "selected_for_linux_python313": true,
+      "spdx_licenses_reviewed": [
+        "MIT"
+      ],
+      "declared_license_metadata": "MIT",
+      "license_classifiers": [
+        "License :: OSI Approved :: MIT License"
+      ],
+      "license_documents_in_environment": [
+        "mcp-2.0.0.dist-info/licenses/LICENSE"
+      ]
+    },
+    {
+      "name": "mcp-types",
+      "version": "2.0.0",
+      "distribution": "runtime",
+      "selected_for_linux_python313": true,
+      "spdx_licenses_reviewed": [
+        "MIT"
+      ],
+      "declared_license_metadata": "MIT",
+      "license_classifiers": [
+        "License :: OSI Approved :: MIT License"
+      ],
+      "license_documents_in_environment": [
+        "mcp_types-2.0.0.dist-info/licenses/LICENSE"
+      ]
+    },
+    {
+      "name": "meridian",
+      "version": "1.8.2",
+      "distribution": "development-or-build",
+      "selected_for_linux_python313": true,
+      "spdx_licenses_reviewed": [],
+      "declared_license_metadata": null,
+      "license_classifiers": [],
+      "license_documents_in_environment": []
+    },
+    {
+      "name": "mypy",
+      "version": "2.3.1",
+      "distribution": "development-or-build",
+      "selected_for_linux_python313": true,
+      "spdx_licenses_reviewed": [
+        "Apache-2.0",
+        "PSF-2.0",
+        "MIT",
+        "BSD-3-Clause"
+      ],
+      "declared_license_metadata": null,
+      "license_classifiers": [],
+      "license_documents_in_environment": [
+        "mypy-2.3.1.dist-info/licenses/LICENSE",
+        "mypy-2.3.1.dist-info/licenses/mypy/typeshed/LICENSE",
+        "mypy/typeshed/LICENSE"
+      ]
+    },
+    {
+      "name": "mypy-extensions",
+      "version": "1.1.0",
+      "distribution": "development-or-build",
+      "selected_for_linux_python313": true,
+      "spdx_licenses_reviewed": [
+        "MIT"
+      ],
+      "declared_license_metadata": null,
+      "license_classifiers": [],
+      "license_documents_in_environment": [
+        "mypy_extensions-1.1.0.dist-info/licenses/LICENSE"
+      ]
+    },
+    {
+      "name": "nodeenv",
+      "version": "1.10.0",
+      "distribution": "development-or-build",
+      "selected_for_linux_python313": true,
+      "spdx_licenses_reviewed": [
+        "BSD-3-Clause"
+      ],
+      "declared_license_metadata": "BSD",
+      "license_classifiers": [
+        "License :: OSI Approved :: BSD License"
+      ],
+      "license_documents_in_environment": [
+        "nodeenv-1.10.0.dist-info/licenses/AUTHORS",
+        "nodeenv-1.10.0.dist-info/licenses/LICENSE"
+      ]
+    },
+    {
+      "name": "opentelemetry-api",
+      "version": "1.44.0",
+      "distribution": "runtime",
+      "selected_for_linux_python313": true,
+      "spdx_licenses_reviewed": [
+        "Apache-2.0"
+      ],
+      "declared_license_metadata": null,
+      "license_classifiers": [],
+      "license_documents_in_environment": [
+        "opentelemetry_api-1.44.0.dist-info/licenses/LICENSE"
+      ]
+    },
+    {
+      "name": "orjson",
+      "version": "3.12.0",
+      "distribution": "runtime",
+      "selected_for_linux_python313": true,
+      "spdx_licenses_reviewed": [
+        "Apache-2.0",
+        "MPL-2.0",
+        "MIT"
+      ],
+      "declared_license_metadata": null,
+      "license_classifiers": [
+        "License :: OSI Approved :: Apache Software License",
+        "License :: OSI Approved :: MIT License",
+        "License :: OSI Approved :: Mozilla Public License 2.0 (MPL 2.0)"
+      ],
+      "license_documents_in_environment": [
+        "orjson-3.12.0.dist-info/licenses/LICENSE-APACHE",
+        "orjson-3.12.0.dist-info/licenses/LICENSE-MIT",
+        "orjson-3.12.0.dist-info/licenses/LICENSE-MPL-2.0"
+      ]
+    },
+    {
+      "name": "packaging",
+      "version": "26.3",
+      "distribution": "development-or-build",
+      "selected_for_linux_python313": true,
+      "spdx_licenses_reviewed": [
+        "Apache-2.0",
+        "BSD-3-Clause"
+      ],
+      "declared_license_metadata": null,
+      "license_classifiers": [],
+      "license_documents_in_environment": [
+        "packaging-26.3.dist-info/licenses/LICENSE",
+        "packaging-26.3.dist-info/licenses/LICENSE.APACHE",
+        "packaging-26.3.dist-info/licenses/LICENSE.BSD"
+      ]
+    },
+    {
+      "name": "pathspec",
+      "version": "1.1.1",
+      "distribution": "development-or-build",
+      "selected_for_linux_python313": true,
+      "spdx_licenses_reviewed": [
+        "MPL-2.0"
+      ],
+      "declared_license_metadata": null,
+      "license_classifiers": [
+        "License :: OSI Approved :: Mozilla Public License 2.0 (MPL 2.0)"
+      ],
+      "license_documents_in_environment": [
+        "pathspec-1.1.1.dist-info/licenses/LICENSE"
+      ]
+    },
+    {
+      "name": "platformdirs",
+      "version": "4.11.3",
+      "distribution": "development-or-build",
+      "selected_for_linux_python313": true,
+      "spdx_licenses_reviewed": [
+        "MIT"
+      ],
+      "declared_license_metadata": null,
+      "license_classifiers": [
+        "License :: OSI Approved :: MIT License"
+      ],
+      "license_documents_in_environment": [
+        "platformdirs-4.11.3.dist-info/licenses/LICENSE"
+      ]
+    },
+    {
+      "name": "pluggy",
+      "version": "1.6.0",
+      "distribution": "development-or-build",
+      "selected_for_linux_python313": true,
+      "spdx_licenses_reviewed": [
+        "MIT"
+      ],
+      "declared_license_metadata": "MIT",
+      "license_classifiers": [
+        "License :: OSI Approved :: MIT License"
+      ],
+      "license_documents_in_environment": [
+        "pluggy-1.6.0.dist-info/licenses/LICENSE"
+      ]
+    },
+    {
+      "name": "pre-commit",
+      "version": "4.6.2",
+      "distribution": "development-or-build",
+      "selected_for_linux_python313": true,
+      "spdx_licenses_reviewed": [
+        "MIT"
+      ],
+      "declared_license_metadata": "MIT",
+      "license_classifiers": [],
+      "license_documents_in_environment": [
+        "pre_commit-4.6.2.dist-info/LICENSE",
+        "pre_commit/resources/empty_template_LICENSE.renv"
+      ]
+    },
+    {
+      "name": "pycparser",
+      "version": "3.0",
+      "distribution": "runtime",
+      "selected_for_linux_python313": true,
+      "spdx_licenses_reviewed": [
+        "BSD-3-Clause"
+      ],
+      "declared_license_metadata": null,
+      "license_classifiers": [],
+      "license_documents_in_environment": [
+        "pycparser-3.0.dist-info/licenses/LICENSE"
+      ]
+    },
+    {
+      "name": "pydantic",
+      "version": "2.13.4",
+      "distribution": "runtime",
+      "selected_for_linux_python313": true,
+      "spdx_licenses_reviewed": [
+        "MIT"
+      ],
+      "declared_license_metadata": null,
+      "license_classifiers": [],
+      "license_documents_in_environment": [
+        "pydantic-2.13.4.dist-info/licenses/LICENSE"
+      ]
+    },
+    {
+      "name": "pydantic-core",
+      "version": "2.46.4",
+      "distribution": "runtime",
+      "selected_for_linux_python313": true,
+      "spdx_licenses_reviewed": [
+        "MIT"
+      ],
+      "declared_license_metadata": null,
+      "license_classifiers": [],
+      "license_documents_in_environment": [
+        "pydantic_core-2.46.4.dist-info/licenses/LICENSE"
+      ]
+    },
+    {
+      "name": "pydantic-settings",
+      "version": "2.15.0",
+      "distribution": "runtime",
+      "selected_for_linux_python313": true,
+      "spdx_licenses_reviewed": [
+        "MIT"
+      ],
+      "declared_license_metadata": null,
+      "license_classifiers": [
+        "License :: OSI Approved :: MIT License"
+      ],
+      "license_documents_in_environment": [
+        "pydantic_settings-2.15.0.dist-info/licenses/LICENSE"
+      ]
+    },
+    {
+      "name": "pygments",
+      "version": "2.20.0",
+      "distribution": "development-or-build",
+      "selected_for_linux_python313": true,
+      "spdx_licenses_reviewed": [
+        "BSD-3-Clause"
+      ],
+      "declared_license_metadata": null,
+      "license_classifiers": [],
+      "license_documents_in_environment": [
+        "pygments-2.20.0.dist-info/licenses/AUTHORS",
+        "pygments-2.20.0.dist-info/licenses/LICENSE"
+      ]
+    },
+    {
+      "name": "pyjwt",
+      "version": "2.13.0",
+      "distribution": "runtime",
+      "selected_for_linux_python313": true,
+      "spdx_licenses_reviewed": [
+        "MIT"
+      ],
+      "declared_license_metadata": null,
+      "license_classifiers": [],
+      "license_documents_in_environment": [
+        "pyjwt-2.13.0.dist-info/licenses/AUTHORS.rst",
+        "pyjwt-2.13.0.dist-info/licenses/LICENSE"
+      ]
+    },
+    {
+      "name": "pytest",
+      "version": "9.1.1",
+      "distribution": "development-or-build",
+      "selected_for_linux_python313": true,
+      "spdx_licenses_reviewed": [
+        "MIT"
+      ],
+      "declared_license_metadata": null,
+      "license_classifiers": [],
+      "license_documents_in_environment": [
+        "pytest-9.1.1.dist-info/licenses/LICENSE"
+      ]
+    },
+    {
+      "name": "pytest-asyncio",
+      "version": "1.4.0",
+      "distribution": "development-or-build",
+      "selected_for_linux_python313": true,
+      "spdx_licenses_reviewed": [
+        "Apache-2.0"
+      ],
+      "declared_license_metadata": null,
+      "license_classifiers": [],
+      "license_documents_in_environment": [
+        "pytest_asyncio-1.4.0.dist-info/licenses/LICENSE"
+      ]
+    },
+    {
+      "name": "pytest-cov",
+      "version": "7.1.0",
+      "distribution": "development-or-build",
+      "selected_for_linux_python313": true,
+      "spdx_licenses_reviewed": [
+        "MIT"
+      ],
+      "declared_license_metadata": null,
+      "license_classifiers": [
+        "License :: OSI Approved :: MIT License"
+      ],
+      "license_documents_in_environment": [
+        "pytest_cov-7.1.0.dist-info/licenses/AUTHORS.rst",
+        "pytest_cov-7.1.0.dist-info/licenses/LICENSE"
+      ]
+    },
+    {
+      "name": "python-dateutil",
+      "version": "2.9.0.post0",
+      "distribution": "runtime",
+      "selected_for_linux_python313": true,
+      "spdx_licenses_reviewed": [
+        "Apache-2.0",
+        "BSD-3-Clause"
+      ],
+      "declared_license_metadata": "Dual License",
+      "license_classifiers": [
+        "License :: OSI Approved :: BSD License",
+        "License :: OSI Approved :: Apache Software License"
+      ],
+      "license_documents_in_environment": [
+        "python_dateutil-2.9.0.post0.dist-info/LICENSE"
+      ]
+    },
+    {
+      "name": "python-discovery",
+      "version": "1.5.2",
+      "distribution": "development-or-build",
+      "selected_for_linux_python313": true,
+      "spdx_licenses_reviewed": [
+        "MIT"
+      ],
+      "declared_license_metadata": "License text embedded in package metadata",
+      "license_classifiers": [
+        "License :: OSI Approved :: MIT License"
+      ],
+      "license_documents_in_environment": [
+        "python_discovery-1.5.2.dist-info/licenses/LICENSE"
+      ]
+    },
+    {
+      "name": "python-dotenv",
+      "version": "1.2.3",
+      "distribution": "runtime",
+      "selected_for_linux_python313": true,
+      "spdx_licenses_reviewed": [
+        "BSD-3-Clause"
+      ],
+      "declared_license_metadata": "BSD-3-Clause",
+      "license_classifiers": [],
+      "license_documents_in_environment": [
+        "python_dotenv-1.2.3.dist-info/licenses/LICENSE"
+      ]
+    },
+    {
+      "name": "python-multipart",
+      "version": "0.0.32",
+      "distribution": "runtime",
+      "selected_for_linux_python313": true,
+      "spdx_licenses_reviewed": [
+        "Apache-2.0"
+      ],
+      "declared_license_metadata": null,
+      "license_classifiers": [
+        "License :: OSI Approved :: Apache Software License"
+      ],
+      "license_documents_in_environment": [
+        "python_multipart-0.0.32.dist-info/licenses/LICENSE.txt"
+      ]
+    },
+    {
+      "name": "pytz",
+      "version": "2026.3.post1",
+      "distribution": "runtime",
+      "selected_for_linux_python313": true,
+      "spdx_licenses_reviewed": [
+        "MIT"
+      ],
+      "declared_license_metadata": "MIT",
+      "license_classifiers": [
+        "License :: OSI Approved :: MIT License"
+      ],
+      "license_documents_in_environment": [
+        "pytz-2026.3.post1.dist-info/LICENSE.txt"
+      ]
+    },
+    {
+      "name": "pywin32",
+      "version": "312",
+      "distribution": "runtime",
+      "selected_for_linux_python313": false,
+      "spdx_licenses_reviewed": [
+        "PSF-2.0"
+      ],
+      "declared_license_metadata": null,
+      "license_classifiers": [],
+      "license_documents_in_environment": []
+    },
+    {
+      "name": "pyyaml",
+      "version": "6.0.3",
+      "distribution": "runtime",
+      "selected_for_linux_python313": true,
+      "spdx_licenses_reviewed": [
+        "MIT"
+      ],
+      "declared_license_metadata": "MIT",
+      "license_classifiers": [
+        "License :: OSI Approved :: MIT License"
+      ],
+      "license_documents_in_environment": [
+        "pyyaml-6.0.3.dist-info/licenses/LICENSE"
+      ]
+    },
+    {
+      "name": "referencing",
+      "version": "0.37.0",
+      "distribution": "runtime",
+      "selected_for_linux_python313": true,
+      "spdx_licenses_reviewed": [
+        "MIT"
+      ],
+      "declared_license_metadata": null,
+      "license_classifiers": [],
+      "license_documents_in_environment": [
+        "referencing-0.37.0.dist-info/licenses/COPYING"
+      ]
+    },
+    {
+      "name": "respx",
+      "version": "0.23.1",
+      "distribution": "development-or-build",
+      "selected_for_linux_python313": true,
+      "spdx_licenses_reviewed": [
+        "BSD-3-Clause"
+      ],
+      "declared_license_metadata": "BSD-3-Clause",
+      "license_classifiers": [
+        "License :: OSI Approved :: BSD License"
+      ],
+      "license_documents_in_environment": [
+        "respx-0.23.1.dist-info/LICENSE.md"
+      ]
+    },
+    {
+      "name": "rpds-py",
+      "version": "2026.6.3",
+      "distribution": "runtime",
+      "selected_for_linux_python313": true,
+      "spdx_licenses_reviewed": [
+        "MIT"
+      ],
+      "declared_license_metadata": null,
+      "license_classifiers": [],
+      "license_documents_in_environment": [
+        "rpds_py-2026.6.3.dist-info/licenses/LICENSE"
+      ]
+    },
+    {
+      "name": "ruff",
+      "version": "0.16.3",
+      "distribution": "development-or-build",
+      "selected_for_linux_python313": true,
+      "spdx_licenses_reviewed": [
+        "MIT"
+      ],
+      "declared_license_metadata": null,
+      "license_classifiers": [],
+      "license_documents_in_environment": [
+        "ruff-0.16.3.dist-info/licenses/LICENSE"
+      ]
+    },
+    {
+      "name": "six",
+      "version": "1.17.0",
+      "distribution": "runtime",
+      "selected_for_linux_python313": true,
+      "spdx_licenses_reviewed": [
+        "MIT"
+      ],
+      "declared_license_metadata": "MIT",
+      "license_classifiers": [
+        "License :: OSI Approved :: MIT License"
+      ],
+      "license_documents_in_environment": [
+        "six-1.17.0.dist-info/LICENSE"
+      ]
+    },
+    {
+      "name": "sqlalchemy",
+      "version": "2.0.52",
+      "distribution": "runtime",
+      "selected_for_linux_python313": true,
+      "spdx_licenses_reviewed": [
+        "MIT"
+      ],
+      "declared_license_metadata": "MIT",
+      "license_classifiers": [],
+      "license_documents_in_environment": [
+        "sqlalchemy-2.0.52.dist-info/licenses/LICENSE"
+      ]
+    },
+    {
+      "name": "sse-starlette",
+      "version": "3.4.8",
+      "distribution": "runtime",
+      "selected_for_linux_python313": true,
+      "spdx_licenses_reviewed": [
+        "BSD-3-Clause"
+      ],
+      "declared_license_metadata": null,
+      "license_classifiers": [],
+      "license_documents_in_environment": [
+        "sse_starlette-3.4.8.dist-info/licenses/AUTHORS",
+        "sse_starlette-3.4.8.dist-info/licenses/LICENSE"
+      ]
+    },
+    {
+      "name": "starlette",
+      "version": "1.6.0",
+      "distribution": "runtime",
+      "selected_for_linux_python313": true,
+      "spdx_licenses_reviewed": [
+        "BSD-3-Clause"
+      ],
+      "declared_license_metadata": null,
+      "license_classifiers": [],
+      "license_documents_in_environment": [
+        "starlette-1.6.0.dist-info/licenses/LICENSE.md"
+      ]
+    },
+    {
+      "name": "structlog",
+      "version": "26.1.0",
+      "distribution": "runtime",
+      "selected_for_linux_python313": true,
+      "spdx_licenses_reviewed": [
+        "Apache-2.0",
+        "MIT"
+      ],
+      "declared_license_metadata": null,
+      "license_classifiers": [
+        "License :: OSI Approved :: Apache Software License",
+        "License :: OSI Approved :: MIT License"
+      ],
+      "license_documents_in_environment": [
+        "structlog-26.1.0.dist-info/licenses/LICENSE-APACHE",
+        "structlog-26.1.0.dist-info/licenses/LICENSE-MIT",
+        "structlog-26.1.0.dist-info/licenses/NOTICE"
+      ]
+    },
+    {
+      "name": "truststore",
+      "version": "0.10.4",
+      "distribution": "runtime",
+      "selected_for_linux_python313": true,
+      "spdx_licenses_reviewed": [
+        "MIT"
+      ],
+      "declared_license_metadata": null,
+      "license_classifiers": [],
+      "license_documents_in_environment": [
+        "truststore-0.10.4.dist-info/licenses/LICENSE"
+      ]
+    },
+    {
+      "name": "types-python-dateutil",
+      "version": "2.9.0.20260807",
+      "distribution": "development-or-build",
+      "selected_for_linux_python313": true,
+      "spdx_licenses_reviewed": [
+        "Apache-2.0",
+        "MIT"
+      ],
+      "declared_license_metadata": null,
+      "license_classifiers": [],
+      "license_documents_in_environment": [
+        "types_python_dateutil-2.9.0.20260807.dist-info/licenses/LICENSE"
+      ]
+    },
+    {
+      "name": "typing-extensions",
+      "version": "4.16.0",
+      "distribution": "runtime",
+      "selected_for_linux_python313": true,
+      "spdx_licenses_reviewed": [
+        "BSD-3-Clause",
+        "PSF-2.0"
+      ],
+      "declared_license_metadata": null,
+      "license_classifiers": [],
+      "license_documents_in_environment": [
+        "typing_extensions-4.16.0.dist-info/licenses/LICENSE"
+      ]
+    },
+    {
+      "name": "typing-inspection",
+      "version": "0.4.4",
+      "distribution": "runtime",
+      "selected_for_linux_python313": true,
+      "spdx_licenses_reviewed": [
+        "MIT"
+      ],
+      "declared_license_metadata": null,
+      "license_classifiers": [],
+      "license_documents_in_environment": [
+        "typing_inspection-0.4.4.dist-info/licenses/LICENSE"
+      ]
+    },
+    {
+      "name": "tzdata",
+      "version": "2026.3",
+      "distribution": "runtime",
+      "selected_for_linux_python313": true,
+      "spdx_licenses_reviewed": [
+        "Apache-2.0"
+      ],
+      "declared_license_metadata": "Apache-2.0",
+      "license_classifiers": [],
+      "license_documents_in_environment": [
+        "tzdata-2026.3.dist-info/licenses/LICENSE",
+        "tzdata-2026.3.dist-info/licenses/licenses/LICENSE_APACHE"
+      ]
+    },
+    {
+      "name": "tzlocal",
+      "version": "5.4.4",
+      "distribution": "runtime",
+      "selected_for_linux_python313": true,
+      "spdx_licenses_reviewed": [
+        "MIT"
+      ],
+      "declared_license_metadata": null,
+      "license_classifiers": [],
+      "license_documents_in_environment": [
+        "tzlocal-5.4.4.dist-info/licenses/LICENSE.txt"
+      ]
+    },
+    {
+      "name": "uvicorn",
+      "version": "0.52.3",
+      "distribution": "runtime",
+      "selected_for_linux_python313": true,
+      "spdx_licenses_reviewed": [
+        "BSD-3-Clause"
+      ],
+      "declared_license_metadata": null,
+      "license_classifiers": [],
+      "license_documents_in_environment": [
+        "uvicorn-0.52.3.dist-info/licenses/LICENSE.md"
+      ]
+    },
+    {
+      "name": "uvloop",
+      "version": "0.22.1",
+      "distribution": "runtime",
+      "selected_for_linux_python313": true,
+      "spdx_licenses_reviewed": [
+        "Apache-2.0",
+        "MIT"
+      ],
+      "declared_license_metadata": "MIT License",
+      "license_classifiers": [
+        "License :: OSI Approved :: Apache Software License",
+        "License :: OSI Approved :: MIT License"
+      ],
+      "license_documents_in_environment": [
+        "uvloop-0.22.1.dist-info/licenses/LICENSE-APACHE",
+        "uvloop-0.22.1.dist-info/licenses/LICENSE-MIT"
+      ]
+    },
+    {
+      "name": "virtualenv",
+      "version": "21.7.4",
+      "distribution": "development-or-build",
+      "selected_for_linux_python313": true,
+      "spdx_licenses_reviewed": [
+        "MIT"
+      ],
+      "declared_license_metadata": null,
+      "license_classifiers": [
+        "License :: OSI Approved :: MIT License"
+      ],
+      "license_documents_in_environment": [
+        "virtualenv-21.7.4.dist-info/licenses/LICENSE"
+      ]
+    },
+    {
+      "name": "vobject",
+      "version": "0.9.9",
+      "distribution": "runtime",
+      "selected_for_linux_python313": true,
+      "spdx_licenses_reviewed": [
+        "Apache-2.0"
+      ],
+      "declared_license_metadata": "Apache",
+      "license_classifiers": [
+        "License :: OSI Approved :: Apache Software License"
+      ],
+      "license_documents_in_environment": [
+        "vobject-0.9.9.dist-info/LICENSE-2.0.txt"
+      ]
+    },
+    {
+      "name": "watchfiles",
+      "version": "1.2.0",
+      "distribution": "runtime",
+      "selected_for_linux_python313": true,
+      "spdx_licenses_reviewed": [
+        "MIT"
+      ],
+      "declared_license_metadata": "MIT",
+      "license_classifiers": [
+        "License :: OSI Approved :: MIT License"
+      ],
+      "license_documents_in_environment": [
+        "watchfiles-1.2.0.dist-info/licenses/LICENSE"
+      ]
+    },
+    {
+      "name": "websockets",
+      "version": "17.0.1",
+      "distribution": "runtime",
+      "selected_for_linux_python313": true,
+      "spdx_licenses_reviewed": [
+        "BSD-3-Clause"
+      ],
+      "declared_license_metadata": null,
+      "license_classifiers": [],
+      "license_documents_in_environment": [
+        "websockets-17.0.1.dist-info/licenses/LICENSE"
+      ]
+    }
+  ]
+}

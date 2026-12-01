@@ -55,5 +55,9 @@ frontend/playwright-report
 # 测试与文档：运行时用不到
 tests
 docs
+!docs/release
+docs/release/*
+!docs/release/dependency-license-audit.md
+!docs/release/python-dependency-licenses.json
 e2e
 frontend/e2e
