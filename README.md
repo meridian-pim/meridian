@@ -4,9 +4,11 @@
 
 产品定义与总计划书在 [`docs/00-product.md`](docs/00-product.md)。工程文档索引在 [`docs/README.md`](docs/README.md)。
 
-## 许可与致谢
+## 项目与许可
 
-Meridian 使用 MIT License，欢迎商业使用、修改和再分发。如果方便，希望你在产品文档、“关于”页面或 README 中提及 Meridian 和开发者 XiangLong He (Loong)。这只是自愿的致谢请求，不是 MIT 许可条件，也不限制许可证授予的任何权利。
+Meridian 使用 MIT License，欢迎商业使用、修改和再分发。产品介绍、快速部署、客户端配置和常见问题见[用户文档](docs/public/README.md)。
+
+> **发布资料待补全：** 品牌介绍文案和 Logo 将在公开发布前确认。
 
 ## 当前状态
 
@@ -194,6 +196,8 @@ CLI：`uv run meridian --help`。运行时配置：`uv run meridian config list`
 
 | 文档 | 内容 |
 |---|---|
+| [用户文档](docs/public/README.md) | 面向部署者和用户的产品介绍、快速部署、客户端配置及常见问题 |
+| [最终发布验收清单](docs/public/release-checklist.md) | 公开发布前的代码、许可证、CI、迁移、恢复和部署验收 |
 | [docs/00-product.md](docs/00-product.md) | 产品定义与总计划书 |
 | [docs/current-state.md](docs/current-state.md) | 当前实现、边界与待验证事项 |
 | [docs/README.md](docs/README.md) | 工程文档索引 |
