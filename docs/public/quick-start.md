@@ -5,12 +5,12 @@
 ## 准备
 
 - 一台安装 Docker Engine 和 Docker Compose Plugin 的 Linux 主机。
-- 可从主机访问的 Meridian 容器镜像。公开 GHCR 地址要等 GitHub 仓库和发布流程配置完成后确定；目前 Compose 默认值可能指向需要项目权限的 GitLab Registry。
+- 可从主机访问的 Meridian 容器镜像。计划公开的 GHCR 镜像尚未发布，发布前请使用可访问的镜像或自行构建。
 - 一个域名及 HTTPS 反向代理用于公开访问。应用容器默认只绑定到本机 `127.0.0.1:8000`。
 
 ## 启动
 
-从项目源码或正式发行包取得 `docker-compose.yml`、`docker-compose.postgres.yml` 和 `.env.example`，放到部署目录后复制配置。公开仓库地址待发布时补入[用户文档入口](README.md)：
+从项目源码或正式发行包取得 `docker-compose.yml`、`docker-compose.postgres.yml` 和 `.env.example`，放到部署目录后复制配置。计划公开的仓库为 `Loong-OvO/meridian-pim`：
 
 ```bash
 cp .env.example .env
@@ -23,7 +23,7 @@ openssl rand -hex 32
 ```dotenv
 APP_SECRET=替换为openssl生成的随机值
 POSTGRES_PASSWORD=另一个随机密码
-MERIDIAN_IMAGE=ghcr.io/<owner>/<repository>:<tag>
+MERIDIAN_IMAGE=ghcr.io/loong-ovo/meridian-pim:<tag>
 ```
 
 拉取镜像并启动应用与 PostgreSQL：
