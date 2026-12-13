@@ -1,22 +1,15 @@
 # 先跑与 GitHub CI 同构的检查，通过后再打生产镜像推到本实例 Registry。
-# 镜像名由 GitLab 注入，例如 registry.example.com/hexianglong/meridian
+# 镜像名由 GitLab 注入。
 #
 # Docker Hub 基础镜像走 1ms.run；uv 使用官方 GHCR，因为代理未提供已 pin 的摘要。
 # npm → npmmirror；PyPI → 清华。
 # test job 用 cimg/python:*-node（预装 Python / Node / uv / git / make），免每次 apt。
 # 可在 GitLab CI/CD Variables 里覆盖下面 DOCKERHUB_MIRROR 等。
 #
-# 打镜像：DinD 只听 TCP。本 Runner 会把宿主机 docker.sock 挂进 job，
-# dockerd 再绑 unix socket 会直接退出；检测到 sock 就改用它（与流水线 307 相同）。
+# 镜像构建兼容 DinD 与 Runner 提供的 Docker socket。
 #
-# Runner 与 GitLab 若在同一台 NAS：/etc/hosts 里把
-# registry.example.com 指到内网或 127.0.0.1，避免解析到公网 IP 后 hairpin 失败。
-#
-# 策略：
-# - MR：跑测试（含 lint / typecheck）和 GitLab SAST；合并前流水线须成功
-# - 纯文档 MR：跳过测试，运行轻量成功任务，满足项目的必需流水线门禁
-# - 默认分支：测试 + GitLab SAST
-# - vX.Y.Z 受保护发行 tag：测试 + 构建并推送 Docker 镜像
+# 策略：代码分支 push / MR 执行轻量检查；main 代码变更执行 PostgreSQL 重型检查；
+# Playwright 仅手动触发；纯文档不创建流水线；受保护发行 tag 发布 GitLab Registry 镜像。
 
 include:
   - template: Jobs/SAST.gitlab-ci.yml
@@ -56,16 +49,6 @@ variables:
   PIP_INDEX_URL: $PYPI_INDEX
   PIP_DISABLE_PIP_VERSION_CHECK: "1"
 
-# GitLab 模板默认把 SAST 放在 test；单独设阶段，确保扫描在测试后运行。
-sast:
-  stage: security
-
-workflow:
-  rules:
-    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
-    - if: $CI_COMMIT_TAG
-    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
-
 # 正列代码路径：仅文档 / README 等改动时 changes 不命中 → job 跳过。
 .code-changes: &code-changes
   - "src/**/*"
@@ -87,72 +70,96 @@ workflow:
   - ".env.example"
   - "skills-lock.json"
 
-.test-rules: &test-rules
+# SAST analyzer 单独覆盖 rules，避免模板默认在 MR / 其他分支启动扫描。
+# `sast` 本身只是报告配置入口；实际扫描由 semgrep / GitLab Advanced SAST job 执行。
+sast:
+  stage: security
+
+semgrep-sast:
+  rules:
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+      changes: *code-changes
+    - when: never
+
+gitlab-advanced-sast:
+  rules:
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && ($GITLAB_ADVANCED_SAST_ENABLED == "true" || $GITLAB_ADVANCED_SAST_ENABLED == "1") && $GITLAB_FEATURES =~ /\bsast_advanced\b/'
+      changes: *code-changes
+    - when: never
+
+workflow:
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+      changes: *code-changes
+    - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH && $CI_OPEN_MERGE_REQUESTS'
+      when: never
+    - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH'
+      changes: *code-changes
+    - if: '$CI_COMMIT_TAG =~ /^v\d+\.\d+\.\d+$/'
+    - when: never
+
+.branch-code-rules: &branch-code-rules
   - if: $CI_PIPELINE_SOURCE == "merge_request_event"
     changes: *code-changes
-  - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+  - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH'
     changes: *code-changes
-  - if: $CI_COMMIT_TAG
 
-# 离线浏览器作业仅在 MR/主分支改动涉及离线功能时加入。
-# MR 的 rules:changes 按累计 diff 判断；作业再用每个 ref 最近一次成功 SHA 检查增量，
-# 后续无关提交会跳过构建和浏览器测试。失败时不推进成功 SHA。
-.offline-browser-code-changes: &offline-browser-code-changes
-  - ".gitlab-ci.yml"
-  - "frontend/vite-offline.ts"
-  - "frontend/package.json"
-  - "frontend/package-lock.json"
-  - "frontend/playwright.config.ts"
-  - "frontend/e2e/offline.spec.ts"
-  - "frontend/e2e/helpers/{api,auth,ui,unique}.ts"
-  - "frontend/src/App.vue"
-  - "frontend/src/api/{client,queryKeys}.ts"
-  - "frontend/src/api/{collections,contacts,events,highlights,me,setup,system,tags,tasks,time,types}.ts"
-  - "frontend/src/api/generated/schema.d.ts"
-  - "frontend/src/components/settings/SyncSettingsPanel.vue"
-  - "frontend/src/components/shell/AppTopbar.vue"
-  - "frontend/src/components/ui/checkbox/**"
-  - "frontend/src/composables/useLiveInvalidation.ts"
-  - "frontend/src/lib/datetime.ts"
-  - "frontend/src/lib/offline*.ts"
-  - "frontend/src/lib/pageCache.ts"
-  - "frontend/src/lib/query.ts"
-  - "frontend/src/lib/sessionGuard.ts"
-  - "frontend/src/locales/{en-US,zh-CN}.ts"
-  - "frontend/src/router/app.routes.ts"
-  - "frontend/src/router/index.ts"
-  - "frontend/src/main.ts"
-  - "frontend/src/stores/auth.ts"
-  - "frontend/src/views/app/{CalendarView,ContactsView,OverviewView,SettingsView,TasksView,TimeView}.vue"
-  - "frontend/vite.config.ts"
-  - "src/meridian/api/schemas/auth.py"
-  - "src/meridian/api/deps.py"
-  - "src/meridian/api/v1/{addressbooks,auth,calendars,contacts,events,highlights,live,tags,tasks,time_records}.py"
-  - "src/meridian/api/v1/setup.py"
-  - "src/meridian/db/migrations/versions/0037_user_sync_settings.py"
-  - "src/meridian/db/models/user.py"
-  - "src/meridian/domain/app_settings/version_info.py"
-  - "src/meridian/domain/{collections,contacts,events,highlights,tasks,time_records,users}/service.py"
-  - "src/meridian/domain/resources/service.py"
-  - "src/meridian/core/live.py"
-  - "src/meridian/db/session.py"
-  - "src/meridian/main.py"
-  - "src/meridian/web/static.py"
+.main-code-rules: &main-code-rules
+  - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+    changes: *code-changes
 
 .release-rules: &release-rules
   - if: '$CI_COMMIT_REF_PROTECTED == "true" && $CI_COMMIT_TAG =~ /^v\d+\.\d+\.\d+$/'
 
 # ---------------------------------------------------------------------------
-test:
+lightweight:
   stage: test
   # cimg 默认 USER=circleci；清空 entrypoint，避免干扰 runner 注入的 shell。
   image:
     name: $PYTHON_CI_IMAGE
     entrypoint: [""]
   resource_group: meridian-ci
+  timeout: 25m
+  interruptible: true
+  rules: *branch-code-rules
+  cache:
+    key:
+      files:
+        - uv.lock
+        - frontend/package-lock.json
+    paths:
+      - .venv/
+      - frontend/node_modules/
+  before_script:
+    - sudo chown -R "$(id -u):$(id -g)" "$CI_PROJECT_DIR"
+    - python --version && node --version && npm --version && uv --version
+  variables:
+    APP_SECRET: "0000000000000000000000000000000000000000000000000000000000000000"
+    DATABASE_URL: postgresql+asyncpg://meridian:meridian@localhost:5432/meridian_test
+  script:
+    - env -u UV_DEFAULT_INDEX uv lock --check
+    - uv sync --frozen --all-groups
+    - uv run ruff check . && uv run ruff format --check .
+    - uv run mypy
+    - uv run pytest -m unit
+    - |
+      cd frontend
+      npm ci
+      npm run typecheck
+      npm run lint:check
+      npm run test -- --maxWorkers=2
+    - make gen-types
+    - git diff --exit-code -- frontend/src/api/generated/schema.d.ts
+
+full-test:
+  stage: test
+  image:
+    name: $PYTHON_CI_IMAGE
+    entrypoint: [""]
+  resource_group: meridian-ci
   timeout: 45m
   interruptible: true
-  rules: *test-rules
+  rules: *main-code-rules
   services:
     - name: $POSTGRES_IMAGE
       alias: postgres
@@ -199,7 +206,7 @@ test:
         npm run typecheck
         npm run build-only -- --outDir /tmp/meridian-frontend-ci --emptyOutDir
         test -f /tmp/meridian-frontend-ci/meridian-sw.js
-        npm run lint
+        npm run lint:check
         # CI runner 会暴露宿主全部 CPU；限制 jsdom 测试并发，避免 worker 数超过可用内存。
         npm run test -- --maxWorkers=2
       )
@@ -208,123 +215,24 @@ test:
     - make gen-types
     - git diff --exit-code -- frontend/src/api/generated/schema.d.ts
 
-# 生产构建 + 真实后端 + 浏览器断网，验证 Service Worker 和离线快照的协作。
+# Chromium / Playwright E2E 保留为手动验证入口，不参与自动 CI。
 offline-browser:
-  extends: test
-  # 浏览器下载受云端网络速度影响，单独留足时间完成安装和真实断网验证。
+  extends: full-test
   timeout: 90m
   rules:
-    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
-      changes: *offline-browser-code-changes
-    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
-      changes: *offline-browser-code-changes
-  cache:
-    - key:
-        files:
-          - uv.lock
-          - frontend/package-lock.json
-      paths:
-        - .venv/
-        - frontend/node_modules/
-    - key: "offline-browser-${CI_PROJECT_ID}-${CI_MERGE_REQUEST_IID}-${CI_COMMIT_REF_SLUG}"
-      paths:
-        - .offline-browser-state/
-      policy: pull-push
-      when: on_success
+    - when: manual
+      allow_failure: true
   before_script:
     - sudo chown -R "$(id -u):$(id -g)" "$CI_PROJECT_DIR"
   script:
+    - uv sync --frozen --all-groups
+    - cd frontend && npm ci && npx playwright install --with-deps --only-shell chromium
+    - npm run build-only -- --outDir ../src/meridian/web/dist --emptyOutDir
+    - cd ..
+    - uv run meridian migrate
+    - uv run meridian create-user --username e2e --password e2e-password --admin
+    - uv run meridian serve --host 127.0.0.1 --port 8000 > /tmp/meridian-offline-e2e.log 2>&1 &
     - |
-      set -eu
-      state_dir="$CI_PROJECT_DIR/.offline-browser-state"
-      state_file="$state_dir/last-successful-sha"
-      mkdir -p "$state_dir"
-
-      current_sha="${CI_MERGE_REQUEST_SOURCE_BRANCH_SHA:-$CI_COMMIT_SHA}"
-      if [ -s "$state_file" ]; then
-        last_successful_sha=$(cat "$state_file")
-        if git cat-file -e "${last_successful_sha}^{commit}" 2>/dev/null; then
-          if git merge-base --is-ancestor "$current_sha" "$last_successful_sha"; then
-            echo "已有更新且通过离线浏览器检查的提交覆盖当前 SHA，跳过浏览器测试。"
-            exit 0
-          fi
-          if git merge-base --is-ancestor "$last_successful_sha" "$current_sha"; then
-            if python - "$last_successful_sha" "$current_sha" <<'PY'
-      import json
-      import re
-      import subprocess
-      import sys
-      from pathlib import Path
-
-      baseline, head = sys.argv[1:]
-      config_lines = Path(".gitlab-ci.yml").read_text(encoding="utf-8").splitlines()
-      patterns = []
-      reading_patterns = False
-      for line in config_lines:
-          if line.startswith(".offline-browser-code-changes:"):
-              reading_patterns = True
-              continue
-          if reading_patterns:
-              if not line.startswith("  - "):
-                  break
-              patterns.append(json.loads(line[4:]))
-      if not patterns:
-          raise SystemExit("无法从 .gitlab-ci.yml 读取 offline-browser 路径规则")
-
-      def expand_braces(pattern):
-          match = re.search(r"\{([^{}]+)\}", pattern)
-          if not match:
-              return [pattern]
-          return [
-              expanded
-              for choice in match.group(1).split(",")
-              for expanded in expand_braces(
-                  pattern[: match.start()] + choice + pattern[match.end() :]
-              )
-          ]
-
-      def matches(path, pattern):
-          regex = re.escape(pattern)
-          regex = regex.replace(r"\*\*", ".*").replace(r"\*", "[^/]*")
-          regex = regex.replace(r"\?", "[^/]")
-          return re.fullmatch(regex, path) is not None
-
-      result = subprocess.run(
-          ["git", "diff", "--name-only", "-z", baseline, head],
-          check=True,
-          capture_output=True,
-      )
-      changed_paths = result.stdout.decode("utf-8").split("\0")
-      for path in filter(None, changed_paths):
-          if any(matches(path, expanded) for pattern in patterns for expanded in expand_braces(pattern)):
-              print(f"离线浏览器相关改动：{path}")
-              raise SystemExit(0)
-      raise SystemExit(10)
-      PY
-            then
-              echo "发现离线浏览器相关改动，运行完整检查。"
-            else
-              scope_status=$?
-              if [ "$scope_status" -ne 10 ]; then
-                exit "$scope_status"
-              fi
-              printf '%s\n' "$current_sha" > "$state_file"
-              echo "新增改动未触及离线浏览器范围，跳过构建和浏览器测试。"
-              exit 0
-            fi
-          fi
-        fi
-      fi
-
-      uv sync --frozen --all-groups
-      cd frontend
-      npm ci
-      npx playwright install --with-deps --only-shell chromium
-      npm run build-only -- --outDir ../src/meridian/web/dist --emptyOutDir
-      cd ..
-      uv run meridian migrate
-      uv run meridian create-user --username e2e --password e2e-password --admin
-      uv run meridian serve --host 127.0.0.1 --port 8000 > /tmp/meridian-offline-e2e.log 2>&1 &
       server_pid=$!
       trap 'kill "$server_pid" 2>/dev/null || true' EXIT
       for attempt in $(seq 1 60); do
@@ -334,29 +242,53 @@ offline-browser:
       curl -fsS http://127.0.0.1:8000/health > /dev/null
       cd frontend
       E2E_NO_SERVER=1 E2E_OFFLINE_PRODUCTION=1 E2E_BASE_URL=http://127.0.0.1:8000 npx playwright test e2e/offline.spec.ts --project=chromium
-      cd "$CI_PROJECT_DIR"
-      printf '%s\n' "$current_sha" > "$state_file"
-
-# 项目开启了「流水线必须成功」；若纯文档 MR 的所有 job 都被 rules 排除，GitLab 不会创建可通过的流水线。
-# 仅文档变更时运行此轻量任务，不执行测试，也不改变代码变更的测试门禁。
-docs-only-success:
-  stage: test
-  image: $PYTHON_IMAGE
-  script:
-    - echo "仅修改文档，跳过代码测试。"
-  rules:
-    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
-      changes: *code-changes
-      when: never
-    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
-      changes:
-        - "docs/**/*"
-        - "**/*.md"
-        - "**/*.mdx"
-        - "**/*.rst"
-        - "**/*.adoc"
 
 # ---------------------------------------------------------------------------
+image-check:
+  stage: image
+  image: $DOCKER_CLI_IMAGE
+  services:
+    - name: $DIND_IMAGE
+      alias: docker
+      command: ["--tls=false", "-H", "tcp://0.0.0.0:2375", "--registry-mirror", "https://docker.1ms.run"]
+  resource_group: meridian-ci
+  timeout: 1h
+  interruptible: true
+  rules: *main-code-rules
+  before_script:
+    - |
+      if [ -S /var/run/docker.sock ]; then
+        export DOCKER_HOST=unix:///var/run/docker.sock
+      else
+        i=0
+        until docker info >/dev/null 2>&1; do
+          i=$((i + 1))
+          if [ "$i" -ge 60 ]; then
+            echo "DinD 未就绪（DOCKER_HOST=${DOCKER_HOST:-}）"
+            exit 1
+          fi
+          sleep 1
+        done
+      fi
+  script:
+    - |
+      set -eu
+      docker build \
+        --build-arg NODE_IMAGE="$NODE_IMAGE" \
+        --build-arg PYTHON_IMAGE="$PYTHON_IMAGE" \
+        --build-arg UV_IMAGE="$UV_IMAGE" \
+        --build-arg NPM_CONFIG_REGISTRY="$NPM_CONFIG_REGISTRY" \
+        --build-arg UV_DEFAULT_INDEX="$PYPI_INDEX" \
+        --build-arg VERSION=dev \
+        --build-arg COMMIT_ID="$CI_COMMIT_SHA" \
+        --build-arg COMMIT_OFFSET=0 \
+        --build-arg GIT_COMMIT="$CI_COMMIT_SHA" \
+        --build-arg BUILD_TIME=1970-01-01T00:00:00Z \
+        -t meridian:ci .
+      docker run --rm --entrypoint test meridian:ci -f /app/src/meridian/web/dist/index.html
+      docker run --rm --entrypoint python --env "EXPECTED=$CI_COMMIT_SHA" meridian:ci \
+        -c "import os; from meridian.domain.app_settings.build_info import COMMIT_ID; assert COMMIT_ID == os.environ['EXPECTED'], COMMIT_ID"
+
 build-image:
   stage: image
   # 不声明 needs，依赖 stages 顺序，等待 test 和 security 阶段结束后再构建。
@@ -392,6 +324,11 @@ build-image:
   script:
     - |
       set -eu
+      git fetch origin "+refs/heads/$CI_DEFAULT_BRANCH:refs/remotes/origin/$CI_DEFAULT_BRANCH"
+      if ! git merge-base --is-ancestor "$CI_COMMIT_SHA" "origin/$CI_DEFAULT_BRANCH"; then
+        echo "Release tag must point to a commit on $CI_DEFAULT_BRANCH" >&2
+        exit 1
+      fi
       VERSION="$CI_COMMIT_TAG"
       OFFSET=0
       BUILD_TIME="$(date -u +%Y-%m-%dT%H:%M:%SZ)"

@@ -6,8 +6,9 @@ L1 适配层：不 import ``meridian.db``。session factory 挂在 ``app.state``
 from __future__ import annotations
 
 import ipaddress
-from collections.abc import AsyncIterator
-from typing import Annotated, Any
+from collections.abc import AsyncIterator, Awaitable, Callable
+from dataclasses import dataclass, field
+from typing import Annotated, Any, cast
 
 from fastapi import Depends, Request
 
@@ -18,6 +19,7 @@ from meridian.core.rate_limit import get_limiter
 from meridian.domain.app_settings.runtime import RuntimeSettings
 from meridian.domain.app_settings.service import AppSettingsService
 from meridian.domain.audit.service import AuditService
+from meridian.domain.plugin_api_tokens.service import PluginApiTokenService
 from meridian.domain.resources.schemas import WriteMeta
 from meridian.domain.resources.service import ResourceService, run_after_commit_hooks
 from meridian.domain.users.service import UserService
@@ -25,6 +27,7 @@ from meridian.domain.widget_tokens.service import WidgetTokenService
 
 Session = Any
 User = Any
+_PLUGIN_SCOPE_DEPENDENCY_MARKER = object()
 
 
 async def get_session(request: Request) -> AsyncIterator[Session]:
@@ -182,6 +185,100 @@ async def widget_user(
     raise AuthenticationError("未登录")
 
 
+@dataclass(frozen=True, slots=True)
+class PluginApiPrincipal:
+    """程序化插件客户端的最小身份、时区与授权信息。"""
+
+    user_id: int
+    token_id: int
+    scopes: frozenset[str]
+    default_tzid: str
+    locale_preference: str
+    _active_check: Callable[[], Awaitable[bool]] = field(repr=False, compare=False)
+
+    async def is_active(self) -> bool:
+        """通过独立短 session 复查凭据；长连接应周期性调用以处理吊销和过期。"""
+        return await self._active_check()
+
+
+async def plugin_api_principal(
+    request: Request,
+    session: Annotated[Session, Depends(get_session)],
+) -> PluginApiPrincipal:
+    """使用用户签发的插件 API Bearer Token 认证；不接受会话或 Widget Token。"""
+    bearer = _extract_bearer(request.headers.get("authorization"))
+    if bearer is None:
+        raise AuthenticationError("需要插件 API Token")
+    runtime = await AppSettingsService().get_snapshot(session)
+    request.state.runtime = runtime
+    ip = client_ip(request)
+    limiter = get_limiter(
+        max_per_minute=runtime.auth.rate_limit_per_minute,
+        max_failures=runtime.auth.login_max_attempts,
+        lockout_seconds=runtime.auth.login_lockout_seconds,
+    )
+    limiter.check(f"plugin-api|{ip or 'unknown'}")
+    verified = await PluginApiTokenService().verify(session, bearer)
+    if verified is None:
+        raise AuthenticationError("插件 API Token 无效或已失效")
+    limiter.check(f"plugin-api-token|{verified.token_id}")
+    user = await UserService().get_active(session, verified.user_id)
+
+    async def active_check() -> bool:
+        async with request.app.state.session_factory() as check_session:
+            return await PluginApiTokenService().is_active(
+                check_session,
+                token_id=verified.token_id,
+                user_id=user.id,
+            )
+
+    return PluginApiPrincipal(
+        user_id=user.id,
+        token_id=verified.token_id,
+        scopes=verified.scopes,
+        default_tzid=user.default_tzid,
+        locale_preference=user.locale_preference,
+        _active_check=active_check,
+    )
+
+
+def require_plugin_scope(scope_key: str) -> Any:
+    """创建要求插件局部 scope 的依赖，例如 ``sync.read``。"""
+    if not scope_key or scope_key.startswith(".") or scope_key.endswith("."):
+        raise ValueError("插件 API scope 键不能为空或以点号开头/结尾")
+
+    async def _require_scope(
+        request: Request,
+        principal: Annotated[PluginApiPrincipal, Depends(plugin_api_principal)],
+    ) -> PluginApiPrincipal:
+        plugin_id = getattr(request.state, "plugin_id", None)
+        if not isinstance(plugin_id, str):
+            raise PermissionDeniedError("插件 API 路由缺少插件上下文")
+        scope = f"{plugin_id}.{scope_key}"
+        if scope not in principal.scopes:
+            raise PermissionDeniedError("插件 API Token 缺少所需权限", scope=scope)
+        return principal
+
+    cast(Any, _require_scope).meridian_plugin_scope = (
+        _PLUGIN_SCOPE_DEPENDENCY_MARKER,
+        scope_key,
+    )
+    return _require_scope
+
+
+def _registered_plugin_scope_key(dependency: object) -> str | None:
+    """只识别宿主工厂创建的真实 scope guard 依赖。"""
+    marker = getattr(dependency, "meridian_plugin_scope", None)
+    if (
+        isinstance(marker, tuple)
+        and len(marker) == 2
+        and marker[0] is _PLUGIN_SCOPE_DEPENDENCY_MARKER
+        and isinstance(marker[1], str)
+    ):
+        return marker[1]
+    return None
+
+
 async def require_admin(
     request: Request,
     session: Annotated[Session, Depends(get_session)],
@@ -230,3 +327,4 @@ ApiSession = Annotated[Session, Depends(get_session)]
 ApiUser = Annotated[User, Depends(current_user)]
 ApiAdmin = Annotated[User, Depends(require_admin)]
 ApiWidgetUser = Annotated[User, Depends(widget_user)]
+ApiPluginPrincipal = Annotated[PluginApiPrincipal, Depends(plugin_api_principal)]

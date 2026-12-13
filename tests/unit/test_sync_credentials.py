@@ -12,6 +12,7 @@ from meridian.sync.credentials import (
     decrypt_secret,
     encrypt_plugin_setting,
     encrypt_secret,
+    reencrypt_plugin_setting,
     reencrypt_secret,
 )
 
@@ -88,6 +89,19 @@ def test_plugin_encrypt_decrypt_round_trip() -> None:
 
 def test_plugin_decrypt_plaintext_without_prefix() -> None:
     assert decrypt_plugin_setting(_PASSWORD, app_secret=_SECRET) == _PASSWORD
+
+
+def test_reencrypt_plugin_setting_preserves_plugin_key_domain() -> None:
+    cipher = encrypt_plugin_setting(_PASSWORD, app_secret=_SECRET)
+    rotated = reencrypt_plugin_setting(cipher, old_secret=_SECRET, new_secret=_OTHER)
+
+    assert decrypt_plugin_setting(rotated, app_secret=_OTHER) == _PASSWORD
+    with pytest.raises(InvalidPayloadError):
+        decrypt_plugin_setting(rotated, app_secret=_SECRET)
+    legacy_rotated = reencrypt_plugin_setting(
+        _PASSWORD, old_secret=_SECRET, new_secret=_OTHER
+    )
+    assert decrypt_plugin_setting(legacy_rotated, app_secret=_OTHER) == _PASSWORD
 
 
 def test_plugin_hkdf_cannot_decrypt_external_blob() -> None:

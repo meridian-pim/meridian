@@ -1,5 +1,46 @@
 # 更新记录
 
+## 未发布
+
+### 部署与交付
+
+- 增加生产 Compose PostgreSQL overlay，推荐新部署使用内置数据库，同时保留 `docker-compose.yml` 连接外部 PostgreSQL 的兼容方式。
+- 将应用容器就绪检查改为 `/ready`；补充初始化、升级、备份恢复、容器安全、插件信任边界和多用户部署说明。ARM64 仍未声明支持。
+- GitLab CI 改为代码分支 push / MR 轻量检查、main 相关代码变更重型检查；纯文档变更不创建流水线，Playwright 仅手动触发。
+- GitHub Actions 仅为未来公开镜像的外部代码 PR 提供轻量检查；增加可配置的 GitLab Registry → GHCR 版本镜像复制与 GitHub Release 流程，不预设 GitHub 仓库地址。
+
+### 凭据管理
+
+- 用户可在“账户与安全”自行签发、查看和撤销 DAV、MCP、Widget 与 Plugin API 凭据；DAV 默认永久，其他 Token 默认 90 天，四类均允许自定义到期或永久有效。
+- 管理员凭据接口收敛为跨用户元数据审计和强制撤销；移除管理员代签、修改用户凭据选项及接收一次性明文的接口。旧管理 API 客户端需迁移到 `/api/v1/me/...`。
+- 数据库迁移 `0040` 为既有 DAV、MCP 与 Widget 凭据增加可空期限，存量记录不设新期限；MCP / Widget 撤销、到期和账号停用状态现在由每次鉴权读取的数据库状态裁决。
+- `external rekey` 覆盖 CalDAV 凭据、ICS 完整 URL、插件全局 Secret 和用户级 Secret；全部目标预检通过后才在同一事务写入，失败时不提交部分重加密。
+
+### 工程质量
+
+- 修复插件 SDK 测试和插件集成测试的严格类型注解，修复联系人冲突刷新、离线工时汇总的 TypeScript 类型错误，以及离线 E2E 快照断言语法错误。
+- 修复搜索和日历视图的 Oxlint 对象展开检查；扩展迁移集成用例，验证 `0039` 降级只重建空规则表且保留通用任务记录。
+- 阻止 CalDAV 认证请求跟随跨源或 HTTPS 降级重定向，避免向重定向目标泄露凭据；保留自托管私网 CalDAV 连接。
+- 离线事件和待办查询仅在请求范围完整包含于已下载缓存窗口时返回命中；修复生成集合的资源级联删除与恢复。
+- 将前端 CI lint 改为只读检查，并把集合 slug 并发唯一约束冲突映射为稳定的领域冲突。
+- 在 [已知问题](docs/known-issues.md) 中记录 CalDAV / ICS URL 的信任边界、提交后 hook、单 worker、调试日志及插件代码执行限制。
+
+### 破坏性变更
+
+- 插件路由改用带 scope 的 API Token 和插件自有快照；ClassIsland 需重新签发 Token、改用新快照路由并重新配置客户端。
+
+### 移除
+
+- 移除实验性 Python 自动化规则系统，包括规则 CRUD 与 webhook API、用户侧页面、资源变更触发、周期调度和脚本 worker。后续扩展优先使用 Plugin SDK、REST API 和 MCP；本次没有引入替代规则引擎。
+- 新增数据库迁移 `0039`：删除 `automation_rules`，并删除 `automation.execute` / `automation.dispatch` 专属队列消息及 `job_runs` 历史记录。通用 `job_queue`、`job_runs`、worker、调度器和插件机制保留。
+
+### 升级影响
+
+- `/api/v1/automations` 与 `/api/v1/automations/webhooks/{id}` 不再存在；`/app/automations` 页面移除。
+- 升级会永久删除自动化规则、其中保存的 Python 脚本、webhook 凭据摘要、自动化专属待执行消息和运行历史。回退迁移只会重建空规则表，不能恢复已删除数据。
+- 应用迁移前停止旧版 Meridian API 和 worker 进程，避免旧进程在迁移期间继续接收请求或执行已启动的脚本。
+- 已发布迁移 `0028` 未修改。Python 自动化相关 API 与类型从 OpenAPI 契约中移除。
+
 ## [1.9.0] - 2026-11-10
 
 ### 新增

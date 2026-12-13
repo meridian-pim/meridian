@@ -108,7 +108,8 @@ Phase 9 与 Phase 10 完成。
 - [x] 根 `README.md` 改为当前状态与快速开始；总计划书迁至 [`docs/00-product.md`](../00-product.md)
 - [ ] 发布前再核一次 README 快速开始与产品定义仍准确
 - [ ] `docs/compatibility.md`：测试矩阵结果与已知限制
-- [ ] `docs/deployment.md`：部署、升级、回滚、备份恢复
+- [x] `docs/deployment-operations.md`：部署、初始化、升级和备份恢复操作说明
+- [ ] 在隔离环境完成迁移升级与备份恢复演练，并按结果补充兼容性记录
 - [ ] `docs/operations.md`：常见故障与排查（客户端不同步、同步变慢、投影漂移）
 - [ ] 所有 ADR 补齐
 - [ ] `docs/08-roadmap.md` 全部阶段标记完成

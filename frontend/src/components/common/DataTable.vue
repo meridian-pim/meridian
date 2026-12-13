@@ -48,7 +48,7 @@ const props = withDefaults(
     loadingMore?: boolean
     loading?: boolean
     emptyDescription: string
-    emptyActionLabel: string
+    emptyActionLabel?: string
     emptyKbd?: string
   }>(),
   {

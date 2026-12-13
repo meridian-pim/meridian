@@ -267,26 +267,9 @@ class AdminDavCredentialOut(BaseModel):
     created_at: datetime
     last_used_at: datetime | None
     last_user_agent: str | None
+    expires_at: datetime | None
     revoked_at: datetime | None
     show_original: bool
-
-
-class AdminDavCredentialCreateIn(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    user_id: int
-    label: str = Field(min_length=1, max_length=255)
-    show_original: bool = False
-
-
-class AdminDavCredentialPatchIn(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    show_original: bool
-
-
-class AdminDavCredentialCreatedOut(AdminDavCredentialOut):
-    """签发响应。``password`` 只在这一次出现，之后任何接口都取不到。"""
-
-    password: str
 
 
 class AdminMcpTokenOut(BaseModel):
@@ -301,24 +284,9 @@ class AdminMcpTokenOut(BaseModel):
     prefix: str
     created_at: datetime
     last_used_at: datetime | None
+    expires_at: datetime | None
     revoked_at: datetime | None
     show_original: bool
-
-
-class AdminMcpTokenCreateIn(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    user_id: int
-    label: str = Field(min_length=1, max_length=255)
-    show_original: bool = False
-
-
-class AdminMcpTokenPatchIn(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    show_original: bool
-
-
-class AdminMcpTokenCreatedOut(AdminMcpTokenOut):
-    token: str
 
 
 class AdminWidgetTokenOut(BaseModel):
@@ -332,18 +300,23 @@ class AdminWidgetTokenOut(BaseModel):
     allowed_cidrs: str
     created_at: datetime
     last_used_at: datetime | None
+    expires_at: datetime | None
     revoked_at: datetime | None
 
 
-class AdminWidgetTokenCreateIn(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+class AdminPluginApiTokenOut(BaseModel):
+    """程序化插件客户端 Token 元数据；不包含密钥或摘要。"""
+
+    id: int
     user_id: int
-    label: str = Field(min_length=1, max_length=255)
-    allowed_cidrs: str = ""
-
-
-class AdminWidgetTokenCreatedOut(AdminWidgetTokenOut):
-    token: str
+    username: str
+    label: str
+    prefix: str
+    scopes: list[str]
+    created_at: datetime
+    expires_at: datetime | None
+    last_used_at: datetime | None
+    revoked_at: datetime | None
 
 
 class AdminAuditEntryOut(BaseModel):

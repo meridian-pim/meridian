@@ -125,6 +125,7 @@ function rangeIsCached(
     Number.isFinite(requestedEnd) &&
     Number.isFinite(cachedStart) &&
     Number.isFinite(cachedEnd) &&
+    requestedEnd > requestedStart &&
     requestedStart >= cachedStart &&
     requestedEnd <= cachedEnd
   )
@@ -140,9 +141,12 @@ export function readOfflineRequest(url: URL, snapshot: OfflineSnapshot): Offline
   if (path === '/calendars') return { found: true, value: snapshot.calendars }
   if (path === '/addressbooks') return { found: true, value: snapshot.addressbooks }
   if (path === '/tags') return { found: true, value: snapshot.tags }
-  if (path === '/events')
+  if (path === '/events') {
+    if (!rangeIsCached(params.get('start'), params.get('end'), snapshot.eventWindow)) return MISSING
     return page(snapshot.events.filter((item) => occurrenceMatches(item, params, zone)))
+  }
   if (path === '/tasks') {
+    if (!rangeIsCached(params.get('start'), params.get('end'), snapshot.taskWindow)) return MISSING
     const items = snapshot.tasks.filter((item) => taskMatches(item, params, zone))
     if (params.get('view') === 'completed')
       items.sort((a, b) => (b.instance_start ?? '').localeCompare(a.instance_start ?? ''))
@@ -199,7 +203,12 @@ export function readOfflineRequest(url: URL, snapshot: OfflineSnapshot): Offline
   if (path === '/time-records/summary') {
     const startValue = params.get('start')
     const endValue = params.get('end')
-    if (!rangeIsCached(startValue, endValue, snapshot.timeWindow)) return MISSING
+    if (
+      startValue == null ||
+      endValue == null ||
+      !rangeIsCached(startValue, endValue, snapshot.timeWindow)
+    )
+      return MISSING
     const start = Date.parse(startValue)
     const end = Date.parse(endValue)
     if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) return MISSING
@@ -247,14 +256,14 @@ export function readOfflineRequest(url: URL, snapshot: OfflineSnapshot): Offline
       total_seconds: totalSeconds,
       running_count: runningCount,
       by_tag: [...byTag.entries()]
-        .sort(([leftName, leftSeconds], [rightName, rightSeconds]) =>
-          rightSeconds - leftSeconds || leftName.localeCompare(rightName),
+        .sort(
+          ([leftName, leftSeconds], [rightName, rightSeconds]) =>
+            rightSeconds - leftSeconds || leftName.localeCompare(rightName),
         )
         .map(([name, seconds]) => ({ name: name || null, seconds })),
       by_link: [...byLink.values()].sort(
         (left, right) =>
-          right.seconds - left.seconds ||
-          (left.resource_id ?? 0) - (right.resource_id ?? 0),
+          right.seconds - left.seconds || (left.resource_id ?? 0) - (right.resource_id ?? 0),
       ),
     }
     return { found: true, value }

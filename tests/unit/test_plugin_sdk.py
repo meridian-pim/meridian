@@ -2,20 +2,31 @@
 
 from __future__ import annotations
 
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from sqlalchemy.ext.asyncio import AsyncSession
 
-from meridian.core.errors import ReadOnlyCollectionError
+from meridian.core.errors import NotFoundError, ReadOnlyCollectionError
 from meridian.core.ids import is_valid_slug
 from meridian.core.settings_registry import SettingDescriptor, SettingType
 from meridian.domain.app_settings.runtime import RuntimeSettings
+from meridian.domain.events.service import EventService
 from meridian.plugins.context import PluginContext
 from meridian.plugins.errors import PluginLoadError
 from meridian.plugins.loader import load_plugins, reset_loaded_plugins
 from meridian.plugins.manifest import PluginInfo
-from meridian.plugins.sdk import PluginCollections, PluginHost, PluginTasks, plugin_collection_slug
+from meridian.plugins.sdk import (
+    PluginCollections,
+    PluginEvents,
+    PluginHost,
+    PluginOccurrenceView,
+    PluginTasks,
+    _plugin_occurrence_views,
+    plugin_collection_slug,
+)
 
 pytestmark = pytest.mark.unit
 
@@ -51,6 +62,87 @@ def test_context_host_is_per_call(runtime_settings: RuntimeSettings) -> None:
     assert first.plugin_id == "demo"
     assert isinstance(first.tasks, PluginTasks)
     assert first.tasks is not second.tasks
+
+
+def test_plugin_occurrence_view_preserves_overlay_and_all_day_fields() -> None:
+    """SDK 输出保留覆盖后数据和隐藏标记，不暴露资源原文。"""
+    start = datetime(2026, 11, 10, 0, tzinfo=UTC)
+    row = SimpleNamespace(
+        resource_id=12,
+        uid="event-uid",
+        collection_id=5,
+        recurrence_id=None,
+        instance_start=start,
+        instance_end=start + timedelta(days=1),
+        summary="覆盖后的标题",
+        due_utc=None,
+        is_all_day=True,
+        overlay="patch",
+        overlay_hidden=False,
+        status="CONFIRMED",
+        priority=None,
+        percent_complete=None,
+        raw_data="must not escape",
+    )
+
+    view = _plugin_occurrence_views([row])[0]
+
+    assert isinstance(view, PluginOccurrenceView)
+    assert view.summary == "覆盖后的标题"
+    assert view.overlay == "patch"
+    assert view.overlay_hidden is False
+    assert view.is_all_day is True
+    assert not hasattr(view, "raw_data")
+
+
+async def test_plugin_event_listing_scopes_collection_ownership_to_user(
+    runtime_settings: RuntimeSettings,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """插件事件读取按 Token 用户检查集合归属，并保序去重集合 ID。"""
+    ownership_checks: list[tuple[int, int]] = []
+    forwarded: list[tuple[int, list[int]]] = []
+
+    async def get_owned(session: AsyncSession, user_id: int, collection_id: int) -> SimpleNamespace:
+        del session
+        ownership_checks.append((user_id, collection_id))
+        if collection_id == 7:
+            raise NotFoundError("集合不存在")
+        return SimpleNamespace(type="calendar")
+
+    async def list_views(
+        self: EventService,
+        session: object,
+        user_id: int,
+        collection_ids: list[int],
+        start: datetime,
+        end: datetime,
+        *,
+        component_type: str | None = None,
+        default_tzid: str,
+        include_cancelled: bool = False,
+        apply_overlay: bool = True,
+    ) -> list[SimpleNamespace]:
+        del self, session, start, end, component_type, default_tzid, include_cancelled
+        assert apply_overlay is True
+        forwarded.append((user_id, collection_ids))
+        return []
+
+    monkeypatch.setattr(EventService, "list_occurrence_views", list_views)
+    events = PluginEvents(runtime_settings)
+    monkeypatch.setattr(events._collections, "get_owned", get_owned)
+    start = datetime(2026, 11, 10, tzinfo=UTC)
+    end = start + timedelta(days=1)
+
+    async with AsyncSession() as session:
+        assert (
+            await events.list_occurrence_views(session, 41, [5, 5], start, end, default_tzid="UTC")
+            == []
+        )
+        with pytest.raises(NotFoundError):
+            await events.list_occurrence_views(session, 42, [7], start, end, default_tzid="UTC")
+    assert ownership_checks == [(41, 5), (42, 7)]
+    assert forwarded == [(41, [5])]
 
 
 def _probe_context() -> PluginContext:

@@ -73,11 +73,6 @@ export const queryKeys = {
   tags: {
     all: ['tags'] as const,
   },
-  automations: {
-    all: ['automations'] as const,
-    account: (userId: number | null) => ['automations', userId] as const,
-    runs: (userId: number | null, id: number) => ['automations', userId, id, 'runs'] as const,
-  },
   plugins: {
     all: ['plugins'] as const,
     settings: (id: string) => ['plugins', id, 'settings'] as const,
@@ -131,6 +126,11 @@ export const queryKeys = {
       all: ['admin', 'widget-tokens'] as const,
       list: (params: Record<string, unknown>) => ['admin', 'widget-tokens', params] as const,
     },
+    pluginApiTokens: {
+      all: ['admin', 'plugin-api-tokens'] as const,
+      list: (params: Record<string, unknown>) => ['admin', 'plugin-api-tokens', params] as const,
+    },
+    pluginApiPermissions: ['admin', 'plugin-api-permissions'] as const,
     audit: {
       all: ['admin', 'audit'] as const,
       list: (params: Record<string, unknown>) => ['admin', 'audit', params] as const,
@@ -180,5 +180,11 @@ export const queryKeys = {
   },
   icsSubscriptions: {
     all: ['ics-subscriptions'] as const,
+  },
+  meCredentials: {
+    all: ['me', 'credentials'] as const,
+    list: (kind: string, params: Record<string, unknown>) =>
+      ['me', 'credentials', kind, params] as const,
+    pluginApiPermissions: ['me', 'plugin-api-permissions'] as const,
   },
 } as const

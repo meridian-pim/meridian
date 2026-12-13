@@ -66,7 +66,7 @@ test(dav): add iOS 18 PROPFIND regression fixture
 
 - scope 用模块名：`caldav` `carddav` `webdav` `ical` `vcard` `domain` `rest` `mcp`
   `sync` `web` `db` `deps` `plan`。
-- 每个阶段完成时更新 `docs/08-roadmap.md` 的状态表和对应 `plan/phase-XX` 的勾选框。
+- 当前执行阶段完成后更新 `docs/08-roadmap.md` 和对应计划。已归档的历史计划不再作为当前状态清单；需要恢复旧工作时先核对源码、测试和配置。
 - 推翻既有设计决策时，在 `docs/adr/` 新增一条 ADR，不要直接改旧文档正文
   —— 要留下"为什么改"的痕迹。
 
@@ -121,8 +121,7 @@ test(dav): add iOS 18 PROPFIND regression fixture
 
 ## 6. 文档
 
-- `docs/00-product.md` 是需求与设计总纲，**不随实现改动**。
-  实现与设计不一致时，先判断是实现错了还是设计需要修订；后者走 ADR。
+- `docs/00-product.md` 保存产品定义与较早的整体方案，其中部分阶段、设置和接口细节已被后续实现或 ADR 更新。涉及当前功能状态时以 `docs/current-state.md`、源码和测试为准；修改产品边界或架构决定时更新产品文档并保留 ADR 沿革。
 - 仓库根目录 `README.md` 是配置、启动与测试的入口，随当前阶段更新。
 - `docs/01`–`07` 是工程约定，随实现演进但要保持准确。
-- `docs/plan/` 是干活清单，任务完成就勾掉，不要事后重写历史。
+- `docs/plan/` 只放当前活跃计划。已完成计划移入 `docs/archive/plans/`，保留为实施历史并更新索引。

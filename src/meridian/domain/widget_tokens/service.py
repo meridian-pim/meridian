@@ -20,7 +20,12 @@ from meridian.core.errors import InvalidPayloadError, NotFoundError
 from meridian.core.passwords import hash_password, verify_password
 from meridian.db.models.user import User
 from meridian.db.models.widget_token import WidgetToken
-from meridian.domain.users.service import UserService
+from meridian.domain.users.service import (
+    UNSET,
+    AccessTokenExpiration,
+    UserService,
+    resolve_access_token_expiration,
+)
 from meridian.domain.widget_tokens.repository import WidgetTokenRepository
 from meridian.domain.widget_tokens.schemas import (
     IssuedWidgetToken,
@@ -81,10 +86,13 @@ class WidgetTokenService:
         username: str,
         label: str,
         allowed_cidrs: str = "",
+        expires_at: AccessTokenExpiration = UNSET,
     ) -> IssuedWidgetToken:
         """签发一条 widget token。明文只在返回值里出现一次。只 flush，不 commit。"""
         user = await self._users.get_by_username(session, username)
-        return await self._issue(session, user=user, label=label, allowed_cidrs=allowed_cidrs)
+        return await self._issue(
+            session, user=user, label=label, allowed_cidrs=allowed_cidrs, expires_at=expires_at
+        )
 
     async def issue_for_user(
         self,
@@ -93,10 +101,13 @@ class WidgetTokenService:
         user_id: int,
         label: str,
         allowed_cidrs: str = "",
+        expires_at: AccessTokenExpiration = UNSET,
     ) -> IssuedWidgetToken:
         """按 user_id 签发 widget token。明文只在返回值里出现一次。只 flush。"""
         user = await self._users.get(session, user_id)
-        return await self._issue(session, user=user, label=label, allowed_cidrs=allowed_cidrs)
+        return await self._issue(
+            session, user=user, label=label, allowed_cidrs=allowed_cidrs, expires_at=expires_at
+        )
 
     async def _issue(
         self,
@@ -105,18 +116,22 @@ class WidgetTokenService:
         user: User,
         label: str,
         allowed_cidrs: str,
+        expires_at: AccessTokenExpiration,
     ) -> IssuedWidgetToken:
         stripped = label.strip()
         if not stripped:
             raise InvalidPayloadError("label 不能为空")
         cidrs = normalize_allowed_cidrs(allowed_cidrs)
         secret = secrets.token_urlsafe(32)
+        now = get_clock().now()
+        resolved_expiry = resolve_access_token_expiration(expires_at, now=now)
         row = WidgetToken(
             user_id=user.id,
             label=stripped,
             token_hash=_PLACEHOLDER_HASH,
             allowed_cidrs=cidrs,
-            created_at=get_clock().now(),
+            created_at=now,
+            expires_at=resolved_expiry,
         )
         await self._repo.add(session, row)
         row.token_hash = await asyncio.to_thread(hash_password, secret)
@@ -128,6 +143,7 @@ class WidgetTokenService:
             token=format_widget_token(row.id, secret),
             allowed_cidrs=cidrs,
             created_at=row.created_at,
+            expires_at=row.expires_at,
         )
 
     async def list_for_user(self, session: AsyncSession, *, username: str) -> list[WidgetTokenInfo]:
@@ -142,15 +158,23 @@ class WidgetTokenService:
                 created_at=row.created_at,
                 last_used_at=row.last_used_at,
                 revoked_at=row.revoked_at,
+                expires_at=row.expires_at,
             )
             for row in rows
         ]
 
-    async def revoke(self, session: AsyncSession, *, username: str, token_id: int) -> None:
+    async def revoke(
+        self, session: AsyncSession, *, username: str, token_id: int, user_id: int | None = None
+    ) -> None:
         """吊销指定 token。已吊销或不存在时抛 NotFoundError。只 flush，不 commit。"""
         user = await self._users.get_by_username(session, username)
         row = await self._repo.get(session, token_id)
-        if row is None or row.user_id != user.id or row.revoked_at is not None:
+        if (
+            row is None
+            or row.user_id != user.id
+            or (user_id is not None and row.user_id != user_id)
+            or row.revoked_at is not None
+        ):
             raise NotFoundError("widget token 不存在", token_id=token_id)
         row.revoked_at = get_clock().now()
         await session.flush()
@@ -203,7 +227,7 @@ class WidgetTokenService:
 
         事务边界：成功时会 ``touch``，只 flush，不 commit。
         """
-        row = await self._repo.get_active(session, token_id)
+        row = await self._repo.get_active(session, token_id, now=get_clock().now())
         if row is None or row.user_id != user_id:
             return None
         try:
@@ -217,6 +241,7 @@ class WidgetTokenService:
             user_id=user.id,
             label=row.label,
             allowed_cidrs=row.allowed_cidrs,
+            expires_at=row.expires_at,
         )
         await self.touch(session, row.id)
         return verified
@@ -234,14 +259,27 @@ class WidgetTokenService:
         """
         cached = _cache_get(token)
         if cached is not None:
-            if not client_ip_allowed(cached.allowed_cidrs, client_ip):
+            row = await self._repo.get_active(session, cached.token_id, now=get_clock().now())
+            if row is None:
                 return None
-            return cached
+            try:
+                user = await self._users.get_active(session, row.user_id)
+            except NotFoundError:
+                return None
+            if not client_ip_allowed(row.allowed_cidrs, client_ip):
+                return None
+            return VerifiedWidgetToken(
+                token_id=row.id,
+                user_id=user.id,
+                label=row.label,
+                allowed_cidrs=row.allowed_cidrs,
+                expires_at=row.expires_at,
+            )
         parsed = parse_widget_token(token)
         if parsed is None:
             return None
         token_id, secret = parsed
-        row = await self._repo.get_active(session, token_id)
+        row = await self._repo.get_active(session, token_id, now=get_clock().now())
         if row is None:
             return None
         try:
@@ -257,6 +295,7 @@ class WidgetTokenService:
             user_id=user.id,
             label=row.label,
             allowed_cidrs=row.allowed_cidrs,
+            expires_at=row.expires_at,
         )
         _cache_put(token, verified)
         await self.touch(session, row.id)

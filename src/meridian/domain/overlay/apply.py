@@ -77,6 +77,7 @@ def apply_patch_to_occurrence(
     percent_complete = occurrence.percent_complete
     priority = occurrence.priority
     due_utc = occurrence.due_utc
+    is_all_day = occurrence.is_all_day
     instance_start = occurrence.instance_start
     instance_start_local = occurrence.instance_start_local
     instance_end = occurrence.instance_end
@@ -105,6 +106,8 @@ def apply_patch_to_occurrence(
         parsed = _as_datetime(patch["dtend"])
         if parsed is not None:
             instance_end = parsed
+    if "time_type" in patch and isinstance(patch["time_type"], str):
+        is_all_day = patch["time_type"] == "date"
     return OverlayOccurrenceIn(
         collection_id=occurrence.collection_id,
         uid=occurrence.uid,
@@ -122,6 +125,7 @@ def apply_patch_to_occurrence(
         etag=occurrence.etag,
         component_type=occurrence.component_type,
         instance_start_local=instance_start_local,
+        is_all_day=is_all_day,
     )
 
 
@@ -234,6 +238,7 @@ def _to_out(
         view_etag=view_etag(occurrence.etag, overlay_rev),
         patch=patch,
         instance_start_local=occurrence.instance_start_local,
+        is_all_day=occurrence.is_all_day,
     )
 
 
@@ -265,6 +270,7 @@ def _occurrence_from_add(row: OverlayRow) -> OverlayOccurrenceIn | None:
         etag=None,
         component_type=kind,
         instance_start_local=start.replace(tzinfo=None),
+        is_all_day=row.patch.get("time_type") == "date",
     )
 
 

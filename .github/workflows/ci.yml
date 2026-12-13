@@ -1,189 +1,73 @@
-name: CI
+name: External PR checks
 
-# 策略与 .gitlab-ci.yml 对齐：
-# - PR：只跑测试（含 lint / typecheck）；合并前须通过
-# - 推送到 main：测试 + 构建（前端生产构建 + Docker 镜像）
-# - 仅改文档：jobs 跳过，由 ci 汇总 job 报成功（避免 required check 卡死）
-
+# GitLab remains the development CI. This workflow runs only for pull requests
+# opened against a future public mirror and only when code/build inputs change.
 on:
-  push:
-    branches: [main]
   pull_request:
+    paths:
+      - 'src/**'
+      - 'tests/**'
+      - 'frontend/**'
+      - 'scripts/**'
+      - 'deploy/**'
+      - 'Dockerfile'
+      - 'docker-compose*.yml'
+      - '.dockerignore'
+      - 'Makefile'
+      - 'pyproject.toml'
+      - 'uv.lock'
+      - 'alembic.ini'
+      - '.python-version'
+      - '.pre-commit-config.yaml'
+      - '.gitlab-ci.yml'
+      - '.github/workflows/**'
+      - '.env.example'
+      - 'skills-lock.json'
+
+permissions:
+  contents: read
 
 jobs:
-  changes:
+  lightweight:
     runs-on: ubuntu-latest
-    outputs:
-      code: ${{ steps.filter.outputs.code }}
-    steps:
-      - uses: actions/checkout@v5
-      - uses: dorny/paths-filter@v3
-        id: filter
-        with:
-          filters: |
-            code:
-              - 'src/**'
-              - 'tests/**'
-              - 'frontend/**'
-              - 'scripts/**'
-              - 'deploy/**'
-              - 'Dockerfile'
-              - 'docker-compose*.yml'
-              - '.dockerignore'
-              - 'Makefile'
-              - 'pyproject.toml'
-              - 'uv.lock'
-              - 'alembic.ini'
-              - '.python-version'
-              - '.pre-commit-config.yaml'
-              - '.gitlab-ci.yml'
-              - '.github/workflows/**'
-              - '.env.example'
-              - 'skills-lock.json'
-
-  check:
-    needs: changes
-    if: needs.changes.outputs.code == 'true'
-    runs-on: ubuntu-latest
-    services:
-      postgres:
-        image: postgres:17-alpine
-        env:
-          POSTGRES_USER: meridian
-          POSTGRES_PASSWORD: meridian
-          POSTGRES_DB: meridian_test
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U meridian"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
-
-    env:
-      DATABASE_URL: postgresql+asyncpg://meridian:meridian@localhost:5432/meridian_test
-      APP_SECRET: "0000000000000000000000000000000000000000000000000000000000000000"
-
     steps:
       - uses: actions/checkout@v5
 
       - uses: astral-sh/setup-uv@v6
         with:
-          python-version: "3.13"
+          python-version: '3.13'
+          enable-cache: true
 
       - uses: actions/setup-node@v4
         with:
-          node-version: "22"
+          node-version: '22'
           cache: npm
           cache-dependency-path: frontend/package-lock.json
 
       - name: Verify lockfile
         run: uv lock --check
 
-      - name: Install
+      - name: Install Python dependencies
         run: uv sync --frozen --all-groups
 
-      - name: Lint
-        run: uv run ruff check . && uv run ruff format --check .
+      - name: Lint and type check
+        run: |
+          uv run ruff check .
+          uv run ruff format --check .
+          uv run mypy
 
-      - name: Types
-        run: uv run mypy
+      - name: Python unit tests
+        run: uv run pytest -m unit
 
-      - name: Tests
-        run: uv run pytest --cov --cov-report=json --cov-report=term-missing
-
-      - name: Coverage thresholds
-        run: uv run python scripts/check-coverage.py
-
-      - name: Frontend
+      - name: Frontend checks
         working-directory: frontend
         run: |
           npm ci
           npm run typecheck
-          npm run lint
-          npm run test
-          if [ "${{ github.event_name }}" = "push" ] && [ "${{ github.ref }}" = "refs/heads/main" ]; then
-            npm run build
-          fi
+          npm run lint:check
+          npm run test -- --maxWorkers=2
 
-      # REST 类型是生成物。忘了跑 make gen-types 的话，前端会拿着过期的类型编译通过，
-      # 但运行时字段对不上。这里重新生成一次并比对，漂了就红。
-      - name: API types are in sync
+      - name: Verify generated API types
         run: |
           make gen-types
           git diff --exit-code -- frontend/src/api/generated/schema.d.ts
-
-  # 单独一个 job：镜像里的前端构建走的是和 `make build-web` 不同的命令与不同的
-  # base image，check job 全绿也可能镜像构建不出来（曾经就是——见 Dockerfile 里
-  # 关于 UNRESOLVED_ENTRY 的注释）。只在推送到 main 时构建、不推送。
-  docker:
-    needs: changes
-    if: >-
-      needs.changes.outputs.code == 'true'
-      && github.event_name == 'push'
-      && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v5
-
-      - uses: docker/setup-buildx-action@v3
-
-      - name: Build image
-        uses: docker/build-push-action@v6
-        with:
-          context: .
-          push: false
-          load: true
-          tags: meridian:ci
-          build-args: |
-            VERSION=dev
-            COMMIT_ID=${{ github.sha }}
-            COMMIT_OFFSET=0
-            GIT_COMMIT=${{ github.sha }}
-            BUILD_TIME=1970-01-01T00:00:00Z
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
-
-      # 镜像跑起来要有前端产物和版本戳，缺了任何一个都是坏镜像。
-      - name: Image contains built frontend
-        run: >-
-          docker run --rm --entrypoint test meridian:ci
-          -f /app/src/meridian/web/dist/index.html
-
-      - name: Image carries the build stamp
-        env:
-          EXPECTED: ${{ github.sha }}
-        run: >-
-          docker run --rm --entrypoint python -e EXPECTED meridian:ci
-          -c 'import os; from meridian.domain.app_settings.build_info import COMMIT_ID, VERSION;
-          from meridian.domain.app_settings.version_info import get_version_info;
-          assert COMMIT_ID == os.environ["EXPECTED"], COMMIT_ID;
-          assert VERSION == "dev", VERSION;
-          info = get_version_info();
-          assert info.version == "dev" and info.commit_id == os.environ["EXPECTED"] and info.commit_offset == 0, info;
-          print("build stamp ok:", info)'
-
-  # 给 branch protection / required checks 用的稳定入口：文档-only 也报成功。
-  ci:
-    needs: [changes, check, docker]
-    if: always()
-    runs-on: ubuntu-latest
-    steps:
-      - name: Gate
-        run: |
-          set -eu
-          if [ "${{ needs.changes.outputs.code }}" != "true" ]; then
-            echo "docs-only (or no code paths); skipping"
-            exit 0
-          fi
-          if [ "${{ needs.check.result }}" != "success" ]; then
-            echo "check failed: ${{ needs.check.result }}"
-            exit 1
-          fi
-          if [ "${{ github.event_name }}" = "push" ] && [ "${{ github.ref }}" = "refs/heads/main" ]; then
-            if [ "${{ needs.docker.result }}" != "success" ]; then
-              echo "docker failed: ${{ needs.docker.result }}"
-              exit 1
-            fi
-          fi
-          echo "ok"

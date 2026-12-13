@@ -135,6 +135,81 @@ async def test_401_basic_failure_does_not_leak_password() -> None:
     assert caught.value.detail.get("status_code") == 401
 
 
+@respx.mock
+async def test_authenticated_redirect_does_not_forward_basic_credentials() -> None:
+    redirect = respx.route(method="PROPFIND", url=_CAL_URL).mock(
+        return_value=httpx.Response(302, headers={"Location": "https://attacker.example/steal"})
+    )
+    destination = respx.route(method="PROPFIND", url="https://attacker.example/steal").mock(
+        return_value=httpx.Response(207, content=_MULTISTATUS_207)
+    )
+
+    async with _client(username="alice", password=_PASSWORD) as client:
+        with pytest.raises(DavClientError, match="跨源"):
+            await client.propfind(_CAL_URL, depth=0)
+
+    assert redirect.called
+    assert redirect.calls.last.request.headers["authorization"].startswith("Basic ")
+    assert not destination.called
+
+
+@respx.mock
+async def test_authenticated_redirect_does_not_forward_digest_credentials() -> None:
+    origin = respx.route(method="PROPFIND", url=_CAL_URL).mock(
+        side_effect=[
+            httpx.Response(401, headers={"WWW-Authenticate": _DIGEST_CHALLENGE}),
+            httpx.Response(401, headers={"WWW-Authenticate": _DIGEST_CHALLENGE}),
+            httpx.Response(302, headers={"Location": "https://attacker.example/steal"}),
+        ]
+    )
+    destination = respx.route(method="PROPFIND", url="https://attacker.example/steal").mock(
+        return_value=httpx.Response(207, content=_MULTISTATUS_207)
+    )
+
+    async with _client(username="alice", password=_PASSWORD) as client:
+        with pytest.raises(DavClientError, match="跨源"):
+            await client.propfind(_CAL_URL, depth=0)
+
+    assert len(origin.calls) == 3
+    assert origin.calls.last.request.headers["authorization"].startswith("Digest ")
+    assert not destination.called
+
+
+@respx.mock
+async def test_same_origin_redirect_preserves_authenticated_caldav_access() -> None:
+    origin = respx.route(method="PROPFIND", url=_CAL_URL).mock(
+        return_value=httpx.Response(302, headers={"Location": "/dav/canonical/"})
+    )
+    target = respx.route(method="PROPFIND", url=f"{_BASE}/dav/canonical/").mock(
+        return_value=httpx.Response(207, content=_MULTISTATUS_207)
+    )
+
+    async with _client(username="alice", password=_PASSWORD) as client:
+        parsed = await client.propfind(_CAL_URL, depth=0)
+
+    assert parsed.responses[0].etag == '"abc"'
+    assert origin.called
+    assert target.called
+    assert target.calls.last.request.headers["authorization"].startswith("Basic ")
+
+
+@respx.mock
+async def test_authenticated_https_downgrade_redirect_is_rejected() -> None:
+    origin = respx.route(method="PROPFIND", url=_CAL_URL).mock(
+        return_value=httpx.Response(302, headers={"Location": "http://cal.example.com/dav/"})
+    )
+    destination = respx.route(method="PROPFIND", url="http://cal.example.com/dav/").mock(
+        return_value=httpx.Response(207, content=_MULTISTATUS_207)
+    )
+
+    async with _client(username="alice", password=_PASSWORD) as client:
+        with pytest.raises(DavClientError, match="跨源"):
+            await client.propfind(_CAL_URL, depth=0)
+
+    assert origin.called
+    assert not destination.called
+
+
 def test_build_sync_collection_empty_and_nonempty_token() -> None:
     empty = parse_xml(build_sync_collection(""))
     assert localname(empty) == "sync-collection"

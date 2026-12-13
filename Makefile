@@ -81,7 +81,7 @@ reindex: ## 从 raw_data 重建全部投影
 	$(UV) run meridian reindex
 
 .PHONY: seed
-seed: ## 灌入演示数据
+seed: ## 灌入演示数据（需 MERIDIAN_DEMO_SEED_ENABLED=true 和自定义口令）
 	$(UV) run python scripts/seed.py
 
 .PHONY: backup

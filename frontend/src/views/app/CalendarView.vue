@@ -403,7 +403,7 @@ const relatedTasksQuery = useQuery({
       view: 'all',
       shape: 'occurrences',
       include_undated: false,
-      ...(relatedWindow.value ?? {}),
+      ...relatedWindow.value,
     }),
   ),
   queryFn: ({ queryKey, signal }) => {

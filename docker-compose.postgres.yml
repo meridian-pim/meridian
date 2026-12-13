@@ -1,0 +1,30 @@
+# 生产部署 overlay：应用和 PostgreSQL 均由 Compose 管理。
+#   docker compose -f docker-compose.yml -f docker-compose.postgres.yml pull
+#   docker compose -f docker-compose.yml -f docker-compose.postgres.yml up -d --no-build
+services:
+  postgres:
+    image: postgres:17-alpine
+    container_name: meridian-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: meridian
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: meridian
+    volumes:
+      - meridian_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U meridian -d meridian"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+
+  meridian:
+    environment:
+      DATABASE_URL: postgresql+asyncpg://meridian:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@postgres:5432/meridian
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+volumes:
+  meridian_pgdata:

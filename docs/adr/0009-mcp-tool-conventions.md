@@ -9,7 +9,7 @@ Phase 7 要把日历、待办、联系人交给 Hermes 等 Agent。工具一旦�
 `description` 就是 Agent 的唯一说明书；时间格式、返回体积、错误能不能
 自己纠正，都会直接决定联调痛不痛苦。
 
-[产品定义](../00-product.md) 第二十二节和 [phase-07-mcp.md](../plan/phase-07-mcp.md)
+[产品定义](../00-product.md) 第二十二节和 [phase-07-mcp.md](../archive/plans/phase-07-mcp.md)
 已经列了工具名，但原则散落在计划里，没有一条可引用的约定。本条把
 Phase 7.2 的原则写成决定，并给出 26 个工具的清单。鉴权、限流、写开关
 见 [0008](0008-mcp-token-auth.md)，本条不重复。
@@ -70,7 +70,7 @@ Phase 7.2 的原则写成决定，并给出 26 个工具的清单。鉴权、限
 
 ## 工具清单
 
-共 26 个，与 [phase-07-mcp.md](../plan/phase-07-mcp.md) 一致。
+共 26 个，与 [phase-07-mcp.md](../archive/plans/phase-07-mcp.md) 一致。
 
 **日历（8）**
 
@@ -149,4 +149,4 @@ REST 与 DAV 会被迫认识 `today` 这种短语，领域层不再是绝对时�
 - `description` 成为契约，改参数语义等于发新协议。
 - 日历 CRUD、批量导入、长任务仍只能走 REST / CLI / 管理界面。
 
-实现清单见 [phase-07-mcp.md](../plan/phase-07-mcp.md)。
+实现清单见 [phase-07-mcp.md](../archive/plans/phase-07-mcp.md)。

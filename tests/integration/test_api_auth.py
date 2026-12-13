@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from datetime import UTC, datetime, timedelta
+
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select
@@ -9,7 +11,7 @@ from sqlalchemy import select
 from meridian.core.config import Settings
 from meridian.db.models.audit import AuditLog
 from meridian.db.session import create_engine, create_session_factory, session_scope
-from tests.integration.conftest import csrf_headers
+from tests.integration.conftest import csrf_headers, login
 
 pytestmark = pytest.mark.integration
 
@@ -64,6 +66,60 @@ def test_mutating_without_csrf_is_403(api_client: TestClient, api_account: tuple
     response = api_client.post("/api/v1/auth/logout")
     assert response.status_code == 403
     assert response.json()["error"]["code"] == "permission_denied"
+
+
+def test_user_manages_access_credentials_with_type_specific_defaults(
+    api_client: TestClient, api_account: tuple[str, str]
+) -> None:
+    headers = login(api_client, api_account)
+    now = datetime.now(UTC)
+
+    dav = api_client.post(
+        "/api/v1/me/dav-credentials",
+        json={"label": "DAV default"},
+        headers=headers,
+    )
+    assert dav.status_code == 201, dav.text
+    assert dav.json()["expires_at"] is None
+    assert dav.json()["password"]
+
+    custom_expiry = now + timedelta(days=14)
+    mcp = api_client.post(
+        "/api/v1/me/mcp-tokens",
+        json={"label": "MCP custom", "expires_at": custom_expiry.isoformat()},
+        headers=headers,
+    )
+    assert mcp.status_code == 201, mcp.text
+    assert abs(
+        (datetime.fromisoformat(mcp.json()["expires_at"]) - custom_expiry).total_seconds()
+    ) < 2
+    assert mcp.json()["token"].startswith(mcp.json()["prefix"] + "_")
+
+    widget = api_client.post(
+        "/api/v1/me/widget-tokens",
+        json={"label": "Widget default", "allowed_cidrs": "10.0.0.0/8"},
+        headers=headers,
+    )
+    assert widget.status_code == 201, widget.text
+    widget_expiry = datetime.fromisoformat(widget.json()["expires_at"])
+    assert now + timedelta(days=89) < widget_expiry <= now + timedelta(days=90, minutes=1)
+
+    mcp_list = api_client.get("/api/v1/me/mcp-tokens", headers=headers)
+    widget_list = api_client.get("/api/v1/me/widget-tokens", headers=headers)
+    dav_list = api_client.get("/api/v1/me/dav-credentials", headers=headers)
+    assert mcp_list.status_code == widget_list.status_code == dav_list.status_code == 200
+    assert mcp.json()["token"] not in str(mcp_list.json())
+    assert widget.json()["token"] not in str(widget_list.json())
+    assert dav.json()["password"] not in str(dav_list.json())
+
+    revoked = api_client.delete(
+        f"/api/v1/me/mcp-tokens/{mcp.json()['id']}", headers=headers
+    )
+    assert revoked.status_code == 204
+    assert any(
+        item["id"] == mcp.json()["id"] and item["revoked_at"] is not None
+        for item in api_client.get("/api/v1/me/mcp-tokens", headers=headers).json()["items"]
+    )
 
 
 async def test_patch_me_persists_calendar_overlap_mode_and_audits_field(

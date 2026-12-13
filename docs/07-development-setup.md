@@ -12,7 +12,7 @@
 | 工具 | 版本 | 说明 |
 |---|---|---|
 | uv | ≥ 0.12 | Python 依赖与虚拟环境管理，Python 解释器本身也由它安装 |
-| Node.js | ≥ 20 | 前端构建与 `make dev` |
+| Node.js | `^22.18.0 || >=24.12.0` | 前端构建与 `make dev`；以 `frontend/package.json` 的 `engines` 为准 |
 | Docker | 任意近期版本 | 实例启动、本地 PostgreSQL、镜像构建 |
 | PostgreSQL | ≥ 15 | 本地可用 Compose 起，生产用服务器现有实例 |
 

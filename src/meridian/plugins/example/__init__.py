@@ -5,9 +5,10 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Depends
 from pydantic import BaseModel
 
+from meridian.api.deps import ApiPluginPrincipal, require_plugin_scope
 from meridian.core.job_registry import JobDescriptor
 from meridian.core.live import publish
 from meridian.core.logging import get_logger
@@ -66,6 +67,11 @@ def query_ping(parsed: SearchQuery, session: object) -> list[PluginSearchHit]:
 
 
 def register(ctx: PluginContext) -> None:
+    ctx.register_api_permission(
+        key="status.read",
+        title="读取示例插件状态",
+        description="允许客户端读取示例插件的状态接口。",
+    )
     ctx.register_admin_setting(
         SettingDescriptor(
             key="verbose",
@@ -102,10 +108,14 @@ def register(ctx: PluginContext) -> None:
 
     router = APIRouter()
 
-    @router.get("/status", summary="Example plugin status")
-    def get_status(request: Request) -> ExampleStatusOut:
-        # 宿主没有 settings-save 钩子。已登录请求若把 user 挂在 state 上则发 live。
-        _maybe_publish(getattr(getattr(request.state, "user", None), "id", None))
+    @router.get(
+        "/status",
+        summary="Example plugin status",
+        dependencies=[Depends(require_plugin_scope("status.read"))],
+    )
+    def get_status(principal: ApiPluginPrincipal) -> ExampleStatusOut:
+        """返回示例插件状态和当前启用状态。"""
+        _maybe_publish(principal.user_id)
         return ExampleStatusOut(
             id=ctx.info.id,
             version=PLUGIN_VERSION,

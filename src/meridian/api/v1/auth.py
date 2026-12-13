@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Any
 
 from fastapi import APIRouter, Request, Response
@@ -13,8 +14,29 @@ from fastapi.responses import JSONResponse
 
 from meridian.api.csrf import new_csrf_token
 from meridian.api.deps import ApiSession, ApiUser, client_ip
-from meridian.api.schemas.auth import AuthSessionOut, ChangePasswordIn, LoginIn, MeUpdateIn, UserOut
-from meridian.api.schemas.common import COMMON_ERROR_RESPONSES
+from meridian.api.pagination import clamp_limit, decode_cursor, encode_cursor
+from meridian.api.schemas.auth import (
+    AuthSessionOut,
+    ChangePasswordIn,
+    LoginIn,
+    MeUpdateIn,
+    MyCredentialCreateIn,
+    MyCredentialPatchIn,
+    MyDavCredentialCreatedOut,
+    MyDavCredentialOut,
+    MyMcpTokenCreatedOut,
+    MyMcpTokenOut,
+    MyPluginApiPermissionOut,
+    MyPluginApiPermissionsOut,
+    MyPluginApiTokenCreatedOut,
+    MyPluginApiTokenCreateIn,
+    MyPluginApiTokenOut,
+    MyWidgetTokenCreatedOut,
+    MyWidgetTokenCreateIn,
+    MyWidgetTokenOut,
+    UserOut,
+)
+from meridian.api.schemas.common import COMMON_ERROR_RESPONSES, PageOut
 from meridian.api.session import (
     CSRF_COOKIE,
     clear_auth_cookies,
@@ -27,7 +49,16 @@ from meridian.core.rate_limit import get_limiter
 from meridian.domain.app_settings.runtime import RuntimeSettings
 from meridian.domain.app_settings.service import AppSettingsService
 from meridian.domain.audit.service import AuditService
+from meridian.domain.mcp_tokens.schemas import encode_crockford, mcp_token_prefix
+from meridian.domain.mcp_tokens.service import McpTokenService
+from meridian.domain.plugin_api_tokens.service import (
+    PluginApiTokenService,
+    plugin_api_token_prefix,
+    registered_plugin_api_permissions,
+)
 from meridian.domain.users.service import UNSET, UserService
+from meridian.domain.widget_tokens.schemas import widget_token_prefix
+from meridian.domain.widget_tokens.service import WidgetTokenService
 
 router = APIRouter(tags=["auth"])
 _auth = APIRouter(prefix="/auth")
@@ -101,6 +132,30 @@ def emit_auth_session(
         runtime=runtime,
     )
     return AuthSessionOut(user=user_out(user), csrf_token=csrf_token)
+
+
+def _credential_cursor_id(cursor: str | None) -> int | None:
+    payload = decode_cursor(cursor)
+    if payload is None:
+        return None
+    value = payload.get("id")
+    if not isinstance(value, int) or value < 1:
+        raise InvalidPayloadError("非法凭据 cursor")
+    return value
+
+
+def _dav_display_id(credential_id: int) -> str:
+    """生成不含 DAV 密码片段的短凭据标识。"""
+    return f"dav_{encode_crockford(credential_id)}"
+
+
+def _credential_page[T](
+    rows: list[T], limit: int, get_id: Callable[[T], int]
+) -> tuple[list[T], str | None]:
+    page = rows[:limit]
+    if len(rows) <= limit or not page:
+        return page, None
+    return page, encode_cursor({"id": get_id(page[-1])})
 
 
 @_auth.post(
@@ -298,6 +353,350 @@ async def change_my_password(
         user_agent=request.headers.get("user-agent"),
     )
     return emit_auth_session(request, response, updated, runtime)
+
+
+@router.get("/me/dav-credentials", summary="我的 DAV 应用密码", response_model=PageOut[MyDavCredentialOut])
+async def list_my_dav_credentials(
+    session: ApiSession,
+    user: ApiUser,
+    include_revoked: bool = True,
+    limit: int | None = None,
+    cursor: str | None = None,
+) -> PageOut[MyDavCredentialOut]:
+    page_size = clamp_limit(limit)
+    rows = await UserService().list_dav_credentials_page(
+        session,
+        user_id=user.id,
+        include_revoked=include_revoked,
+        before_id=_credential_cursor_id(cursor),
+        limit=page_size + 1,
+    )
+    page, next_cursor = _credential_page(rows, page_size, lambda item: item.credential.id)
+    return PageOut(
+        items=[
+            MyDavCredentialOut(
+                id=item.credential.id,
+                label=item.credential.label,
+                display_id=_dav_display_id(item.credential.id),
+                created_at=item.credential.created_at,
+                last_used_at=item.credential.last_used_at,
+                last_user_agent=item.credential.last_user_agent,
+                expires_at=item.credential.expires_at,
+                revoked_at=item.credential.revoked_at,
+                show_original=item.credential.show_original,
+            )
+            for item in page
+        ],
+        next_cursor=next_cursor,
+    )
+
+
+@router.post(
+    "/me/dav-credentials",
+    summary="签发本人的 DAV 应用密码",
+    response_model=MyDavCredentialCreatedOut,
+    status_code=201,
+)
+async def create_my_dav_credential(
+    body: MyCredentialCreateIn,
+    request: Request,
+    session: ApiSession,
+    user: ApiUser,
+) -> MyDavCredentialCreatedOut:
+    service = UserService()
+    issued = await service.create_dav_password_for_user(
+        session,
+        user_id=user.id,
+        label=body.label,
+        show_original=body.show_original,
+        expires_at=body.expires_at,
+    )
+    row = await service.get_dav_credential(session, issued.id)
+    await AuditService().record(
+        session,
+        action="dav_credentials.issue",
+        actor_type="user",
+        user_id=user.id,
+        source="rest",
+        ip=client_ip(request),
+        user_agent=request.headers.get("user-agent"),
+        target_type="dav_credential",
+        target_id=row.id,
+        detail={"label": row.label, "expires_at": row.expires_at.isoformat() if row.expires_at else None},
+    )
+    return MyDavCredentialCreatedOut(
+        id=row.id,
+        label=row.label,
+        display_id=_dav_display_id(row.id),
+        created_at=row.created_at,
+        last_used_at=row.last_used_at,
+        last_user_agent=row.last_user_agent,
+        expires_at=row.expires_at,
+        revoked_at=row.revoked_at,
+        show_original=row.show_original,
+        password=issued.password,
+    )
+
+
+@router.delete("/me/dav-credentials/{credential_id}", summary="吊销本人的 DAV 应用密码", status_code=204)
+async def revoke_my_dav_credential(
+    credential_id: int,
+    request: Request,
+    response: Response,
+    session: ApiSession,
+    user: ApiUser,
+) -> Response:
+    row = await UserService().revoke_dav_credential(session, credential_id, user_id=user.id)
+    await AuditService().record(
+        session,
+        action="dav_credentials.revoke",
+        actor_type="user",
+        user_id=user.id,
+        source="rest",
+        ip=client_ip(request),
+        user_agent=request.headers.get("user-agent"),
+        target_type="dav_credential",
+        target_id=row.id,
+        detail={"label": row.label},
+    )
+    response.status_code = 204
+    return response
+
+
+@router.patch("/me/dav-credentials/{credential_id}", summary="更新 DAV 应用密码选项", response_model=MyDavCredentialOut)
+async def patch_my_dav_credential(
+    credential_id: int,
+    body: MyCredentialPatchIn,
+    request: Request,
+    session: ApiSession,
+    user: ApiUser,
+) -> MyDavCredentialOut:
+    service = UserService()
+    row = await service.update_dav_show_original(
+        session, credential_id, show_original=body.show_original, user_id=user.id
+    )
+    await AuditService().record(
+        session,
+        action="dav_credentials.update",
+        actor_type="user",
+        user_id=user.id,
+        source="rest",
+        ip=client_ip(request),
+        user_agent=request.headers.get("user-agent"),
+        target_type="dav_credential",
+        target_id=row.id,
+        detail={"show_original": body.show_original},
+    )
+    return MyDavCredentialOut(
+        id=row.id, label=row.label, display_id=_dav_display_id(row.id), created_at=row.created_at,
+        last_used_at=row.last_used_at, last_user_agent=row.last_user_agent,
+        expires_at=row.expires_at, revoked_at=row.revoked_at, show_original=row.show_original,
+    )
+
+
+@router.get("/me/mcp-tokens", summary="我的 MCP Token", response_model=PageOut[MyMcpTokenOut])
+async def list_my_mcp_tokens(
+    session: ApiSession,
+    user: ApiUser,
+    include_revoked: bool = True,
+    limit: int | None = None,
+    cursor: str | None = None,
+) -> PageOut[MyMcpTokenOut]:
+    page_size = clamp_limit(limit)
+    rows = await McpTokenService().list_page(
+        session, user_id=user.id, include_revoked=include_revoked,
+        before_id=_credential_cursor_id(cursor), limit=page_size + 1,
+    )
+    page, next_cursor = _credential_page(rows, page_size, lambda item: item[0].id)
+    return PageOut(
+        items=[MyMcpTokenOut(
+            id=token.id, label=token.label, prefix=mcp_token_prefix(token.id),
+            created_at=token.created_at, last_used_at=token.last_used_at,
+            expires_at=token.expires_at, revoked_at=token.revoked_at,
+            show_original=token.show_original,
+        ) for token, _ in page],
+        next_cursor=next_cursor,
+    )
+
+
+@router.post("/me/mcp-tokens", summary="签发本人的 MCP Token", response_model=MyMcpTokenCreatedOut, status_code=201)
+async def create_my_mcp_token(
+    body: MyCredentialCreateIn,
+    request: Request,
+    session: ApiSession,
+    user: ApiUser,
+) -> MyMcpTokenCreatedOut:
+    expires_at = body.expires_at if "expires_at" in body.model_fields_set else UNSET
+    issued = await McpTokenService().issue_for_user(
+        session, user_id=user.id, label=body.label, show_original=body.show_original,
+        expires_at=expires_at,
+    )
+    await AuditService().record(
+        session, action="mcp_tokens.issue", actor_type="user", user_id=user.id,
+        source="rest", ip=client_ip(request), user_agent=request.headers.get("user-agent"),
+        target_type="mcp_token", target_id=issued.token_id,
+        detail={"label": issued.label, "expires_at": issued.expires_at.isoformat() if issued.expires_at else None},
+    )
+    return MyMcpTokenCreatedOut(
+        id=issued.token_id, label=issued.label, prefix=mcp_token_prefix(issued.token_id),
+        created_at=issued.created_at, last_used_at=None, expires_at=issued.expires_at,
+        revoked_at=None, show_original=issued.show_original, token=issued.token,
+    )
+
+
+@router.delete("/me/mcp-tokens/{token_id}", summary="吊销本人的 MCP Token", status_code=204)
+async def revoke_my_mcp_token(
+    token_id: int, request: Request, response: Response, session: ApiSession, user: ApiUser
+) -> Response:
+    await McpTokenService().revoke(session, username=user.username, token_id=token_id)
+    await AuditService().record(
+        session, action="mcp_tokens.revoke", actor_type="user", user_id=user.id,
+        source="rest", ip=client_ip(request), user_agent=request.headers.get("user-agent"),
+        target_type="mcp_token", target_id=token_id,
+    )
+    response.status_code = 204
+    return response
+
+
+@router.patch("/me/mcp-tokens/{token_id}", summary="更新 MCP Token 选项", response_model=MyMcpTokenOut)
+async def patch_my_mcp_token(
+    token_id: int, body: MyCredentialPatchIn, request: Request,
+    session: ApiSession, user: ApiUser,
+) -> MyMcpTokenOut:
+    row = await McpTokenService().update_show_original(
+        session, token_id, show_original=body.show_original, user_id=user.id
+    )
+    await AuditService().record(
+        session, action="mcp_tokens.update", actor_type="user", user_id=user.id,
+        source="rest", ip=client_ip(request), user_agent=request.headers.get("user-agent"),
+        target_type="mcp_token", target_id=row.id, detail={"show_original": body.show_original},
+    )
+    return MyMcpTokenOut(
+        id=row.id, label=row.label, prefix=mcp_token_prefix(row.id), created_at=row.created_at,
+        last_used_at=row.last_used_at, expires_at=row.expires_at, revoked_at=row.revoked_at,
+        show_original=row.show_original,
+    )
+
+
+@router.get("/me/widget-tokens", summary="我的 Widget Token", response_model=PageOut[MyWidgetTokenOut])
+async def list_my_widget_tokens(
+    session: ApiSession, user: ApiUser, include_revoked: bool = True,
+    limit: int | None = None, cursor: str | None = None,
+) -> PageOut[MyWidgetTokenOut]:
+    page_size = clamp_limit(limit)
+    rows = await WidgetTokenService().list_page(
+        session, user_id=user.id, include_revoked=include_revoked,
+        before_id=_credential_cursor_id(cursor), limit=page_size + 1,
+    )
+    page, next_cursor = _credential_page(rows, page_size, lambda item: item[0].id)
+    return PageOut(items=[MyWidgetTokenOut(
+        id=token.id, label=token.label, prefix=widget_token_prefix(token.id),
+        allowed_cidrs=token.allowed_cidrs, created_at=token.created_at,
+        last_used_at=token.last_used_at, expires_at=token.expires_at, revoked_at=token.revoked_at,
+    ) for token, _ in page], next_cursor=next_cursor)
+
+
+@router.post("/me/widget-tokens", summary="签发本人的 Widget Token", response_model=MyWidgetTokenCreatedOut, status_code=201)
+async def create_my_widget_token(
+    body: MyWidgetTokenCreateIn, request: Request, session: ApiSession, user: ApiUser
+) -> MyWidgetTokenCreatedOut:
+    expires_at = body.expires_at if "expires_at" in body.model_fields_set else UNSET
+    issued = await WidgetTokenService().issue_for_user(
+        session, user_id=user.id, label=body.label,
+        allowed_cidrs=body.allowed_cidrs, expires_at=expires_at,
+    )
+    await AuditService().record(
+        session, action="widget_tokens.issue", actor_type="user", user_id=user.id,
+        source="rest", ip=client_ip(request), user_agent=request.headers.get("user-agent"),
+        target_type="widget_token", target_id=issued.token_id,
+        detail={"label": issued.label, "allowed_cidrs": issued.allowed_cidrs,
+                "expires_at": issued.expires_at.isoformat() if issued.expires_at else None},
+    )
+    return MyWidgetTokenCreatedOut(
+        id=issued.token_id, label=issued.label, prefix=widget_token_prefix(issued.token_id),
+        allowed_cidrs=issued.allowed_cidrs, created_at=issued.created_at,
+        last_used_at=None, expires_at=issued.expires_at, revoked_at=None, token=issued.token,
+    )
+
+
+@router.delete("/me/widget-tokens/{token_id}", summary="吊销本人的 Widget Token", status_code=204)
+async def revoke_my_widget_token(
+    token_id: int, request: Request, response: Response, session: ApiSession, user: ApiUser
+) -> Response:
+    await WidgetTokenService().revoke(session, username=user.username, token_id=token_id)
+    await AuditService().record(
+        session, action="widget_tokens.revoke", actor_type="user", user_id=user.id,
+        source="rest", ip=client_ip(request), user_agent=request.headers.get("user-agent"),
+        target_type="widget_token", target_id=token_id,
+    )
+    response.status_code = 204
+    return response
+
+
+@router.get("/me/plugin-api-permissions", summary="可授予本人 Token 的插件权限", response_model=MyPluginApiPermissionsOut)
+async def list_my_plugin_api_permissions(user: ApiUser) -> MyPluginApiPermissionsOut:
+    del user
+    return MyPluginApiPermissionsOut(items=[
+        MyPluginApiPermissionOut(
+            plugin_id=item.plugin_id, key=item.key, scope=item.scope,
+            title=item.title, description=item.description,
+        ) for item in registered_plugin_api_permissions()
+    ])
+
+
+@router.get("/me/plugin-api-tokens", summary="我的 Plugin API Token", response_model=PageOut[MyPluginApiTokenOut])
+async def list_my_plugin_api_tokens(
+    session: ApiSession, user: ApiUser, include_revoked: bool = True,
+    limit: int | None = None, cursor: str | None = None,
+) -> PageOut[MyPluginApiTokenOut]:
+    page_size = clamp_limit(limit)
+    rows = await PluginApiTokenService().list_page(
+        session, user_id=user.id, include_revoked=include_revoked,
+        before_id=_credential_cursor_id(cursor), limit=page_size + 1,
+    )
+    page, next_cursor = _credential_page(rows, page_size, lambda item: item[0].id)
+    return PageOut(items=[MyPluginApiTokenOut(
+        id=token.id, label=token.label, prefix=plugin_api_token_prefix(token.id),
+        scopes=list(token.scopes), created_at=token.created_at, expires_at=token.expires_at,
+        last_used_at=token.last_used_at, revoked_at=token.revoked_at,
+    ) for token, _ in page], next_cursor=next_cursor)
+
+
+@router.post("/me/plugin-api-tokens", summary="签发本人的 Plugin API Token", response_model=MyPluginApiTokenCreatedOut, status_code=201)
+async def create_my_plugin_api_token(
+    body: MyPluginApiTokenCreateIn, request: Request, session: ApiSession, user: ApiUser
+) -> MyPluginApiTokenCreatedOut:
+    expires_at = body.expires_at if "expires_at" in body.model_fields_set else UNSET
+    issued = await PluginApiTokenService().issue_for_user(
+        session, user_id=user.id, label=body.label, scopes=body.scopes, expires_at=expires_at,
+    )
+    await AuditService().record(
+        session, action="plugin_api_tokens.issue", actor_type="user", user_id=user.id,
+        source="rest", ip=client_ip(request), user_agent=request.headers.get("user-agent"),
+        target_type="plugin_api_token", target_id=issued.token_id,
+        detail={"label": issued.label, "scopes": list(issued.scopes),
+                "expires_at": issued.expires_at.isoformat() if issued.expires_at else None},
+    )
+    return MyPluginApiTokenCreatedOut(
+        id=issued.token_id, label=issued.label, prefix=plugin_api_token_prefix(issued.token_id),
+        scopes=list(issued.scopes), created_at=issued.created_at, expires_at=issued.expires_at,
+        last_used_at=None, revoked_at=None, token=issued.token,
+    )
+
+
+@router.delete("/me/plugin-api-tokens/{token_id}", summary="吊销本人的 Plugin API Token", status_code=204)
+async def revoke_my_plugin_api_token(
+    token_id: int, request: Request, response: Response, session: ApiSession, user: ApiUser
+) -> Response:
+    row = await PluginApiTokenService().revoke_by_id(session, token_id, user_id=user.id)
+    await AuditService().record(
+        session, action="plugin_api_tokens.revoke", actor_type="user", user_id=user.id,
+        source="rest", ip=client_ip(request), user_agent=request.headers.get("user-agent"),
+        target_type="plugin_api_token", target_id=row.id,
+        detail={"label": row.label},
+    )
+    response.status_code = 204
+    return response
 
 
 router.include_router(_auth)

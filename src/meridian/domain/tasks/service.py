@@ -213,6 +213,7 @@ class TaskService:
                 CalendarIndex.collection_id,
                 CalendarIndex.dtstart_utc,
                 CalendarIndex.dtend_utc,
+                CalendarIndex.is_all_day,
                 CalendarIndex.due_utc,
                 CalendarIndex.summary,
                 CalendarIndex.description,
@@ -256,6 +257,7 @@ class TaskService:
                     due_utc=row.due_utc,
                     etag=row.etag,
                     component_type=ComponentType.VTODO,
+                    is_all_day=bool(row.is_all_day),
                 )
             )
         if not inputs:
@@ -289,6 +291,7 @@ class TaskService:
                 CalendarIndex.percent_complete,
                 CalendarIndex.priority,
                 CalendarIndex.due_utc,
+                CalendarIndex.is_all_day,
                 DavResource.uid,
                 DavResource.etag,
             )
@@ -320,6 +323,7 @@ class TaskService:
                 due_utc=row.due_utc,
                 etag=row.etag,
                 component_type=ComponentType.VTODO,
+                is_all_day=bool(row.is_all_day),
             )
             for row in rows
         ]
@@ -347,6 +351,7 @@ def _as_undated_view(item: OverlayOccurrenceOut) -> SimpleNamespace:
         due_utc=item.due_utc,
         etag=item.etag,
         component_type=item.component_type,
+        is_all_day=item.is_all_day,
         overlay=item.overlay,
         overlay_rev=item.overlay_rev,
         view_etag=item.view_etag,

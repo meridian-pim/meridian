@@ -892,8 +892,16 @@ async def _external_rekey(session: AsyncSession, settings: Settings, *, old_secr
 
     from meridian.core.errors import InvalidPayloadError
     from meridian.core.logging import get_logger
+    from meridian.db.models.app_settings import AppSetting
     from meridian.db.models.external import ExternalSource
-    from meridian.sync.credentials import reencrypt_secret
+    from meridian.db.models.user_plugin_setting import UserPluginSetting
+    from meridian.domain.app_settings.redact import is_secret_setting_key
+    from meridian.plugins.loader import get_loaded_plugins, load_plugins, plugins_are_loaded
+    from meridian.sync.credentials import (
+        PLUGIN_ENCRYPT_PREFIX,
+        reencrypt_plugin_setting,
+        reencrypt_secret,
+    )
 
     log = get_logger(__name__)
     sources = (
@@ -906,38 +914,132 @@ async def _external_rekey(session: AsyncSession, settings: Settings, *, old_secr
             )
         )
     ).all()
-    rekeyed = 0
-    failed = 0
+
+    # Explicit descriptors cover plugin-defined secrets whose key does not itself
+    # contain a credential-like word. Prefix-marked values are always ciphertext
+    # and can be rekeyed even if the plugin is currently unavailable.
+    if not plugins_are_loaded():
+        # CLI runs do not assemble the FastAPI app, so load descriptors explicitly.
+        # A plugin load failure aborts before any ORM row is modified.
+        load_plugins(extra_dir=settings.meridian_plugins_dir)
+
+    secret_settings: set[tuple[str, str]] = set()
+    loaded_plugins = get_loaded_plugins()
+    for plugin_id in loaded_plugins.ids():
+        loaded = loaded_plugins.get(plugin_id)
+        if loaded is None:
+            continue
+        for descriptor in (*loaded.context.admin_settings, *loaded.context.user_settings):
+            if descriptor.secret or is_secret_setting_key(descriptor.key):
+                secret_settings.add((plugin_id, descriptor.key))
+
+    admin_rows = list(
+        await session.scalars(
+            select(AppSetting).where(AppSetting.key.like("plugin.%"))
+        )
+    )
+    user_rows = list(await session.scalars(select(UserPluginSetting)))
+
+    # Build every replacement before mutating ORM rows. Any undecryptable value
+    # stops the command with zero writes, including rows loaded earlier here.
+    source_updates: list[tuple[ExternalSource, str, bytes]] = []
+    admin_updates: list[tuple[AppSetting, str]] = []
+    user_updates: list[tuple[UserPluginSetting, str]] = []
+    failed: list[tuple[str, int | str]] = []
     for source in sources:
         try:
-            encrypted_credentials = (
-                reencrypt_secret(
-                    source.encrypted_credentials,
-                    old_secret=old_secret,
-                    new_secret=settings.app_secret,
+            if source.encrypted_credentials is not None:
+                source_updates.append(
+                    (
+                        source,
+                        "encrypted_credentials",
+                        reencrypt_secret(
+                            source.encrypted_credentials,
+                            old_secret=old_secret,
+                            new_secret=settings.app_secret,
+                        ),
+                    )
                 )
-                if source.encrypted_credentials is not None
-                else None
-            )
-            encrypted_url = (
-                reencrypt_secret(
-                    source.encrypted_url,
-                    old_secret=old_secret,
-                    new_secret=settings.app_secret,
+            if source.encrypted_url is not None:
+                source_updates.append(
+                    (
+                        source,
+                        "encrypted_url",
+                        reencrypt_secret(
+                            source.encrypted_url,
+                            old_secret=old_secret,
+                            new_secret=settings.app_secret,
+                        ),
+                    )
                 )
-                if source.encrypted_url is not None
-                else None
-            )
-            source.encrypted_credentials = encrypted_credentials
-            source.encrypted_url = encrypted_url
-            await session.flush()
         except InvalidPayloadError:
-            failed += 1
-            log.error("无法解密外部源凭证", source_id=source.id)
+            failed.append(("external_source", int(source.id)))
+
+    for admin_row in admin_rows:
+        if not isinstance(admin_row.value, str):
             continue
-        rekeyed += 1
-    sys.stdout.write(f"rekeyed={rekeyed} failed={failed}\n")
-    return 1 if failed else 0
+        plugin_id, separator, key = admin_row.key.removeprefix("plugin.").partition(".")
+        if not separator:
+            continue
+        is_marked_ciphertext = admin_row.value.startswith(PLUGIN_ENCRYPT_PREFIX)
+        if not is_marked_ciphertext and (plugin_id, key) not in secret_settings:
+            continue
+        try:
+            admin_updates.append(
+                (
+                    admin_row,
+                    reencrypt_plugin_setting(
+                        admin_row.value,
+                        old_secret=old_secret,
+                        new_secret=settings.app_secret,
+                    ),
+                )
+            )
+        except InvalidPayloadError:
+            failed.append(("plugin_global", admin_row.key))
+
+    for user_row in user_rows:
+        if not isinstance(user_row.value, str):
+            continue
+        is_marked_ciphertext = user_row.value.startswith(PLUGIN_ENCRYPT_PREFIX)
+        if not is_marked_ciphertext and (user_row.plugin_id, user_row.key) not in secret_settings:
+            continue
+        try:
+            user_updates.append(
+                (
+                    user_row,
+                    reencrypt_plugin_setting(
+                        user_row.value,
+                        old_secret=old_secret,
+                        new_secret=settings.app_secret,
+                    ),
+                )
+            )
+        except InvalidPayloadError:
+            failed.append(("plugin_user", int(user_row.id)))
+
+    if failed:
+        for kind, identifier in failed:
+            log.error("无法预检可逆凭据密文", credential_type=kind, record_id=identifier)
+        sys.stdout.write(
+            f"rekeyed=0 failed={len(failed)} plugin_global=0 plugin_user=0\n"
+        )
+        return 1
+
+    for source, attribute, encrypted_value in source_updates:
+        setattr(source, attribute, encrypted_value)
+    for admin_row, encrypted_setting in admin_updates:
+        admin_row.value = encrypted_setting
+    for user_row, encrypted_setting in user_updates:
+        user_row.value = encrypted_setting
+    await session.flush()
+
+    source_count = len({int(source.id) for source, _, _ in source_updates})
+    sys.stdout.write(
+        f"rekeyed={source_count} failed=0 plugin_global={len(admin_updates)} "
+        f"plugin_user={len(user_updates)}\n"
+    )
+    return 0
 
 
 async def _restart() -> int:

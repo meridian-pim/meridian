@@ -58,3 +58,7 @@ src/meridian/.reload
 !.vscode/settings.json.example
 .DS_Store
 *.swp
+
+# AOCI agent host integration (machine-bound; do not commit)
+.codex/config.toml
+.codex/config.toml.backup.*

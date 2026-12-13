@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Awaitable, Callable, Iterable
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
@@ -40,6 +41,7 @@ if TYPE_CHECKING:
 JobHandler = Callable[..., Awaitable[Any]]
 SearchQuery = Callable[..., Awaitable[Any]] | Callable[..., Any]
 UserSettingsFactory = Callable[[], Iterable[SettingDescriptor]]
+_API_PERMISSION_KEY_RE = re.compile(r"^[a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)*$")
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -62,6 +64,21 @@ class SearchKindRegistration:
     query: SearchQuery
 
 
+@dataclass(frozen=True, slots=True, kw_only=True)
+class PluginApiPermission:
+    """插件可申请的外部 API 权限描述。"""
+
+    plugin_id: str
+    key: str
+    title: str
+    description: str
+
+    @property
+    def scope(self) -> str:
+        """返回带插件命名空间的权限标识。"""
+        return f"{self.plugin_id}.{self.key}"
+
+
 class PluginContext:
     """单个插件在 ``register(ctx)`` 里用的收集器。"""
 
@@ -72,6 +89,7 @@ class PluginContext:
         self.user_settings_factories: list[UserSettingsFactory] = []
         self.jobs: list[JobRegistration] = []
         self.routers: list[APIRouter] = []
+        self.api_permissions: list[PluginApiPermission] = []
         self.mcp_tools: list[McpToolRegistration] = []
         self.search_kinds: list[SearchKindRegistration] = []
         self.live_kinds: list[str] = []
@@ -132,6 +150,32 @@ class PluginContext:
 
     def register_router(self, router: APIRouter) -> None:
         self.routers.append(router)
+
+    def register_api_permission(
+        self,
+        *,
+        key: str,
+        title: str,
+        description: str,
+    ) -> PluginApiPermission:
+        """登记外部 API 可申请的权限；实际授权由宿主管理。"""
+        if _API_PERMISSION_KEY_RE.fullmatch(key) is None:
+            raise PluginLoadError(
+                "API 权限键必须匹配 ^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)*$",
+                plugin_id=self.info.id,
+            )
+        if not title.strip() or not description.strip():
+            raise PluginLoadError("API 权限标题和说明不能为空", plugin_id=self.info.id)
+        if any(item.key == key for item in self.api_permissions):
+            raise PluginLoadError(f"重复 API 权限 {key}", plugin_id=self.info.id)
+        permission = PluginApiPermission(
+            plugin_id=self.info.id,
+            key=key,
+            title=title.strip(),
+            description=description.strip(),
+        )
+        self.api_permissions.append(permission)
+        return permission
 
     def register_mcp_tool(
         self,

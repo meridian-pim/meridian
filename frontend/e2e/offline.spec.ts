@@ -140,12 +140,11 @@ test('下载数据后断网重开页面，恢复连接后隐藏旧信息提示',
                     resolve(
                       Boolean(
                         snapshot.tasks?.some((task) => task.summary === expectedTitle) &&
-                          snapshot.timeRecords?.some(
-                            (record) => record.id === includedTimeRecordId,
-                          ) &&
-                          !snapshot.timeRecords?.some(
-                            (record) => record.id === excludedTimeRecordId,
-                          ),
+                        snapshot.timeRecords?.some(
+                          (record) => record.id === includedTimeRecordId,
+                        ) &&
+                        !snapshot.timeRecords?.some((record) => record.id === excludedTimeRecordId),
+                      ),
                     )
                   }
                   request.onerror = () => reject(request.error)
@@ -205,8 +204,7 @@ test('下载数据后断网重开页面，恢复连接后隐藏旧信息提示',
             item.active?.scriptURL.endsWith('/meridian-sw.js') ||
             item.installing?.scriptURL.endsWith('/meridian-sw.js') ||
             item.waiting?.scriptURL.endsWith('/meridian-sw.js'),
-        ).length +
-        caches.filter((key) => key.startsWith('meridian-pages-')).length
+        ).length + caches.filter((key) => key.startsWith('meridian-pages-')).length
       )
     })
     expect(pageCacheCount).toBe(0)

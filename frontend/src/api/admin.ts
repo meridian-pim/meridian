@@ -19,16 +19,9 @@ export type AdminUserCreateIn = components['schemas']['AdminUserCreateIn']
 export type AdminUserPatchIn = components['schemas']['AdminUserPatchIn']
 export type AdminPasswordResetIn = components['schemas']['AdminPasswordResetIn']
 export type AdminDavCredentialOut = components['schemas']['AdminDavCredentialOut']
-export type AdminDavCredentialCreatedOut = components['schemas']['AdminDavCredentialCreatedOut']
-export type AdminDavCredentialCreateIn = components['schemas']['AdminDavCredentialCreateIn']
-export type AdminDavCredentialPatchIn = components['schemas']['AdminDavCredentialPatchIn']
 export type AdminMcpTokenOut = components['schemas']['AdminMcpTokenOut']
-export type AdminMcpTokenCreatedOut = components['schemas']['AdminMcpTokenCreatedOut']
-export type AdminMcpTokenCreateIn = components['schemas']['AdminMcpTokenCreateIn']
-export type AdminMcpTokenPatchIn = components['schemas']['AdminMcpTokenPatchIn']
 export type AdminWidgetTokenOut = components['schemas']['AdminWidgetTokenOut']
-export type AdminWidgetTokenCreatedOut = components['schemas']['AdminWidgetTokenCreatedOut']
-export type AdminWidgetTokenCreateIn = components['schemas']['AdminWidgetTokenCreateIn']
+export type AdminPluginApiTokenOut = components['schemas']['AdminPluginApiTokenOut']
 export type AdminAuditEntryOut = components['schemas']['AdminAuditEntryOut']
 export type AdminHistoryEntryOut = components['schemas']['AdminHistoryEntryOut']
 export type AdminHistoryRestoreOut = components['schemas']['AdminHistoryRestoreOut']
@@ -70,6 +63,9 @@ export type AdminMcpTokensQuery = NonNullable<
 >
 export type AdminWidgetTokensQuery = NonNullable<
   operations['admin_list_widget_tokens_api_v1_admin_widget_tokens_get']['parameters']['query']
+>
+export type AdminPluginApiTokensQuery = NonNullable<
+  operations['admin_list_plugin_api_tokens_api_v1_admin_plugin_api_tokens_get']['parameters']['query']
 >
 export type AdminAuditQuery = NonNullable<
   operations['admin_list_audit_api_v1_admin_audit_get']['parameters']['query']
@@ -130,7 +126,10 @@ export function isDavDebugEnabled(settings: AdminSettingsOut | undefined): boole
   return row?.value === true
 }
 
-export function fetchAdminJobs(query?: AdminJobsQuery, signal?: AbortSignal): Promise<AdminJobsOut> {
+export function fetchAdminJobs(
+  query?: AdminJobsQuery,
+  signal?: AbortSignal,
+): Promise<AdminJobsOut> {
   return api.get<AdminJobsOut>('/admin/jobs', { query, signal })
 }
 
@@ -162,8 +161,13 @@ export function retryAdminJob(queueId: number): Promise<AdminJobQueueItemOut> {
   return api.post<AdminJobQueueItemOut>(`/admin/jobs/${queueId}/retry`)
 }
 
-export function fetchAdminUsers(query?: AdminUsersQuery, signal?: AbortSignal): Promise<Page<AdminUserOut>> {
-  return api.get<components['schemas']['PageOut_AdminUserOut_']>('/admin/users', { query, signal }).then(asPage)
+export function fetchAdminUsers(
+  query?: AdminUsersQuery,
+  signal?: AbortSignal,
+): Promise<Page<AdminUserOut>> {
+  return api
+    .get<components['schemas']['PageOut_AdminUserOut_']>('/admin/users', { query, signal })
+    .then(asPage)
 }
 
 export function createAdminUser(body: AdminUserCreateIn): Promise<AdminUserOut> {
@@ -182,7 +186,10 @@ export function deleteAdminUser(userId: number): Promise<void> {
   return api.delete<void>(`/admin/users/${userId}`)
 }
 
-export function resetAdminUserPassword(userId: number, body: AdminPasswordResetIn): Promise<AdminUserOut> {
+export function resetAdminUserPassword(
+  userId: number,
+  body: AdminPasswordResetIn,
+): Promise<AdminUserOut> {
   return api.post<AdminUserOut>(`/admin/users/${userId}/password`, body)
 }
 
@@ -191,21 +198,11 @@ export function fetchAdminDavCredentials(
   signal?: AbortSignal,
 ): Promise<Page<AdminDavCredentialOut>> {
   return api
-    .get<components['schemas']['PageOut_AdminDavCredentialOut_']>('/admin/dav-credentials', { query, signal })
+    .get<components['schemas']['PageOut_AdminDavCredentialOut_']>('/admin/dav-credentials', {
+      query,
+      signal,
+    })
     .then(asPage)
-}
-
-export function createAdminDavCredential(
-  body: AdminDavCredentialCreateIn,
-): Promise<AdminDavCredentialCreatedOut> {
-  return api.post<AdminDavCredentialCreatedOut>('/admin/dav-credentials', body)
-}
-
-export function patchAdminDavCredential(
-  credentialId: number,
-  body: AdminDavCredentialPatchIn,
-): Promise<AdminDavCredentialOut> {
-  return api.patch<AdminDavCredentialOut>(`/admin/dav-credentials/${credentialId}`, body)
 }
 
 export function revokeAdminDavCredential(credentialId: number): Promise<void> {
@@ -221,17 +218,6 @@ export function fetchAdminMcpTokens(
     .then(asPage)
 }
 
-export function createAdminMcpToken(body: AdminMcpTokenCreateIn): Promise<AdminMcpTokenCreatedOut> {
-  return api.post<AdminMcpTokenCreatedOut>('/admin/mcp-tokens', body)
-}
-
-export function patchAdminMcpToken(
-  tokenId: number,
-  body: AdminMcpTokenPatchIn,
-): Promise<AdminMcpTokenOut> {
-  return api.patch<AdminMcpTokenOut>(`/admin/mcp-tokens/${tokenId}`, body)
-}
-
 export function revokeAdminMcpToken(tokenId: number): Promise<void> {
   return api.delete<void>(`/admin/mcp-tokens/${tokenId}`)
 }
@@ -241,23 +227,40 @@ export function fetchAdminWidgetTokens(
   signal?: AbortSignal,
 ): Promise<Page<AdminWidgetTokenOut>> {
   return api
-    .get<components['schemas']['PageOut_AdminWidgetTokenOut_']>('/admin/widget-tokens', { query, signal })
+    .get<components['schemas']['PageOut_AdminWidgetTokenOut_']>('/admin/widget-tokens', {
+      query,
+      signal,
+    })
     .then(asPage)
-}
-
-export function createAdminWidgetToken(body: AdminWidgetTokenCreateIn): Promise<AdminWidgetTokenCreatedOut> {
-  return api.post<AdminWidgetTokenCreatedOut>('/admin/widget-tokens', body)
 }
 
 export function revokeAdminWidgetToken(tokenId: number): Promise<void> {
   return api.delete<void>(`/admin/widget-tokens/${tokenId}`)
 }
 
+export function fetchAdminPluginApiTokens(
+  query?: AdminPluginApiTokensQuery,
+  signal?: AbortSignal,
+): Promise<Page<AdminPluginApiTokenOut>> {
+  return api
+    .get<components['schemas']['PageOut_AdminPluginApiTokenOut_']>('/admin/plugin-api-tokens', {
+      query,
+      signal,
+    })
+    .then(asPage)
+}
+
+export function revokeAdminPluginApiToken(tokenId: number): Promise<void> {
+  return api.delete<void>(`/admin/plugin-api-tokens/${tokenId}`)
+}
+
 export function fetchAdminAudit(
   query?: AdminAuditQuery,
   signal?: AbortSignal,
 ): Promise<Page<AdminAuditEntryOut>> {
-  return api.get<components['schemas']['PageOut_AdminAuditEntryOut_']>('/admin/audit', { query, signal }).then(asPage)
+  return api
+    .get<components['schemas']['PageOut_AdminAuditEntryOut_']>('/admin/audit', { query, signal })
+    .then(asPage)
 }
 
 export function fetchAdminHistory(
@@ -265,11 +268,17 @@ export function fetchAdminHistory(
   signal?: AbortSignal,
 ): Promise<Page<AdminHistoryEntryOut>> {
   return api
-    .get<components['schemas']['PageOut_AdminHistoryEntryOut_']>('/admin/history', { query, signal })
+    .get<components['schemas']['PageOut_AdminHistoryEntryOut_']>('/admin/history', {
+      query,
+      signal,
+    })
     .then(asPage)
 }
 
-export function restoreAdminHistory(resourceId: number, versionNo: number): Promise<AdminHistoryRestoreOut> {
+export function restoreAdminHistory(
+  resourceId: number,
+  versionNo: number,
+): Promise<AdminHistoryRestoreOut> {
   return api.post<AdminHistoryRestoreOut>(`/admin/history/${resourceId}/${versionNo}/restore`)
 }
 
@@ -278,7 +287,10 @@ export function fetchAdminCollections(
   signal?: AbortSignal,
 ): Promise<Page<AdminCollectionOut>> {
   return api
-    .get<components['schemas']['PageOut_AdminCollectionOut_']>('/admin/collections', { query, signal })
+    .get<components['schemas']['PageOut_AdminCollectionOut_']>('/admin/collections', {
+      query,
+      signal,
+    })
     .then(asPage)
 }
 
@@ -295,7 +307,10 @@ export function restoreAdminCollection(collectionId: number): Promise<AdminColle
   return api.post<AdminCollectionOut>(`/admin/collections/${collectionId}/restore`)
 }
 
-export function fetchAdminResource(resourceId: number, signal?: AbortSignal): Promise<AdminResourceOut> {
+export function fetchAdminResource(
+  resourceId: number,
+  signal?: AbortSignal,
+): Promise<AdminResourceOut> {
   return api.get<AdminResourceOut>(`/admin/resources/${resourceId}`, { signal })
 }
 
@@ -313,7 +328,10 @@ export function fetchAdminDavClients(
   signal?: AbortSignal,
 ): Promise<Page<AdminDavClientOut>> {
   return api
-    .get<components['schemas']['PageOut_AdminDavClientOut_']>('/admin/dav-clients', { query, signal })
+    .get<components['schemas']['PageOut_AdminDavClientOut_']>('/admin/dav-clients', {
+      query,
+      signal,
+    })
     .then(asPage)
 }
 
@@ -353,14 +371,19 @@ export function fetchAdminErrorLogs(
 }
 
 export function fetchExternalSources(signal?: AbortSignal): Promise<Page<ExternalSourceOut>> {
-  return api.get<components['schemas']['PageOut_ExternalSourceOut_']>('/external-sources', { signal }).then(asPage)
+  return api
+    .get<components['schemas']['PageOut_ExternalSourceOut_']>('/external-sources', { signal })
+    .then(asPage)
 }
 
 export function createExternalSource(body: ExternalSourceCreateIn): Promise<ExternalSourceOut> {
   return api.post<ExternalSourceOut>('/external-sources', body)
 }
 
-export function patchExternalSource(sourceId: number, body: ExternalSourcePatchIn): Promise<ExternalSourceOut> {
+export function patchExternalSource(
+  sourceId: number,
+  body: ExternalSourcePatchIn,
+): Promise<ExternalSourceOut> {
   return api.patch<ExternalSourceOut>(`/external-sources/${sourceId}`, body)
 }
 
@@ -377,9 +400,12 @@ export function fetchExternalCollections(
   signal?: AbortSignal,
 ): Promise<Page<ExternalCollectionOut>> {
   return api
-    .get<components['schemas']['PageOut_ExternalCollectionOut_']>(`/external-sources/${sourceId}/collections`, {
-      signal,
-    })
+    .get<components['schemas']['PageOut_ExternalCollectionOut_']>(
+      `/external-sources/${sourceId}/collections`,
+      {
+        signal,
+      },
+    )
     .then(asPage)
 }
 
@@ -388,7 +414,10 @@ export function patchExternalCollection(
   collectionId: number,
   enabled: boolean,
 ): Promise<ExternalCollectionOut> {
-  return api.patch<ExternalCollectionOut>(`/external-sources/${sourceId}/collections/${collectionId}`, { enabled })
+  return api.patch<ExternalCollectionOut>(
+    `/external-sources/${sourceId}/collections/${collectionId}`,
+    { enabled },
+  )
 }
 
 export function enqueueExternalSync(sourceId: number): Promise<SyncEnqueueOut> {

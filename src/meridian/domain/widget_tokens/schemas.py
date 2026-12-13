@@ -24,6 +24,7 @@ class IssuedWidgetToken:
     token: str
     allowed_cidrs: str
     created_at: datetime
+    expires_at: datetime | None
 
 
 @dataclass(frozen=True)
@@ -34,6 +35,7 @@ class WidgetTokenInfo:
     created_at: datetime
     last_used_at: datetime | None
     revoked_at: datetime | None
+    expires_at: datetime | None
 
 
 @dataclass(frozen=True)
@@ -42,6 +44,7 @@ class VerifiedWidgetToken:
     user_id: int
     label: str
     allowed_cidrs: str
+    expires_at: datetime | None
 
 
 def widget_token_prefix(token_id: int) -> str:

@@ -31,12 +31,14 @@ const open = computed({
 const titleKey = computed(() => {
   if (issued.value?.kind === 'mcp') return 'admin.secret.mcpTitle'
   if (issued.value?.kind === 'widget') return 'admin.secret.widgetTitle'
+  if (issued.value?.kind === 'pluginApi') return 'admin.secret.pluginApiTitle'
   return 'admin.secret.davTitle'
 })
 
 const secretLabelKey = computed(() => {
   if (issued.value?.kind === 'mcp') return 'admin.secret.mcpSecret'
   if (issued.value?.kind === 'widget') return 'admin.secret.widgetSecret'
+  if (issued.value?.kind === 'pluginApi') return 'admin.secret.pluginApiSecret'
   return 'admin.secret.davSecret'
 })
 
@@ -65,7 +67,7 @@ function onOpenChange(value: boolean): void {
         <DialogDescription>{{ t('admin.secret.warning') }}</DialogDescription>
       </DialogHeader>
       <div v-if="issued" class="flex flex-col gap-3">
-        <p class="text-sm">
+        <p v-if="issued.username" class="text-sm">
           <span class="text-content-muted">{{ t('admin.common.label') }} · </span>
           {{ issued.label }}
           <span class="text-content-muted"> · {{ issued.username }}</span>
@@ -75,20 +77,33 @@ function onOpenChange(value: boolean): void {
           <span class="text-content font-mono">{{ issued.displayId }}</span>
           · {{ t('admin.credentials.displayIdHint') }}
         </p>
-        <p v-if="(issued.kind === 'mcp' || issued.kind === 'widget') && issued.prefix" class="text-content-muted text-xs">
+        <p
+          v-if="
+            (issued.kind === 'mcp' || issued.kind === 'widget' || issued.kind === 'pluginApi') &&
+            issued.prefix
+          "
+          class="text-content-muted text-xs"
+        >
           {{ t('admin.credentials.tokenPrefix') }}:
           <span class="text-content font-mono">{{ issued.prefix }}</span>
           ·
           {{
             issued.kind === 'widget'
               ? t('admin.credentials.widgetTokenPrefixHint')
-              : t('admin.credentials.tokenPrefixHint')
+              : issued.kind === 'pluginApi'
+                ? t('admin.credentials.pluginApiTokenPrefixHint')
+                : t('admin.credentials.tokenPrefixHint')
           }}
         </p>
         <div class="flex flex-col gap-1">
           <p class="text-sm font-medium">{{ t(secretLabelKey) }}</p>
-          <div class="border-border-subtle bg-surface-sunken flex items-center gap-2 rounded-md border px-3 py-2">
-            <code class="text-content min-w-0 flex-1 truncate font-mono text-xs" data-testid="one-time-secret">
+          <div
+            class="border-border-subtle bg-surface-sunken flex items-center gap-2 rounded-md border px-3 py-2"
+          >
+            <code
+              class="text-content min-w-0 flex-1 truncate font-mono text-xs"
+              data-testid="one-time-secret"
+            >
               {{ issued.secret }}
             </code>
             <Button
@@ -105,8 +120,13 @@ function onOpenChange(value: boolean): void {
         </div>
         <div v-if="issued.kind === 'widget' && issued.boardUrl" class="flex flex-col gap-1">
           <p class="text-sm font-medium">{{ t('admin.secret.widgetUrl') }}</p>
-          <div class="border-border-subtle bg-surface-sunken flex items-center gap-2 rounded-md border px-3 py-2">
-            <code class="text-content min-w-0 flex-1 truncate font-mono text-xs" data-testid="board-url">
+          <div
+            class="border-border-subtle bg-surface-sunken flex items-center gap-2 rounded-md border px-3 py-2"
+          >
+            <code
+              class="text-content min-w-0 flex-1 truncate font-mono text-xs"
+              data-testid="board-url"
+            >
               {{ issued.boardUrl }}
             </code>
             <Button

@@ -4,7 +4,7 @@
 
 主要文件：`SmartTextInput.vue`、`SmartTextInput.spec.ts`。
 
-不要顺手改：`#` 选中后从正文移除（[18 归档 · 按设计](archive/2026-08-21/18-by-design.md)）、`@显示名 (type.id.id)` 存储格式。TimerBar 自己那套 `#` 过滤不要在这批重写。
+不要顺手改：`#` 选中后从正文移除（[18 归档 · 按设计](../2026-08-21/18-by-design.md)）、`@显示名 (type.id.id)` 存储格式。TimerBar 自己那套 `#` 过滤不要在这批重写。
 
 ## 怎么修
 

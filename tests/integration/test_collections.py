@@ -13,8 +13,10 @@ from meridian.core.ids import new_href
 from meridian.db.models.collection import DavCollection
 from meridian.db.models.resource import DavResource
 from meridian.db.models.sync import CollectionChange
+from meridian.db.models.version import ResourceVersion
 from meridian.db.types import ActorType, ChangeSource, CollectionType, JournalChangeType, SourceType
 from meridian.domain.app_settings.runtime import RuntimeSettings
+from meridian.domain.collections.repository import CollectionRepository
 from meridian.domain.collections.service import CollectionService
 from meridian.domain.resources.schemas import WriteMeta
 from meridian.domain.resources.service import ResourceService
@@ -24,6 +26,7 @@ from tests.conftest import TEST_USER_TZID
 pytestmark = pytest.mark.integration
 
 SYNC_META = WriteMeta(actor_type=ActorType.EXTERNAL, actor_id=1, source=ChangeSource.SYNC)
+SYSTEM_META = WriteMeta(actor_type=ActorType.SYSTEM, source=ChangeSource.JOB)
 
 
 def _event(uid: str, summary: str = "s") -> bytes:
@@ -267,6 +270,52 @@ async def test_restore_collection_slug_collision_is_conflict(
     assert occupant.deleted_at is None
 
 
+async def test_create_collection_maps_concurrent_slug_conflict(
+    db_session: AsyncSession,
+    runtime_settings: RuntimeSettings,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    user_id, _calendar = await _user_and_calendar(db_session, runtime_settings)
+    slug = f"race-{uuid.uuid4().hex[:8]}"
+    service = CollectionService()
+    await service.create_with_slug(
+        db_session,
+        user_id=user_id,
+        collection_type=CollectionType.CALENDAR,
+        slug=slug,
+        name="First",
+        runtime=runtime_settings,
+    )
+
+    async def stale_precheck(*_args: object, **_kwargs: object) -> None:
+        return None
+
+    monkeypatch.setattr(CollectionRepository, "get_by_slug", stale_precheck)
+    with pytest.raises(ConflictError, match="集合已存在") as caught:
+        await service.create_with_slug(
+            db_session,
+            user_id=user_id,
+            collection_type=CollectionType.CALENDAR,
+            slug=slug,
+            name="Racing request",
+            runtime=runtime_settings,
+        )
+
+    assert caught.value.detail.get("slug") == slug
+    rows = list(
+        (
+            await db_session.scalars(
+                select(DavCollection).where(
+                    DavCollection.user_id == user_id,
+                    DavCollection.slug == slug,
+                    DavCollection.deleted_at.is_(None),
+                )
+            )
+        ).all()
+    )
+    assert len(rows) == 1
+
+
 async def test_soft_delete_generated_requires_force(
     db_session: AsyncSession, runtime_settings: RuntimeSettings
 ) -> None:
@@ -285,6 +334,64 @@ async def test_soft_delete_generated_requires_force(
     )
     await db_session.refresh(collection)
     assert collection.deleted_at is not None
+
+
+async def test_generated_collection_cascade_delete_and_restore_tracks_child_writes(
+    db_session: AsyncSession, runtime_settings: RuntimeSettings
+) -> None:
+    user_id, _calendar = await _user_and_calendar(db_session, runtime_settings)
+    collection = await _add_collection(
+        db_session, user_id=user_id, slug="plugin-demo-restore", source_type=SourceType.GENERATED
+    )
+    created = await ResourceService(runtime_settings).put(
+        db_session,
+        collection_id=collection.id,
+        href=new_href(),
+        raw_data=_event(f"generated-{uuid.uuid4().hex}@meridian.test"),
+        meta=SYSTEM_META,
+    )
+
+    service = CollectionService()
+    await service.soft_delete(db_session, collection.id, runtime=runtime_settings, force=True)
+    await db_session.refresh(collection)
+    resource = await db_session.get(DavResource, created.resource_id)
+    assert collection.deleted_at is not None
+    assert resource is not None and resource.deleted_at is not None
+
+    await service.restore(db_session, collection.id, runtime=runtime_settings)
+    await db_session.refresh(collection)
+    await db_session.refresh(resource)
+    assert collection.deleted_at is None
+    assert resource.deleted_at is None
+
+    changes = list(
+        (
+            await db_session.scalars(
+                select(CollectionChange).where(
+                    CollectionChange.collection_id == collection.id,
+                    CollectionChange.resource_id == created.resource_id,
+                )
+            )
+        ).all()
+    )
+    assert [row.change_type for row in changes] == [
+        JournalChangeType.CREATE,
+        JournalChangeType.DELETE,
+        JournalChangeType.CREATE,
+    ]
+    versions = list(
+        (
+            await db_session.scalars(
+                select(ResourceVersion)
+                .where(ResourceVersion.resource_id == created.resource_id)
+                .order_by(ResourceVersion.version_no)
+            )
+        ).all()
+    )
+    assert [(row.change_type, row.actor_type, row.source) for row in versions] == [
+        ("delete", ActorType.SYSTEM, ChangeSource.JOB),
+        ("restore", ActorType.SYSTEM, ChangeSource.JOB),
+    ]
 
 
 async def test_soft_delete_highlights_rejected(

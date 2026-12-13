@@ -4,13 +4,19 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import Iterator
+from datetime import timedelta
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy.ext.asyncio import AsyncSession
 
+from meridian.core.clock import FrozenClock, reset_clock, set_clock
 from meridian.core.config import Settings
+from meridian.core.errors import InvalidPayloadError
+from meridian.db.models.plugin_api_token import PluginApiToken
 from meridian.db.session import create_engine, create_session_factory, session_scope
 from meridian.domain.app_settings.runtime import RuntimeSettings
+from meridian.domain.plugin_api_tokens.service import PluginApiTokenService
 from meridian.domain.users.service import UserService
 from meridian.main import create_app
 from meridian.plugins.context import (
@@ -18,9 +24,15 @@ from meridian.plugins.context import (
     clear_plugin_enabled_overrides,
     set_plugin_enabled_override,
 )
-from meridian.plugins.loader import reset_loaded_plugins
+from meridian.plugins.loader import load_plugins, reset_loaded_plugins
 from tests.conftest import TEST_USER_TZID
-from tests.integration.conftest import login, mcp_call, mcp_envelope, mcp_headers, parse_mcp_http
+from tests.integration.conftest import (
+    login,
+    mcp_call,
+    mcp_envelope,
+    mcp_headers,
+    parse_mcp_http,
+)
 
 pytestmark = pytest.mark.integration
 
@@ -92,7 +104,23 @@ def test_example_admin_user_settings_and_status(
         names = {item["name"] for item in jobs.json()["descriptors"]}
         assert "plugin.example.tick" in names
 
+        assert client.post(
+            "/api/v1/admin/plugin-api-tokens",
+            json={"user_id": 1, "label": "admin issue blocked", "scopes": ["example.status.read"]},
+            headers=admin_headers,
+        ).status_code == 405
         user_headers = login(client, api_account)
+        issued = client.post(
+            "/api/v1/me/plugin-api-tokens",
+            json={
+                "label": "example status test",
+                "scopes": ["example.status.read"],
+            },
+            headers=user_headers,
+        )
+        assert issued.status_code == 201, issued.text
+        plugin_headers = {"Authorization": f"Bearer {issued.json()['token']}"}
+
         visible = client.get("/api/v1/plugins", headers=user_headers)
         assert visible.status_code == 200, visible.text
         assert any(item["id"] == "example" for item in visible.json()["items"])
@@ -106,7 +134,7 @@ def test_example_admin_user_settings_and_status(
         badge = next(row for row in user_patch.json()["items"] if row["key"] == "show_badge")
         assert badge["value"] is False
 
-        status = client.get("/api/v1/plugins/example/status", headers=user_headers)
+        status = client.get("/api/v1/plugins/example/status", headers=plugin_headers)
         assert status.status_code == 200, status.text
         assert status.json()["id"] == "example"
         assert status.json()["enabled"] is True
@@ -138,6 +166,90 @@ def test_example_mcp_tool_listed(
     assert "plugin_example_ping" in names
     ping = mcp_call(api_client, mcp_token, "plugin_example_ping")
     assert ping.status_code == 200, ping.text
+
+
+async def test_plugin_api_token_lifecycle_and_user_binding(
+    db_session: AsyncSession,
+    runtime_settings: RuntimeSettings,
+    frozen_clock: FrozenClock,
+) -> None:
+    """验证插件 API Token 的摘要存储、权限校验、用户绑定、过期与吊销。"""
+    load_plugins()
+    previous_clock = set_clock(frozen_clock)
+    try:
+        users = UserService()
+        owner = await users.create_user(
+            db_session,
+            username=f"plugin-api-{uuid.uuid4().hex[:12]}",
+            password="pw",
+            tzid=TEST_USER_TZID,
+            runtime=runtime_settings,
+        )
+        another_user = await users.create_user(
+            db_session,
+            username=f"plugin-api-{uuid.uuid4().hex[:12]}",
+            password="pw",
+            tzid=TEST_USER_TZID,
+            runtime=runtime_settings,
+        )
+        service = PluginApiTokenService()
+        default = await service.issue_for_user(
+            db_session,
+            user_id=owner.id,
+            label="default expiry",
+            scopes=["example.status.read"],
+        )
+        permanent = await service.issue_for_user(
+            db_session,
+            user_id=owner.id,
+            label="permanent",
+            scopes=["example.status.read"],
+            expires_at=None,
+        )
+        assert default.expires_at == default.created_at + timedelta(days=90)
+        assert permanent.expires_at is None
+        issued = await service.issue_for_user(
+            db_session,
+            user_id=owner.id,
+            label="test client",
+            scopes=["example.status.read"],
+            expires_at=frozen_clock.now() + timedelta(minutes=1),
+        )
+        stored = await db_session.get(PluginApiToken, issued.token_id)
+        assert stored is not None
+        assert issued.token not in stored.token_hash
+        verified = await service.verify(db_session, issued.token)
+        assert verified is not None
+        assert verified.user_id == owner.id
+        assert verified.user_id != another_user.id
+        assert verified.scopes == frozenset({"example.status.read"})
+        assert await service.is_active(db_session, token_id=issued.token_id, user_id=owner.id)
+        assert await service.verify(db_session, f"{issued.token}wrong") is None
+
+        with pytest.raises(InvalidPayloadError, match="未登记"):
+            await service.issue_for_user(
+                db_session,
+                user_id=owner.id,
+                label="unknown scope",
+                scopes=["example.unknown.read"],
+            )
+
+        frozen_clock.advance(timedelta(minutes=2))
+        assert await service.verify(db_session, issued.token) is None
+        assert not await service.is_active(db_session, token_id=issued.token_id, user_id=owner.id)
+
+        revoked = await service.issue_for_user(
+            db_session,
+            user_id=owner.id,
+            label="revoked client",
+            scopes=["example.status.read"],
+        )
+        await service.revoke_by_id(db_session, revoked.token_id)
+        assert await service.verify(db_session, revoked.token) is None
+        assert not await service.is_active(db_session, token_id=revoked.token_id, user_id=owner.id)
+    finally:
+        set_clock(previous_clock)
+        reset_clock()
 
 
 def test_example_status_404_when_disabled(

@@ -1,0 +1,63 @@
+name: Public release
+
+# GitLab validates and publishes the source image. After the configured mirror
+# receives a version tag, copy that image to GHCR and create the GitHub Release.
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+  packages: write
+
+jobs:
+  publish:
+    if: ${{ vars.MERIDIAN_GITLAB_REGISTRY_IMAGE != '' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Install Skopeo
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y skopeo
+
+      - name: Copy GitLab image to GHCR
+        env:
+          SOURCE_IMAGE: ${{ vars.MERIDIAN_GITLAB_REGISTRY_IMAGE }}
+          SOURCE_USER: ${{ secrets.GITLAB_REGISTRY_USER }}
+          SOURCE_TOKEN: ${{ secrets.GITLAB_REGISTRY_TOKEN }}
+          DEST_USER: ${{ github.actor }}
+          DEST_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ github.ref_name }}
+          TARGET_IMAGE: ghcr.io/${{ github.repository }}
+        run: |
+          set -eu
+          [[ "$VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          test -n "$SOURCE_USER"
+          test -n "$SOURCE_TOKEN"
+          source_ref="docker://$SOURCE_IMAGE:$VERSION"
+          for attempt in $(seq 1 60); do
+            if skopeo inspect --creds "$SOURCE_USER:$SOURCE_TOKEN" "$source_ref" >/dev/null 2>&1; then
+              break
+            fi
+            sleep 30
+          done
+          skopeo inspect --creds "$SOURCE_USER:$SOURCE_TOKEN" "$source_ref" >/dev/null
+          skopeo copy --all \
+            --src-creds "$SOURCE_USER:$SOURCE_TOKEN" \
+            --dest-creds "$DEST_USER:$DEST_TOKEN" \
+            "docker://$SOURCE_IMAGE:$VERSION" \
+            "docker://$TARGET_IMAGE:$VERSION"
+          skopeo copy --all \
+            --src-creds "$SOURCE_USER:$SOURCE_TOKEN" \
+            --dest-creds "$DEST_USER:$DEST_TOKEN" \
+            "docker://$SOURCE_IMAGE:$VERSION" \
+            "docker://$TARGET_IMAGE:latest"
+
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ github.ref_name }}
+        run: gh release create "$VERSION" --generate-notes
