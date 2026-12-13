@@ -1,21 +1,21 @@
 Meridian
-Copyright (c) 2026 XiangLong He (Loong)
+Copyright (c) 2026 He Xianglong (Loong)
 
-Author: XiangLong He (Loong)
+Author: He Xianglong (Loong)
 Contact: hello.hexianglong [at] gmail.com
 GitLab: @Loong
-Repository: https://code.everpast.cn/hexianglong/Meridian/
+Repository: https://github.com/Loong-OvO/meridian-pim
 
 ---------------------------------------------------------------------------
 中文
 ---------------------------------------------------------------------------
 
-本项目由 XiangLong He (Loong) 开发。
+本项目由 He Xianglong (Loong) 开发。
 
 如果你在项目中使用了本代码，欢迎在产品的文档、“关于”页面或 README 中注明来源：
 
-  “本产品使用了 Meridian (https://code.everpast.cn/hexianglong/Meridian/) 的部分代码，
-   版权归 XiangLong He (Loong) 所有。”
+  “本产品使用了 Meridian (https://github.com/Loong-OvO/meridian-pim) 的部分代码，
+   版权归 He Xianglong (Loong) 所有。”
 
 这不是 MIT 许可证的强制要求，只是一个友好的署名请求。
 
@@ -23,13 +23,13 @@ Repository: https://code.everpast.cn/hexianglong/Meridian/
 English
 ---------------------------------------------------------------------------
 
-Meridian is developed by XiangLong He (Loong).
+Meridian is developed by He Xianglong (Loong).
 
 If you use this code in your project, you are kindly invited to credit it
 in your documentation, "About" page, or README:
 
-  "This product uses portions of Meridian (https://code.everpast.cn/hexianglong/Meridian/),
-   copyright (c) 2026 XiangLong He (Loong)."
+  "This product uses portions of Meridian (https://github.com/Loong-OvO/meridian-pim),
+   copyright (c) 2026 He Xianglong (Loong)."
 
 This is not a legal requirement under the MIT License; it is a friendly
 attribution request.
