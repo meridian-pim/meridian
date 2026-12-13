@@ -14,7 +14,7 @@ Dockerfile[OV8S]: F:以多阶段构建Vue静态文件与Python应用镜像，保
 LICENSE[SZ2T]: F:为Meridian代码和文档声明MIT许可及无担保免责声明 | R:code:NOTICE | A:定义软件使用与再分发许可 | S:-
 Makefile[XV6S]: F:统一封装本地启动、依赖、数据库迁移、检查、前端构建和部署命令 | R:code:docker-compose.yml,code:docker-compose.dev.yml,code:Dockerfile,code:scripts/backup.sh,code:scripts/gen-api-types.sh,code:scripts/seed.py | A:将常用开发与运维动作映射到uv、npm、Docker和Alembic | S:make seed要求显式启用演示种子并提供自定义口令；make db-reset会删除开发数据库卷及其中数据
 NOTICE[SV4T]: F:说明Meridian版权主体和可选的产品署名请求，并指向第三方通知清单 | R:code:LICENSE,code:THIRD-PARTY-NOTICES.md | A:补充MIT许可外的项目版权与友好署名信息 | S:署名请求明确为自愿建议，不构成MIT许可条件
-README.md[SG8M]: F:介绍Meridian功能边界、运行配置、开发启动、生产部署与工程文档入口 | R:code:docs/README.md,code:docs/current-state.md,code:docs/adr/0018-remove-python-automations.md,code:docs/deployment-operations.md,code:CHANGELOG.md,code:.env.example,code:docker-compose.yml,code:scripts/seed.py | A:作为使用者与开发者的仓库入口 | S:首次启动需要有效DATABASE_URL与APP_SECRET；生产部署使用已发布镜像；演示种子默认关闭，只能用操作者自设口令新建非管理员seed账号且不得用于生产
+README.md[SG8M]: F:作为仓库入口概述Meridian实现、配置、部署和开发方式，并导向公开用户文档 | R:code:docs/public/README.md,code:docs/current-state.md,code:docs/deployment-operations.md,code:docs/README.md,code:.env.example,code:docker-compose.yml | A:仓库与用户文档入口 | S:品牌介绍文案和Logo尚待确认
 THIRD-PARTY-NOTICES.md[SV7T]: F:记录第三方依赖及随发行资产分发的许可证文本、组件来源和兼容性核查 | R:code:frontend/package-lock.json,code:uv.lock,code:frontend/vite-vditor-assets.ts,code:frontend/vditor-licenses,code:NOTICE,code:docs/release/dependency-license-audit.md | A:随发行物提供许可文本并记录许可证差异与审查范围 | S:Vditor与内嵌组件许可证、ECharts NOTICE及生产静态依赖许可文本随前端构建；逐包依赖审计清单随镜像提供
 alembic.ini[FD6T]: F:设置Alembic迁移脚本目录、导入路径、迁移命名和格式化后处理钩子 | R:code:src/meridian/db/migrations/env.py,code:src/meridian/core/config.py | A:配置数据库迁移命令 | S:sqlalchemy.url留空，由迁移环境从Settings读取，避免在仓库保存连接串
 docker-compose.dev.yml[FD5T]: F:定义仅用于本地开发的PostgreSQL服务、健康检查和持久化数据卷 | R:code:docker-compose.local.yml,code:docker-compose.yml | A:为开发环境提供本机数据库 | S:数据库端口只绑定127.0.0.1；默认账号密码仅供本地开发
@@ -75,7 +75,7 @@ meridian.conf[ON5T]: F:提供带TLS的Nginx反代、DAV服务发现、转发头�
 12-widget-ui.md[SU8L]: F:定义/widget的容器查询布局、信息区块、凭据体验、只读交互与嵌入规范 | R:code:docs/04-url-namespace.md,code:docs/11-ui-design.md,code:docs/adr/0011-widget-dashboard-and-url-token.md,code:docs/adr/0014-readonly-calendar-overlay.md | A:Widget看板 | S:API忽略query与hash中的token；URL凭据只由SPA转成Authorization头
 13-ui-foundation.md[SU5S]: F:概述跨页面视觉与交互基线、前端技术栈及实现入口 | R:code:docs/11-ui-design.md,code:docs/12-widget-ui.md | A:前端基线 | S:-
 14-plugin-api.md[SE7T]: F:规定插件用户级 API Token 的签发、默认期限、scope 路由保护、principal 身份与 SDK 数据读取边界 | R:code:docs/04-url-namespace.md,code:docs/adr/0013-plugin-runtime.md,code:docs/adr/0019-credential-management.md | A:说明插件客户端 API、Token 自助管理及部署契约 | S:Token 绑定单一 user_id；新 Token 默认90天但可永久；scope限制宿主API调用，不隔离同进程插件代码
-README.md[SG5T]: F:索引产品与架构文档、开发运行和生产部署说明、当前状态、问题记录及历史归档 | R:code:docs/01-architecture.md,code:docs/00-product.md,code:docs/current-state.md,code:docs/known-issues.md,code:docs/deployment-operations.md,code:docs/archive/README.md,code:docs/adr/README.md,code:CHANGELOG.md | A:工程文档入口 | S:实现状态以当前代码、测试和配置为准；旧计划保留历史用途
+README.md[SG5T]: F:索引工程文档、当前状态、运维资料和公开用户文档 | R:code:docs/public/README.md,code:docs/current-state.md,code:docs/deployment-operations.md,code:docs/known-issues.md,code:docs/adr/README.md | A:工程及用户文档索引 | S:实现状态以当前代码、测试和配置为准
 current-state.md[SG4T]: F:定义当前dev快照的产品边界、功能状态、技术栈、凭据管理和部署验证缺口 | R:code:CHANGELOG.md,code:docs/known-issues.md,code:docs/adr/0019-credential-management.md,code:docs/deployment-operations.md,code:pyproject.toml | A:区分已实现、待验证、计划中、已移除和已废弃事项 | S:状态以当前源码、测试与配置核对；迁移0039删除自动化存量，0040保留凭据并增加可空期限；ARM64未验证时不声明支持
 deployment-operations.md[SG8S]: F:说明生产Compose部署选项、首次初始化、升级、健康状态、备份恢复、安全边界与CI发布分工 | R:code:docs/current-state.md,code:docker-compose.yml,code:docker-compose.postgres.yml,code:.env.example,code:scripts/backup.sh,code:.gitlab-ci.yml,code:.github/workflows/ci.yml,code:.github/workflows/release.yml | A:指导实例管理员部署和运维Meridian | S:APP_SECRET必须与数据库备份共同保管；应用保持单worker及本机反向代理边界；插件以宿主权限运行而不构成沙箱；外部pg_restore使用libpq参数，SQLAlchemy DATABASE_URL不能直接传入；ARM64和恢复演练未经验证不得宣称支持或完成
 known-issues.md[SG4T]: F:记录已修复问题、源码确认的部署风险与可选质量改进，并标记复核状态 | R:code:docs/current-state.md,code:docs/14-plugin-api.md,code:docs/09-settings.md,code:docs/adr/0019-credential-management.md | A:按证据说明问题、影响、处理决定和验收边界 | S:保留自托管私网CalDAV/ICS；托管部署需限制egress；旧插件明文Secret轮换依赖描述符加载
@@ -1641,7 +1641,7 @@ zlib-License.txt[SV6T]: F:保存Viz.js发行中zlib组件许可声明 | R:code:T
 
 ===/<repository>/docs/release/===
 dependency-license-audit.md[SV6T]: F:汇总Python和npm锁定依赖的运行、开发及发行分类与许可证义务 | R:code:uv.lock,code:frontend/package-lock.json,code:Dockerfile,code:frontend/vite-vditor-assets.ts,code:THIRD-PARTY-NOTICES.md | A:记录逐包审查结果、兼容性及发行物核验要求 | S:依赖升级后须复核许可证元数据和实际发行物文件
-git-identity-history-rewrite.md[SV5T]: F:制定确认最终身份后统一Git历史Author与Committer的风险评估和操作计划 | R:code:docs/release/dependency-license-audit.md | A:比较mailmap与历史重写并规定备份、验证、推送和回滚步骤 | S:当前仅为计划；须另获姓名邮箱确认及重写推送授权
+git-identity-history-rewrite.md[SV5T]: F:记录Git身份统计、隔离副本历史整理及远端迁移风险 | R:code:docs/release/dependency-license-audit.md | A:规划备份、完整性验证、平台影响、远端同步和回滚 | S:隔离历史已重写；远端同步须另获授权，隐藏服务端引用须另行盘点
 npm-dependency-licenses.json[SV7L]: F:逐包记录npm锁定依赖的版本、分类、许可证元数据及许可证文件核查 | R:code:frontend/package-lock.json,code:frontend/vite-vditor-assets.ts,code:THIRD-PARTY-NOTICES.md | A:供许可证审查与升级复核使用 | S:-
 python-dependency-licenses.json[SV7L]: F:逐包记录Python锁定分发项的版本、分类、许可证元数据及许可证文件核查 | R:code:uv.lock,code:pyproject.toml,code:Dockerfile,code:THIRD-PARTY-NOTICES.md | A:供许可证审查与升级复核使用 | S:-
 
@@ -1649,3 +1649,11 @@ python-dependency-licenses.json[SV7L]: F:逐包记录Python锁定分发项的版
 +vue+devtools-api@6.6.4.txt[SV6T]: F:保存Vue Devtools API 6.6.4发行包未携带的MIT许可文本 | R:code:frontend/vite-vditor-assets.ts,code:docs/release/npm-dependency-licenses.json | A:补齐生产依赖许可证文件并供静态发行构建复制 | S:仅对已核验的固定包版本生效
 +vue+devtools-api@8.2.1.txt[SV6T]: F:保存Vue Devtools API 8.2.1发行包未携带的MIT许可文本 | R:code:frontend/vite-vditor-assets.ts,code:docs/release/npm-dependency-licenses.json | A:补齐生产依赖许可证文件并供静态发行构建复制 | S:仅对已核验的固定包版本生效
 jsesc@3.1.0.txt[SV6T]: F:保存jsesc 3.1.0发行包未携带的MIT许可文本 | R:code:frontend/vite-vditor-assets.ts,code:docs/release/npm-dependency-licenses.json | A:补齐生产依赖许可证文件并供静态发行构建复制 | S:仅对已核验的固定包版本生效
+
+===/<repository>/docs/public/===
+README.md[SU5T]: F:介绍面向公开用户的Meridian文档入口、公开身份和仓库信息 | R:code:docs/public/product.md,code:docs/public/quick-start.md,code:docs/public/clients.md,code:docs/public/faq.md,code:docs/public/release-checklist.md,code:docs/current-state.md,code:docs/deployment-operations.md,code:docs/known-issues.md | A:用户文档导航 | S:公开仓库和镜像尚未发布；品牌文案与Logo待定
+clients.md[SN5T]: F:说明CalDAV与CardDAV自动发现、主页URL及独立应用密码的客户端配置 | R:code:src/meridian/dav/router.py,code:src/meridian/dav/webdav/props.py,code:src/meridian/api/v1/auth.py,code:docs/current-state.md | A:DAV客户端设置指南 | S:客户端真实兼容性仍需按目标版本实测
+faq.md[SU5T]: F:回答账号登录、DAV配置、共享、外部同步、密钥、插件和兼容性常见问题 | R:code:docs/public/clients.md,code:docs/deployment-operations.md,code:docs/current-state.md,code:docs/known-issues.md | A:用户问题解答 | S:不得将尚未完成的客户端兼容性验收表述为已支持
+product.md[SB5T]: F:列出当前面向用户的产品能力、差异化特点与明确不提供的功能 | R:code:docs/current-state.md,code:docs/known-issues.md,code:docs/deployment-operations.md | A:产品能力摘要 | S:产品摘要不能替代当前实现状态与部署限制的权威记录
+quick-start.md[SV5T]: F:指引取得Compose配置、设置密钥和镜像、启动服务并完成首次管理员初始化 | R:code:docker-compose.yml,code:docker-compose.postgres.yml,code:.env.example,code:docs/deployment-operations.md,code:docs/public/clients.md | A:首次部署指南 | S:计划中的GHCR镜像尚未发布；须使用实际可访问的镜像标签
+release-checklist.md[SQ5T]: F:追踪公开发布的身份、全历史敏感信息、发行许可、CI、迁移、恢复、部署和文档验收 | R:code:docs/release/dependency-license-audit.md,code:docs/release/git-identity-history-rewrite.md,code:docs/deployment-operations.md,code:docs/public/README.md | A:公开发布验收清单 | S:清单项须以证据验收；本清单不构成推送或发布授权
