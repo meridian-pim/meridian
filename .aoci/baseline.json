@@ -1,7 +1,7 @@
 {
   "version": 1,
   "created_at": "2026-11-21T03:22:14Z",
-  "updated_at": "2026-12-13T03:11:51Z",
+  "updated_at": "2026-12-13T03:34:14Z",
   "files": {
     ".agents/skills/bug-fix-plan/SKILL.md": {
       "role": "index",
@@ -281,9 +281,9 @@
     },
     "CHANGELOG.md": {
       "role": "index",
-      "sha256": "55052b955ad3c89b420b4f9b7ae7b45b838631870a080c9733580233db5ea827",
-      "size": 4549,
-      "normalized_sha256": "55052b955ad3c89b420b4f9b7ae7b45b838631870a080c9733580233db5ea827"
+      "sha256": "d3f75c86902c2971814e61b0d71d7a8863aecc150cc93f05a13ebab1c8b7720f",
+      "size": 5025,
+      "normalized_sha256": "d3f75c86902c2971814e61b0d71d7a8863aecc150cc93f05a13ebab1c8b7720f"
     },
     "Dockerfile": {
       "role": "index",
@@ -305,9 +305,9 @@
     },
     "NOTICE": {
       "role": "index",
-      "sha256": "bb726041a729df82450d57db037067f36d1c45b6dfa9853e4977f5e745e9e64d",
-      "size": 1216,
-      "normalized_sha256": "bb726041a729df82450d57db037067f36d1c45b6dfa9853e4977f5e745e9e64d"
+      "sha256": "187b2cc44ad598d03f79783c67032c4322826258dfb7aa3fb27b94fdaf949775",
+      "size": 1400,
+      "normalized_sha256": "187b2cc44ad598d03f79783c67032c4322826258dfb7aa3fb27b94fdaf949775"
     },
     "README.md": {
       "role": "index",
@@ -1991,9 +1991,9 @@
     },
     "docs/public/README.md": {
       "role": "index",
-      "sha256": "33b812c89727ebe3188dd059f4bf8a4e21c6d9f4b73d37654895f89e5845ae0b",
-      "size": 1523,
-      "normalized_sha256": "33b812c89727ebe3188dd059f4bf8a4e21c6d9f4b73d37654895f89e5845ae0b"
+      "sha256": "54189cd0a2a1aacd5a50918bcafb5992276b1b82d9b6aa9b0f1a880cf31c0b15",
+      "size": 1519,
+      "normalized_sha256": "54189cd0a2a1aacd5a50918bcafb5992276b1b82d9b6aa9b0f1a880cf31c0b15"
     },
     "docs/public/clients.md": {
       "role": "index",
@@ -2243,15 +2243,15 @@
     },
     "frontend/package-lock.json": {
       "role": "observe",
-      "sha256": "413f926d5f3da1d2973a9716adef5b38455c5f57e4f1fbdea6ffa40f138cbac4",
+      "sha256": "da534057fd898050a9accfe0186225300c552b46a06274cc4dfbbcc73baea7ed",
       "size": 284945,
-      "normalized_sha256": "413f926d5f3da1d2973a9716adef5b38455c5f57e4f1fbdea6ffa40f138cbac4"
+      "normalized_sha256": "da534057fd898050a9accfe0186225300c552b46a06274cc4dfbbcc73baea7ed"
     },
     "frontend/package.json": {
       "role": "index",
-      "sha256": "f710f6a31ef9d2913ef1dda0243ef1e527cb49acfad90e72e4cca3ee31ea7810",
+      "sha256": "c1b007af4aec94422c6bbe5feab258e84dc01c5e22e50a011e665638125a8f45",
       "size": 2504,
-      "normalized_sha256": "f710f6a31ef9d2913ef1dda0243ef1e527cb49acfad90e72e4cca3ee31ea7810"
+      "normalized_sha256": "c1b007af4aec94422c6bbe5feab258e84dc01c5e22e50a011e665638125a8f45"
     },
     "frontend/playwright.config.ts": {
       "role": "index",
@@ -6587,9 +6587,9 @@
     },
     "pyproject.toml": {
       "role": "index",
-      "sha256": "3bf265c9dcf5aa9b3cd8518230987133206764c7242e80b7722d256f9f6792cf",
-      "size": 4287,
-      "normalized_sha256": "3bf265c9dcf5aa9b3cd8518230987133206764c7242e80b7722d256f9f6792cf"
+      "sha256": "375b41b2368b70da477916202de575b9e7e7f4c02be74e3b5274eb17caa988fd",
+      "size": 4326,
+      "normalized_sha256": "375b41b2368b70da477916202de575b9e7e7f4c02be74e3b5274eb17caa988fd"
     },
     "scripts/backup.sh": {
       "role": "index",
@@ -6635,9 +6635,9 @@
     },
     "src/meridian/__init__.py": {
       "role": "index",
-      "sha256": "35e4ca90a278d9bc85bb8e95daaa760e7210cfcc14c88c6881f2ed96e34bcf1c",
+      "sha256": "27303da68046c334a193bbcb649141ed96d321f7c95be172c7322cbb6e8b0c44",
       "size": 166,
-      "normalized_sha256": "35e4ca90a278d9bc85bb8e95daaa760e7210cfcc14c88c6881f2ed96e34bcf1c"
+      "normalized_sha256": "27303da68046c334a193bbcb649141ed96d321f7c95be172c7322cbb6e8b0c44"
     },
     "src/meridian/__main__.py": {
       "role": "index",
@@ -10120,9 +10120,9 @@
     },
     "uv.lock": {
       "role": "index",
-      "sha256": "a15176bccada157741ad3ab9b926dbe37029278559c980eadccc8a5c2026a3df",
+      "sha256": "bebfd2ce1d43f73dbe3123d4632fe87df45364319a5bc7351b51d7876d3f6d60",
       "size": 361134,
-      "normalized_sha256": "a15176bccada157741ad3ab9b926dbe37029278559c980eadccc8a5c2026a3df"
+      "normalized_sha256": "bebfd2ce1d43f73dbe3123d4632fe87df45364319a5bc7351b51d7876d3f6d60"
     }
   },
   "managed_scope": {
