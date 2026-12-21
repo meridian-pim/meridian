@@ -38,7 +38,7 @@ variables:
   NODE_IMAGE: "${DOCKERHUB_MIRROR}/node:22-bookworm-slim@sha256:83f487e0a63425e5b4d146fb5e5be574bcbe1b7b843d3ebafdd95eaf7767a7e5"
   PYTHON_IMAGE: "${DOCKERHUB_MIRROR}/python:3.13-slim@sha256:9d2e5553305c7c7b0097999bb17187c69b921ccd6bc9d40e4bb5ebe652c00285"
   UV_IMAGE: "ghcr.io/astral-sh/uv:0.12.10@sha256:2bb3ebca0a796a155094a27773d290c4b074572e6107f171d88d086682fd2500"
-  DOCKER_CLI_IMAGE: "${DOCKERHUB_MIRROR}/library/docker:27-cli@sha256:851f91d241214e7c6db86513b270d58776379aacc5eb9c4a87e5b47115e3065c"
+  DOCKER_CLI_IMAGE: "${DOCKERHUB_MIRROR}/library/docker:29-cli@sha256:4e60c31615e83523afbb59773b25d055c0da9edcd5f80a4c6a6eebad49de1a25"
   DIND_IMAGE: "${DOCKERHUB_MIRROR}/library/docker:27-dind@sha256:aa3df78ecf320f5fafdce71c659f1629e96e9de0968305fe1de670e0ca9176ce"
   POSTGRES_IMAGE: "${DOCKERHUB_MIRROR}/postgres:17-alpine@sha256:18cfe3ef5e6815560c98237d6216d1e5119702fb0f3894c8785dd58b8bbe5d73"
 
@@ -49,26 +49,48 @@ variables:
   PIP_INDEX_URL: $PYPI_INDEX
   PIP_DISABLE_PIP_VERSION_CHECK: "1"
 
-# 正列代码路径：仅文档 / README 等改动时 changes 不命中 → job 跳过。
-.code-changes: &code-changes
-  - "src/**/*"
-  - "tests/**/*"
-  - "frontend/**/*"
-  - "scripts/**/*"
-  - "deploy/**/*"
-  - "Dockerfile"
-  - "docker-compose*.yml"
-  - ".dockerignore"
-  - "Makefile"
-  - "pyproject.toml"
-  - "uv.lock"
-  - "alembic.ini"
-  - ".python-version"
-  - ".pre-commit-config.yaml"
-  - ".gitlab-ci.yml"
-  - ".github/workflows/**/*"
-  - ".env.example"
-  - "skills-lock.json"
+# 统一在流水线入口过滤路径，任务只按来源或分支选择。
+workflow:
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+      changes:
+        paths: &code-changes
+          - "src/**/*"
+          - "tests/**/*"
+          - "frontend/**/*"
+          - "scripts/**/*"
+          - "deploy/**/*"
+          - "Dockerfile"
+          - "docker-compose*.yml"
+          - ".dockerignore"
+          - "Makefile"
+          - "pyproject.toml"
+          - "uv.lock"
+          - "alembic.ini"
+          - ".python-version"
+          - ".pre-commit-config.yaml"
+          - ".gitlab-ci.yml"
+          - ".github/workflows/**/*"
+          - ".env.example"
+          - "skills-lock.json"
+          - "LICENSE"
+          - "NOTICE"
+          - "THIRD-PARTY-NOTICES.md"
+          - "docs/release/dependency-license-audit.md"
+          - "docs/release/*-licenses.json"
+          - "docs/release/license-text-sha256.json"
+    - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH && $CI_COMMIT_BRANCH != $CI_DEFAULT_BRANCH && $CI_OPEN_MERGE_REQUESTS'
+      when: never
+    # 新分支首次推送没有前一个 SHA，默认 changes 会命中所有路径。
+    - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH && $CI_COMMIT_BRANCH != $CI_DEFAULT_BRANCH && $CI_COMMIT_BEFORE_SHA == "0000000000000000000000000000000000000000"'
+      changes:
+        compare_to: 'refs/heads/$CI_DEFAULT_BRANCH'
+        paths: *code-changes
+    - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH && ($CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH || $CI_COMMIT_BEFORE_SHA != "0000000000000000000000000000000000000000")'
+      changes: *code-changes
+    - &release-rule
+      if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_REF_PROTECTED == "true" && $CI_COMMIT_TAG =~ /^v\d+\.\d+\.\d+$/'
+    - when: never
 
 # SAST analyzer 单独覆盖 rules，避免模板默认在 MR / 其他分支启动扫描。
 # `sast` 本身只是报告配置入口；实际扫描由 semgrep / GitLab Advanced SAST job 执行。
@@ -77,39 +99,14 @@ sast:
 
 semgrep-sast:
   rules:
-    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
-      changes: *code-changes
+    - &main-rule
+      if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
     - when: never
 
 gitlab-advanced-sast:
   rules:
     - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && ($GITLAB_ADVANCED_SAST_ENABLED == "true" || $GITLAB_ADVANCED_SAST_ENABLED == "1") && $GITLAB_FEATURES =~ /\bsast_advanced\b/'
-      changes: *code-changes
     - when: never
-
-workflow:
-  rules:
-    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
-      changes: *code-changes
-    - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH && $CI_OPEN_MERGE_REQUESTS'
-      when: never
-    - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH'
-      changes: *code-changes
-    - if: '$CI_COMMIT_TAG =~ /^v\d+\.\d+\.\d+$/'
-    - when: never
-
-.branch-code-rules: &branch-code-rules
-  - if: $CI_PIPELINE_SOURCE == "merge_request_event"
-    changes: *code-changes
-  - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH'
-    changes: *code-changes
-
-.main-code-rules: &main-code-rules
-  - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
-    changes: *code-changes
-
-.release-rules: &release-rules
-  - if: '$CI_COMMIT_REF_PROTECTED == "true" && $CI_COMMIT_TAG =~ /^v\d+\.\d+\.\d+$/'
 
 # ---------------------------------------------------------------------------
 lightweight:
@@ -121,7 +118,8 @@ lightweight:
   resource_group: meridian-ci
   timeout: 25m
   interruptible: true
-  rules: *branch-code-rules
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event" || $CI_COMMIT_BRANCH'
   cache:
     key:
       files:
@@ -143,11 +141,13 @@ lightweight:
     - uv run mypy
     - uv run pytest -m unit
     - |
-      cd frontend
-      npm ci
-      npm run typecheck
-      npm run lint:check
-      npm run test -- --maxWorkers=2
+      (
+        cd frontend
+        npm ci
+        npm run typecheck
+        npm run lint:check
+        npm run test -- --maxWorkers=2
+      )
     - make gen-types
     - git diff --exit-code -- frontend/src/api/generated/schema.d.ts
 
@@ -159,7 +159,8 @@ full-test:
   resource_group: meridian-ci
   timeout: 45m
   interruptible: true
-  rules: *main-code-rules
+  rules:
+    - *main-rule
   services:
     - name: $POSTGRES_IMAGE
       alias: postgres
@@ -220,10 +221,9 @@ offline-browser:
   extends: full-test
   timeout: 90m
   rules:
-    - when: manual
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event" || $CI_COMMIT_BRANCH'
+      when: manual
       allow_failure: true
-  before_script:
-    - sudo chown -R "$(id -u):$(id -g)" "$CI_PROJECT_DIR"
   script:
     - uv sync --frozen --all-groups
     - cd frontend && npm ci && npx playwright install --with-deps --only-shell chromium
@@ -231,15 +231,18 @@ offline-browser:
     - cd ..
     - uv run meridian migrate
     - uv run meridian create-user --username e2e --password e2e-password --admin
-    - uv run meridian serve --host 127.0.0.1 --port 8000 > /tmp/meridian-offline-e2e.log 2>&1 &
     - |
+      uv run meridian serve --host 127.0.0.1 --port 8000 > /tmp/meridian-offline-e2e.log 2>&1 &
       server_pid=$!
       trap 'kill "$server_pid" 2>/dev/null || true' EXIT
       for attempt in $(seq 1 60); do
-        if curl -fsS http://127.0.0.1:8000/health > /dev/null; then break; fi
+        if curl -fsS --max-time 2 http://127.0.0.1:8000/ready > /dev/null 2>&1; then break; fi
         sleep 1
       done
-      curl -fsS http://127.0.0.1:8000/health > /dev/null
+      if ! curl -fsS --max-time 2 http://127.0.0.1:8000/ready > /dev/null; then
+        cat /tmp/meridian-offline-e2e.log >&2
+        exit 1
+      fi
       cd frontend
       E2E_NO_SERVER=1 E2E_OFFLINE_PRODUCTION=1 E2E_BASE_URL=http://127.0.0.1:8000 npx playwright test e2e/offline.spec.ts --project=chromium
 
@@ -254,9 +257,14 @@ image-check:
   resource_group: meridian-ci
   timeout: 1h
   interruptible: true
-  rules: *main-code-rules
+  rules:
+    - *main-rule
   before_script:
-    - |
+    - &setup-docker |
+      set -o pipefail
+      docker --version | grep -F '29.10.1'
+      docker buildx version | grep -F 'v0.39.1'
+      docker compose version --short | grep -Fx '5.8.0'
       if [ -S /var/run/docker.sock ]; then
         export DOCKER_HOST=unix:///var/run/docker.sock
       else
@@ -271,8 +279,9 @@ image-check:
         done
       fi
   script:
-    - |
+    - &build-ci-image |
       set -eu
+      audit_image=meridian:ci
       docker build \
         --build-arg NODE_IMAGE="$NODE_IMAGE" \
         --build-arg PYTHON_IMAGE="$PYTHON_IMAGE" \
@@ -284,10 +293,88 @@ image-check:
         --build-arg COMMIT_OFFSET=0 \
         --build-arg GIT_COMMIT="$CI_COMMIT_SHA" \
         --build-arg BUILD_TIME=1970-01-01T00:00:00Z \
-        -t meridian:ci .
-      docker run --rm --entrypoint test meridian:ci -f /app/src/meridian/web/dist/index.html
-      docker run --rm --entrypoint python --env "EXPECTED=$CI_COMMIT_SHA" meridian:ci \
+        -t "$audit_image" .
+    - &check-image-licenses |
+      # 守护进程可能在 DinD 容器或 Runner 宿主机，使用标准输入传递审查材料。
+      tar -cf - scripts/check-image-licenses.py docs/release/license-text-sha256.json \
+        docs/release/python-dependency-licenses.json docs/release/npm-dependency-licenses.json \
+        frontend/npm-license-overrides frontend/vditor-licenses LICENSE NOTICE THIRD-PARTY-NOTICES.md \
+        | docker run --rm -i --network none --read-only --tmpfs /audit:uid=1001,gid=1001,mode=0700 \
+            --entrypoint sh "$audit_image" -ec 'tar -xf - -C /audit && exec python /audit/scripts/check-image-licenses.py'
+    - |
+      test "$(docker image inspect "$audit_image" --format '{{.Config.User}}')" = meridian
+      docker run --rm --read-only --tmpfs /tmp --security-opt no-new-privileges --entrypoint python "$audit_image" -c 'import os; assert os.getuid() == 1001'
+      export APP_SECRET=00000000000000000000000000000000 POSTGRES_PASSWORD=example DATABASE_URL=postgresql+asyncpg://example:example@db.example.invalid:5432/meridian
+      compose_dir="$(mktemp -d)"
+      trap 'rm -rf "$compose_dir"' EXIT
+      cp docker-compose.yml docker-compose.postgres.yml "$compose_dir/"
+      printf 'APP_SECRET=%s\nDATABASE_URL=%s\nPOSTGRES_PASSWORD=%s\n' "$APP_SECRET" "$DATABASE_URL" "$POSTGRES_PASSWORD" > "$compose_dir/.env"
+      docker compose --project-directory "$compose_dir" -f "$compose_dir/docker-compose.yml" -f "$compose_dir/docker-compose.postgres.yml" config --quiet
+      docker compose --project-directory "$compose_dir" -f "$compose_dir/docker-compose.yml" config --format json \
+        | docker run --rm -i --network none --read-only --entrypoint python "$audit_image" -c '
+      import json, sys
+      service = json.load(sys.stdin)["services"]["meridian"]
+      assert service["read_only"] is True
+      assert "no-new-privileges:true" in service["security_opt"]
+      assert service["ports"] and all(port.get("host_ip") == "127.0.0.1" for port in service["ports"])
+      assert "/ready" in " ".join(service["healthcheck"]["test"])'
+      docker run --rm --entrypoint test "$audit_image" -f /app/src/meridian/web/dist/index.html
+      docker run --rm --entrypoint python --env "EXPECTED=$CI_COMMIT_SHA" "$audit_image" \
         -c "import os; from meridian.domain.app_settings.build_info import COMMIT_ID; assert COMMIT_ID == os.environ['EXPECTED'], COMMIT_ID"
+
+
+# 仅手动运行：独立数据库和应用容器，完成迁移、就绪及首次设置。
+postgres-deploy-smoke:
+  extends: image-check
+  rules:
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+      when: manual
+      allow_failure: true
+  script:
+    - *build-ci-image
+    - |
+      set -eu
+      network="meridian-smoke-$CI_JOB_ID"
+      database="meridian-db-$CI_JOB_ID"
+      app="meridian-app-$CI_JOB_ID"
+      cleanup() { docker rm -fv "$app" "$database" >/dev/null 2>&1 || true; docker network rm "$network" >/dev/null 2>&1 || true; }
+      trap cleanup EXIT
+      docker network create "$network" >/dev/null
+      docker run -d --name "$database" --network "$network" --network-alias postgres -e POSTGRES_USER=meridian -e POSTGRES_PASSWORD=meridian -e POSTGRES_DB=meridian "$POSTGRES_IMAGE" >/dev/null
+      # 初始化期间的临时 PostgreSQL 只监听 Unix socket，等待 TCP 服务就绪。
+      for n in $(seq 1 60); do docker exec "$database" pg_isready -h 127.0.0.1 -U meridian -d meridian >/dev/null 2>&1 && break; sleep 2; done
+      if ! docker exec "$database" pg_isready -h 127.0.0.1 -U meridian -d meridian; then
+        docker logs "$database" >&2
+        exit 1
+      fi
+      export APP_SECRET=00000000000000000000000000000000 DATABASE_URL=postgresql+asyncpg://meridian:meridian@postgres:5432/meridian
+      docker run --rm --network "$network" -e APP_SECRET -e DATABASE_URL --entrypoint meridian "$audit_image" migrate
+      docker run -d --name "$app" --network "$network" --read-only --tmpfs /tmp --security-opt no-new-privileges -e APP_SECRET -e DATABASE_URL "$audit_image" >/dev/null
+      for n in $(seq 1 60); do docker exec "$app" python -c 'import urllib.request; urllib.request.urlopen("http://127.0.0.1:8000/ready",timeout=2)' >/dev/null 2>&1 && break; sleep 2; done
+      if ! docker exec "$app" python -c 'import urllib.request; urllib.request.urlopen("http://127.0.0.1:8000/ready",timeout=2)'; then
+        docker logs "$app" >&2
+        exit 1
+      fi
+      docker exec -i "$app" python - <<'PY'
+      import json
+      from time import sleep
+      from urllib.request import Request, urlopen
+
+      url = "http://127.0.0.1:8000/api/v1/setup"
+      with urlopen(url, timeout=5) as response:
+          assert json.load(response)["needs_setup"], "空库应要求首次设置"
+      data = json.dumps({"username": "smoke", "password": "smoke-password-123"}).encode()
+      with urlopen(Request(url, data=data, headers={"Content-Type": "application/json"}), timeout=5) as response:
+          assert json.load(response)["user"]["is_admin"], "首次设置应创建管理员"
+      # 请求级事务允许在发送响应后提交，等新请求读到已提交的设置状态。
+      for _ in range(20):
+          with urlopen(url, timeout=5) as response:
+              if not json.load(response)["needs_setup"]:
+                  break
+          sleep(0.25)
+      else:
+          raise SystemExit("首次设置完成后仍要求初始化")
+      PY
 
 build-image:
   stage: image
@@ -301,24 +388,12 @@ build-image:
   resource_group: meridian-ci
   timeout: 1h
   interruptible: true
-  rules: *release-rules
+  rules:
+    - *release-rule
   variables:
     GIT_DEPTH: "0"
   before_script:
-    - |
-      if [ -S /var/run/docker.sock ]; then
-        export DOCKER_HOST=unix:///var/run/docker.sock
-      else
-        i=0
-        until docker info >/dev/null 2>&1; do
-          i=$((i + 1))
-          if [ "$i" -ge 60 ]; then
-            echo "DinD 未就绪（DOCKER_HOST=${DOCKER_HOST:-}）"
-            exit 1
-          fi
-          sleep 1
-        done
-      fi
+    - *setup-docker
     - docker info
     - docker login -u "$CI_REGISTRY_USER" -p "$CI_REGISTRY_PASSWORD" "$CI_REGISTRY"
   script:
@@ -330,6 +405,7 @@ build-image:
         exit 1
       fi
       VERSION="$CI_COMMIT_TAG"
+      audit_image="$IMAGE:$CI_COMMIT_SHA"
       OFFSET=0
       BUILD_TIME="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
       echo "stamping VERSION=${VERSION} OFFSET=${OFFSET} COMMIT=${CI_COMMIT_SHA} TIME=${BUILD_TIME}"
@@ -344,9 +420,10 @@ build-image:
         --build-arg COMMIT_OFFSET="$OFFSET" \
         --build-arg GIT_COMMIT="$CI_COMMIT_SHA" \
         --build-arg BUILD_TIME="$BUILD_TIME" \
-        -t "$IMAGE:$CI_COMMIT_SHA" \
+        -t "$audit_image" \
         -t "$IMAGE:$CI_COMMIT_SHORT_SHA" \
         .
+    - *check-image-licenses
     - docker run --rm --entrypoint test "$IMAGE:$CI_COMMIT_SHA"
         -f /app/src/meridian/web/dist/index.html
     - docker run --rm --entrypoint python

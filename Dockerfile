@@ -58,7 +58,7 @@ RUN --mount=type=cache,target=/root/.cache/uv \
     --mount=type=bind,source=pyproject.toml,target=pyproject.toml \
     uv sync --frozen --no-install-project --no-dev
 
-COPY pyproject.toml uv.lock README.md LICENSE THIRD-PARTY-NOTICES.md ./
+COPY pyproject.toml uv.lock README.md LICENSE NOTICE THIRD-PARTY-NOTICES.md ./
 COPY docs/release/dependency-license-audit.md docs/release/python-dependency-licenses.json /app/share/licenses/
 COPY src/ ./src/
 
@@ -117,6 +117,7 @@ COPY --from=deps --chown=meridian:meridian /app/.venv /app/.venv
 COPY --from=deps --chown=meridian:meridian /app/src /app/src
 COPY --from=deps --chown=meridian:meridian /app/share/licenses /app/share/licenses
 COPY --from=deps --chown=meridian:meridian /app/LICENSE /app/LICENSE
+COPY --from=deps --chown=meridian:meridian /app/NOTICE /app/NOTICE
 COPY --from=deps --chown=meridian:meridian /app/THIRD-PARTY-NOTICES.md /app/THIRD-PARTY-NOTICES.md
 COPY --chown=meridian:meridian alembic.ini ./
 # 与 meridian.web.static.DEFAULT_DIST_DIR（包内 web/dist）对齐。

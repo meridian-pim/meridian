@@ -29,3 +29,9 @@
 - npm/Vite 构建从锁文件筛选生产静态依赖，把每个包 LICENSE/NOTICE/COPYING 文件复制到对应 `assets/third-party/npm/<package-path>/`，并输出该静态发行闭包的 JSON 清单。没有许可证文本且没有经核对的固定覆盖文件时，构建失败。
 - Vditor 的原始 `dist/js` 许可证文件、补齐的内嵌组件许可证及 ECharts NOTICE 位于 `/assets/vditor/` 下，与 Vditor 静态资产一起发布。Dockerfile 复制同一个前端构建目录，不另行裁剪许可文件。
 - 发布验证需实际构建最终 Docker 镜像，并检查镜像中的应用许可证、第三方清单、Python wheel 许可目录和前端静态许可文件。更新依赖或构建流程时应重新运行这项发行物检查。
+
+## CI 核验
+
+GitLab 的 `image-check` 和正式 tag 构建都在实际分发镜像内运行 `scripts/check-image-licenses.py`。检查将已安装的 Python 依赖和前端静态发行清单与审查清单逐项比对，并核对项目许可与 Vditor 补充及随包原始许可文件。新增未核对的依赖或缺失许可文件会导致失败。Python 与 npm 文本使用 [`license-text-sha256.json`](license-text-sha256.json) 中来自已审查镜像的 SHA-256 指纹。依赖、许可标识或文本变化时，应重新核对上游发行物再更新清单和指纹。
+
+`image-check` 还解析内置和外部 PostgreSQL 的 Compose 配置。可手动运行 `postgres-deploy-smoke`，用临时数据库验证迁移、应用就绪和首次初始化。备份恢复须在发布前手动演练。分支和发版任务详见[部署与运维](../deployment-operations.md#ci镜像与公开发布)。
