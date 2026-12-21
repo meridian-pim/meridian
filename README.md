@@ -2,7 +2,7 @@
 
 English · [简体中文](README.zh-CN.md)
 
-Meridian is a self-hosted calendar and task manager with a built-in web app and support for Python plugins. You can also track work hours and manage contacts. CalDAV and CardDAV keep your calendars, tasks, and contacts in sync across devices.
+Meridian is a self-hosted, extensible, agent-friendly calendar server with a built-in web interface. Manage your events, tasks, contacts, and time logs, and sync calendars, tasks, and contacts across devices via CalDAV and CardDAV.
 
 [Quick start](#quick-start) · [Sync across devices](#sync-across-devices) · [Use an AI agent](#use-an-ai-agent) · [Docs in Chinese](docs/README.md)
 
