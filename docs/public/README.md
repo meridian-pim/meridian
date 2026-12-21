@@ -11,13 +11,13 @@ Meridian 是一套自托管的个人信息管理服务，将日历、待办事�
 - [快速部署](quick-start.md)
 - [日历与通讯录客户端配置](clients.md)
 - [常见问题](faq.md)
-- [最终发布验收清单](release-checklist.md)
 
-## 版本和支持边界
+## 版本与部署
 
-此文档基于仓库 `dev` 分支当前实现编写，不代表已发布版本或对所有第三方客户端的兼容承诺。功能状态、部署要求和已知限制以[当前实现状态](../current-state.md)、[部署与运维](../deployment-operations.md)和[已知问题](../known-issues.md)为准。客户端实际兼容性仍需按发布验收清单完成验证。
+本文档随源码更新。使用发行版时，请查看对应版本标签下的文档。
 
-当前版本、数据库迁移和待验证事项见[当前实现状态](../current-state.md)；计划使用 `ghcr.io/meridian-pim/meridian`；镜像发布前请按[快速部署](quick-start.md)设置可访问的镜像。
+- [当前功能和限制](../current-state.md) · [已知问题](../known-issues.md)
+- [从源码构建](../../README.zh-CN.md#快速部署) · [部署、升级和备份](../deployment-operations.md)
 
 ## 许可
 
