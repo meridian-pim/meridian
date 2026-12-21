@@ -8,9 +8,9 @@
 services:
   meridian:
     # 设置 MERIDIAN_IMAGE 可选择其他镜像：
-    #   MERIDIAN_IMAGE=ghcr.io/loong-ovo/meridian-pim:latest
+    #   MERIDIAN_IMAGE=ghcr.io/meridian-pim/meridian:latest
     #   docker compose pull && docker compose up -d --no-build
-    image: ${MERIDIAN_IMAGE:-ghcr.io/loong-ovo/meridian-pim:latest}
+    image: ${MERIDIAN_IMAGE:-ghcr.io/meridian-pim/meridian:latest}
     build:
       context: .
       dockerfile: Dockerfile

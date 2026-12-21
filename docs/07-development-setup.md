@@ -1,6 +1,6 @@
 # 07 · 本地开发环境
 
-最短路径（配置、启动、测试）见仓库根目录 [`README.md`](../README.md)。本文补充端口、代理、DAV 客户端与常见问题。
+最短路径（配置、启动、测试）见仓库根目录 [开发与运维速查](../DEVELOPMENT.md)。本文补充端口、代理、DAV 客户端与常见问题。
 
 **实例启动**走 Compose（`make start`，或生产 `docker compose up --build`）。
 **改代码**才用 `make dev`（uvicorn `--reload` + Vite）。两者不要混：`make dev` 不是新实例的一键安装。

@@ -10,7 +10,7 @@
 
 ## 启动
 
-从项目源码或正式发行包取得 `docker-compose.yml`、`docker-compose.postgres.yml` 和 `.env.example`，放到部署目录后复制配置。计划公开的仓库为 `Loong-OvO/meridian-pim`：
+从项目源码或正式发行包取得 `docker-compose.yml`、`docker-compose.postgres.yml` 和 `.env.example`，放到部署目录后复制配置。源码见 [meridian-pim/meridian](https://github.com/meridian-pim/meridian)。没有可用镜像时，请先按[源码构建步骤](../../README.zh-CN.md#快速部署)启动。
 
 ```bash
 cp .env.example .env
@@ -23,7 +23,7 @@ openssl rand -hex 32
 ```dotenv
 APP_SECRET=替换为openssl生成的随机值
 POSTGRES_PASSWORD=另一个随机密码
-MERIDIAN_IMAGE=ghcr.io/loong-ovo/meridian-pim:<tag>
+MERIDIAN_IMAGE=ghcr.io/meridian-pim/meridian:<tag>
 ```
 
 拉取镜像并启动应用与 PostgreSQL：

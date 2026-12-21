@@ -1,6 +1,6 @@
 # 部署与运维
 
-本文描述当前容器部署、首次初始化、升级和数据库备份恢复流程。生产镜像由 GitLab Registry 发布；计划公开仓库为 `Loong-OvO/meridian-pim`，公开镜像为 `ghcr.io/loong-ovo/meridian-pim`；发布前以实际可访问的镜像为准。
+本文描述当前容器部署、首次初始化、升级和数据库备份恢复流程。源码仓库为 `meridian-pim/meridian`，计划发布的镜像为 `ghcr.io/meridian-pim/meridian`；发布前以实际可访问的镜像为准。
 
 ## 生产部署选择
 
@@ -21,7 +21,7 @@ chmod 600 .env
 openssl rand -hex 32
 ```
 
-将一个结果填入 `APP_SECRET`，另一个填入 `POSTGRES_PASSWORD`；将 `MERIDIAN_IMAGE` 设置为当前可用镜像。公开发布后，镜像地址为 `ghcr.io/loong-ovo/meridian-pim:<tag>`，以实际发布的标签为准。
+将一个结果填入 `APP_SECRET`，另一个填入 `POSTGRES_PASSWORD`；将 `MERIDIAN_IMAGE` 设置为当前可用镜像。公开发布后，镜像地址为 `ghcr.io/meridian-pim/meridian:<tag>`，以实际发布的标签为准。
 
 ```bash
 docker compose -f docker-compose.yml -f docker-compose.postgres.yml pull
@@ -115,10 +115,10 @@ docker compose -f docker-compose.yml -f docker-compose.postgres.yml up -d --no-b
 
 ## CI、镜像与公开发布
 
-- GitLab 是主要开发平台。代码和镜像构建或核验输入的变更触发检查。非默认分支已有 MR 时由 MR 流水线执行轻量检查。首次推送非默认分支时与默认分支比较，后续推送与该分支的上一次提交比较。`main` 还会跑 PostgreSQL、DAV、迁移、前端生产构建和容器镜像验收。
+- 原 GitLab CI 配置如下。代码和镜像构建或核验输入的变更触发检查。非默认分支已有 MR 时由 MR 流水线执行轻量检查。首次推送非默认分支时与默认分支比较，后续推送与该分支的上一次提交比较。`main` 还会跑 PostgreSQL、DAV、迁移、前端生产构建和容器镜像验收。
 - Playwright / Chromium E2E 在代码分支和 MR 流水线上手动触发。PostgreSQL 部署冒烟在 `main` 流水线上手动触发。两个任务均为可选。
 - GitLab 仅为受保护的正式版本 tag 构建发布镜像，镜像通过许可证检查后推送到 GitLab Registry。正式 tag 应指向 `main` 上已通过重型流水线的提交。GitLab 主分支应启用成功流水线门禁，直接提交后等待对应流水线成功再打 tag。
-- GitLab 镜像同步到 GitHub 后，GitHub Actions 只对外部代码 PR 做轻量验证，不对同步分支 push 重复执行。
-- GitHub Release workflow 通过变量 `MERIDIAN_GITLAB_REGISTRY_IMAGE` 和 secrets `GITLAB_REGISTRY_USER` / `GITLAB_REGISTRY_TOKEN` 从 GitLab Registry 复制正式镜像，然后创建 GitHub Release。目标路径取 GitHub 仓库全名的小写形式，计划使用 `ghcr.io/loong-ovo/meridian-pim`。
-- 创建公开仓库后再配置 GitLab 推送镜像目标、GitHub Actions secrets、包可见性和分支规则。纯文档修改应跳过 CI；GitHub 未将路径过滤后跳过的 workflow 设为无条件必需检查，以免文档 PR 被平台挂起。
+- GitHub 首次导入期间停用 Actions。下述流程是原有 GitLab 配置，尚未迁移到 GitHub。
+- GitHub Release workflow 通过变量 `MERIDIAN_GITLAB_REGISTRY_IMAGE` 和 secrets `GITLAB_REGISTRY_USER` / `GITLAB_REGISTRY_TOKEN` 从 GitLab Registry 复制正式镜像，然后创建 GitHub Release。目标路径取 GitHub 仓库全名的小写形式，计划使用 `ghcr.io/meridian-pim/meridian`。
+- 迁移时需重新核对 GitHub Actions secrets、包可见性和分支规则。纯文档修改应跳过 CI；GitHub 未将路径过滤后跳过的 workflow 设为无条件必需检查，以免文档 PR 被平台挂起。
 - 当前镜像只在 AMD64 上完成了既有构建与运行流程；ARM64 尚未验证，不声明支持。
