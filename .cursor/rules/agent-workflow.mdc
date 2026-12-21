@@ -1,0 +1,6 @@
+---
+description: 按任务读取共享项目规则及技能
+alwaysApply: true
+---
+
+遵循仓库根目录 AGENTS.md。规划、执行、审查、提交或推送时从 .agents/README.md 选择对应技能。仅按用户明确要求推送。

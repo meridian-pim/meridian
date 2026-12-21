@@ -1,19 +1,12 @@
 ---
 name: review
-description: >-
-  提供代码审查类型选择入口，可选择 Bugbot 或安全审查。仅由用户显式调用。
-disable-model-invocation: true
+description: 按指定补丁、路径或模块审查功能回归和安全风险。支持只读审查和用户明确要求的修复。
 ---
-# Review
 
-Commit-and-push / 提交并推送不要走这份；去 `.agents/skills/pre-push-review/SKILL.md`（调用 `review-security-scope`）。
+# 范围审查
 
-Ask the user which review to run with the AskQuestion tool. If the AskQuestion tool is not available, ask the user directly. Provide exactly one single-select question with two options:
+先明确基线和审查范围。补丁审查用 [codex review](../pre-push-review/SKILL.md)，模块审查从公开入口追踪调用方和测试。按任务检查状态、并发、权限、敏感信息、失败处理和兼容性。
 
-- `bugbot`: Bugbot (`/review-bugbot`)
-- `security`: Security Review (`/review-security`)
+优先报告可复现或有明确源码依据的问题，附文件位置、触发条件、影响和建议。区分本次引入和历史问题，说明验证盲区。只读审查不改文件，要求修复时只处理指定问题并复查。
 
-After the user chooses, run the matching review once, then print the skill's 审查摘要 in chat:
-
-- Bugbot: follow `.agents/skills/review-bugbot/SKILL.md`
-- Security Review: follow `.agents/skills/review-security/SKILL.md`
+涉及用户数据时核对 API、DAV、MCP、插件等相关入口的授权范围与响应字段。同步或后台任务变更还要检查重试、并发、删除传播及旧客户端兼容性。
