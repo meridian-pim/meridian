@@ -239,7 +239,6 @@ const CalendarEngineStub = defineComponent({
       goNext() {},
       unselect() {},
       selectRange() {},
-      updateSize() {},
     })
     return () =>
       h('div', { 'data-testid': 'calendar-engine', 'data-overlap-mode': props.overlapMode }, [

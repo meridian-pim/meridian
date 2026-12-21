@@ -195,7 +195,6 @@ const engineRef = ref<{
   goNext: () => void
   unselect: () => void
   selectRange: (start: string, end: string, allDay: boolean) => void
-  updateSize: () => void
   zoomIn: () => void
   zoomOut: () => void
   canZoomIn: boolean
@@ -260,10 +259,6 @@ watch(timeZone, (tz) => {
   if (parseCalendarDate(route.query.date)) return
   const next = todayInZone(tz)
   if (date.value !== next) date.value = next
-})
-
-watch([() => editorOpen.value || detailOpen.value || taskPanelOpen.value, useSplitDetail], () => {
-  void nextTick(() => engineRef.value?.updateSize())
 })
 
 const calendarsQuery = useQuery({

@@ -41,6 +41,8 @@ test('编辑重复事件会弹出范围框，可确认仅此次', async ({ page,
   await openWeekCalendar(page)
   try {
     await createDailyEvent(page, title)
+    const pageErrors: string[] = []
+    page.on('pageerror', (error) => pageErrors.push(error.message))
 
     await page.getByTestId('calendar-engine').getByText(title).first().click()
     const details = page.getByRole('heading', { name: '事件详情' })
@@ -78,6 +80,7 @@ test('编辑重复事件会弹出范围框，可确认仅此次', async ({ page,
     await expect(page.getByRole('heading', { name: '编辑事件' })).toBeHidden()
     // 仅此次只改当前实例；发生列表仍会留下系列标题。范围框 + PATCH scope=this 即验收。
     await expect(page.getByTestId('calendar-engine').getByText(title).first()).toBeVisible()
+    expect(pageErrors).toEqual([])
   } finally {
     await deleteEventsMatching(page, title).catch(() => undefined)
   }

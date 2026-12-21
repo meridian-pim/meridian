@@ -105,14 +105,7 @@ const { t } = useI18n()
 const controller = useCalendarController()
 const reducedMotion = usePreferredReducedMotion()
 const rootEl = ref<HTMLElement | null>(null)
-const fcRef = ref<{
-  getApi: () => {
-    unselect: () => void
-    updateSize: () => void
-    select: (start: Date | string, end?: Date | string) => void
-    scrollToTime?: (time: string) => void
-  }
-} | null>(null)
+const fcRef = ref<InstanceType<typeof FullCalendar> | null>(null)
 const isDark = ref(document.documentElement.classList.contains('dark'))
 const isNarrow = useMediaQuery('(max-width: 767px)')
 const zoomIndex = ref(defaultZoomIndex(isNarrow.value))
@@ -647,10 +640,6 @@ function selectRange(start: string, end: string, allDay: boolean): void {
   }
 }
 
-function updateSize(): void {
-  fcRef.value?.getApi().updateSize()
-}
-
 function timeScroller(): HTMLElement | null {
   return rootEl.value?.querySelector<HTMLElement>('.fc-timegrid-body .fc-scroller') ?? null
 }
@@ -662,7 +651,6 @@ function withPreservedTimeScroll(run: () => void): void {
   const ratio = beforeMax > 0 ? beforeTop / beforeMax : 0
   run()
   void nextTick(() => {
-    updateSize()
     const next = timeScroller()
     if (!next) return
     const max = next.scrollHeight - next.clientHeight
@@ -805,7 +793,6 @@ defineExpose({
   goNext,
   unselect,
   selectRange,
-  updateSize,
   zoomIn,
   zoomOut,
   zoomIndex,
