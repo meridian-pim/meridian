@@ -123,7 +123,9 @@ URL 布局必须在 Phase 0 一次定好。DAV 客户端会把发现到的 URL �
 /api/v1/me/mcp-tokens           GET POST   本人 MCP Token；`/{id}` 支持 PATCH show_original / DELETE
 /api/v1/me/widget-tokens        GET POST   本人 Widget Token；`/{id}` DELETE
 /api/v1/me/plugin-api-permissions GET    当前可选 scope
-/api/v1/me/plugin-api-tokens    GET POST   本人 Plugin API Token；`/{id}` DELETE
+/api/v1/me/plugin-api-tokens    GET POST   本人 PAT；`/{id}` DELETE
+/api/v1/me/plugin-api-tokens/{id}/rotate POST  轮换本人的有效 PAT
+/api/v1/me/plugin-api-tokens/{id}/usage GET    本人 PAT 最近 20 次调用
 
 /api/v1/calendars               GET POST
 /api/v1/calendars/{id}          GET PATCH DELETE

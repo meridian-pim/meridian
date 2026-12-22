@@ -1,19 +1,46 @@
-# 插件客户端 API
+# 个人访问令牌与插件客户端 API
 
-插件对外 API 使用宿主统一的用户级 API Token 和权限 scope。每个插件仍拥有自己的
+外部脚本和插件客户端共用个人访问令牌（PAT）。每个插件仍拥有自己的
 `/api/v1/plugins/{plugin_id}/...` 路径、请求模型与响应协议。
 
-## 客户端 Token
+## 签发与使用
 
-用户在「账户与安全」签发和撤销本人的 Plugin API Token，并为每个 Token 选择标签、权限和
+用户在「账户与安全」管理本人的个人访问令牌，并为每个 Token 选择标签、权限和
 期限（默认 90 天，也可自定义或永久有效）。明文只在本人签发成功的响应中出现一次；数据库
 只保存随机密钥的 SHA-256 摘要。Token 通过 `Authorization: Bearer mra_<id>_<secret>` 发送。
 管理员仅可跨用户查看元数据并强制撤销，不会收到 Token 明文。
 ClassIsland 客户端仅对本机回环地址使用 HTTP；远程服务地址必须使用 HTTPS，以保护 Bearer Token。
 
+比如只想让脚本查询正在计时的记录，勾选「读取工时」（`host:time.read`），复制令牌到客户端的秘密存储。下面的例子从环境变量读取令牌。
+
+```sh
+printf 'Authorization: Bearer %s\n' "$MERIDIAN_PAT" |
+  curl --fail --header @- \
+    "$MERIDIAN_URL/api/v1/time-records/running"
+```
+
+每个客户端单独签发一枚令牌，方便只撤销其中一个。令牌作用于本人的数据，权限按操作划分，当前不能限定到某一本日历。只需要调用插件时，可以只选插件权限。插件权限与宿主权限分别检查，例如 `classisland.sync.read` 不会授予宿主日程读取权限。
+
+**轮换会立即撤销旧令牌。** 新令牌保留标签、权限和原到期时间。需要延长期限、调整权限或让两个客户端短期并行时，先另行签发，替换客户端配置后再撤销旧令牌。若错过新令牌的明文显示，只能再次轮换或重新签发。
+
+使用记录按实例的审计日志保留策略清理，最多展示最近 20 次已记录的调用，包括时间、客户端 IP、User-Agent、HTTP 方法和路由模板。记录随请求事务提交，不包含请求正文或查询参数。认证失败和回滚的请求不会出现在这份列表里。
+
 Token 绑定单一用户。插件路由的用户身份来自 Token，不接受请求参数切换用户。每次请求都
 检查 Token、过期时间、用户有效状态、插件启用状态和路由 scope。Widget Token 仅用于
 `/api/v1/widget/...` 看板路由，不是插件客户端凭据。
+
+## 宿主 REST 权限
+
+宿主权限以 `host:` 开头，插件权限使用 `插件 ID.权限键`。每个宿主分组可分别勾选 `read`、`write` 和 `delete`，例如 `host:tasks.write`。写入和删除不会自动包含列表读取权限。写接口可能返回写入结果和更新后的记录。
+
+| 分组 | 主要接口 | 授权范围 |
+|---|---|---|
+| `calendar` | `/api/v1/events` | 日程与重复实例。复制需要读和写，移动还要有删除权限。 |
+| `tasks` | `/api/v1/tasks` | 待办和完成操作。移动需要写和删除权限。 |
+| `contacts` | `/api/v1/contacts` | 联系人及照片。读取通讯录目录也需要此组的读取权限。 |
+| `time` | `/api/v1/time-records` | 工时、计时和汇总。修改已有记录需要同时授予读取和写入权限。查看或指定关联数据时还会检查对应资源的读取权限。 |
+
+日历目录可能同时包含日程和待办，读取 `/api/v1/calendars` 需要同时授予 `host:calendar.read` 和 `host:tasks.read`。访问联系人派生的日程还需要 `host:contacts.read`。PAT 只写入本地可写日历，不能用来删除整本日历或通讯录。账号管理、签发凭据、实例管理和未明确开放的宿主接口仍需 Web 会话。请求宿主 REST 接口时请单独发送 Bearer 令牌，不要附带 Web 会话或 Widget Cookie。
 
 ## 权限登记与路由保护
 
@@ -67,8 +94,7 @@ ClassIsland 示例路由为 `/api/v1/plugins/classisland/sync/snapshot`，使用
 
 ## 升级影响
 
-此功能不保留旧 Widget Token 调用插件路由的兼容。ClassIsland 客户端升级后需重新签发并
-填写插件 API Token，同时授予对应权限。
+原有 `mra_` 插件令牌可继续使用，保留原插件权限和期限，不会自动获得任何宿主权限。原凭据管理 API 路径仍使用 `plugin-api-tokens`，管理操作需要 Web 登录会话。DAV、MCP 和 Widget 各自使用独立凭据。
 
 ## 为当前用户提供同步操作
 

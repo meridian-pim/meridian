@@ -16,8 +16,8 @@ Meridian 是自托管的个人信息管理服务器，核心数据为日历、�
 | 已实现 | PostgreSQL 持久化、Alembic 迁移、原始 iCalendar / vCard 数据及可重建投影 | `raw_data` 是 DAV 数据权威来源；投影服务 Web、REST、MCP 与搜索。最新迁移以源码为准。 |
 | 已实现 | 用户数据写入管线、历史记录、回收/恢复、只读源覆盖层、资源评论和 Markdown 详情 | 产品边界和数据约束见 [架构文档](01-architecture.md)、[核心机制](05-core-mechanisms.md) 与 [ADR](adr/README.md)。 |
 | 已实现 | 外部 CalDAV 日历单向同步、ICS 订阅、Highlights 派生日历及后台任务队列 | 当前代码提供同步任务和调度；不要描述为双向外部同步。 |
-| 已实现 | Plugin SDK、插件 API Token / scope 授权、插件管理和示例插件 | 插件代码需重启加载；设置热重载与代码加载的边界见 [ADR 0007](adr/0007-hot-reload-and-restart.md) 和 [Plugin API](14-plugin-api.md)。 |
-| 已实现 | 用户在“账户与安全”自助管理 DAV、MCP、Widget 与 Plugin API 凭据 | DAV 默认永久，其余 Token 默认 90 天，四类可自定义期限；管理员只跨用户查看元数据与强制撤销。存量凭据不受迁移期限影响；接口和轮换边界见 [ADR 0019](adr/0019-credential-management.md)。 |
+| 已实现 | Plugin SDK、个人访问令牌（PAT）及宿主和插件的分项授权、插件管理和示例插件 | 插件代码需重启加载；设置热重载与代码加载的边界见 [ADR 0007](adr/0007-hot-reload-and-restart.md) 和 [Plugin API](14-plugin-api.md)。 |
+| 已实现 | 用户在“账户与安全”自助管理 DAV、MCP、Widget 与 PAT 凭据 | DAV 默认永久，其余 Token 默认 90 天，四类可自定义期限；管理员只跨用户查看元数据与强制撤销。存量凭据不受迁移期限影响；接口和轮换边界见 [ADR 0019](adr/0019-credential-management.md)。 |
 | 已移除 | 实验性 Python 自动化规则、webhook、资源触发与定时脚本 | 自动化专属 API、UI、worker、模型和规则表已移除。迁移 `0039` 删除存量规则、自动化队列消息及运行记录；通用任务队列和调度器保留。未来扩展优先使用 Plugin SDK、REST API 和 MCP，详见[ADR 0018](adr/0018-remove-python-automations.md)。 |
 | 已废弃 | `MCP_SECRET` 环境变量鉴权方案 | 当前使用数据库中的 MCP token；旧方案不应再出现在新部署说明中。 |
 | 已实现 / 待验证 | 容器部署 | 同时支持 Compose 管理 PostgreSQL 和既有外部 PostgreSQL；初始化、升级、备份恢复说明见[部署与运维](deployment-operations.md)，真实恢复演练尚未完成。 |
