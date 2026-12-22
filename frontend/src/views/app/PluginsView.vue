@@ -8,9 +8,12 @@ import { fetchPlugins } from '@/api/plugins'
 import { queryKeys } from '@/api/queryKeys'
 import { apiErrorMessage } from '@/components/admin/errors'
 import PluginSummaryList from '@/components/plugins/PluginSummaryList.vue'
+import UserPluginSyncButton from '@/components/plugins/UserPluginSyncButton.vue'
+import { useUserPluginActions } from '@/components/plugins/usePluginSettings'
 import ErrorState from '@/components/common/ErrorState.vue'
 
 const { t } = useI18n()
+const { onToggle, onSync, canSync, pendingIds, syncingIds } = useUserPluginActions()
 
 const listQuery = useQuery({
   queryKey: queryKeys.plugins.all,
@@ -65,10 +68,24 @@ function sectionRoute(section: string): string {
       v-else
       :items="items"
       :pending="pending"
+      :pending-ids="pendingIds"
+      :enabled-label="t('app.settings.plugins.enabledForMe')"
+      show-enabled-toggle
       settings-route-name="app-plugin-settings-detail"
       :empty-description="t('app.settings.plugins.empty')"
       :empty-action-label="t('app.settings.plugins.emptyAction')"
       :empty-action-to="{ name: 'app-settings-appearance' }"
-    />
+      @toggle-enabled="onToggle"
+    >
+      <template #actions="{ plugin }">
+        <UserPluginSyncButton
+          v-if="plugin.can_sync"
+          :plugin-name="plugin.name"
+          :disabled="!canSync(plugin)"
+          :syncing="syncingIds.includes(plugin.id)"
+          @sync="onSync(plugin)"
+        />
+      </template>
+    </PluginSummaryList>
   </section>
 </template>

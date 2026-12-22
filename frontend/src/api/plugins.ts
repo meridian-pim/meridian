@@ -47,6 +47,17 @@ export function fetchPlugins(signal?: AbortSignal): Promise<PluginListOut> {
   return api.get<PluginListOut>('/plugins', { signal })
 }
 
+export function patchPluginEnabled(
+  pluginId: string,
+  body: PluginEnabledPatchIn,
+): Promise<PluginSummaryOut> {
+  return api.patch<PluginSummaryOut>(`/plugins/${pluginSegment(pluginId)}/enabled`, body)
+}
+
+export function syncPlugin(pluginId: string): Promise<PluginSummaryOut> {
+  return api.post<PluginSummaryOut>(`/plugins/${pluginSegment(pluginId)}/sync`)
+}
+
 export function fetchPluginSettings(
   pluginId: string,
   signal?: AbortSignal,

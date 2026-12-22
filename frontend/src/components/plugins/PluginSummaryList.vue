@@ -22,6 +22,8 @@ const props = defineProps<{
   emptyActionLabel: string
   emptyActionTo?: RouteLocationRaw
   togglingId?: string | null
+  pendingIds?: readonly string[]
+  enabledLabel?: string
 }>()
 
 const emit = defineEmits<{
@@ -136,11 +138,13 @@ function settingsTo(plugin: PluginSummaryOut): RouteLocationRaw {
       >
         <Switch
           :model-value="plugin.enabled"
-          :disabled="togglingId === plugin.id"
+          :disabled="togglingId === plugin.id || pendingIds?.includes(plugin.id)"
+          :aria-label="enabledLabel ? `${plugin.name} · ${enabledLabel}` : undefined"
           @update:model-value="emit('toggleEnabled', plugin, $event === true)"
         />
-        <span class="text-content-muted">{{ t('admin.plugins.enabled') }}</span>
+        <span class="text-content-muted">{{ enabledLabel ?? t('admin.plugins.enabled') }}</span>
       </label>
+      <slot name="actions" :plugin="plugin" />
     </li>
   </ul>
 </template>

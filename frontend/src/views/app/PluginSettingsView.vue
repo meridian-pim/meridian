@@ -7,54 +7,68 @@ import { onBeforeRouteUpdate, useRoute } from 'vue-router'
 import { fetchPlugins } from '@/api/plugins'
 import { queryKeys } from '@/api/queryKeys'
 import { apiErrorMessage } from '@/components/admin/errors'
+import { formatDateTime, formatInteger } from '@/components/admin/format'
 import PluginSettingsForm from '@/components/plugins/PluginSettingsForm.vue'
-import { usePluginSettings } from '@/components/plugins/usePluginSettings'
+import UserPluginSyncButton from '@/components/plugins/UserPluginSyncButton.vue'
+import { usePluginSettings, useUserPluginActions } from '@/components/plugins/usePluginSettings'
 import { useUnsavedGuard } from '@/composables/useUnsavedGuard'
 import ErrorState from '@/components/common/ErrorState.vue'
 import ListSkeleton from '@/components/common/ListSkeleton.vue'
 import { Button } from '@/components/ui/button'
+import { Switch } from '@/components/ui/switch'
 
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const route = useRoute()
 const pluginId = computed(() => String(route.params.id ?? ''))
+const listQuery = useQuery({
+  queryKey: queryKeys.plugins.all,
+  queryFn: ({ signal }) => fetchPlugins(signal),
+})
+const plugin = computed(
+  () => listQuery.data.value?.items.find((item) => item.id === pluginId.value) ?? null,
+)
+const hasSettings = computed(() => plugin.value?.has_user_settings === true)
 const {
   query: settingsQuery,
   items: settingItems,
   onSave,
   saving,
-} = usePluginSettings(pluginId, 'user')
+} = usePluginSettings(pluginId, 'user', hasSettings)
+const { onToggle, onSync, canSync, pendingIds, syncingIds } = useUserPluginActions()
+const busy = computed(() => pendingIds.value.includes(pluginId.value))
+const syncing = computed(() => syncingIds.value.includes(pluginId.value))
+const runState = computed(() => plugin.value?.run_state)
+const counts = computed(() => Object.entries(runState.value?.counts ?? {}))
 const formRef = ref<{
   isDirty: () => boolean
   save: () => Promise<boolean>
   discard: () => void
 } | null>(null)
+const dirty = computed(() => formRef.value?.isDirty() ?? false)
+const settingsSyncBlocked = computed(() => dirty.value || saving.value)
 const { confirmLeave } = useUnsavedGuard({
-  isDirty: () => formRef.value?.isDirty() ?? false,
+  isDirty: () => dirty.value,
   save: async () => formRef.value?.save() ?? false,
   discard: () => formRef.value?.discard(),
 })
 onBeforeRouteUpdate(async (to, from) => (to.params.id === from.params.id ? true : confirmLeave()))
 
-const listQuery = useQuery({
-  queryKey: queryKeys.plugins.all,
-  queryFn: ({ signal }) => fetchPlugins(signal),
-})
-
-const plugin = computed(
-  () => listQuery.data.value?.items.find((item) => item.id === pluginId.value) ?? null,
-)
 const title = computed(() => plugin.value?.name ?? t('app.settings.plugins.title'))
 const listPending = computed(() => listQuery.isPending.value)
 const listError = computed(() => listQuery.isError.value)
 const missing = computed(() => !listPending.value && !listError.value && plugin.value == null)
-const settingsPending = computed(() => settingsQuery.isPending.value)
-const settingsError = computed(() => settingsQuery.isError.value)
+const settingsPending = computed(() => hasSettings.value && settingsQuery.isPending.value)
+const settingsError = computed(() => hasSettings.value && settingsQuery.isError.value)
 const originLabel = computed(() => {
   if (plugin.value == null) return ''
   return plugin.value.origin === 'in-tree'
     ? t('admin.plugins.origin.inTree')
     : t('admin.plugins.origin.dir')
 })
+
+function syncSavedSettings(): void {
+  if (plugin.value && !settingsSyncBlocked.value) onSync(plugin.value)
+}
 </script>
 
 <template>
@@ -84,6 +98,72 @@ const originLabel = computed(() => {
         {{ plugin.id }} · {{ t('admin.plugins.version', { version: plugin.version }) }} ·
         {{ originLabel }}
       </p>
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <label class="flex items-center gap-2 text-sm">
+          <Switch
+            :model-value="plugin.enabled"
+            :disabled="busy"
+            @update:model-value="onToggle(plugin, $event === true)"
+          />
+          {{ t('app.settings.plugins.enabledForMe') }}
+        </label>
+        <UserPluginSyncButton
+          v-if="plugin.can_sync"
+          :plugin-name="plugin.name"
+          :disabled="!canSync(plugin) || dirty"
+          :syncing="syncing"
+          :aria-describedby="
+            plugin.enabled && settingsSyncBlocked ? 'plugin-sync-save-hint' : undefined
+          "
+          @sync="syncSavedSettings"
+        />
+      </div>
+      <p
+        v-if="plugin.can_sync && plugin.enabled && settingsSyncBlocked"
+        id="plugin-sync-save-hint"
+        class="text-content-muted text-sm"
+      >
+        {{ t('app.settings.plugins.saveBeforeSync') }}
+      </p>
+      <section
+        v-if="plugin.can_sync || runState"
+        class="flex flex-col gap-2 text-sm"
+        aria-labelledby="plugin-sync-status"
+        aria-live="polite"
+      >
+        <h2 id="plugin-sync-status" class="text-content font-medium">
+          {{ t('app.settings.plugins.syncStatus') }}
+        </h2>
+        <template v-if="runState">
+          <p v-if="runState.error_code" class="text-destructive">
+            {{ t('app.settings.plugins.syncErrorCode', { code: runState.error_code }) }}
+          </p>
+          <dl class="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1">
+            <dt class="text-content-muted">{{ t('app.settings.plugins.lastAttempt') }}</dt>
+            <dd>{{ formatDateTime(runState.last_attempt_at, locale) }}</dd>
+            <dt class="text-content-muted">{{ t('app.settings.plugins.lastSuccess') }}</dt>
+            <dd>{{ formatDateTime(runState.last_success_at, locale) }}</dd>
+            <template v-if="counts.length">
+              <dt class="text-content-muted">
+                {{ t('app.settings.plugins.syncCounts') }}
+              </dt>
+              <dd>
+                <ul class="flex flex-wrap gap-x-3 gap-y-1">
+                  <li v-for="[kind, count] in counts" :key="kind">
+                    {{
+                      t('app.settings.plugins.syncCount', {
+                        kind,
+                        count: formatInteger(count, locale),
+                      })
+                    }}
+                  </li>
+                </ul>
+              </dd>
+            </template>
+          </dl>
+        </template>
+        <p v-else class="text-content-muted">{{ t('app.settings.plugins.noRuns') }}</p>
+      </section>
       <ErrorState
         v-if="settingsError"
         :message="apiErrorMessage(settingsQuery.error.value, t('common.error.generic'))"
@@ -92,7 +172,7 @@ const originLabel = computed(() => {
       <ListSkeleton v-else-if="settingsPending" :rows="4" />
       <PluginSettingsForm
         v-else
-        :items="settingItems"
+        :items="hasSettings ? settingItems : []"
         ref="formRef"
         :saving="saving"
         variant="user"
