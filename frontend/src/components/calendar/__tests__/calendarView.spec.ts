@@ -306,7 +306,7 @@ const EventDetailsStub = defineComponent({
     relatedEvents: { type: Array, default: () => [] },
     relatedTasks: { type: Array, default: () => [] },
   },
-  emits: ['edit', 'delete', 'copy', 'history', 'clear-overlay', 'related-event', 'related-task'],
+  emits: ['edit', 'delete', 'copy', 'history', 'overlay-cleared', 'related-event', 'related-task'],
   setup(props, { emit }) {
     return () =>
       h(
@@ -329,7 +329,7 @@ const EventDetailsStub = defineComponent({
           h('button', {
             type: 'button',
             'data-testid': 'clear-overlay',
-            onClick: () => emit('clear-overlay'),
+            onClick: () => emit('overlay-cleared'),
           }),
           (props.relatedEvents.length > 0 || props.relatedTasks.length > 0) &&
             h('div', { 'data-testid': 'details-related-section' }, [
@@ -541,18 +541,15 @@ describe('CalendarView 侧栏守卫', () => {
     wrapper.unmount()
   })
 
-  it('详情 clear-overlay 调用 clearEventOverlay 并关栏', async () => {
+  it('覆盖恢复成功后关闭详情，不再发起旧清除请求', async () => {
     clearEventOverlayMock.mockReset()
-    clearEventOverlayMock.mockResolvedValue(undefined)
     const wrapper = await mountView()
     await wrapper.get('[data-testid="stub-event-1"]').trigger('click')
     await flushPromises()
-    expect(wrapper.find('[data-testid="event-details"]').exists()).toBe(true)
-
     await wrapper.get('[data-testid="clear-overlay"]').trigger('click')
     await flushPromises()
-    expect(clearEventOverlayMock).toHaveBeenCalledWith(1)
     await waitPanelGone()
+    expect(clearEventOverlayMock).not.toHaveBeenCalled()
     wrapper.unmount()
   })
 

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import HiddenOverlays from '@/components/overlay/HiddenOverlays.vue'
 import { computed, defineAsyncComponent, nextTick, onMounted, ref, watch } from 'vue'
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/vue-query'
 import { useElementSize } from '@vueuse/core'
@@ -9,7 +10,6 @@ import { useRoute, useRouter } from 'vue-router'
 import { fetchCalendars, isReadonlyCollection, type Collection } from '@/api/collections'
 import { isApiError } from '@/api/client'
 import {
-  clearEventOverlay,
   copyEvent,
   createEvent,
   deleteEvent,
@@ -1369,19 +1369,6 @@ async function onDelete(): Promise<void> {
   }
 }
 
-async function onClearOverlay(): Promise<void> {
-  const occ = previewOcc.value ?? detailOcc.value
-  if (!occ) return
-  try {
-    await clearEventOverlay(occ.id)
-    closeEntirePanel()
-    await queryClient.invalidateQueries({ queryKey: queryKeys.events.all })
-    toasts.success(t('app.calendar.overlayCleared'))
-  } catch (error) {
-    toasts.error(error instanceof Error ? error.message : t('common.error.generic'))
-  }
-}
-
 function openInDay(): void {
   const occ = previewOcc.value ?? detailOcc.value
   if (!occ) return
@@ -1522,6 +1509,7 @@ const showEmpty = computed(
           @zoom-out="engineRef?.zoomOut()"
         />
       </EventQuickFilters>
+      <HiddenOverlays />
     </ContentToolbar>
     <div class="relative flex min-h-0 flex-1">
       <div class="relative min-h-0 min-w-0 flex-1">
@@ -1639,7 +1627,7 @@ const showEmpty = computed(
                 @delete="onDelete"
                 @copy="openCopy"
                 @history="openHistory"
-                @clear-overlay="onClearOverlay"
+                @overlay-cleared="closeEntirePanel"
                 @related-event="onRelatedEventClick"
                 @related-task="onRelatedTaskClick"
               />

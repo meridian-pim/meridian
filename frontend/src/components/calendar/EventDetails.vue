@@ -48,7 +48,7 @@ const emit = defineEmits<{
   delete: []
   copy: []
   history: []
-  'clear-overlay': []
+  'overlay-cleared': []
   'related-event': [occurrence: EventOccurrenceOut]
   'related-task': [occurrence: TaskOccurrenceOut]
 }>()
@@ -156,7 +156,7 @@ function reminderLabel(): string {
 
 function onClearOverlay(): void {
   overlaySheetOpen.value = false
-  emit('clear-overlay')
+  emit('overlay-cleared')
 }
 </script>
 
@@ -199,13 +199,20 @@ function onClearOverlay(): void {
       :overlay="overlayKind"
       :overlay-hidden="occurrence.overlay_hidden"
       :current="{
-        summary: event.summary,
-        location: event.location,
-        status: event.status ? statusLabel(event.status) : null,
+        summary: occurrence.summary,
+        location: occurrence.location,
+        status: occurrence.status,
         description: event.description,
+        start: occurrence.instance_start,
+        end: occurrence.instance_end,
       }"
-      :raw-data="event.raw_data"
-      @clear-overlay="onClearOverlay"
+      :resource-id="occurrence.id"
+      :collection-id="occurrence.collection_id"
+      :uid="occurrence.uid"
+      :etag="occurrence.etag"
+      :recurrence-id="occurrence.recurrence_id"
+      :is-all-day="occurrence.is_all_day"
+      @cleared="onClearOverlay"
     />
     <dl class="grid grid-cols-[auto_1fr] gap-x-3 gap-y-2 text-sm">
       <dt class="text-content-muted">{{ t('app.calendar.details.time') }}</dt>

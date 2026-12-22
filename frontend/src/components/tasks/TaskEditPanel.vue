@@ -12,7 +12,6 @@ import {
   deleteTask,
   restoreTaskFromTrash,
   createTask,
-  clearTaskOverlay,
   type TaskCreateIn,
   type TaskOccurrenceOut,
   type TaskOut,
@@ -330,44 +329,12 @@ const overlayBadge = computed(() => {
   return ''
 })
 
-const STATUS_I18N = {
-  'NEEDS-ACTION': 'needsAction',
-  'IN-PROCESS': 'inProcess',
-  COMPLETED: 'completed',
-  CANCELLED: 'cancelled',
-} as const
-
-function taskStatusLabel(status: string | null | undefined): string | null {
-  if (!status) return null
-  const key = STATUS_I18N[status.toUpperCase() as keyof typeof STATUS_I18N]
-  return key ? t(`app.tasks.status.${key}`) : status
-}
-
 const showOverlayEditHint = computed(() => {
   if (isCreate.value || !taskWritable.value) return false
   const occ = headerOccurrence.value
   if (!canOverlayEdit(occ, taskCollection.value ?? undefined)) return false
   if (occ && (occ.overlay === 'add' || isOverlayAddId(occ.id))) return true
   return taskCollection.value != null && isReadonlyCollection(taskCollection.value)
-})
-
-const clearOverlayMutation = useMutation({
-  mutationFn: async () => {
-    if (props.taskId == null) throw new Error('missing task')
-    await clearTaskOverlay(props.taskId)
-  },
-  onSuccess: async () => {
-    overlaySheetOpen.value = false
-    toasts.success(t('app.tasks.toast.overlayCleared'))
-    await queryClient.invalidateQueries({ queryKey: queryKeys.tasks.all })
-    if (props.taskId != null) {
-      queryClient.removeQueries({ queryKey: queryKeys.tasks.detail(props.taskId) })
-    }
-    close()
-  },
-  onError: (error) => {
-    toasts.error(error instanceof ApiError ? error.message : t('common.error.generic'))
-  },
 })
 
 function onOpenChange(next: boolean): void {
@@ -390,8 +357,7 @@ const saving = computed(
   () =>
     saveMutation.isPending.value ||
     deleteMutation.isPending.value ||
-    createMutation.isPending.value ||
-    clearOverlayMutation.isPending.value,
+    createMutation.isPending.value,
 )
 
 async function save(): Promise<boolean> {
@@ -517,14 +483,20 @@ const createMutation = useMutation({
             :overlay="overlayKind"
             :overlay-hidden="headerOccurrence?.overlay_hidden === true"
             :current="{
-              summary: task.summary,
-              location: task.location,
-              status: taskStatusLabel(task.status),
+              summary: headerOccurrence?.summary ?? task.summary,
+              location: headerOccurrence ? headerOccurrence.location : task.location,
+              status: headerOccurrence ? headerOccurrence.status : task.status,
               description: task.description,
+              ...(task.dtstart ? { start: headerOccurrence?.instance_start ?? task.dtstart } : {}),
+              due: headerOccurrence?.due ?? task.due,
             }"
-            :raw-data="task.raw_data"
-            :pending="clearOverlayMutation.isPending.value"
-            @clear-overlay="clearOverlayMutation.mutate"
+            :resource-id="task.id"
+            :collection-id="task.collection_id"
+            :uid="task.uid"
+            :etag="task.etag"
+            :recurrence-id="instanceRid"
+            :is-all-day="headerOccurrence?.is_all_day ?? false"
+            @cleared="close"
           />
           <TaskEditForm
             v-if="showingForm"

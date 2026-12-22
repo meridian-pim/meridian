@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import HiddenOverlays from '@/components/overlay/HiddenOverlays.vue'
 import { computed, nextTick, onUnmounted, ref, watch } from 'vue'
 import { useInfiniteQuery, useQuery } from '@tanstack/vue-query'
 import { useElementSize } from '@vueuse/core'
@@ -498,6 +499,7 @@ watch(
         @update:sort-keys="onSortKeys"
         @select-preset="onSelectPreset"
       />
+      <HiddenOverlays />
     </ContentToolbar>
     <div class="relative flex min-h-0 min-w-0 flex-1">
       <div class="min-h-0 min-w-0 flex-1 overflow-auto">

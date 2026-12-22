@@ -138,7 +138,11 @@ function reminderDirty(): boolean {
   return dirty?.value ?? false
 }
 
-function taskFormDate(iso: string | null | undefined, isAllDay: boolean, zone: string): string | null {
+function taskFormDate(
+  iso: string | null | undefined,
+  isAllDay: boolean,
+  zone: string,
+): string | null {
   if (!iso) return null
   if (isAllDay) return calendarDateKey(iso, true)
   return isoToDateTimeLocal(iso, zone)
@@ -568,7 +572,10 @@ function onKeydown(event: KeyboardEvent): void {
           {{ t('app.tasks.form.yourChanges') }}
         </Button>
       </CollapsibleTrigger>
-      <CollapsibleContent class="text-content-muted flex flex-col gap-1 text-xs" data-testid="task-conflict-stash">
+      <CollapsibleContent
+        class="text-content-muted flex flex-col gap-1 text-xs"
+        data-testid="task-conflict-stash"
+      >
         <p>{{ t('app.tasks.form.yourChangesHint') }}</p>
         <p>{{ t('app.tasks.form.title') }}: {{ yourChanges.summary }}</p>
         <p v-if="yourChanges.dtstart">{{ t('app.tasks.form.start') }}: {{ yourChanges.dtstart }}</p>
@@ -576,15 +583,21 @@ function onKeydown(event: KeyboardEvent): void {
         <p v-if="yourChanges.description">
           {{ t('app.tasks.form.description') }}: {{ yourChanges.description }}
         </p>
-        <p v-if="yourChanges.tags.length">{{ t('form.tags.label') }}: {{ yourChanges.tags.join(', ') }}</p>
+        <p v-if="yourChanges.tags.length">
+          {{ t('form.tags.label') }}: {{ yourChanges.tags.join(', ') }}
+        </p>
         <p>
           {{ t('app.tasks.form.priority') }}:
           {{ t(`app.tasks.priority.${priorityBand(yourChanges.priority)}`) }}
         </p>
         <p>{{ t('app.tasks.form.percentComplete') }}: {{ yourChanges.percentComplete ?? 0 }}</p>
         <p>{{ t('form.collection.label') }}: {{ yourChanges.calendarId }}</p>
-        <p>{{ t('form.recurrence.label') }}: {{ yourChanges.rrule || t('form.recurrence.none') }}</p>
-        <p>{{ t('form.reminder.label') }}: {{ conflictReminderLabel(yourChanges.reminderMinutes) }}</p>
+        <p>
+          {{ t('form.recurrence.label') }}: {{ yourChanges.rrule || t('form.recurrence.none') }}
+        </p>
+        <p>
+          {{ t('form.reminder.label') }}: {{ conflictReminderLabel(yourChanges.reminderMinutes) }}
+        </p>
         <Button
           type="button"
           variant="outline"
@@ -597,10 +610,7 @@ function onKeydown(event: KeyboardEvent): void {
         </Button>
       </CollapsibleContent>
     </Collapsible>
-    <TrackedTimeSection
-      v-if="!isCreate && task"
-      :resource-id="task.id"
-    />
+    <TrackedTimeSection v-if="!isCreate && task" :resource-id="task.id" />
     <div class="flex flex-wrap items-center gap-2">
       <StartTimerButton
         v-if="!isCreate && task"
@@ -614,7 +624,11 @@ function onKeydown(event: KeyboardEvent): void {
         aria-keyshortcuts="Control+S Meta+S"
       >
         <Spinner v-if="submitting" class="size-4" />
-        {{ t('app.tasks.form.save') }}
+        {{
+          showOverlayEditHint
+            ? t('app.calendar.overlayInfo.savePersonal')
+            : t('app.tasks.form.save')
+        }}
       </Button>
       <Button
         v-if="canEdit && !isCreate"

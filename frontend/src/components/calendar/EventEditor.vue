@@ -505,7 +505,9 @@ defineExpose({ isDirty, save, requestClose, reloadFromServer, applyCreateTimes }
         @click="submit"
       >
         <Spinner v-if="saveBusy" class="size-4" />
-        {{ t('common.action.save') }}
+        {{
+          showOverlayEditHint ? t('app.calendar.overlayInfo.savePersonal') : t('common.action.save')
+        }}
       </Button>
     </DrawerFooter>
   </div>
