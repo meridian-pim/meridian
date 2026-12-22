@@ -299,7 +299,9 @@ export default {
     allowedCidrsPlaceholder: '203.0.113.0/24',
     showOriginal: 'Show pre-overlay original',
     showOriginalHint:
-      'Off by default: the client sees the overlaid readonly calendar. On means the raw mirror only.',
+      'By default, clients see your edits and additions, and hidden items stay hidden. In original view, clients using this credential see hidden source items again and cannot edit read-only calendars.',
+    originalSelected: 'This credential now shows the original calendar.',
+    overlaySelected: 'This credential now shows your personal changes.',
     showOriginalYes: 'Original',
     showOriginalNo: 'Overlaid',
     useOriginalView: 'Switch to original view',

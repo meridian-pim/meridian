@@ -290,7 +290,10 @@ export default {
     allowedCidrsHint: '可选。逗号分隔的 IPv4/IPv6 网段。留空表示不限制来源。',
     allowedCidrsPlaceholder: '203.0.113.0/24',
     showOriginal: '显示覆盖前原文',
-    showOriginalHint: '默认关闭：客户端看到覆盖后的只读日历。打开则只看镜像原文。',
+    showOriginalHint:
+      '默认显示个人修改和新增内容，隐藏的日程不会出现。选择原文后，使用此凭据的客户端会看到来源日历中的隐藏项，也无法修改只读日历。',
+    originalSelected: '此凭据已切换到原文视图',
+    overlaySelected: '此凭据已切换到个人覆盖视图',
     showOriginalYes: '原文',
     showOriginalNo: '覆盖后',
     useOriginalView: '改为显示原文',

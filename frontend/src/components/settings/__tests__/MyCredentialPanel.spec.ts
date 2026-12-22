@@ -7,6 +7,7 @@ import {
   createMyCredential,
   fetchMyCredentials,
   fetchMyTokenUsage,
+  patchMyCredentialShowOriginal,
   revokeMyCredential,
   rotateMyToken,
 } from '@/api/meCredentials'
@@ -23,8 +24,9 @@ vi.mock('@/api/meCredentials', () => ({
   patchMyCredentialShowOriginal: vi.fn(),
 }))
 vi.mock('@/composables/useConfirm', () => ({ confirm: vi.fn() }))
+const success = vi.hoisted(() => vi.fn())
 vi.mock('@/composables/useToast', () => ({
-  useToast: () => ({ success: vi.fn(), error: vi.fn() }),
+  useToast: () => ({ success, error: vi.fn() }),
 }))
 
 const token = {
@@ -84,9 +86,9 @@ const Table = defineComponent({
       )
   },
 })
-async function panel() {
+async function panel(kind: 'dav' | 'mcp' | 'pluginApi' = 'pluginApi') {
   const wrapper = mount(MyCredentialPanel, {
-    props: { kind: 'pluginApi', permissions },
+    props: { kind, permissions },
     global: {
       plugins: [createPinia(), [VueQueryPlugin, { queryClient: createQueryClient() }]],
       stubs: { DataTable: Table, teleport: false },
@@ -114,6 +116,21 @@ describe('personal access token panel', () => {
     vi.resetAllMocks()
     vi.mocked(fetchMyCredentials).mockResolvedValue({ items: [token], next_cursor: null })
   })
+  it.each(['dav', 'mcp'] as const)(
+    'explains the %s view and confirms a successful switch',
+    async (kind) => {
+      const row = { ...token, show_original: false }
+      vi.mocked(fetchMyCredentials).mockResolvedValue({ items: [row], next_cursor: null })
+      vi.mocked(patchMyCredentialShowOriginal).mockResolvedValue({ ...row, show_original: true })
+      const wrapper = await panel(kind)
+      expect(wrapper.text()).toContain('无法修改只读日历')
+      await wrapper.get('[data-action="7-toggle-original"]').trigger('click')
+      await flushPromises()
+      expect(patchMyCredentialShowOriginal).toHaveBeenCalledWith(kind, 7, true)
+      expect(success).toHaveBeenCalledWith('此凭据已切换到原文视图')
+      wrapper.unmount()
+    },
+  )
   it('confirms rotation and displays the replacement secret once', async () => {
     vi.mocked(confirm).mockResolvedValueOnce(false).mockResolvedValueOnce(true)
     vi.mocked(rotateMyToken).mockResolvedValue({ ...token, id: 8, token: 'new-secret' })

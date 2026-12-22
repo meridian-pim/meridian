@@ -400,6 +400,11 @@ async function onToggleOriginal(row: MeCredentialOut, showOriginal: boolean): Pr
   try {
     if (props.kind === 'dav' || props.kind === 'mcp') {
       await patchMyCredentialShowOriginal(props.kind, row.id, showOriginal)
+      toasts.success(
+        t(
+          showOriginal ? 'admin.credentials.originalSelected' : 'admin.credentials.overlaySelected',
+        ),
+      )
     }
     invalidate()
   } catch (error) {
@@ -477,6 +482,9 @@ function toggleScope(scope: string, value: boolean | 'indeterminate'): void {
         <h3 class="text-content text-base font-medium">{{ label }}</h3>
         <p class="text-content-muted mt-1 text-xs">
           {{ t(`app.settings.credentials.hint.${kind}`) }}
+        </p>
+        <p v-if="kind === 'dav' || kind === 'mcp'" class="text-content-muted mt-1 text-xs">
+          {{ t('admin.credentials.showOriginalHint') }}
         </p>
       </div>
       <div class="flex items-center gap-3">
@@ -586,6 +594,9 @@ function toggleScope(scope: string, value: boolean | 'indeterminate'): void {
             />
             {{ t('admin.credentials.showOriginal') }}
           </label>
+          <p v-if="kind === 'dav' || kind === 'mcp'" class="text-content-muted mt-1 text-xs">
+            {{ t('admin.credentials.showOriginalHint') }}
+          </p>
           <div v-if="kind === 'widget'" class="flex flex-col gap-1">
             <Label for="my-widget-cidrs">{{ t('admin.credentials.allowedCidrs') }}</Label>
             <Input
