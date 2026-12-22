@@ -119,7 +119,11 @@ async def _claim_deliveries(
     )
     if get_loaded_plugins().recovering:
         # 在限量领取前排除暂不可用的插件定义，以免影响其他提供商。
-        type_ids = [*registered_reminder_types(), "plugin_direct"]
+        type_ids = [
+            *registered_reminder_types(),
+            DIRECT_REMINDER_TYPE,
+            *(f"{DIRECT_PLUGIN_PREFIX}{key}" for key in get_loaded_plugins().plugins),
+        ]
         missing_type = (
             select(ReminderNotification.id)
             .where(

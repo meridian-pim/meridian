@@ -72,6 +72,8 @@ async def test_unavailable_jobs_keep_queue_state_and_attempts(
 async def test_missing_plugin_providers_and_types_do_not_block_other_deliveries(
     db_session: AsyncSession, tmp_path: Path
 ) -> None:
+    (tmp_path / "available").mkdir()
+    (tmp_path / "available" / "__init__.py").write_text("def register(ctx): pass")
     load_plugins(in_tree_root=tmp_path, safe_mode=True)
     user = User(username=f"recovery-{uuid4().hex}", display_name="Recovery", password_hash="test")
     db_session.add(user)
@@ -81,6 +83,8 @@ async def test_missing_plugin_providers_and_types_do_not_block_other_deliveries(
         (
             ("work_soon", "plugin_temporarily_missing_mail"),
             ("plugin_temporarily_missing_report", "browser"),
+            ("plugin_direct:missing", "browser"),
+            ("plugin_direct:available", "browser"),
             ("plugin_direct", "browser"),
         )
     ):
@@ -98,10 +102,10 @@ async def test_missing_plugin_providers_and_types_do_not_block_other_deliveries(
     )
     now = datetime.now(UTC) + timedelta(seconds=1)
 
-    claims = await _claim_deliveries(factory, frozenset({"browser"}), now, limit=1)
+    claims = await _claim_deliveries(factory, frozenset({"browser"}), now, limit=2)
 
-    assert claims == [(rows[2].id, "browser")]
-    for row in rows[:2]:
+    assert claims == [(rows[3].id, "browser"), (rows[4].id, "browser")]
+    for row in rows[:3]:
         await db_session.refresh(row)
         assert (row.status, row.attempts, row.locked_at) == ("pending", 0, None)
 
