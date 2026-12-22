@@ -7,9 +7,9 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from typing import Any
+from typing import Annotated, Any
 
-from fastapi import APIRouter, Request, Response
+from fastapi import APIRouter, Path, Request, Response
 from fastapi.responses import JSONResponse
 
 from meridian.api.csrf import new_csrf_token
@@ -31,6 +31,8 @@ from meridian.api.schemas.auth import (
     MyPluginApiTokenCreatedOut,
     MyPluginApiTokenCreateIn,
     MyPluginApiTokenOut,
+    MyPluginApiTokenUsageListOut,
+    MyPluginApiTokenUsageOut,
     MyWidgetTokenCreatedOut,
     MyWidgetTokenCreateIn,
     MyWidgetTokenOut,
@@ -51,9 +53,13 @@ from meridian.domain.app_settings.service import AppSettingsService
 from meridian.domain.audit.service import AuditService
 from meridian.domain.mcp_tokens.schemas import encode_crockford, mcp_token_prefix
 from meridian.domain.mcp_tokens.service import McpTokenService
+from meridian.domain.plugin_api_tokens.permissions import HOST_SCOPES
 from meridian.domain.plugin_api_tokens.service import (
+    MAX_TOKEN_ID,
+    IssuedPluginApiToken,
     PluginApiTokenService,
     plugin_api_token_prefix,
+    token_audit_user_agent,
     user_plugin_api_permissions,
 )
 from meridian.domain.users.service import UNSET, UserService
@@ -62,6 +68,7 @@ from meridian.domain.widget_tokens.service import WidgetTokenService
 
 router = APIRouter(tags=["auth"])
 _auth = APIRouter(prefix="/auth")
+PluginApiTokenId = Annotated[int, Path(ge=1, le=MAX_TOKEN_ID)]
 
 
 def user_out(user: Any) -> UserOut:
@@ -635,25 +642,35 @@ async def revoke_my_widget_token(
 
 @router.get(
     "/me/plugin-api-permissions",
-    summary="可授予本人 Token 的插件权限",
+    summary="可授予本人 Token 的 API 权限",
     response_model=MyPluginApiPermissionsOut,
 )
 async def list_my_plugin_api_permissions(
     session: ApiSession, user: ApiUser
 ) -> MyPluginApiPermissionsOut:
+    """列出宿主权限及本人已启用的插件权限。"""
     permissions = await user_plugin_api_permissions(session, user.id)
-    return MyPluginApiPermissionsOut(
-        items=[
-            MyPluginApiPermissionOut(
-                plugin_id=item.plugin_id,
-                key=item.key,
-                scope=item.scope,
-                title=item.title,
-                description=item.description,
-            )
-            for item in permissions
-        ]
-    )
+    host_items = [
+        MyPluginApiPermissionOut(
+            plugin_id="@host",
+            key=scope.removeprefix("host:"),
+            scope=scope,
+            title=title,
+            description=description,
+        )
+        for scope, (title, description) in HOST_SCOPES.items()
+    ]
+    plugin_items = [
+        MyPluginApiPermissionOut(
+            plugin_id=item.plugin_id,
+            key=item.key,
+            scope=item.scope,
+            title=item.title,
+            description=item.description,
+        )
+        for item in permissions
+    ]
+    return MyPluginApiPermissionsOut(items=host_items + plugin_items)
 
 
 @router.get("/me/plugin-api-tokens", summary="我的 Plugin API Token", response_model=PageOut[MyPluginApiTokenOut])
@@ -671,7 +688,23 @@ async def list_my_plugin_api_tokens(
         id=token.id, label=token.label, prefix=plugin_api_token_prefix(token.id),
         scopes=list(token.scopes), created_at=token.created_at, expires_at=token.expires_at,
         last_used_at=token.last_used_at, revoked_at=token.revoked_at,
+        last_used_ip=token.last_used_ip, last_used_user_agent=token.last_used_user_agent,
+        last_used_route=token.last_used_route,
     ) for token, _ in page], next_cursor=next_cursor)
+
+
+def _plugin_api_token_created(issued: IssuedPluginApiToken) -> MyPluginApiTokenCreatedOut:
+    return MyPluginApiTokenCreatedOut(
+        id=issued.token_id,
+        label=issued.label,
+        prefix=plugin_api_token_prefix(issued.token_id),
+        scopes=list(issued.scopes),
+        created_at=issued.created_at,
+        expires_at=issued.expires_at,
+        last_used_at=None,
+        revoked_at=None,
+        token=issued.token,
+    )
 
 
 @router.post("/me/plugin-api-tokens", summary="签发本人的 Plugin API Token", response_model=MyPluginApiTokenCreatedOut, status_code=201)
@@ -684,15 +717,53 @@ async def create_my_plugin_api_token(
     )
     await AuditService().record(
         session, action="plugin_api_tokens.issue", actor_type="user", user_id=user.id,
-        source="rest", ip=client_ip(request), user_agent=request.headers.get("user-agent"),
+        source="rest", ip=client_ip(request),
+        user_agent=token_audit_user_agent(request.headers.get("user-agent")),
         target_type="plugin_api_token", target_id=issued.token_id,
         detail={"label": issued.label, "scopes": list(issued.scopes),
                 "expires_at": issued.expires_at.isoformat() if issued.expires_at else None},
     )
-    return MyPluginApiTokenCreatedOut(
-        id=issued.token_id, label=issued.label, prefix=plugin_api_token_prefix(issued.token_id),
-        scopes=list(issued.scopes), created_at=issued.created_at, expires_at=issued.expires_at,
-        last_used_at=None, revoked_at=None, token=issued.token,
+    return _plugin_api_token_created(issued)
+
+
+@router.post(
+    "/me/plugin-api-tokens/{token_id}/rotate",
+    summary="轮换本人的 Plugin API Token",
+    response_model=MyPluginApiTokenCreatedOut,
+    status_code=201,
+)
+async def rotate_my_plugin_api_token(
+    token_id: PluginApiTokenId, request: Request, session: ApiSession, user: ApiUser
+) -> MyPluginApiTokenCreatedOut:
+    """吊销原令牌并签发一个保留授权和期限的新令牌。"""
+    issued = await PluginApiTokenService().rotate_for_user(session, token_id, user_id=user.id)
+    await AuditService().record(
+        session,
+        action="plugin_api_tokens.rotate",
+        actor_type="user",
+        user_id=user.id,
+        source="rest",
+        ip=client_ip(request),
+        user_agent=token_audit_user_agent(request.headers.get("user-agent")),
+        target_type="plugin_api_token",
+        target_id=token_id,
+        detail={"new_token_id": issued.token_id},
+    )
+    return _plugin_api_token_created(issued)
+
+
+@router.get(
+    "/me/plugin-api-tokens/{token_id}/usage",
+    summary="本人的 Plugin API Token 最近使用情况",
+    response_model=MyPluginApiTokenUsageListOut,
+)
+async def list_my_plugin_api_token_usage(
+    token_id: PluginApiTokenId, session: ApiSession, user: ApiUser
+) -> MyPluginApiTokenUsageListOut:
+    """查看本人令牌的最近调用。"""
+    rows = await PluginApiTokenService().list_usage(session, token_id, user_id=user.id)
+    return MyPluginApiTokenUsageListOut(
+        items=[MyPluginApiTokenUsageOut.model_validate(row, from_attributes=True) for row in rows]
     )
 
 
@@ -703,7 +774,8 @@ async def revoke_my_plugin_api_token(
     row = await PluginApiTokenService().revoke_by_id(session, token_id, user_id=user.id)
     await AuditService().record(
         session, action="plugin_api_tokens.revoke", actor_type="user", user_id=user.id,
-        source="rest", ip=client_ip(request), user_agent=request.headers.get("user-agent"),
+        source="rest", ip=client_ip(request),
+        user_agent=token_audit_user_agent(request.headers.get("user-agent")),
         target_type="plugin_api_token", target_id=row.id,
         detail={"label": row.label},
     )

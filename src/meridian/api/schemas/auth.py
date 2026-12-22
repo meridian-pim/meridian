@@ -150,6 +150,9 @@ class MyPluginApiTokenOut(BaseModel):
     expires_at: datetime | None
     last_used_at: datetime | None
     revoked_at: datetime | None
+    last_used_ip: str | None = None
+    last_used_user_agent: str | None = None
+    last_used_route: str | None = None
 
 
 class MyPluginApiTokenCreatedOut(MyPluginApiTokenOut):
@@ -158,8 +161,23 @@ class MyPluginApiTokenCreatedOut(MyPluginApiTokenOut):
     token: str
 
 
+class MyPluginApiTokenUsageOut(BaseModel):
+    """本人令牌一次已授权调用的元数据。"""
+
+    created_at: datetime
+    ip: str | None
+    user_agent: str | None
+    route: str
+
+
+class MyPluginApiTokenUsageListOut(BaseModel):
+    """本人令牌的最近调用。"""
+
+    items: list[MyPluginApiTokenUsageOut]
+
+
 class MyPluginApiPermissionsOut(BaseModel):
-    """当前启用插件登记、可授予本人 Token 的 API 权限。"""
+    """可授予本人 Token 的宿主权限和已启用插件权限。"""
 
     items: list[MyPluginApiPermissionOut]
 
