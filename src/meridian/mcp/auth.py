@@ -21,6 +21,7 @@ from meridian.domain.app_settings.service import load_live_snapshot
 from meridian.domain.audit.service import AuditService
 from meridian.domain.audit.throttle import try_record_rate_limited
 from meridian.domain.mcp_tokens.service import McpTokenService
+from meridian.domain.plugin_settings.service import PluginSettingsService
 from meridian.domain.users.service import UserService
 from meridian.mcp.context import (
     McpPrincipal,
@@ -30,6 +31,8 @@ from meridian.mcp.context import (
 )
 from meridian.mcp.errors import WRITE_DISABLED_MESSAGE, tool_error_result, unknown_tool_result
 from meridian.mcp.settings import effective_mcp_enabled
+from meridian.plugins.loader import get_loaded_plugins
+from meridian.plugins.names import mcp_tool_name
 
 log = get_logger("meridian.mcp.auth")
 
@@ -82,10 +85,14 @@ def overlay_tools_exposed(principal: McpPrincipal, runtime: Any) -> bool:
 
 def filter_hidden_overlay_tools(result: HandlerResult) -> HandlerResult:
     """从 ``tools/list`` 结果里拿掉 overlay_*。"""
+    return _filter_hidden_tools(result, OVERLAY_TOOLS)
+
+
+def _filter_hidden_tools(result: HandlerResult, hidden: frozenset[str]) -> HandlerResult:
     tools_attr = getattr(result, "tools", None)
     copier = getattr(result, "model_copy", None)
     if tools_attr is not None and callable(copier) and not isinstance(result, dict):
-        kept = [tool for tool in tools_attr if getattr(tool, "name", None) not in OVERLAY_TOOLS]
+        kept = [tool for tool in tools_attr if getattr(tool, "name", None) not in hidden]
         return cast(HandlerResult, copier(update={"tools": kept}))
     if isinstance(result, dict):
         tools = result.get("tools")
@@ -93,10 +100,18 @@ def filter_hidden_overlay_tools(result: HandlerResult) -> HandlerResult:
             kept_list: list[Any] = []
             for tool in tools:
                 name = tool.get("name") if isinstance(tool, dict) else getattr(tool, "name", None)
-                if name not in OVERLAY_TOOLS:
+                if name not in hidden:
                     kept_list.append(tool)
             return {**result, "tools": kept_list}
     return result
+
+
+def _plugin_tool_owners() -> dict[str, str]:
+    return {
+        mcp_tool_name(plugin_id, tool.name): plugin_id
+        for plugin_id, item in get_loaded_plugins().plugins.items()
+        for tool in item.context.mcp_tools
+    }
 
 
 _JSON_404: dict[str, object] = {"detail": "Not Found"}
@@ -335,6 +350,14 @@ class McpProtocolMiddleware:
         if token is None:
             return tool_error_result("需要 Authorization: Bearer <token>", "authentication_failed")
 
+        tool_name = None
+        if ctx.method == "tools/call":
+            params = ctx.params or {}
+            raw_name = params.get("name")
+            tool_name = raw_name if isinstance(raw_name, str) else None
+        tool_owners = _plugin_tool_owners() if ctx.method in {"tools/list", "tools/call"} else {}
+        hidden_tools: frozenset[str] = frozenset()
+
         factory = get_session_factory()
         async with factory() as session:
             verified = await McpTokenService().verify(session, token)
@@ -345,6 +368,13 @@ class McpProtocolMiddleware:
             from meridian.domain.app_settings.service import AppSettingsService
 
             runtime = await AppSettingsService().get_snapshot(session)
+            if tool_owners and (ctx.method == "tools/list" or tool_name in tool_owners):
+                enabled = await PluginSettingsService().enabled_plugin_ids_for_user(
+                    session, user.id
+                )
+                hidden_tools = frozenset(
+                    name for name, plugin_id in tool_owners.items() if plugin_id not in enabled
+                )
             await session.commit()
 
         ip = None
@@ -366,16 +396,10 @@ class McpProtocolMiddleware:
             show_original=verified.show_original,
         )
         tokens = set_request_context(principal, runtime)
-        tool_name = None
-        if ctx.method == "tools/call":
-            params = ctx.params or {}
-            raw_name = params.get("name")
-            tool_name = raw_name if isinstance(raw_name, str) else None
         try:
-            if (
-                tool_name is not None
-                and tool_name in OVERLAY_TOOLS
-                and not overlay_tools_exposed(principal, runtime)
+            if tool_name is not None and (
+                tool_name in hidden_tools
+                or (tool_name in OVERLAY_TOOLS and not overlay_tools_exposed(principal, runtime))
             ):
                 await _audit_standalone(
                     principal,
@@ -402,8 +426,11 @@ class McpProtocolMiddleware:
                     detail={"error": str(exc)[:500]},
                 )
                 raise
-            if ctx.method == "tools/list" and not overlay_tools_exposed(principal, runtime):
-                result = filter_hidden_overlay_tools(result)
+            if ctx.method == "tools/list":
+                if not overlay_tools_exposed(principal, runtime):
+                    hidden_tools |= OVERLAY_TOOLS
+                if hidden_tools:
+                    result = _filter_hidden_tools(result, hidden_tools)
             await _audit_standalone(
                 principal,
                 action=f"mcp.{tool_name or ctx.method}",

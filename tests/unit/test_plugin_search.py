@@ -5,11 +5,13 @@ from __future__ import annotations
 from collections.abc import Iterator
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import pytest
 
 from meridian.core.errors import InvalidPayloadError
 from meridian.domain.app_settings.runtime import RuntimeSettings
+from meridian.domain.plugin_settings.service import PluginSettingsService
 from meridian.domain.search.schemas import (
     KIND_EVENT,
     SEARCH_KINDS,
@@ -55,6 +57,13 @@ def _reset() -> Iterator[None]:
     yield
     reset_loaded_plugins()
     clear_plugin_enabled_overrides()
+
+
+@pytest.fixture(autouse=True)
+def _enabled_user_plugins(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(
+        PluginSettingsService, "enabled_plugin_ids_for_user", AsyncMock(return_value={"probe"})
+    )
 
 
 def _write_probe(root: Path) -> None:
@@ -112,7 +121,9 @@ def test_enabled_search_kinds_and_callback(tmp_path: Path) -> None:
 async def test_run_plugin_search_returns_dto(tmp_path: Path) -> None:
     _write_probe(tmp_path)
     load_plugins(in_tree_root=tmp_path)
-    parsed = SimpleNamespace(query="hello", plugin_kinds=frozenset({"plugin_probe_ping"}))
+    parsed = SimpleNamespace(
+        user_id=1, query="hello", plugin_kinds=frozenset({"plugin_probe_ping"})
+    )
     hits = await run_plugin_search(SimpleNamespace(), parsed)  # type: ignore[arg-type]
     assert hits == [
         PluginSearchHit(
@@ -125,7 +136,9 @@ async def test_run_plugin_search_returns_dto(tmp_path: Path) -> None:
             score=1.25,
         )
     ]
-    parsed_miss = SimpleNamespace(query="miss", plugin_kinds=frozenset({"plugin_probe_ping"}))
+    parsed_miss = SimpleNamespace(
+        user_id=1, query="miss", plugin_kinds=frozenset({"plugin_probe_ping"})
+    )
     assert await run_plugin_search(SimpleNamespace(), parsed_miss) == []  # type: ignore[arg-type]
 
 

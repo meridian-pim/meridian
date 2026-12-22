@@ -17,7 +17,7 @@ if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
 
     from meridian.domain.app_settings.runtime import RuntimeSettings
-    from meridian.plugins.sdk import PluginHost
+    from meridian.plugins.sdk import PluginHost, PluginUserContext
 
 SYNC_ITEM_ID_RE = re.compile(r"[a-z][a-z0-9_]{0,127}\Z")
 SYNC_ITEM_NAME_RE = re.compile(r"[a-z][a-z0-9_]{0,63}\Z")
@@ -30,6 +30,11 @@ class PluginSyncItemContext:
     session: AsyncSession
     user_id: int
     host: PluginHost
+
+    @property
+    def user(self) -> PluginUserContext:
+        """返回绑定当前同步用户的 SDK 上下文。"""
+        return self.host.for_user(self.user_id)
 
 
 SyncItemReader = Callable[[PluginSyncItemContext], Awaitable[Any]]
@@ -105,6 +110,19 @@ def registered_sync_items() -> tuple[SyncItemRegistration, ...]:
     return tuple(sorted(registrations, key=lambda item: item.id))
 
 
+async def registered_sync_items_for_user(
+    session: AsyncSession, user_id: int
+) -> tuple[SyncItemRegistration, ...]:
+    """返回当前用户启用的插件同步数据项。"""
+    from meridian.domain.plugin_settings.service import PluginSettingsService
+
+    items = registered_sync_items()
+    if not items:
+        return ()
+    enabled_ids = await PluginSettingsService().enabled_plugin_ids_for_user(session, user_id)
+    return tuple(item for item in items if item.owner_plugin_id in enabled_ids)
+
+
 async def read_sync_item(
     item_id: str,
     *,
@@ -121,15 +139,16 @@ async def read_sync_item(
     from meridian.plugins.loader import get_loaded_plugins
 
     loaded = get_loaded_plugins().get(item.owner_plugin_id)
-    if loaded is None or not plugin_is_enabled(item.owner_plugin_id):
+    if loaded is None:
         raise KeyError(item_id)
-    result = await item.reader(
-        PluginSyncItemContext(
-            session=session,
-            user_id=user_id,
-            host=loaded.context.host(runtime),
-        )
+    context = PluginSyncItemContext(
+        session=session,
+        user_id=user_id,
+        host=loaded.context.host(runtime),
     )
+    if not await context.user.is_enabled(session):
+        raise KeyError(item_id)
+    result = await item.reader(context)
     return jsonable_encoder(result)
 
 

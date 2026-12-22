@@ -5,6 +5,8 @@
 
 from __future__ import annotations
 
+from contextlib import AbstractAsyncContextManager
+
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from meridian.core.job_registry import JobDescriptor
@@ -45,6 +47,10 @@ class JobContext:
         from meridian.domain.app_settings.service import cached_snapshot
 
         return cached_snapshot()
+
+    def session(self) -> AbstractAsyncContextManager[AsyncSession]:
+        """为每页用户或单个用户的处理打开独立事务。"""
+        return session_scope(self.factory)
 
     async def report(self, done: int, total: int, msg: str = "") -> None:
         """独立短事务写 job_runs.progress。主工作 session 回滚也丢不掉。"""

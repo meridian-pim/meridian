@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import pytest
 from fastapi.testclient import TestClient
@@ -116,12 +117,20 @@ async def test_example_mcp_tool_name(settings: Settings) -> None:
     assert is_write_tool("event_create") is True
 
 
-async def test_example_search_kind_fixed_or_empty() -> None:
+async def test_example_search_kind_fixed_or_empty(monkeypatch: pytest.MonkeyPatch) -> None:
+    from meridian.domain.plugin_settings.service import PluginSettingsService
+
+    monkeypatch.setattr(
+        PluginSettingsService, "enabled_plugin_ids_for_user", AsyncMock(return_value={"example"})
+    )
     load_plugins()
     assert "plugin_example_ping" in enabled_search_kinds()
-    miss = SimpleNamespace(query="hello", plugin_kinds=frozenset({"plugin_example_ping"}))
+    miss = SimpleNamespace(
+        user_id=7, query="hello", plugin_kinds=frozenset({"plugin_example_ping"})
+    )
     assert await run_plugin_search(SimpleNamespace(), miss) == []  # type: ignore[arg-type]
     hit_query = SimpleNamespace(
+        user_id=7,
         query="plugin_example_ping",
         plugin_kinds=frozenset({"plugin_example_ping"}),
     )

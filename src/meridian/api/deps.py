@@ -20,6 +20,7 @@ from meridian.domain.app_settings.runtime import RuntimeSettings
 from meridian.domain.app_settings.service import AppSettingsService
 from meridian.domain.audit.service import AuditService
 from meridian.domain.plugin_api_tokens.service import PluginApiTokenService
+from meridian.domain.plugin_settings.service import PluginSettingsService
 from meridian.domain.resources.schemas import WriteMeta
 from meridian.domain.resources.service import ResourceService, run_after_commit_hooks
 from meridian.domain.users.service import UserService
@@ -223,14 +224,22 @@ async def plugin_api_principal(
         raise AuthenticationError("插件 API Token 无效或已失效")
     limiter.check(f"plugin-api-token|{verified.token_id}")
     user = await UserService().get_active(session, verified.user_id)
+    plugin_id = getattr(request.state, "plugin_id", None)
+    if isinstance(plugin_id, str) and not await PluginSettingsService().is_user_enabled(
+        session, plugin_id, user.id
+    ):
+        raise NotFoundError("插件不存在")
 
     async def active_check() -> bool:
         async with request.app.state.session_factory() as check_session:
-            return await PluginApiTokenService().is_active(
+            active = await PluginApiTokenService().is_active(
                 check_session,
                 token_id=verified.token_id,
                 user_id=user.id,
             )
+            if not active or not isinstance(plugin_id, str):
+                return active
+            return await PluginSettingsService().is_user_enabled(check_session, plugin_id, user.id)
 
     return PluginApiPrincipal(
         user_id=user.id,

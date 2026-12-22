@@ -16,7 +16,10 @@ from meridian.db.models.reminder_notification import ReminderNotification, Remin
 from meridian.db.models.user_reminder_setting import UserReminderSetting
 from meridian.db.session import session_scope
 from meridian.domain.app_settings.runtime import RuntimeSettings
+from meridian.domain.plugin_settings.service import PluginSettingsService
 from meridian.domain.reminders.registry import (
+    DIRECT_PLUGIN_PREFIX,
+    DIRECT_REMINDER_TYPE,
     ReminderMessage,
     ReminderProvider,
     ReminderProviderContext,
@@ -186,7 +189,11 @@ async def _deliver_one(
                 return
             message = ReminderMessage(
                 id=str(notification.id),
-                type=notification.type,
+                type=(
+                    DIRECT_REMINDER_TYPE
+                    if notification.type.startswith(DIRECT_PLUGIN_PREFIX)
+                    else notification.type
+                ),
                 title=notification.title,
                 body=notification.body,
                 tag=notification.tag,
@@ -250,8 +257,11 @@ async def _delivery_is_enabled(
     notification: ReminderNotification,
     provider: ReminderProvider,
 ) -> bool:
-    """发送前重查全局 provider 开关、类型开关与当前类型路由。"""
-    if not _provider_is_active(provider):
+    """发送前重查当前用户的插件开关、提供商开关和类型路由。"""
+    plugins = PluginSettingsService()
+    if provider.owner_plugin_id is not None and not await plugins.is_user_enabled(
+        session, provider.owner_plugin_id, notification.user_id
+    ):
         return False
     setting = await session.scalar(
         select(UserReminderSetting)
@@ -270,8 +280,12 @@ async def _delivery_is_enabled(
         raise RuntimeError(f"提醒提供商 {delivery.provider_id} 的 enabled 配置格式损坏")
     if not enabled:
         return False
-    if notification.type == "plugin_direct":
+    if notification.type == DIRECT_REMINDER_TYPE:
         return True
+    if notification.type.startswith(DIRECT_PLUGIN_PREFIX):
+        return await plugins.is_user_enabled(
+            session, notification.type.removeprefix(DIRECT_PLUGIN_PREFIX), notification.user_id
+        )
 
     definition = registered_reminder_types().get(notification.type)
     if definition is None:
@@ -288,7 +302,9 @@ async def _delivery_is_enabled(
     type_config = types.get(notification.type, {})
     if not isinstance(type_config, dict):
         raise RuntimeError(f"提醒类型 {notification.type} 配置不是 JSON 对象")
-    if definition.owner_plugin_id and not plugin_is_enabled(definition.owner_plugin_id):
+    if definition.owner_plugin_id is not None and not await plugins.is_user_enabled(
+        session, definition.owner_plugin_id, notification.user_id
+    ):
         return False
     type_enabled = type_config.get("enabled", definition.enabled_by_default)
     if not isinstance(type_enabled, bool):

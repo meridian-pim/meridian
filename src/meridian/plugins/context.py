@@ -87,6 +87,7 @@ class PluginContext:
         self.admin_settings: list[SettingDescriptor] = []
         self.user_settings: list[SettingDescriptor] = []
         self.user_settings_factories: list[UserSettingsFactory] = []
+        self.user_enabled_by_default = True
         self.jobs: list[JobRegistration] = []
         self.routers: list[APIRouter] = []
         self.api_permissions: list[PluginApiPermission] = []
@@ -106,6 +107,12 @@ class PluginContext:
         _validate_plugin_setting_key(descriptor.key, reserved_enabled=False)
         _validate_plugin_setting_descriptor(descriptor, self.info.id)
         self.user_settings.append(descriptor)
+
+    def set_user_enabled_default(self, enabled: bool) -> None:
+        """声明没有用户覆盖值时的启用状态。已有插件默认启用。"""
+        if not isinstance(enabled, bool):
+            raise PluginLoadError("插件用户启用默认值必须为布尔值", plugin_id=self.info.id)
+        self.user_enabled_by_default = enabled
 
     def register_user_settings_factory(self, factory: UserSettingsFactory) -> None:
         """登记在所有插件完成注册后生成用户设置的工厂。"""

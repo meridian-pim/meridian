@@ -54,7 +54,7 @@ from meridian.domain.mcp_tokens.service import McpTokenService
 from meridian.domain.plugin_api_tokens.service import (
     PluginApiTokenService,
     plugin_api_token_prefix,
-    registered_plugin_api_permissions,
+    user_plugin_api_permissions,
 )
 from meridian.domain.users.service import UNSET, UserService
 from meridian.domain.widget_tokens.schemas import widget_token_prefix
@@ -633,15 +633,27 @@ async def revoke_my_widget_token(
     return response
 
 
-@router.get("/me/plugin-api-permissions", summary="可授予本人 Token 的插件权限", response_model=MyPluginApiPermissionsOut)
-async def list_my_plugin_api_permissions(user: ApiUser) -> MyPluginApiPermissionsOut:
-    del user
-    return MyPluginApiPermissionsOut(items=[
-        MyPluginApiPermissionOut(
-            plugin_id=item.plugin_id, key=item.key, scope=item.scope,
-            title=item.title, description=item.description,
-        ) for item in registered_plugin_api_permissions()
-    ])
+@router.get(
+    "/me/plugin-api-permissions",
+    summary="可授予本人 Token 的插件权限",
+    response_model=MyPluginApiPermissionsOut,
+)
+async def list_my_plugin_api_permissions(
+    session: ApiSession, user: ApiUser
+) -> MyPluginApiPermissionsOut:
+    permissions = await user_plugin_api_permissions(session, user.id)
+    return MyPluginApiPermissionsOut(
+        items=[
+            MyPluginApiPermissionOut(
+                plugin_id=item.plugin_id,
+                key=item.key,
+                scope=item.scope,
+                title=item.title,
+                description=item.description,
+            )
+            for item in permissions
+        ]
+    )
 
 
 @router.get("/me/plugin-api-tokens", summary="我的 Plugin API Token", response_model=PageOut[MyPluginApiTokenOut])

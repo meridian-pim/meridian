@@ -42,6 +42,7 @@ from meridian.formats.vcard.parse import parse as parse_vcard
 from meridian.formats.vcard.patch import patch
 
 if TYPE_CHECKING:
+    from meridian.core.settings_registry import SettingValue
     from meridian.db.models.collection import DavCollection
     from meridian.db.models.resource import DavResource
 
@@ -675,9 +676,9 @@ class PluginReminders:
         tag: str | None = None,
     ) -> int | None:
         """触发插件注册的提醒类型并使用用户模板与类型路由。"""
-        from meridian.plugins.context import plugin_is_enabled
-
-        if not plugin_is_enabled(self._plugin_id):
+        if not await PluginUserContext(plugin_id=self._plugin_id, user_id=user_id).is_enabled(
+            session
+        ):
             raise NotFoundError("插件不存在")
         prefix = f"plugin_{self._plugin_id}_"
         qualified_id = type_id if type_id.startswith(prefix) else f"{prefix}{type_id}"
@@ -704,15 +705,16 @@ class PluginReminders:
         event_key: str | None = None,
     ) -> int | None:
         """直接发送已渲染内容到用户全局启用的提醒提供商。"""
-        from meridian.plugins.context import plugin_is_enabled
-
-        if not plugin_is_enabled(self._plugin_id):
+        if not await PluginUserContext(plugin_id=self._plugin_id, user_id=user_id).is_enabled(
+            session
+        ):
             raise NotFoundError("插件不存在")
         return await self._service.send_direct(
             session,
             user_id,
             title,
             body,
+            source_plugin_id=self._plugin_id,
             tag=tag,
             event_key=event_key,
         )
@@ -726,6 +728,26 @@ class PluginReminders:
         if definition is None:
             raise InvalidPayloadError("插件提醒类型未登记", type_id=type_id)
         return definition
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class PluginUserContext:
+    """绑定单个插件与用户，供请求、同步和后台任务读取该用户的设置。"""
+
+    plugin_id: str
+    user_id: int
+
+    async def is_enabled(self, session: AsyncSession) -> bool:
+        """核对当前用户和插件的有效启用状态。"""
+        from meridian.domain.plugin_settings.service import PluginSettingsService
+
+        return await PluginSettingsService().is_user_enabled(session, self.plugin_id, self.user_id)
+
+    async def get_settings(self, session: AsyncSession) -> dict[str, SettingValue]:
+        """读取当前用户的有效插件设置；关闭插件或停用账户后拒绝读取。"""
+        from meridian.domain.plugin_settings.service import PluginSettingsService
+
+        return await PluginSettingsService().get_user_values(session, self.plugin_id, self.user_id)
 
 
 class PluginHost:
@@ -746,6 +768,20 @@ class PluginHost:
         self.time_records = TimeRecordService()
         self.resources = ResourceService(runtime, clock)
         self.reminders = PluginReminders(plugin_id, runtime)
+
+    def for_user(self, user_id: int) -> PluginUserContext:
+        """绑定宿主已经认证的用户或从已启用用户分页取得的 ID。"""
+        return PluginUserContext(plugin_id=self.plugin_id, user_id=user_id)
+
+    async def list_enabled_user_ids(
+        self, session: AsyncSession, *, before_id: int | None = None, limit: int = 50
+    ) -> list[int]:
+        """按 ID 降序读取启用用户。续页传入上页最后一个 ID。"""
+        from meridian.domain.plugin_settings.service import PluginSettingsService
+
+        return await PluginSettingsService().list_enabled_user_ids(
+            session, self.plugin_id, before_id=before_id, limit=limit
+        )
 
 
 def plugin_host(

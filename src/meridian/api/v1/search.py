@@ -20,7 +20,7 @@ from meridian.domain.search.schemas import (
 )
 from meridian.domain.search.service import SearchService
 from meridian.domain.search.syntax import parse_search_syntax
-from meridian.plugins.search import enabled_search_kinds
+from meridian.plugins.search import enabled_search_kinds_for_user
 
 router = APIRouter(tags=["search"])
 
@@ -63,9 +63,8 @@ def _date_bound(value: date | None, tzid: str) -> datetime | None:
 
 
 @router.get("/search/kinds", summary="可搜 kinds", response_model=SearchKindsOut)
-async def search_kinds(user: ApiUser) -> SearchKindsOut:
-    del user
-    plugin = sorted(enabled_search_kinds())
+async def search_kinds(session: ApiSession, user: ApiUser) -> SearchKindsOut:
+    plugin = sorted(await enabled_search_kinds_for_user(session, user.id))
     return SearchKindsOut(kinds=[*SEARCH_KIND_ORDER, *plugin], plugin_kinds=plugin)
 
 

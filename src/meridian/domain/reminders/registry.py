@@ -14,6 +14,9 @@ if TYPE_CHECKING:
     from meridian.db.models.reminder_notification import ReminderNotification
     from meridian.domain.app_settings.runtime import RuntimeSettings
 
+DIRECT_REMINDER_TYPE = "plugin_direct"
+DIRECT_PLUGIN_PREFIX = f"{DIRECT_REMINDER_TYPE}:"
+
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class ReminderVariable:

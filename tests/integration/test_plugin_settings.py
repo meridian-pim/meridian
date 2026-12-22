@@ -9,18 +9,27 @@ from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 
+from meridian.core.clock import get_clock
 from meridian.core.config import Settings
+from meridian.core.errors import NotFoundError
 from meridian.db.models.app_settings import AppSetting
+from meridian.db.models.reminder_notification import ReminderNotification, ReminderProviderDelivery
 from meridian.db.session import create_engine, create_session_factory, session_scope
 from meridian.db.types import CollectionType, SourceType
 from meridian.domain.app_settings.runtime import RuntimeSettings
 from meridian.domain.collections.service import CollectionService
 from meridian.domain.plugin_settings.service import PluginSettingsService
+from meridian.domain.reminders.outbox import _delivery_is_enabled
+from meridian.domain.reminders.registry import registered_reminder_providers
+from meridian.domain.reminders.service import ReminderService
 from meridian.domain.users.service import UserService
 from meridian.main import create_app
+from meridian.plugins import plugin_host
 from meridian.plugins.context import clear_plugin_enabled_cache, clear_plugin_schedule_cache
-from meridian.plugins.loader import reset_loaded_plugins
+from meridian.plugins.loader import load_plugins, reset_loaded_plugins
 from tests.conftest import TEST_USER_TZID
 from tests.integration.conftest import csrf_headers, login
 
@@ -202,9 +211,10 @@ def register(ctx: PluginContext) -> None:
 """
 
 
-def _plugin_client(settings: Settings, root: Path) -> TestClient:
-    (root / "probe").mkdir()
-    (root / "probe" / "__init__.py").write_text(_PLUGIN, encoding="utf-8")
+def _plugin_client(settings: Settings, root: Path, plugin_id: str = "probe") -> TestClient:
+    folder = root / plugin_id
+    folder.mkdir()
+    (folder / "__init__.py").write_text(_PLUGIN, encoding="utf-8")
     configured = settings.model_copy(update={"meridian_plugins_dir": root})
     return TestClient(create_app(configured))
 
@@ -372,6 +382,158 @@ def test_dynamic_user_settings_roundtrip_after_all_plugins_register(
         assert patched.status_code == 200, patched.text
         updated = next(item for item in patched.json()["items"] if item["key"] == key)
         assert updated["value"] == 8
+
+
+def test_user_enable_toggle_preserves_settings_and_other_account(
+    integration_settings: Settings,
+    api_account: tuple[str, str],
+    other_api_account: tuple[str, str],
+    tmp_path: Path,
+) -> None:
+    plugin_id = "multi_user_probe"
+    with _plugin_client(integration_settings, tmp_path, plugin_id) as client:
+        headers = login(client, api_account)
+        settings = f"/api/v1/plugins/{plugin_id}/settings"
+        enabled = f"/api/v1/plugins/{plugin_id}/enabled"
+        patched = client.patch(
+            settings,
+            json={"items": [{"key": "show_badge", "value": False}]},
+            headers=headers,
+        )
+        assert patched.status_code == 200, patched.text
+        disabled = client.patch(enabled, json={"enabled": False}, headers=headers)
+        assert disabled.status_code == 200, disabled.text
+        assert disabled.json()["enabled"] is False
+
+        def listed_enabled() -> bool:
+            listed = client.get("/api/v1/plugins")
+            assert listed.status_code == 200, listed.text
+            value = next(
+                item["enabled"] for item in listed.json()["items"] if item["id"] == plugin_id
+            )
+            assert isinstance(value, bool)
+            return value
+
+        def badge_value() -> bool:
+            current = client.get(settings)
+            assert current.status_code == 200, current.text
+            value = next(
+                item["value"] for item in current.json()["items"] if item["key"] == "show_badge"
+            )
+            assert isinstance(value, bool)
+            return value
+
+        assert listed_enabled() is False
+        assert badge_value() is False
+
+        login(client, other_api_account)
+        assert listed_enabled() is True
+        assert badge_value() is True
+
+        headers = login(client, api_account)
+        enabled_again = client.patch(enabled, json={"enabled": True}, headers=headers)
+        assert enabled_again.status_code == 200, enabled_again.text
+        assert enabled_again.json()["enabled"] is True
+        assert badge_value() is False
+
+
+async def test_opt_in_plugin_pages_active_users_and_keeps_legacy_enabled_setting(
+    db_session: AsyncSession, runtime_settings: RuntimeSettings, tmp_path: Path
+) -> None:
+    folder = tmp_path / "opt_in"
+    folder.mkdir()
+    (folder / "__init__.py").write_text(
+        """\
+from meridian.core.settings_registry import SettingDescriptor, SettingType
+
+def register(ctx):
+    ctx.set_user_enabled_default(False)
+    ctx.register_user_setting(SettingDescriptor(
+        key="enabled", type=SettingType.BOOL, default=False, description="插件自定义旧设置"
+    ))
+    ctx.register_user_setting(SettingDescriptor(
+        key="calendars", type=SettingType.COLLECTION_LIST, default=[],
+        collection_kind="calendar", description="日历集合"
+    ))
+""",
+        encoding="utf-8",
+    )
+    load_plugins(in_tree_root=tmp_path)
+    users = UserService()
+    first, second, inactive, deleted, untouched = [
+        await users.create_user(
+            db_session,
+            username=f"plugin-user-{uuid.uuid4().hex[:12]}",
+            password="test-pass",
+            tzid=TEST_USER_TZID,
+            runtime=runtime_settings,
+        )
+        for _ in range(5)
+    ]
+    host = plugin_host("opt_in", runtime_settings)
+    svc = PluginSettingsService()
+    await svc.patch_user(db_session, "opt_in", [("enabled", True, False)], user_id=untouched.id)
+    assert not await host.for_user(untouched.id).is_enabled(db_session)
+    assert await host.list_enabled_user_ids(db_session) == []
+
+    for user in (first, second, inactive, deleted):
+        await svc.set_user_enabled(db_session, "opt_in", user.id, enabled=True)
+    inactive.is_active = False
+    deleted.deleted_at = get_clock().now()
+    await db_session.flush()
+
+    assert await host.list_enabled_user_ids(db_session, limit=1) == [second.id]
+    assert await host.list_enabled_user_ids(db_session, before_id=second.id) == [first.id]
+    assert await host.list_enabled_user_ids(db_session, before_id=first.id) == []
+    assert not await host.for_user(inactive.id).is_enabled(db_session)
+    assert not await host.for_user(deleted.id).is_enabled(db_session)
+    first_values = await host.for_user(first.id).get_settings(db_session)
+    assert first_values == {"enabled": False, "calendars": []}
+    first_calendars = first_values["calendars"]
+    assert isinstance(first_calendars, list)
+    first_calendars.append(123)
+    assert await host.for_user(second.id).get_settings(db_session) == {
+        "enabled": False,
+        "calendars": [],
+    }
+    with pytest.raises(NotFoundError):
+        await host.for_user(untouched.id).get_settings(db_session)
+
+
+async def test_direct_reminder_rechecks_source_after_enqueue(
+    db_session: AsyncSession, runtime_settings: RuntimeSettings
+) -> None:
+    load_plugins()
+    user = await UserService().create_user(
+        db_session,
+        username=f"reminder-user-{uuid.uuid4().hex[:12]}",
+        password="test-pass",
+        tzid=TEST_USER_TZID,
+        runtime=runtime_settings,
+    )
+    host = plugin_host("example", runtime_settings)
+    plugin_notification_id = await host.reminders.send_direct(
+        db_session, user.id, "插件提醒", "检查投递状态"
+    )
+    host_notification_id = await ReminderService().send_test(db_session, user.id)
+    provider = registered_reminder_providers()["browser"]
+
+    async def delivery_allowed(notification_id: int | None) -> bool:
+        assert notification_id is not None
+        notification = await db_session.get(ReminderNotification, notification_id)
+        delivery = await db_session.scalar(
+            select(ReminderProviderDelivery).where(
+                ReminderProviderDelivery.notification_id == notification_id,
+                ReminderProviderDelivery.provider_id == provider.id,
+            )
+        )
+        assert notification is not None and delivery is not None
+        return await _delivery_is_enabled(db_session, delivery, notification, provider)
+
+    assert await delivery_allowed(plugin_notification_id)
+    await PluginSettingsService().set_user_enabled(db_session, "example", user.id, enabled=False)
+    assert not await delivery_allowed(plugin_notification_id)
+    assert await delivery_allowed(host_notification_id)
 
 
 def test_user_collection_setting_ownership(

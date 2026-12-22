@@ -1,4 +1,4 @@
-"""用户侧插件列表与设置。禁用或无用户描述符时 404。"""
+"""用户侧插件列表、启用状态与设置。"""
 
 from __future__ import annotations
 
@@ -6,6 +6,7 @@ from fastapi import APIRouter
 
 from meridian.api.deps import ApiSession, ApiUser
 from meridian.api.schemas.plugins import (
+    PluginEnabledPatchIn,
     PluginListOut,
     PluginSettingsOut,
     PluginSettingsPatchIn,
@@ -18,23 +19,25 @@ router = APIRouter(prefix="/plugins", tags=["plugins"])
 
 
 @router.get("", summary="当前用户可见的插件")
-async def list_plugins(user: ApiUser) -> PluginListOut:
-    del user
-    items = PluginSettingsService().summaries(user_visible=True)
+async def list_plugins(session: ApiSession, user: ApiUser) -> PluginListOut:
+    items = await PluginSettingsService().user_summaries(session, user.id)
     return PluginListOut(
-        items=[
-            PluginSummaryOut(
-                id=item.id,
-                name=item.name,
-                version=item.version,
-                origin=item.origin,
-                enabled=item.enabled,
-                has_user_settings=item.has_user_settings,
-                has_admin_settings=item.has_admin_settings,
-            )
-            for item in items
-        ]
+        items=[PluginSummaryOut.model_validate(item, from_attributes=True) for item in items]
     )
+
+
+@router.patch("/{plugin_id}/enabled", summary="设置当前用户的插件启用状态")
+async def patch_plugin_enabled(
+    plugin_id: str,
+    body: PluginEnabledPatchIn,
+    session: ApiSession,
+    user: ApiUser,
+) -> PluginSummaryOut:
+    """仅改登录用户的开关。"""
+    item = await PluginSettingsService().set_user_enabled(
+        session, plugin_id, user.id, enabled=body.enabled
+    )
+    return PluginSummaryOut.model_validate(item, from_attributes=True)
 
 
 @router.get("/{plugin_id}/settings", summary="插件用户侧设置")

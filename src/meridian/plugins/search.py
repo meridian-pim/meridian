@@ -55,6 +55,27 @@ def enabled_search_kinds() -> frozenset[str]:
     return frozenset(item.kind for _, item in enabled_search_registrations())
 
 
+async def enabled_search_kinds_for_user(session: AsyncSession, user_id: int) -> frozenset[str]:
+    """返回当前用户可调用的插件搜索类型。"""
+    return frozenset(item.kind for _, item in await _user_search_registrations(session, user_id))
+
+
+async def _user_search_registrations(
+    session: AsyncSession, user_id: int, *, wanted: frozenset[str] | None = None
+) -> list[tuple[str, SearchKindRegistration]]:
+    from meridian.domain.plugin_settings.service import PluginSettingsService
+
+    registrations = [
+        (plugin_id, item)
+        for plugin_id, item in enabled_search_registrations()
+        if wanted is None or item.kind in wanted
+    ]
+    if not registrations:
+        return []
+    enabled_ids = await PluginSettingsService().enabled_plugin_ids_for_user(session, user_id)
+    return [(plugin_id, item) for plugin_id, item in registrations if plugin_id in enabled_ids]
+
+
 def enabled_live_kinds() -> frozenset[str]:
     kinds: set[str] = set()
     for loaded in get_loaded_plugins().plugins.values():
@@ -73,9 +94,8 @@ async def run_plugin_search(
     if not wanted:
         return []
     hits: list[PluginSearchHit] = []
-    for plugin_id, registration in enabled_search_registrations():
-        if registration.kind not in wanted:
-            continue
+    registrations = await _user_search_registrations(session, parsed.user_id, wanted=wanted)
+    for plugin_id, registration in registrations:
         try:
             raw = await _invoke_query(registration.query, parsed, session)
         except Exception as exc:

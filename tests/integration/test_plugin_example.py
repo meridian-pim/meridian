@@ -104,11 +104,18 @@ def test_example_admin_user_settings_and_status(
         names = {item["name"] for item in jobs.json()["descriptors"]}
         assert "plugin.example.tick" in names
 
-        assert client.post(
-            "/api/v1/admin/plugin-api-tokens",
-            json={"user_id": 1, "label": "admin issue blocked", "scopes": ["example.status.read"]},
-            headers=admin_headers,
-        ).status_code == 405
+        assert (
+            client.post(
+                "/api/v1/admin/plugin-api-tokens",
+                json={
+                    "user_id": 1,
+                    "label": "admin issue blocked",
+                    "scopes": ["example.status.read"],
+                },
+                headers=admin_headers,
+            ).status_code
+            == 405
+        )
         user_headers = login(client, api_account)
         issued = client.post(
             "/api/v1/me/plugin-api-tokens",
@@ -149,10 +156,32 @@ def test_example_admin_user_settings_and_status(
         assert hits[0]["kind"] == "plugin_example_ping"
         assert hits[0]["id"] == "ping"
 
+        disable = client.patch(
+            "/api/v1/plugins/example/enabled", json={"enabled": False}, headers=user_headers
+        )
+        assert disable.status_code == 200, disable.text
+        assert (
+            client.get("/api/v1/plugins/example/status", headers=plugin_headers).status_code == 404
+        )
+        permissions = client.get("/api/v1/me/plugin-api-permissions", headers=user_headers)
+        assert permissions.status_code == 200, permissions.text
+        assert all(item["plugin_id"] != "example" for item in permissions.json()["items"])
+        kinds = client.get("/api/v1/search/kinds", headers=user_headers)
+        assert kinds.status_code == 200, kinds.text
+        assert "plugin_example_ping" not in kinds.json()["plugin_kinds"]
+        found = client.get(
+            "/api/v1/search",
+            params=[("q", "plugin_example_ping"), ("kinds", "plugin_example_ping")],
+            headers=user_headers,
+        )
+        assert found.status_code == 200, found.text
+        assert found.json()["plugin_hits"] == []
+
 
 def test_example_mcp_tool_listed(
     api_client: TestClient,
     mcp_token: str,
+    api_account: tuple[str, str],
 ) -> None:
     response = api_client.post(
         "/mcp",
@@ -166,6 +195,23 @@ def test_example_mcp_tool_listed(
     assert "plugin_example_ping" in names
     ping = mcp_call(api_client, mcp_token, "plugin_example_ping")
     assert ping.status_code == 200, ping.text
+
+    headers = login(api_client, api_account)
+    disabled = api_client.patch(
+        "/api/v1/plugins/example/enabled", json={"enabled": False}, headers=headers
+    )
+    assert disabled.status_code == 200, disabled.text
+    response = api_client.post(
+        "/mcp",
+        headers=mcp_headers(mcp_token, "tools/list"),
+        json=mcp_envelope("tools/list"),
+    )
+    assert response.status_code == 200, response.text
+    tools = parse_mcp_http(response)["result"]["tools"]
+    assert "plugin_example_ping" not in {item["name"] for item in tools}
+    denied = mcp_call(api_client, mcp_token, "plugin_example_ping")
+    assert denied.status_code == 200, denied.text
+    assert parse_mcp_http(denied)["result"]["isError"] is True
 
 
 async def test_plugin_api_token_lifecycle_and_user_binding(

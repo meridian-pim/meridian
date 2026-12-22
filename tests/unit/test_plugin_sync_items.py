@@ -4,10 +4,12 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 from pathlib import Path
+from unittest.mock import AsyncMock
 
 import pytest
 
 from meridian.domain.app_settings.runtime import RuntimeSettings
+from meridian.domain.plugin_settings.service import PluginSettingsService
 from meridian.plugins.context import clear_plugin_enabled_cache
 from meridian.plugins.errors import PluginLoadError
 from meridian.plugins.loader import load_plugins, reset_loaded_plugins
@@ -83,7 +85,9 @@ def register(ctx: PluginContext):
 
 
 @pytest.mark.asyncio
-async def test_sync_item_reader_receives_the_authenticated_user(tmp_path: Path) -> None:
+async def test_sync_item_reader_receives_the_authenticated_user(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     _write_plugin(
         tmp_path,
         "study",
@@ -91,7 +95,7 @@ async def test_sync_item_reader_receives_the_authenticated_user(tmp_path: Path) 
 from meridian.plugins.context import PluginContext
 
 async def _read(context):
-    return {"user_id": context.user_id}
+    return {"user_id": context.user.user_id}
 
 def register(ctx: PluginContext):
     ctx.register_sync_item("schedule", title="学习安排", description="本周计划", reader=_read)
@@ -99,11 +103,23 @@ def register(ctx: PluginContext):
     )
     load_plugins(in_tree_root=tmp_path)
 
+    is_enabled = AsyncMock(return_value=True)
+    monkeypatch.setattr(PluginSettingsService, "is_user_enabled", is_enabled)
+    session = object()
     result = await read_sync_item(
         "plugin_study_schedule",
-        session=object(),  # type: ignore[arg-type]
+        session=session,  # type: ignore[arg-type]
         user_id=42,
         runtime=RuntimeSettings.defaults(),
     )
 
     assert result == {"user_id": 42}
+    is_enabled.assert_awaited_once_with(session, "study", 42)
+    is_enabled.return_value = False
+    with pytest.raises(KeyError, match="plugin_study_schedule"):
+        await read_sync_item(
+            "plugin_study_schedule",
+            session=session,  # type: ignore[arg-type]
+            user_id=42,
+            runtime=RuntimeSettings.defaults(),
+        )

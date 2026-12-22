@@ -21,6 +21,7 @@ from meridian.plugins.manifest import PLUGIN_ID_RE, PluginInfo, PluginOrigin
 from meridian.plugins.sdk import (
     PluginHost,
     PluginOccurrenceView,
+    PluginUserContext,
     plugin_collection_slug,
     plugin_host,
 )
@@ -30,6 +31,7 @@ from meridian.plugins.sync_items import (
     SyncItemRegistration,
     read_sync_item,
     registered_sync_items,
+    registered_sync_items_for_user,
 )
 
 __all__ = [
@@ -42,6 +44,7 @@ __all__ = [
     "PluginOrigin",
     "PluginRegistry",
     "PluginSyncItemContext",
+    "PluginUserContext",
     "ReminderMessage",
     "ReminderProvider",
     "ReminderProviderContext",
@@ -56,5 +59,6 @@ __all__ = [
     "plugin_host",
     "read_sync_item",
     "registered_sync_items",
+    "registered_sync_items_for_user",
     "reset_loaded_plugins",
 ]

@@ -16,6 +16,7 @@ from meridian.core.errors import InvalidPayloadError, NotFoundError
 from meridian.core.logging import get_logger
 from meridian.db.models.plugin_api_token import PluginApiToken
 from meridian.db.models.user import User
+from meridian.domain.plugin_settings.service import PluginSettingsService
 from meridian.domain.users.service import (
     UNSET,
     AccessTokenExpiration,
@@ -81,6 +82,17 @@ def registered_plugin_api_permissions() -> list[PluginApiPermission]:
     ]
 
 
+async def user_plugin_api_permissions(
+    session: AsyncSession, user_id: int
+) -> list[PluginApiPermission]:
+    """列出当前用户启用的插件权限，供令牌签发使用。"""
+    permissions = registered_plugin_api_permissions()
+    if not permissions:
+        return []
+    enabled = await PluginSettingsService().enabled_plugin_ids_for_user(session, user_id)
+    return [permission for permission in permissions if permission.plugin_id in enabled]
+
+
 class PluginApiTokenService:
     """管理按用户和 scope 隔离的程序化插件客户端凭据。"""
 
@@ -108,7 +120,9 @@ class PluginApiTokenService:
             raise InvalidPayloadError("label 不能为空")
         if not scopes or len(set(scopes)) != len(scopes):
             raise InvalidPayloadError("scopes 必须是非空且不重复的权限列表")
-        registered_scopes = {item.scope for item in registered_plugin_api_permissions()}
+        registered_scopes = {
+            item.scope for item in await user_plugin_api_permissions(session, user_id)
+        }
         unknown_scopes = set(scopes) - registered_scopes
         if unknown_scopes:
             raise InvalidPayloadError(

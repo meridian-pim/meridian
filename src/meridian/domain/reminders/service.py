@@ -16,6 +16,8 @@ from meridian.core.logging import get_logger
 from meridian.db.models.reminder_notification import ReminderNotification, ReminderProviderDelivery
 from meridian.db.models.user_reminder_setting import UserReminderSetting
 from meridian.domain.reminders.registry import (
+    DIRECT_PLUGIN_PREFIX,
+    DIRECT_REMINDER_TYPE,
     ReminderProvider,
     ReminderType,
     registered_reminder_providers,
@@ -143,7 +145,7 @@ class ReminderService:
         definition = registered_reminder_types().get(type_id)
         if definition is None:
             raise InvalidPayloadError("未登记提醒类型", type_id=type_id)
-        if not _owner_plugin_is_active(definition.owner_plugin_id):
+        if not await _owner_plugin_is_active(session, user_id, definition.owner_plugin_id):
             return None
         config = await self._read_config(session, user_id)
         providers_config = _mapping(config.get("providers", {}), "providers")
@@ -173,8 +175,8 @@ class ReminderService:
             title=title,
             body=body,
             tag=tag,
-            provider_ids=self._selected_type_providers(
-                provider_ids, providers_config, registered_reminder_providers()
+            provider_ids=await self._selected_type_providers(
+                session, user_id, provider_ids, providers_config, registered_reminder_providers()
             ),
         )
 
@@ -185,6 +187,7 @@ class ReminderService:
         title: str,
         body: str,
         *,
+        source_plugin_id: str | None = None,
         tag: str | None = None,
         event_key: str | None = None,
     ) -> int | None:
@@ -199,7 +202,11 @@ class ReminderService:
             session,
             user_id,
             event_key=event_key if event_key is not None else str(uuid.uuid4()),
-            type_id="plugin_direct",
+            type_id=(
+                DIRECT_REMINDER_TYPE
+                if source_plugin_id is None
+                else f"{DIRECT_PLUGIN_PREFIX}{source_plugin_id}"
+            ),
             title=title,
             body=body,
             tag=tag,
@@ -215,7 +222,7 @@ class ReminderService:
             session,
             user_id,
             event_key=f"test:{uuid.uuid4()}",
-            type_id="plugin_direct",
+            type_id=DIRECT_REMINDER_TYPE,
             title="Meridian 测试提醒",
             body="这是一条来自 Meridian 的测试提醒。",
             tag="meridian-test-reminder",
@@ -229,11 +236,10 @@ class ReminderService:
         """返回当前用户和管理员均已启用的提醒提供商。"""
         config = await self._read_config(session, user_id)
         providers_config = _mapping(config.get("providers", {}), "providers")
-        return [
-            provider_id
-            for provider_id, provider in registered_reminder_providers().items()
-            if _provider_enabled(provider, providers_config) and _provider_is_active(provider)
-        ]
+        providers = registered_reminder_providers()
+        return await self._selected_type_providers(
+            session, user_id, tuple(providers), providers_config, providers
+        )
 
     async def type_enabled(
         self,
@@ -245,7 +251,7 @@ class ReminderService:
         definition = registered_reminder_types().get(type_id)
         if definition is None:
             return False
-        if not _owner_plugin_is_active(definition.owner_plugin_id):
+        if not await _owner_plugin_is_active(session, user_id, definition.owner_plugin_id):
             return False
         config = await self._read_config(session, user_id)
         types_config = _mapping(config.get("types", {}), "types")
@@ -303,18 +309,20 @@ class ReminderService:
         return notification_id
 
     @staticmethod
-    def _selected_type_providers(
+    async def _selected_type_providers(
+        session: AsyncSession,
+        user_id: int,
         provider_ids: Sequence[str],
         providers_config: Mapping[str, object],
         provider_registry: Mapping[str, ReminderProvider],
     ) -> list[str]:
-        """将类型路由与全局开关、插件管理开关求交集。"""
+        """将类型路由与用户提供商开关、当前用户的插件启用状态求交集。"""
         return [
             provider_id
             for provider_id in dict.fromkeys(provider_ids)
             if (provider := provider_registry.get(provider_id)) is not None
             and _provider_enabled(provider, providers_config)
-            and _provider_is_active(provider)
+            and await _owner_plugin_is_active(session, user_id, provider.owner_plugin_id)
         ]
 
     @staticmethod
@@ -395,18 +403,15 @@ def _provider_enabled(provider: ReminderProvider, config: Mapping[str, object]) 
     return value
 
 
-def _provider_is_active(provider: ReminderProvider) -> bool:
-    """过滤管理员已禁用的插件提供商。"""
-    return _owner_plugin_is_active(provider.owner_plugin_id)
-
-
-def _owner_plugin_is_active(owner_plugin_id: str | None) -> bool:
-    """延迟读取插件开关，避免插件收集器和提醒包初始化时互相导入。"""
+async def _owner_plugin_is_active(
+    session: AsyncSession, user_id: int, owner_plugin_id: str | None
+) -> bool:
+    """判断用户可否使用提醒类型或提供商所属的插件。"""
     if owner_plugin_id is None:
         return True
-    from meridian.plugins.context import plugin_is_enabled
+    from meridian.domain.plugin_settings.service import PluginSettingsService
 
-    return plugin_is_enabled(owner_plugin_id)
+    return await PluginSettingsService().is_user_enabled(session, owner_plugin_id, user_id)
 
 
 def _mapping(value: object, name: str) -> dict[str, object]:
