@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -74,6 +75,7 @@ async def resolve_calendar_target(
     resources: ResourceService,
     collections: CollectionService | None = None,
     overlay: OverlayService | None = None,
+    visible: Callable[[DavResource], bool] | None = None,
 ) -> CalendarTarget:
     """已有 ``dav_resources`` 优先；否则找 ``kind=add`` 覆盖行。"""
     collections = collections or CollectionService()
@@ -85,7 +87,13 @@ async def resolve_calendar_target(
     uid = str(value)
     resource: DavResource | None
     try:
-        resource = await resources.get_owned_by_uid(session, user_id, uid, include_deleted=False)
+        resource = await resources.get_owned_by_uid(
+            session,
+            user_id,
+            uid,
+            component_type=component if visible is not None else None,
+            visible=visible,
+        )
     except NotFoundError:
         resource = None
     if resource is not None:

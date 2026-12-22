@@ -17,7 +17,13 @@ class ResourceRepository:
         return cast(DavResource | None, await session.get(DavResource, resource_id))
 
     async def get_live_by_uid_for_user(
-        self, session: AsyncSession, user_id: int, uid: str, *, include_deleted: bool = False
+        self,
+        session: AsyncSession,
+        user_id: int,
+        uid: str,
+        *,
+        include_deleted: bool = False,
+        component_type: str | None = None,
     ) -> list[DavResource]:
         stmt = (
             select(DavResource)
@@ -28,6 +34,8 @@ class ResourceRepository:
                 DavResource.uid == uid,
             )
         )
+        if component_type is not None:
+            stmt = stmt.where(DavResource.component_type == component_type)
         if not include_deleted:
             stmt = stmt.where(DavResource.deleted_at.is_(None))
         stmt = stmt.order_by(DavResource.id)

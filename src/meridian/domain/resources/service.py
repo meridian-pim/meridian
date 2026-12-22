@@ -250,14 +250,18 @@ class ResourceService:
         uid: str,
         *,
         include_deleted: bool = False,
+        component_type: str | None = None,
+        visible: Callable[[DavResource], bool] | None = None,
     ) -> DavResource:
         """按 UID 读取当前用户拥有的资源。多集合命中同一 UID 时 ConflictError。
 
-        事务边界：调用方持有 session；只查询，不 flush。
+        可在冲突检查前限定组件类型和可见范围。只查询，不 flush。
         """
         matches = await self._repo.get_live_by_uid_for_user(
-            session, user_id, uid, include_deleted=include_deleted
+            session, user_id, uid, include_deleted=include_deleted, component_type=component_type
         )
+        if visible is not None:
+            matches = [row for row in matches if visible(row)]
         if not matches:
             raise NotFoundError("资源不存在", uid=uid)
         if len(matches) > 1:

@@ -2,19 +2,31 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Annotated, Any
 
-from fastapi import APIRouter, Query, Request, Response
+from fastapi import APIRouter, Depends, Query, Request, Response
 
-from meridian.api.deps import ApiSession, ApiUser, rest_write_meta
+from meridian.api.deps import (
+    ApiSession,
+    ApiUser,
+    User,
+    require_rest_scopes,
+    rest_token_scopes,
+    rest_write_meta,
+)
 from meridian.api.schemas.collections import CollectionCreateIn, CollectionOut, CollectionPatchIn
 from meridian.api.schemas.common import PageOut
 from meridian.api.v1.collections_common import serialize_collections
 from meridian.core.errors import InvalidPayloadError, NotFoundError
+from meridian.db.models.collection import DavCollection
 from meridian.domain.app_settings.runtime import RuntimeSettings
 from meridian.domain.collections.service import UNSET, CollectionService
 
 router = APIRouter(prefix="/calendars", tags=["calendars"])
+
+CalendarDirectoryUser = Annotated[
+    User, Depends(require_rest_scopes("host:calendar.read", "host:tasks.read"))
+]
 
 
 def _runtime(request: Request) -> RuntimeSettings:
@@ -26,6 +38,15 @@ def _base_url(request: Request) -> str:
     return _runtime(request).server.dav_base_url
 
 
+def _pat_can_list_calendar(request: Request, collection: DavCollection) -> bool:
+    scopes = rest_token_scopes(request)
+    if scopes is None:
+        return True
+    if collection.slug == _runtime(request).collections.default_highlights_slug:
+        return "host:contacts.read" in scopes
+    return all(component in {"VEVENT", "VTODO"} for component in collection.supported_components)
+
+
 async def _out(session: ApiSession, request: Request, user: ApiUser, row: Any) -> CollectionOut:
     items = await serialize_collections(
         session, [row], username=user.username, base_url=_base_url(request)
@@ -35,11 +56,14 @@ async def _out(session: ApiSession, request: Request, user: ApiUser, row: Any) -
 
 @router.get("", summary="列出日历", response_model=PageOut[CollectionOut])
 async def list_calendars(
-    request: Request, session: ApiSession, user: ApiUser
+    request: Request, session: ApiSession, user: CalendarDirectoryUser
 ) -> PageOut[CollectionOut]:
     rows = await CollectionService().list_calendars(session, user.id)
     items = await serialize_collections(
-        session, rows, username=user.username, base_url=_base_url(request)
+        session,
+        [row for row in rows if _pat_can_list_calendar(request, row)],
+        username=user.username,
+        base_url=_base_url(request),
     )
     return PageOut(items=items, next_cursor=None)
 
@@ -71,10 +95,10 @@ async def create_calendar(
 
 @router.get("/{collection_id}", summary="日历详情", response_model=CollectionOut)
 async def get_calendar(
-    collection_id: int, request: Request, session: ApiSession, user: ApiUser
+    collection_id: int, request: Request, session: ApiSession, user: CalendarDirectoryUser
 ) -> CollectionOut:
     row = await CollectionService().get_owned(session, user.id, collection_id)
-    if row.type != "calendar":
+    if row.type != "calendar" or not _pat_can_list_calendar(request, row):
         raise NotFoundError("集合不存在", collection_id=collection_id)
     return await _out(session, request, user, row)
 

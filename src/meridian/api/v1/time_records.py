@@ -2,12 +2,21 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from datetime import datetime
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, Depends, Query, Request
+from sqlalchemy import select
+from sqlalchemy.exc import DBAPIError
 
-from meridian.api.deps import ApiSession, ApiUser
+from meridian.api.deps import (
+    ApiSession,
+    User,
+    require_rest_scopes,
+    resource_service,
+    rest_token_scopes,
+)
 from meridian.api.pagination import clamp_limit, decode_cursor, encode_cursor
 from meridian.api.schemas.common import PageOut
 from meridian.api.schemas.time_records import (
@@ -16,11 +25,23 @@ from meridian.api.schemas.time_records import (
     TimeRecordPatchIn,
     TimeRecordSummaryOut,
 )
-from meridian.core.errors import InvalidPayloadError
+from meridian.core.errors import (
+    ConflictError,
+    InvalidPayloadError,
+    NotFoundError,
+    PermissionDeniedError,
+)
+from meridian.db.models.collection import DavCollection
+from meridian.db.models.resource import DavResource
 from meridian.db.models.time_record import TimeRecord
 from meridian.domain.time_records.service import UNSET, TimeRecordService
 
 router = APIRouter(prefix="/time-records", tags=["time-records"])
+
+TimeReadUser = Annotated[User, Depends(require_rest_scopes("host:time.read"))]
+TimeWriteUser = Annotated[User, Depends(require_rest_scopes("host:time.write"))]
+TimeEditUser = Annotated[User, Depends(require_rest_scopes("host:time.read", "host:time.write"))]
+TimeDeleteUser = Annotated[User, Depends(require_rest_scopes("host:time.delete"))]
 
 
 def _component(value: str | None) -> Literal["VEVENT", "VTODO"] | None:
@@ -39,20 +60,154 @@ def _polarity(value: str | None) -> Literal["longer", "shorter"] | None:
     return None
 
 
-def _out(row: TimeRecord) -> TimeRecordOut:
+_LINK_SCOPES = {"VEVENT": "host:calendar.read", "VTODO": "host:tasks.read"}
+
+
+async def _require_link_access(
+    request: Request,
+    session: ApiSession,
+    user_id: int,
+    resource_id: int | None,
+    *,
+    include_deleted: bool = False,
+) -> None:
+    scopes = rest_token_scopes(request)
+    if scopes is None or resource_id is None:
+        return
+    if not any(scope in scopes for scope in _LINK_SCOPES.values()):
+        raise PermissionDeniedError("关联工时记录需要读取日程或待办的权限")
+    resource = await resource_service(request).get_owned(
+        session, user_id, resource_id, include_deleted=include_deleted
+    )
+    if not include_deleted:
+        # 绑定前稳定资源类型，防止并发替换后把另一权限域的内容写入快照。
+        stmt = (
+            select(DavResource)
+            .where(
+                DavResource.id == resource.id,
+                DavResource.collection_id == resource.collection_id,
+                DavResource.generation == resource.generation,
+                DavResource.uid == resource.uid,
+                DavResource.deleted_at.is_(None),
+            )
+            .with_for_update(read=True, nowait=True)
+            .execution_options(populate_existing=True)
+        )
+        try:
+            locked = await session.scalar(stmt)
+        except DBAPIError as exc:
+            if getattr(exc.orig, "sqlstate", None) != "55P03":
+                raise
+            raise ConflictError("关联资源正被其他操作修改，请重试") from exc
+        if locked is None:
+            raise NotFoundError("关联的事件或待办不存在", resource_id=resource_id)
+        resource = locked
+    if _LINK_SCOPES.get(resource.component_type) not in scopes or (
+        (resource.generated_kind is not None or resource.generated_from_id is not None)
+        and "host:contacts.read" not in scopes
+    ):
+        raise NotFoundError("关联的事件或待办不存在", resource_id=resource_id)
+
+
+async def _visible_event_links(
+    request: Request,
+    session: ApiSession,
+    user_id: int,
+    event_ids: Iterable[int | None],
+) -> set[int] | None:
+    scopes = rest_token_scopes(request)
+    if scopes is None or "host:contacts.read" in scopes:
+        return None
+    ids = {event_id for event_id in event_ids if event_id is not None}
+    if not ids or "host:calendar.read" not in scopes:
+        return set()
+    # 工时快照在源记录硬删后仍存在，因此无法核实来源的快照按不可见处理。
+    stmt = (
+        select(DavResource.id)
+        .join(DavCollection, DavCollection.id == DavResource.collection_id)
+        .where(
+            DavResource.id.in_(ids),
+            DavCollection.user_id == user_id,
+            DavResource.component_type == "VEVENT",
+            DavResource.generated_kind.is_(None),
+            DavResource.generated_from_id.is_(None),
+        )
+    )
+    return set((await session.scalars(stmt)).all())
+
+
+def _link_visible(
+    scopes: frozenset[str] | None,
+    visible_event_links: set[int] | None,
+    component: str | None,
+    resource_id: int | None,
+) -> bool:
+    if scopes is None:
+        return True
+    if component is None:
+        return resource_id is None
+    return _LINK_SCOPES.get(component) in scopes and (
+        component != "VEVENT" or visible_event_links is None or resource_id in visible_event_links
+    )
+
+
+async def _serialize_records(
+    request: Request,
+    session: ApiSession,
+    user_id: int,
+    rows: list[TimeRecord],
+) -> list[TimeRecordOut]:
+    scopes = rest_token_scopes(request)
+    visible_event_links = await _visible_event_links(
+        request,
+        session,
+        user_id,
+        (row.linked_resource_id for row in rows if row.linked_component_type == "VEVENT"),
+    )
+    return [
+        _out(
+            row,
+            show_link=_link_visible(
+                scopes, visible_event_links, row.linked_component_type, row.linked_resource_id
+            ),
+        )
+        for row in rows
+    ]
+
+
+async def _require_existing_link_access(
+    request: Request, session: ApiSession, user_id: int, record_id: int
+) -> None:
+    scopes = rest_token_scopes(request)
+    if scopes is None:
+        return
+    stmt = (
+        select(TimeRecord)
+        .where(TimeRecord.id == record_id, TimeRecord.user_id == user_id)
+        .with_for_update()
+    )
+    row = await session.scalar(stmt)
+    if row is None:
+        raise NotFoundError("工时记录不存在", record_id=record_id)
+    visible = await _visible_event_links(request, session, user_id, [row.linked_resource_id])
+    if not _link_visible(scopes, visible, row.linked_component_type, row.linked_resource_id):
+        raise PermissionDeniedError("修改工时关联需要读取原关联资源的权限")
+
+
+def _out(row: TimeRecord, *, show_link: bool) -> TimeRecordOut:
     return TimeRecordOut(
         id=row.id,
         description=row.description,
         started_at=row.started_at,
         ended_at=row.ended_at,
-        linked_resource_id=row.linked_resource_id,
-        linked_component_type=_component(row.linked_component_type),
-        linked_summary=row.linked_summary,
-        planned_end_at=row.planned_end_at,
+        linked_resource_id=row.linked_resource_id if show_link else None,
+        linked_component_type=_component(row.linked_component_type) if show_link else None,
+        linked_summary=row.linked_summary if show_link else None,
+        planned_end_at=row.planned_end_at if show_link else None,
         goal_polarity=_polarity(row.goal_polarity),
         target_ended_at=row.target_ended_at,
-        reminded_at=row.reminded_at,
-        overrun_reminded_at=row.overrun_reminded_at,
+        reminded_at=row.reminded_at if show_link else None,
+        overrun_reminded_at=row.overrun_reminded_at if show_link else None,
         created_at=row.created_at,
         updated_at=row.updated_at,
     )
@@ -69,14 +224,16 @@ def _cursor_mark(payload: dict[str, Any] | None) -> tuple[datetime, int] | None:
 
 @router.get("", summary="列出工时记录", response_model=PageOut[TimeRecordOut])
 async def list_time_records(
+    request: Request,
     session: ApiSession,
-    user: ApiUser,
+    user: TimeReadUser,
     start: datetime | None = Query(default=None),
     end: datetime | None = Query(default=None),
     linked_resource_id: int | None = Query(default=None),
     limit: int | None = Query(default=None),
     cursor: str | None = Query(default=None),
 ) -> PageOut[TimeRecordOut]:
+    await _require_link_access(request, session, user.id, linked_resource_id, include_deleted=True)
     page_size = clamp_limit(limit)
     mark = _cursor_mark(decode_cursor(cursor))
     rows = await TimeRecordService().list_page(
@@ -95,32 +252,52 @@ async def list_time_records(
     if len(extra) > page_size and page:
         last = page[-1]
         next_cursor = encode_cursor({"started_at": last.started_at.isoformat(), "id": last.id})
-    return PageOut(items=[_out(row) for row in page], next_cursor=next_cursor)
+    return PageOut(
+        items=await _serialize_records(request, session, user.id, page), next_cursor=next_cursor
+    )
 
 
 @router.get("/running", summary="正在计时的记录", response_model=list[TimeRecordOut])
-async def list_running_time_records(session: ApiSession, user: ApiUser) -> list[TimeRecordOut]:
+async def list_running_time_records(
+    request: Request, session: ApiSession, user: TimeReadUser
+) -> list[TimeRecordOut]:
     rows = await TimeRecordService().list_running(session, user.id)
-    return [_out(row) for row in rows]
+    return await _serialize_records(request, session, user.id, rows)
 
 
 @router.get("/summary", summary="窗口内聚合", response_model=TimeRecordSummaryOut)
 async def summarize_time_records(
+    request: Request,
     session: ApiSession,
-    user: ApiUser,
+    user: TimeReadUser,
     start: datetime = Query(...),
     end: datetime = Query(...),
 ) -> TimeRecordSummaryOut:
     payload = await TimeRecordService().summarize(session, user.id, start=start, end=end)
-    return TimeRecordSummaryOut.model_validate(payload)
+    summary = TimeRecordSummaryOut.model_validate(payload)
+    scopes = rest_token_scopes(request)
+    visible = await _visible_event_links(
+        request,
+        session,
+        user.id,
+        (item.resource_id for item in summary.by_link if item.component_type == "VEVENT"),
+    )
+    summary.by_link = [
+        item
+        for item in summary.by_link
+        if _link_visible(scopes, visible, item.component_type, item.resource_id)
+    ]
+    return summary
 
 
 @router.post("", status_code=201, summary="新建工时记录", response_model=TimeRecordOut)
 async def create_time_record(
+    request: Request,
     body: TimeRecordCreateIn,
     session: ApiSession,
-    user: ApiUser,
+    user: TimeWriteUser,
 ) -> TimeRecordOut:
+    await _require_link_access(request, session, user.id, body.linked_resource_id)
     row = await TimeRecordService().create(
         session,
         user.id,
@@ -132,24 +309,31 @@ async def create_time_record(
         target_ended_at=body.target_ended_at,
         target_duration_ms=body.target_duration_ms,
     )
-    return _out(row)
+    return (await _serialize_records(request, session, user.id, [row]))[0]
 
 
 @router.get("/{record_id}", summary="工时记录详情", response_model=TimeRecordOut)
-async def get_time_record(record_id: int, session: ApiSession, user: ApiUser) -> TimeRecordOut:
-    return _out(await TimeRecordService().get(session, user.id, record_id))
+async def get_time_record(
+    record_id: int, request: Request, session: ApiSession, user: TimeReadUser
+) -> TimeRecordOut:
+    row = await TimeRecordService().get(session, user.id, record_id)
+    return (await _serialize_records(request, session, user.id, [row]))[0]
 
 
 @router.patch("/{record_id}", summary="更新工时记录", response_model=TimeRecordOut)
 async def patch_time_record(
+    request: Request,
     record_id: int,
     body: TimeRecordPatchIn,
     session: ApiSession,
-    user: ApiUser,
+    user: TimeEditUser,
 ) -> TimeRecordOut:
     fields = body.model_dump(exclude_unset=True)
     if not fields:
         raise InvalidPayloadError("没有可更新的字段")
+    await _require_link_access(request, session, user.id, body.linked_resource_id)
+    if "linked_resource_id" in fields:
+        await _require_existing_link_access(request, session, user.id, record_id)
     row = await TimeRecordService().update(
         session,
         user.id,
@@ -164,9 +348,9 @@ async def patch_time_record(
         reminded_at=fields.get("reminded_at", UNSET),
         overrun_reminded_at=fields.get("overrun_reminded_at", UNSET),
     )
-    return _out(row)
+    return (await _serialize_records(request, session, user.id, [row]))[0]
 
 
 @router.delete("/{record_id}", status_code=204, summary="删除工时记录")
-async def delete_time_record(record_id: int, session: ApiSession, user: ApiUser) -> None:
+async def delete_time_record(record_id: int, session: ApiSession, user: TimeDeleteUser) -> None:
     await TimeRecordService().delete(session, user.id, record_id)

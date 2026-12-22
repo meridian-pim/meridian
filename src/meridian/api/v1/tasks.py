@@ -3,12 +3,20 @@
 from __future__ import annotations
 
 from datetime import date, datetime, time, timedelta
-from typing import Any
+from typing import Annotated, Any
 from zoneinfo import ZoneInfo
 
-from fastapi import APIRouter, Query, Request, Response
+from fastapi import APIRouter, Depends, Query, Request, Response
 
-from meridian.api.deps import ApiSession, ApiUser, resource_service, rest_write_meta
+from meridian.api.deps import (
+    ApiSession,
+    ApiUser,
+    User,
+    assert_rest_token_scopes,
+    require_rest_scopes,
+    rest_token_scopes,
+    rest_write_meta,
+)
 from meridian.api.schemas.common import OverlayClearIn, PageOut, ResourceWriteOut
 from meridian.api.schemas.events import CalendarWriteOut
 from meridian.api.schemas.tasks import (
@@ -34,17 +42,27 @@ from meridian.api.v1._serializers import (
     scope_from,
     write_result_body,
 )
+from meridian.api.v1.typed_resources import (
+    filter_pat_resources,
+    lock_pat_calendar_target,
+    rest_calendar_target,
+)
 from meridian.core.clock import get_clock
 from meridian.core.errors import InvalidPayloadError
 from meridian.domain.app_settings.runtime import RuntimeSettings
+from meridian.domain.collections.service import CollectionService
 from meridian.domain.events.service import EventService
-from meridian.domain.overlay.resolve import resolve_calendar_target
+from meridian.domain.events.write import writable_calendar
 from meridian.domain.tasks.schemas import TaskFields
 from meridian.domain.tasks.service import TaskService
 from meridian.domain.tasks.write import TaskWriteService
 from meridian.formats.ical.alarms import AlarmSpec
 
 router = APIRouter(prefix="/tasks", tags=["tasks"])
+
+TaskReadUser = Annotated[User, Depends(require_rest_scopes("host:tasks.read"))]
+TaskWriteUser = Annotated[User, Depends(require_rest_scopes("host:tasks.write"))]
+TaskDeleteUser = Annotated[User, Depends(require_rest_scopes("host:tasks.delete"))]
 
 _VIEWS = frozenset({"today", "upcoming", "all", "completed"})
 _UNDATED_VIEWS = frozenset({"all", "completed", "today", "upcoming"})
@@ -200,7 +218,7 @@ def _date_filter_window(
 async def list_tasks(
     request: Request,
     session: ApiSession,
-    user: ApiUser,
+    user: TaskReadUser,
     view: str = Query(default="all"),
     start: datetime | None = Query(default=None),
     end: datetime | None = Query(default=None),
@@ -304,6 +322,7 @@ async def list_tasks(
             due_before,
         )
 
+    occurrences = await filter_pat_resources(request, session, user.id, occurrences, "VTODO")
     return await list_occurrence_page(
         session,
         user,
@@ -330,11 +349,13 @@ async def create_task(
     body: TaskCreateIn,
     request: Request,
     session: ApiSession,
-    user: ApiUser,
+    user: TaskWriteUser,
 ) -> ResourceWriteOut:
     completed = parse_optional_temporal(body.completed)
     if completed is not None and not isinstance(completed, datetime):
         raise InvalidPayloadError("completed 必须是 datetime")
+    if rest_token_scopes(request) is not None:
+        await writable_calendar(CollectionService(), session, user.id, body.calendar_id, "VTODO")
     runtime: RuntimeSettings = request.state.runtime
     fields = TaskFields(
         summary=body.summary,
@@ -371,15 +392,9 @@ async def get_task(
     resource_id: str,
     request: Request,
     session: ApiSession,
-    user: ApiUser,
+    user: TaskReadUser,
 ) -> TaskOut:
-    target = await resolve_calendar_target(
-        session,
-        user.id,
-        resource_id,
-        "VTODO",
-        resources=resource_service(request),
-    )
+    target = await rest_calendar_target(request, session, user.id, resource_id, "VTODO")
     if target.resource is None:
         body = await parsed_overlay_add_body(session, target, user)
     else:
@@ -395,20 +410,19 @@ async def patch_task(
     body: TaskPatchIn,
     request: Request,
     session: ApiSession,
-    user: ApiUser,
+    user: TaskWriteUser,
 ) -> CalendarWriteOut:
-    target = await resolve_calendar_target(
-        session,
-        user.id,
-        resource_id,
-        "VTODO",
-        resources=resource_service(request),
-    )
+    target = await rest_calendar_target(request, session, user.id, resource_id, "VTODO")
+    if rest_token_scopes(request) is not None:
+        resource_id = str(target.public_id)
     data = body.model_dump(exclude_unset=True)
     dest_id = extract_patch_calendar_id(data, scope=body.scope)
     runtime: RuntimeSettings = request.state.runtime
     writer = TaskWriteService(runtime)
     moving = dest_id is not None and dest_id != target.collection_id
+    if moving:
+        assert_rest_token_scopes(request, "host:tasks.delete")
+    await lock_pat_calendar_target(request, session, user.id, target, destination_id=dest_id)
     result = None
     if data or not moving:
         result = await writer.update(
@@ -444,17 +458,15 @@ async def delete_task(
     resource_id: str,
     request: Request,
     session: ApiSession,
-    user: ApiUser,
+    user: TaskDeleteUser,
     scope: str | None = Query(default=None),
     recurrence_id: str | None = Query(default=None),
 ) -> ResourceWriteOut | Response:
-    target = await resolve_calendar_target(
-        session,
-        user.id,
-        resource_id,
-        "VTODO",
-        resources=resource_service(request),
+    target = await rest_calendar_target(
+        request, session, user.id, resource_id, "VTODO", for_write=True
     )
+    if rest_token_scopes(request) is not None:
+        resource_id = str(target.public_id)
     extra = await optional_json_object(request)
     edit_scope, rid = scope_from(scope, recurrence_id, extra)
     runtime: RuntimeSettings = request.state.runtime
@@ -478,17 +490,15 @@ async def complete_task(
     resource_id: str,
     request: Request,
     session: ApiSession,
-    user: ApiUser,
+    user: TaskWriteUser,
     scope: str | None = Query(default=None),
     recurrence_id: str | None = Query(default=None),
 ) -> CalendarWriteOut:
-    target = await resolve_calendar_target(
-        session,
-        user.id,
-        resource_id,
-        "VTODO",
-        resources=resource_service(request),
+    target = await rest_calendar_target(
+        request, session, user.id, resource_id, "VTODO", for_write=True
     )
+    if rest_token_scopes(request) is not None:
+        resource_id = str(target.public_id)
     extra = await optional_json_object(request)
     edit_scope, rid = scope_from(scope, recurrence_id, extra)
     runtime: RuntimeSettings = request.state.runtime

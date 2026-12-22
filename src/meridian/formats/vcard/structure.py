@@ -165,7 +165,8 @@ def _split_unquoted(text: str, sep: str) -> list[str]:
     return parts
 
 
-def parse_card(data: str | bytes) -> VCard:
+def parse_card(data: str | bytes, *, require_single_root: bool = False) -> VCard:
+    """解析 vCard。严格模式要求完整且无嵌套组件的单张名片。"""
     from meridian.formats.fold import as_bytes
 
     lines = [line for line in unfold(as_bytes(data)) if line]
@@ -176,6 +177,11 @@ def parse_card(data: str | bytes) -> VCard:
         raise InvalidPayloadError("根组件必须是 VCARD")
     if props[-1].name != "END":
         raise InvalidPayloadError("vCard 未闭合")
+    if require_single_root and (
+        props[-1].value.upper() != "VCARD"
+        or any(prop.name in {"BEGIN", "END"} for prop in props[1:-1])
+    ):
+        raise InvalidPayloadError("只允许不含其他组件的单一 vCard")
     vcard_begins = sum(
         1 for prop in props if prop.name == "BEGIN" and prop.value.upper() == "VCARD"
     )

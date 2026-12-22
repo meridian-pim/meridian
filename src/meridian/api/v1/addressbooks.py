@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Annotated, Any
 
-from fastapi import APIRouter, Query, Request, Response
+from fastapi import APIRouter, Depends, Query, Request, Response
 
-from meridian.api.deps import ApiSession, ApiUser, rest_write_meta
+from meridian.api.deps import ApiSession, ApiUser, User, require_rest_scopes, rest_write_meta
 from meridian.api.schemas.collections import CollectionCreateIn, CollectionOut, CollectionPatchIn
 from meridian.api.schemas.common import PageOut
 from meridian.api.v1.collections_common import serialize_collections
@@ -15,6 +15,8 @@ from meridian.domain.app_settings.runtime import RuntimeSettings
 from meridian.domain.collections.service import UNSET, CollectionService
 
 router = APIRouter(prefix="/addressbooks", tags=["addressbooks"])
+
+AddressbookReadUser = Annotated[User, Depends(require_rest_scopes("host:contacts.read"))]
 
 
 def _runtime(request: Request) -> RuntimeSettings:
@@ -35,7 +37,7 @@ async def _out(session: ApiSession, request: Request, user: ApiUser, row: Any) -
 
 @router.get("", summary="列出通讯录", response_model=PageOut[CollectionOut])
 async def list_addressbooks(
-    request: Request, session: ApiSession, user: ApiUser
+    request: Request, session: ApiSession, user: AddressbookReadUser
 ) -> PageOut[CollectionOut]:
     rows = await CollectionService().list_addressbooks(session, user.id)
     items = await serialize_collections(
@@ -71,7 +73,7 @@ async def create_addressbook(
 
 @router.get("/{collection_id}", summary="通讯录详情", response_model=CollectionOut)
 async def get_addressbook(
-    collection_id: int, request: Request, session: ApiSession, user: ApiUser
+    collection_id: int, request: Request, session: ApiSession, user: AddressbookReadUser
 ) -> CollectionOut:
     row = await CollectionService().get_owned(session, user.id, collection_id)
     if row.type != "addressbook":

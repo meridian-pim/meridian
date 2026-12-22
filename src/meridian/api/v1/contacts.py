@@ -3,13 +3,19 @@
 from __future__ import annotations
 
 import asyncio
-from typing import Any, cast
+from typing import Annotated, Any, cast
 
-from fastapi import APIRouter, Query, Request, Response
+from fastapi import APIRouter, Depends, Query, Request, Response
 from sqlalchemy import select
 from starlette.datastructures import UploadFile
 
-from meridian.api.deps import ApiSession, ApiUser, resource_service, rest_write_meta
+from meridian.api.deps import (
+    ApiSession,
+    User,
+    require_rest_scopes,
+    resource_service,
+    rest_write_meta,
+)
 from meridian.api.pagination import clamp_limit, decode_cursor, encode_cursor
 from meridian.api.schemas.common import PageOut
 from meridian.api.schemas.contacts import (
@@ -25,7 +31,7 @@ from meridian.api.schemas.contacts import (
     ContactWriteOut,
     UnstructuredPropertyOut,
 )
-from meridian.api.v1.typed_resources import load_typed_resource
+from meridian.api.v1.typed_resources import filter_pat_resources, load_typed_resource
 from meridian.core.errors import InvalidPayloadError, NotFoundError
 from meridian.db.models.contact_index import ContactEmail, ContactPhone
 from meridian.domain.collections.service import CollectionService
@@ -43,6 +49,10 @@ from meridian.formats.vcard.parse import parse as parse_vcard
 from meridian.formats.vcard.parse import unstructured_properties
 
 router = APIRouter(prefix="/contacts", tags=["contacts"])
+
+ContactReadUser = Annotated[User, Depends(require_rest_scopes("host:contacts.read"))]
+ContactWriteUser = Annotated[User, Depends(require_rest_scopes("host:contacts.write"))]
+ContactDeleteUser = Annotated[User, Depends(require_rest_scopes("host:contacts.delete"))]
 
 _PHOTO_MIME = {
     "image/jpeg": "image/jpeg",
@@ -285,8 +295,9 @@ async def _addressbook_ids(session: Any, user_id: int, requested: list[int] | No
 
 @router.get("", summary="列出联系人", response_model=PageOut[ContactListItemOut])
 async def list_contacts(
+    request: Request,
     session: ApiSession,
-    user: ApiUser,
+    user: ContactReadUser,
     addressbooks: list[int] | None = Query(default=None),
     q: str | None = Query(default=None),
     tags_any: list[str] | None = Query(default=None),
@@ -301,6 +312,7 @@ async def list_contacts(
             rows.extend(await contacts.search(session, collection_id, q))
         else:
             rows.extend(await contacts.list_for_collection(session, collection_id))
+    rows = await filter_pat_resources(request, session, user.id, rows, "VCARD")
     wanted_tags = {normalize_tag_name(tag) for tag in (tags_any or []) if tag.strip()}
     if wanted_tags and rows:
         tag_map = await TagService().list_for_resources(
@@ -346,7 +358,7 @@ async def create_contact(
     body: ContactCreateIn,
     request: Request,
     session: ApiSession,
-    user: ApiUser,
+    user: ContactWriteUser,
 ) -> ContactWriteOut:
     payload = body.model_dump(exclude_unset=True)
     addressbook_id = payload.pop("addressbook_id")
@@ -365,7 +377,7 @@ async def get_contact(
     resource_id: str,
     request: Request,
     session: ApiSession,
-    user: ApiUser,
+    user: ContactReadUser,
 ) -> ContactOut:
     resource = await load_typed_resource(session, request, user, "contact", resource_id)
     index = await ContactService().get(session, resource.id)
@@ -415,12 +427,14 @@ async def patch_contact(
     body: ContactPatchIn,
     request: Request,
     session: ApiSession,
-    user: ApiUser,
+    user: ContactWriteUser,
 ) -> ContactWriteOut:
     payload = body.model_dump(exclude_unset=True)
     if not payload:
         raise InvalidPayloadError("没有可更新的字段")
-    resource = await load_typed_resource(session, request, user, "contact", resource_id)
+    resource = await load_typed_resource(
+        session, request, user, "contact", resource_id, for_write=True
+    )
     result = await _writer(request).update(
         session,
         user.id,
@@ -437,9 +451,11 @@ async def delete_contact(
     request: Request,
     response: Response,
     session: ApiSession,
-    user: ApiUser,
+    user: ContactDeleteUser,
 ) -> Response:
-    resource = await load_typed_resource(session, request, user, "contact", resource_id)
+    resource = await load_typed_resource(
+        session, request, user, "contact", resource_id, for_write=True
+    )
     await _writer(request).delete(session, user.id, resource.id, rest_write_meta(request, user))
     response.status_code = 204
     return response
@@ -455,7 +471,7 @@ async def get_photo(
     resource_id: str,
     request: Request,
     session: ApiSession,
-    user: ApiUser,
+    user: ContactReadUser,
 ) -> Response:
     resource = await load_typed_resource(session, request, user, "contact", resource_id)
     data, mime = await _writer(request).get_photo(session, user.id, resource.id)
@@ -471,9 +487,11 @@ async def put_photo(
     resource_id: str,
     request: Request,
     session: ApiSession,
-    user: ApiUser,
+    user: ContactWriteUser,
 ) -> ContactPhotoWriteOut:
-    resource = await load_typed_resource(session, request, user, "contact", resource_id)
+    resource = await load_typed_resource(
+        session, request, user, "contact", resource_id, for_write=True
+    )
     data, mime = await _read_photo(request)
     if not data:
         raise InvalidPayloadError("照片内容不能为空")
@@ -494,9 +512,11 @@ async def delete_photo(
     request: Request,
     response: Response,
     session: ApiSession,
-    user: ApiUser,
+    user: ContactDeleteUser,
 ) -> Response:
-    resource = await load_typed_resource(session, request, user, "contact", resource_id)
+    resource = await load_typed_resource(
+        session, request, user, "contact", resource_id, for_write=True
+    )
     await _writer(request).delete_photo(
         session, user.id, resource.id, rest_write_meta(request, user)
     )

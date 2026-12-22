@@ -248,13 +248,14 @@ def _is_dav_path(path: str) -> bool:
 async def _try_audit_rate_limited(request: Request, exc: RateLimitedError) -> None:
     from meridian.api.deps import client_ip
     from meridian.domain.audit.throttle import source_for_path, try_record_rate_limited
+    from meridian.domain.plugin_api_tokens.service import token_audit_user_agent
 
     await try_record_rate_limited(
         getattr(request.app.state, "session_factory", None),
         exc,
         source=source_for_path(request.url.path),
         ip=client_ip(request),
-        user_agent=request.headers.get("user-agent"),
+        user_agent=token_audit_user_agent(request.headers.get("user-agent")),
     )
 
 

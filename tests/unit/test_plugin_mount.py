@@ -5,16 +5,18 @@ from __future__ import annotations
 import sys
 from collections.abc import Iterator
 from pathlib import Path
+from unittest.mock import AsyncMock
 
 import pytest
 from fastapi.testclient import TestClient
 from mcp.server import MCPServer
 
-from meridian.api.deps import PluginApiPrincipal, plugin_api_principal
+from meridian.api.deps import PluginApiPrincipal, get_session, plugin_api_principal
 from meridian.core.config import Settings
 from meridian.core.job_registry import JOBS
 from meridian.domain.app_settings.runtime import RuntimeSettings
 from meridian.domain.jobs.schedule import job_enabled, next_run_at
+from meridian.domain.plugin_api_tokens.service import PluginApiTokenService
 from meridian.main import create_app
 from meridian.mcp.auth import is_write_tool
 from meridian.mcp.context import get_host_app
@@ -101,12 +103,17 @@ def test_plugin_rest_404_when_disabled(settings: Settings, tmp_path: Path) -> No
         assert hidden.status_code == 404
 
 
-def test_plugin_rest_requires_the_registered_scope(settings: Settings, tmp_path: Path) -> None:
+def test_plugin_rest_requires_the_registered_scope(
+    settings: Settings, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """Token 有效但未授予路由 scope 时拒绝请求。"""
     (tmp_path / "probe").mkdir()
     (tmp_path / "probe" / "__init__.py").write_text(_PLUGIN, encoding="utf-8")
     configured = settings.model_copy(update={"meridian_plugins_dir": tmp_path})
     app = create_app(configured)
+    app.dependency_overrides[get_session] = lambda: None
+    record_usage = AsyncMock()
+    monkeypatch.setattr(PluginApiTokenService, "record_usage", record_usage)
 
     async def active_check() -> bool:
         return True
@@ -132,10 +139,13 @@ def test_plugin_rest_requires_the_registered_scope(settings: Settings, tmp_path:
     with TestClient(app) as client:
         denied = client.get("/api/v1/plugins/probe/ping")
         assert denied.status_code == 403, denied.text
+        record_usage.assert_not_awaited()
 
         app.dependency_overrides[plugin_api_principal] = lambda: with_scope
         allowed = client.get("/api/v1/plugins/probe/ping")
         assert allowed.status_code == 200, allowed.text
+        assert record_usage.await_args is not None
+        assert record_usage.await_args.kwargs["route"] == "GET /api/v1/plugins/probe/ping"
 
 
 def test_plugin_job_schedule_uses_default_cron_and_enabled_flag(

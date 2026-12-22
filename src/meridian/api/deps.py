@@ -6,11 +6,15 @@ L1 适配层：不 import ``meridian.db``。session factory 挂在 ``app.state``
 from __future__ import annotations
 
 import ipaddress
+import re
+from collections import defaultdict
 from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass, field
 from typing import Annotated, Any, cast
 
 from fastapi import Depends, Request
+from fastapi.routing import APIRoute, iter_route_contexts
+from starlette._utils import get_route_path
 
 from meridian.api.csrf import assert_csrf
 from meridian.api.session import SESSION_COOKIE, WIDGET_COOKIE, load_session, load_widget_cookie
@@ -19,7 +23,12 @@ from meridian.core.rate_limit import get_limiter
 from meridian.domain.app_settings.runtime import RuntimeSettings
 from meridian.domain.app_settings.service import AppSettingsService
 from meridian.domain.audit.service import AuditService
-from meridian.domain.plugin_api_tokens.service import PluginApiTokenService
+from meridian.domain.plugin_api_tokens.permissions import HOST_SCOPES
+from meridian.domain.plugin_api_tokens.service import (
+    PluginApiTokenService,
+    VerifiedPluginApiToken,
+    token_audit_user_agent,
+)
 from meridian.domain.plugin_settings.service import PluginSettingsService
 from meridian.domain.resources.schemas import WriteMeta
 from meridian.domain.resources.service import ResourceService, run_after_commit_hooks
@@ -82,6 +91,9 @@ async def current_user(
     request: Request,
     user: Annotated[User | None, Depends(optional_user)],
 ) -> User:
+    """只接受 Web 会话，并校验会话写请求的 CSRF。"""
+    if _has_bearer_authorization(request):
+        raise AuthenticationError("此接口需要 Web 会话")
     if user is None:
         raise AuthenticationError("未登录")
     expected_user = request.headers.get("X-Meridian-Expected-User")
@@ -107,6 +119,13 @@ def _extract_bearer(authorization: str | None) -> str | None:
     if scheme.lower() != "bearer" or not remainder.strip():
         return None
     return remainder.strip()
+
+
+def _has_bearer_authorization(request: Request) -> bool:
+    return any(
+        value.lstrip().lower().split(maxsplit=1)[:1] == ["bearer"]
+        for value in request.headers.getlist("authorization")
+    )
 
 
 def widget_rate_limiter(runtime: RuntimeSettings) -> Any:
@@ -143,6 +162,11 @@ async def widget_user(
     runtime: RuntimeSettings = request.state.runtime
     ip = client_ip(request)
     check_widget_rate_limit(runtime, ip=ip)
+    if any(
+        (_extract_bearer(value) or "").startswith("mra_")
+        for value in request.headers.getlist("authorization")
+    ):
+        raise AuthenticationError("个人访问令牌不能用于 Widget")
     if user is not None:
         request.state.widget_writable = True
         return user
@@ -207,23 +231,7 @@ async def plugin_api_principal(
     session: Annotated[Session, Depends(get_session)],
 ) -> PluginApiPrincipal:
     """使用用户签发的插件 API Bearer Token 认证；不接受会话或 Widget Token。"""
-    bearer = _extract_bearer(request.headers.get("authorization"))
-    if bearer is None:
-        raise AuthenticationError("需要插件 API Token")
-    runtime = await AppSettingsService().get_snapshot(session)
-    request.state.runtime = runtime
-    ip = client_ip(request)
-    limiter = get_limiter(
-        max_per_minute=runtime.auth.rate_limit_per_minute,
-        max_failures=runtime.auth.login_max_attempts,
-        lockout_seconds=runtime.auth.login_lockout_seconds,
-    )
-    limiter.check(f"plugin-api|{ip or 'unknown'}")
-    verified = await PluginApiTokenService().verify(session, bearer)
-    if verified is None:
-        raise AuthenticationError("插件 API Token 无效或已失效")
-    limiter.check(f"plugin-api-token|{verified.token_id}")
-    user = await UserService().get_active(session, verified.user_id)
+    verified, user = await _verify_api_token(request, session)
     plugin_id = getattr(request.state, "plugin_id", None)
     if isinstance(plugin_id, str) and not await PluginSettingsService().is_user_enabled(
         session, plugin_id, user.id
@@ -251,6 +259,117 @@ async def plugin_api_principal(
     )
 
 
+async def _verify_api_token(
+    request: Request,
+    session: Session,
+) -> tuple[VerifiedPluginApiToken, User]:
+    authorizations = request.headers.getlist("authorization")
+    bearer = _extract_bearer(authorizations[0]) if len(authorizations) == 1 else None
+    if bearer is None:
+        raise AuthenticationError("需要单独提供个人访问令牌")
+    runtime = await AppSettingsService().get_snapshot(session)
+    request.state.runtime = runtime
+    ip = client_ip(request)
+    limiter = get_limiter(
+        max_per_minute=runtime.auth.rate_limit_per_minute,
+        max_failures=runtime.auth.login_max_attempts,
+        lockout_seconds=runtime.auth.login_lockout_seconds,
+    )
+    limiter.check(f"plugin-api|{ip or 'unknown'}")
+    verified = await PluginApiTokenService().verify(session, bearer)
+    if verified is None:
+        raise AuthenticationError("个人访问令牌无效或已失效")
+    limiter.check(f"plugin-api-token|{verified.token_id}")
+    try:
+        user = await UserService().get_active(session, verified.user_id)
+    except NotFoundError as exc:
+        raise AuthenticationError("个人访问令牌无效或已失效") from exc
+    return verified, user
+
+
+def _api_token_route_template(request: Request) -> str:
+    app = request.app
+    templates: dict[int, list[tuple[re.Pattern[str], str]]] | None = getattr(
+        app.state, "api_token_route_templates", None
+    )
+    if templates is None:
+        templates = defaultdict(list)
+        # 延迟挂载的 APIRouter 在 scope 中保存原始路由，完整模板需读取挂载上下文。
+        for context in iter_route_contexts(app.routes):
+            if isinstance(context.original_route, APIRoute) and context.path_format:
+                templates[id(context.original_route)].append(
+                    (context.path_regex, context.path_format)
+                )
+        app.state.api_token_route_templates = templates
+    route_path = get_route_path(request.scope)
+    for pattern, template in templates.get(id(request.scope.get("route")), ()):
+        if pattern.fullmatch(route_path):
+            return template
+    raise RuntimeError("无法解析个人访问令牌审计所需的路由模板")
+
+
+async def _record_api_token_usage(
+    request: Request,
+    session: Session,
+    *,
+    token_id: int,
+    user_id: int,
+) -> None:
+    if getattr(request.state, "api_token_usage_recorded", False):
+        return
+    await PluginApiTokenService().record_usage(
+        session,
+        token_id=token_id,
+        user_id=user_id,
+        ip=client_ip(request),
+        user_agent=request.headers.get("user-agent"),
+        route=f"{request.method} {_api_token_route_template(request)}",
+    )
+    request.state.api_token_usage_recorded = True
+
+
+def rest_token_scopes(request: Request) -> frozenset[str] | None:
+    """返回已通过宿主权限检查的 PAT scope；会话返回 None。"""
+    return getattr(request.state, "rest_token_scopes", None)
+
+
+def _assert_api_token_scopes(granted: frozenset[str], required: tuple[str, ...]) -> None:
+    for scope in required:
+        if scope not in granted:
+            raise PermissionDeniedError("个人访问令牌缺少所需权限", scope=scope)
+
+
+def assert_rest_token_scopes(request: Request, *scopes: str) -> None:
+    """对宿主 PAT 检查由请求参数决定的额外权限。"""
+    granted = rest_token_scopes(request)
+    if granted is not None:
+        _assert_api_token_scopes(granted, scopes)
+
+
+def require_rest_scopes(*scopes: str) -> Any:
+    """仅在显式声明的宿主 REST 路由接受 PAT，所有声明权限均须满足。"""
+    if not scopes or any(scope not in HOST_SCOPES for scope in scopes):
+        raise ValueError("宿主 REST 路由必须声明有效的个人访问令牌权限")
+
+    async def _require_scopes(
+        request: Request,
+        session: Annotated[Session, Depends(get_session)],
+    ) -> User:
+        if not _has_bearer_authorization(request):
+            return await current_user(request, await optional_user(request, session))
+        if SESSION_COOKIE in request.cookies or WIDGET_COOKIE in request.cookies:
+            raise AuthenticationError("个人访问令牌不能与会话 Cookie 同时使用")
+        verified, user = await _verify_api_token(request, session)
+        _assert_api_token_scopes(verified.scopes, scopes)
+        request.state.rest_token_scopes = verified.scopes
+        await _record_api_token_usage(
+            request, session, token_id=verified.token_id, user_id=verified.user_id
+        )
+        return user
+
+    return _require_scopes
+
+
 def require_plugin_scope(scope_key: str) -> Any:
     """创建要求插件局部 scope 的依赖，例如 ``sync.read``。"""
     if not scope_key or scope_key.startswith(".") or scope_key.endswith("."):
@@ -259,13 +378,16 @@ def require_plugin_scope(scope_key: str) -> Any:
     async def _require_scope(
         request: Request,
         principal: Annotated[PluginApiPrincipal, Depends(plugin_api_principal)],
+        session: Annotated[Session, Depends(get_session)],
     ) -> PluginApiPrincipal:
         plugin_id = getattr(request.state, "plugin_id", None)
         if not isinstance(plugin_id, str):
             raise PermissionDeniedError("插件 API 路由缺少插件上下文")
         scope = f"{plugin_id}.{scope_key}"
-        if scope not in principal.scopes:
-            raise PermissionDeniedError("插件 API Token 缺少所需权限", scope=scope)
+        _assert_api_token_scopes(principal.scopes, (scope,))
+        await _record_api_token_usage(
+            request, session, token_id=principal.token_id, user_id=principal.user_id
+        )
         return principal
 
     cast(Any, _require_scope).meridian_plugin_scope = (
@@ -318,6 +440,8 @@ async def require_admin(
 
 def rest_write_meta(request: Request, user: User, *, source: str = "rest") -> WriteMeta:
     agent = request.headers.get("user-agent")
+    if rest_token_scopes(request) is not None:
+        agent = token_audit_user_agent(agent)
     return WriteMeta(
         actor_type="user",
         actor_id=user.id,

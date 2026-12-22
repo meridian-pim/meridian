@@ -3,10 +3,19 @@
 from __future__ import annotations
 
 from datetime import datetime
+from typing import Annotated
 
-from fastapi import APIRouter, Query, Request, Response
+from fastapi import APIRouter, Depends, Query, Request, Response
 
-from meridian.api.deps import ApiSession, ApiUser, resource_service, rest_write_meta
+from meridian.api.deps import (
+    ApiSession,
+    ApiUser,
+    User,
+    assert_rest_token_scopes,
+    require_rest_scopes,
+    rest_token_scopes,
+    rest_write_meta,
+)
 from meridian.api.schemas.common import OverlayClearIn, PageOut, ResourceWriteOut
 from meridian.api.schemas.events import (
     CalendarWriteOut,
@@ -32,16 +41,28 @@ from meridian.api.v1._serializers import (
     scope_from,
     write_result_body,
 )
-from meridian.api.v1.typed_resources import load_typed_resource
+from meridian.api.v1.typed_resources import (
+    filter_pat_resources,
+    load_typed_resource,
+    lock_pat_calendar_target,
+    rest_calendar_target,
+)
 from meridian.core.errors import InvalidPayloadError
 from meridian.domain.app_settings.runtime import RuntimeSettings
+from meridian.domain.collections.service import CollectionService
 from meridian.domain.events.schemas import EventFields
 from meridian.domain.events.service import EventService
-from meridian.domain.events.write import EventWriteService
-from meridian.domain.overlay.resolve import resolve_calendar_target
+from meridian.domain.events.write import EventWriteService, writable_calendar
 from meridian.formats.ical.alarms import AlarmSpec
 
 router = APIRouter(prefix="/events", tags=["events"])
+
+CalendarReadUser = Annotated[User, Depends(require_rest_scopes("host:calendar.read"))]
+CalendarWriteUser = Annotated[User, Depends(require_rest_scopes("host:calendar.write"))]
+CalendarDeleteUser = Annotated[User, Depends(require_rest_scopes("host:calendar.delete"))]
+CalendarCopyUser = Annotated[
+    User, Depends(require_rest_scopes("host:calendar.read", "host:calendar.write"))
+]
 
 
 @router.get(
@@ -52,7 +73,7 @@ router = APIRouter(prefix="/events", tags=["events"])
 async def list_events(
     request: Request,
     session: ApiSession,
-    user: ApiUser,
+    user: CalendarReadUser,
     start: datetime = Query(..., description="窗口起点（含）"),
     end: datetime = Query(..., description="窗口终点（不含）"),
     calendars: list[int] | None = Query(default=None),
@@ -79,6 +100,7 @@ async def list_events(
         component_type="VEVENT",
         default_tzid=user.default_tzid,
     )
+    occurrences = await filter_pat_resources(request, session, user.id, occurrences, "VEVENT")
     return await list_occurrence_page(
         session,
         user,
@@ -100,8 +122,10 @@ async def create_event(
     body: EventCreateIn,
     request: Request,
     session: ApiSession,
-    user: ApiUser,
+    user: CalendarWriteUser,
 ) -> ResourceWriteOut:
+    if rest_token_scopes(request) is not None:
+        await writable_calendar(CollectionService(), session, user.id, body.calendar_id, "VEVENT")
     runtime: RuntimeSettings = request.state.runtime
     fields = EventFields(
         summary=body.summary,
@@ -140,20 +164,14 @@ async def list_event_occurrences(
     resource_id: str,
     request: Request,
     session: ApiSession,
-    user: ApiUser,
+    user: CalendarReadUser,
     start: datetime = Query(..., description="窗口起点（含）"),
     end: datetime = Query(..., description="窗口终点（不含）"),
     limit: int | None = Query(default=None),
     cursor: str | None = Query(default=None),
 ) -> PageOut[EventOccurrenceOut]:
     start_at, end_at = require_window(start, end)
-    target = await resolve_calendar_target(
-        session,
-        user.id,
-        resource_id,
-        "VEVENT",
-        resources=resource_service(request),
-    )
+    target = await rest_calendar_target(request, session, user.id, resource_id, "VEVENT")
     runtime: RuntimeSettings = request.state.runtime
     occurrences = await EventService(runtime).list_occurrence_views(
         session,
@@ -164,7 +182,13 @@ async def list_event_occurrences(
         component_type="VEVENT",
         default_tzid=user.default_tzid,
     )
-    mine = [row for row in occurrences if row.uid == target.uid]
+    if rest_token_scopes(request) is None:
+        mine = [row for row in occurrences if row.uid == target.uid]
+    else:
+        target_id = None if target.resource is None else target.resource.id
+        mine = [
+            row for row in occurrences if row.uid == target.uid and row.resource_id == target_id
+        ]
     return await list_occurrence_page(
         session,
         user,
@@ -185,15 +209,9 @@ async def get_event(
     resource_id: str,
     request: Request,
     session: ApiSession,
-    user: ApiUser,
+    user: CalendarReadUser,
 ) -> EventOut:
-    target = await resolve_calendar_target(
-        session,
-        user.id,
-        resource_id,
-        "VEVENT",
-        resources=resource_service(request),
-    )
+    target = await rest_calendar_target(request, session, user.id, resource_id, "VEVENT")
     if target.resource is None:
         body = await parsed_overlay_add_body(session, target, user)
     else:
@@ -209,20 +227,19 @@ async def patch_event(
     body: EventPatchIn,
     request: Request,
     session: ApiSession,
-    user: ApiUser,
+    user: CalendarWriteUser,
 ) -> CalendarWriteOut:
-    target = await resolve_calendar_target(
-        session,
-        user.id,
-        resource_id,
-        "VEVENT",
-        resources=resource_service(request),
-    )
+    target = await rest_calendar_target(request, session, user.id, resource_id, "VEVENT")
+    if rest_token_scopes(request) is not None:
+        resource_id = str(target.public_id)
     data = body.model_dump(exclude_unset=True)
     dest_id = extract_patch_calendar_id(data, scope=body.scope)
     runtime: RuntimeSettings = request.state.runtime
     writer = EventWriteService(runtime)
     moving = dest_id is not None and dest_id != target.collection_id
+    if moving:
+        assert_rest_token_scopes(request, "host:calendar.delete")
+    await lock_pat_calendar_target(request, session, user.id, target, destination_id=dest_id)
     result = None
     if data or not moving:
         result = await writer.update(
@@ -258,17 +275,15 @@ async def delete_event(
     resource_id: str,
     request: Request,
     session: ApiSession,
-    user: ApiUser,
+    user: CalendarDeleteUser,
     scope: str | None = Query(default=None),
     recurrence_id: str | None = Query(default=None),
 ) -> ResourceWriteOut | Response:
-    target = await resolve_calendar_target(
-        session,
-        user.id,
-        resource_id,
-        "VEVENT",
-        resources=resource_service(request),
+    target = await rest_calendar_target(
+        request, session, user.id, resource_id, "VEVENT", for_write=True
     )
+    if rest_token_scopes(request) is not None:
+        resource_id = str(target.public_id)
     extra = await optional_json_object(request)
     edit_scope, rid = scope_from(scope, recurrence_id, extra)
     runtime: RuntimeSettings = request.state.runtime
@@ -293,7 +308,7 @@ async def copy_event(
     resource_id: str,
     request: Request,
     session: ApiSession,
-    user: ApiUser,
+    user: CalendarCopyUser,
     to: int = Query(..., description="目标日历 id"),
 ) -> ResourceWriteOut:
     resource = await load_typed_resource(session, request, user, "event", resource_id)

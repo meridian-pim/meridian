@@ -153,7 +153,8 @@ def _split_unquoted(text: str, sep: str) -> list[str]:
     return parts
 
 
-def parse_tree(data: str | bytes) -> CalComponent:
+def parse_tree(data: str | bytes, *, require_single_root: bool = False) -> CalComponent:
+    """解析 iCalendar 树。兼容旧输入时沿用最后一个根组件。"""
     lines = [line for line in unfold(data) if line]
     if not lines:
         raise InvalidPayloadError("空的 iCalendar 数据")
@@ -162,6 +163,8 @@ def parse_tree(data: str | bytes) -> CalComponent:
     root: CalComponent | None = None
     for item in items:
         if item.name == "BEGIN":
+            if require_single_root and not stack and root is not None:
+                raise InvalidPayloadError("只允许单一 iCalendar 根组件")
             stack.append(CalComponent(name=item.value.upper()))
             continue
         if item.name == "END":
