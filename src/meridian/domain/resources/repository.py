@@ -52,7 +52,13 @@ class ResourceRepository:
         return cast(DavResource | None, await session.scalar(stmt))
 
     async def get_for_update(self, session: AsyncSession, resource_id: int) -> DavResource | None:
-        stmt = select(DavResource).where(DavResource.id == resource_id).with_for_update()
+        # 等待行锁期间资源可能已被删除重建，必须用锁定行刷新会话内的旧副本。
+        stmt = (
+            select(DavResource)
+            .where(DavResource.id == resource_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
         return cast(DavResource | None, await session.scalar(stmt))
 
     async def get_live_by_uid(

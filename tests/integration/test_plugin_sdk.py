@@ -7,9 +7,11 @@ from datetime import date, datetime
 from zoneinfo import ZoneInfo
 
 import pytest
+from sqlalchemy import update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from meridian.core.errors import ReadOnlyCollectionError
+from meridian.core.errors import NotFoundError, ReadOnlyCollectionError
+from meridian.db.models.resource import DavResource
 from meridian.domain.app_settings.runtime import RuntimeSettings
 from meridian.domain.contacts.schemas import ContactFields
 from meridian.domain.events.schemas import EventFields, PartialEventFields
@@ -339,3 +341,47 @@ async def test_sdk_local_task_create_with_uid(
     resource = await host.resources.get_owned_by_uid(db_session, user_id, "local-task-1")
     assert resource.id == created.resource_id
     assert parse(resource.raw_data, default_tzid=TEST_USER_TZID).summary == "Local UID task"
+
+
+async def test_snapshot_rejects_other_users_and_distinguishes_same_href_recreation(
+    db_session: AsyncSession, runtime_settings: RuntimeSettings
+) -> None:
+    user = await _user_id(db_session, runtime_settings)
+    other = await _user_id(db_session, runtime_settings)
+    host = PluginHost("syncdemo", runtime_settings)
+    calendar = await host.collections.create(
+        db_session, user, name="Recreation", kind="calendar", writable=True
+    )
+    snapshot = host.resources.list_live_in_collection_for_snapshot
+    with pytest.raises(NotFoundError):
+        await snapshot(db_session, other, calendar.id)
+    created = await host.tasks.create(
+        db_session, user, calendar.id, TaskFields(summary="Same", due=date(2026, 9, 1))
+    )
+    resource = await host.tasks.get(db_session, user, created.resource_id)
+    raw = resource.raw_data
+    (before,) = await snapshot(db_session, user, calendar.id)
+    await host.tasks.delete(db_session, user, created.resource_id)
+    assert await snapshot(db_session, user, calendar.id) == []
+    recreated = await host.resources.put(
+        db_session, collection_id=calendar.id, href=created.href, raw_data=raw
+    )
+    (after,) = await snapshot(db_session, user, calendar.id)
+    assert recreated.etag == created.etag
+    assert before.id == after.id and before.uid == after.uid
+    assert before.revision != after.revision
+
+    # 模拟另一事务已经完成一次同内容重建，本会话仍持有较旧的 ORM 对象。
+    cached_generation = resource.generation
+    await db_session.execute(
+        update(DavResource)
+        .where(DavResource.id == created.resource_id)
+        .values(generation=DavResource.generation + 1)
+        .execution_options(synchronize_session=False)
+    )
+    assert resource.generation == cached_generation
+    (newer,) = await snapshot(db_session, user, calendar.id)
+    await host.tasks.delete(db_session, user, created.resource_id)
+    await host.resources.put(db_session, collection_id=calendar.id, href=created.href, raw_data=raw)
+    (latest,) = await snapshot(db_session, user, calendar.id)
+    assert latest.revision != newer.revision

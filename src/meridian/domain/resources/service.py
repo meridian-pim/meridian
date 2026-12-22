@@ -10,6 +10,7 @@ from __future__ import annotations
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 
+from sqlalchemy import select
 from sqlalchemy import update as sql_update
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -28,6 +29,7 @@ from meridian.core.hashing import content_hash, etag_for, parse_etag_list
 from meridian.core.ids import is_valid_href
 from meridian.core.live import Kind, publish
 from meridian.db.models.calendar_index import CalendarIndex, CalendarOccurrence
+from meridian.db.models.collection import DavCollection
 from meridian.db.models.contact_index import ContactIndex
 from meridian.db.models.resource import DavResource
 from meridian.db.models.user import User
@@ -47,7 +49,7 @@ from meridian.domain.contacts.service import ContactService
 from meridian.domain.events.service import EventService
 from meridian.domain.history.service import HistoryService
 from meridian.domain.resources.repository import ResourceRepository
-from meridian.domain.resources.schemas import PutResult, WriteMeta
+from meridian.domain.resources.schemas import PutResult, SnapshotResource, WriteMeta
 from meridian.domain.sync_journal.service import SyncJournalService
 from meridian.domain.tags.service import TagService
 from meridian.formats.fold import as_bytes, canonical_bytes
@@ -265,6 +267,32 @@ class ResourceService:
                 resource_ids=[row.id for row in matches],
             )
         return matches[0]
+
+    async def list_live_in_collection_for_snapshot(
+        self, session: AsyncSession, user_id: int, collection_id: int
+    ) -> list[SnapshotResource]:
+        """按归属锁定集合和存活资源直至事务结束，供插件在同一事务对账。"""
+        owned = await session.scalar(
+            select(DavCollection.id)
+            .where(
+                DavCollection.id == collection_id,
+                DavCollection.user_id == user_id,
+                DavCollection.deleted_at.is_(None),
+            )
+            .with_for_update()
+        )
+        if owned is None:
+            raise NotFoundError("集合不存在", collection_id=collection_id)
+        # 删除路径可能先锁资源再锁集合，遇到并发写直接中止本轮而不反向等待。
+        rows = await session.execute(
+            select(DavResource.id, DavResource.uid, DavResource.generation, DavResource.etag)
+            .where(DavResource.collection_id == owned, DavResource.deleted_at.is_(None))
+            .with_for_update(nowait=True)
+        )
+        return [
+            SnapshotResource(id=rid, uid=uid, revision=f"{generation}:{etag}")
+            for rid, uid, generation, etag in rows
+        ]
 
     async def list_live_in_collection(
         self,
@@ -662,6 +690,8 @@ class ResourceService:
             return seq
 
         now = self._clock.now()
+        # 同 href 重建会复用行和 UID，代次使旧快照无法认领新资源。
+        resource.generation += 1
         resource.deleted_at = now
         resource.updated_at = now
         await self._clear_projections(session, collection, resource)

@@ -42,6 +42,7 @@ class DavResource(TimestampMixin, SoftDeleteMixin, Base):
     collection_id: Mapped[int] = mapped_column(
         BigInteger, ForeignKey("dav_collections.id"), nullable=False
     )
+    generation: Mapped[int] = mapped_column(BigInteger, nullable=False, server_default=text("0"))
     href: Mapped[str] = mapped_column(Text, nullable=False)
     uid: Mapped[str | None] = mapped_column(Text)
     component_type: Mapped[str] = mapped_column(Text, nullable=False)

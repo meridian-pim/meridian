@@ -27,3 +27,12 @@ class PutResult:
     idempotent: bool
     uid: str | None
     component_type: str
+
+
+@dataclass(frozen=True, slots=True)
+class SnapshotResource:
+    """资源归属校验视图。revision 是不可拆解的代次与内容标识。"""
+
+    id: int
+    uid: str | None
+    revision: str
