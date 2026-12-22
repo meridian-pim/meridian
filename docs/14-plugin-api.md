@@ -69,3 +69,36 @@ ClassIsland 示例路由为 `/api/v1/plugins/classisland/sync/snapshot`，使用
 
 此功能不保留旧 Widget Token 调用插件路由的兼容。ClassIsland 客户端升级后需重新签发并
 填写插件 API Token，同时授予对应权限。
+
+## 为当前用户提供同步操作
+
+在插件入口声明 `PLUGIN_API_VERSION = 1`。现有插件未声明版本时仍按 v1 加载。新插件若需要用户先授权，在注册时调用 `ctx.set_user_enabled_default(False)`。现有插件默认沿用实例启用状态，用户可在插件页单独关闭。更改默认值会影响从未保存过个人开关的用户。
+
+下面的回调只演示如何记录用户自己的同步游标。替换为真实数据源时，请先阅读[快照对账](plugin-snapshot.md)。
+
+```python
+from meridian.plugins.operations import PluginUserOperations
+from meridian.plugins.public import PluginContext
+
+PLUGIN_API_VERSION = 1
+
+
+async def sync(session, user, runtime):
+    storage = PluginUserOperations(user).storage
+    cursor = await storage.get(session, "cursor", 0)
+    await storage.set(session, "cursor", cursor + 1)
+    return {"runs": 1}
+
+
+def register(ctx: PluginContext):
+    ctx.set_user_enabled_default(False)
+    ctx.register_user_sync(sync)
+```
+
+宿主在插件页提供「立即同步」，通过当前登录会话调用 `POST /api/v1/plugins/{plugin_id}/sync`。个人开关使用 `PATCH /api/v1/plugins/{plugin_id}/enabled`。这两个入口由宿主管理，插件自定义路由请避开它们。同步返回的 `run_state.error_code` 非空表示执行失败。同一插件与用户已有同步在运行时返回 HTTP 409。
+
+定时任务用 `JobContext.session()` 打开短事务，通过 `host.list_enabled_user_ids(session, before_id=...)` 按 ID 降序分页，下一页传上页末尾 ID。每位用户各用一个事务，调用 `PluginUserOperations(host.for_user(user_id)).run_sync(session, runtime, sync)` 复用同一回调、并发锁与运行摘要。插件还应检查该用户是否已经配置数据源。
+
+回调不要提交传入的会话。默认情况下回调失败会回滚本次业务写入。若多个数据源需要各自提交，可在回调中用 `async with plugin_session(session) as stage:` 打开独立事务（从 `meridian.plugins.operations` 导入）。已提交阶段不会随之后的失败回滚，避免在外层和独立事务中写同一行。
+
+实例状态使用 `PluginInstanceStorage(plugin_id)`，用户状态使用上例的 `storage`。每个值最多 64 KiB，按明文 JSON 保存。密码、令牌等凭据请使用秘密设置。安装第三方插件前请了解[同进程权限边界](plugin-permissions-and-rpc.md)。

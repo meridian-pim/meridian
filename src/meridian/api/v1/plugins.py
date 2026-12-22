@@ -2,18 +2,24 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Request
 
 from meridian.api.deps import ApiSession, ApiUser
 from meridian.api.schemas.plugins import (
     PluginEnabledPatchIn,
     PluginListOut,
+    PluginRunStateOut,
     PluginSettingsOut,
     PluginSettingsPatchIn,
     PluginSummaryOut,
 )
 from meridian.api.v1.admin_plugins import _patch_tuples, _setting_out
-from meridian.domain.plugin_settings.service import PluginSettingsService
+from meridian.core.errors import NotFoundError
+from meridian.db.models.plugin_storage import UserPluginRunState
+from meridian.domain.plugin_settings.service import PluginSettingsService, PluginSummary
+from meridian.domain.plugin_settings.storage import PluginStorageService
+from meridian.plugins.loader import get_loaded_plugins
+from meridian.plugins.sdk import PluginUserContext
 
 router = APIRouter(prefix="/plugins", tags=["plugins"])
 
@@ -21,9 +27,10 @@ router = APIRouter(prefix="/plugins", tags=["plugins"])
 @router.get("", summary="当前用户可见的插件")
 async def list_plugins(session: ApiSession, user: ApiUser) -> PluginListOut:
     items = await PluginSettingsService().user_summaries(session, user.id)
-    return PluginListOut(
-        items=[PluginSummaryOut.model_validate(item, from_attributes=True) for item in items]
+    states = await PluginStorageService.list_run_states(
+        session, user.id, [item.id for item in items]
     )
+    return PluginListOut(items=[_summary(item, states.get(item.id)) for item in items])
 
 
 @router.patch("/{plugin_id}/enabled", summary="设置当前用户的插件启用状态")
@@ -37,7 +44,41 @@ async def patch_plugin_enabled(
     item = await PluginSettingsService().set_user_enabled(
         session, plugin_id, user.id, enabled=body.enabled
     )
-    return PluginSummaryOut.model_validate(item, from_attributes=True)
+    return _summary(item, await PluginStorageService(item.id).get_run_state(session, user.id))
+
+
+def _summary(item: PluginSummary, state: UserPluginRunState | None) -> PluginSummaryOut:
+    result = PluginSummaryOut.model_validate(item, from_attributes=True)
+    loaded = get_loaded_plugins().get(item.id)
+    if loaded is not None and loaded.context.user_sync is not None:
+        result.can_sync = True
+    if state is not None:
+        result.run_state = PluginRunStateOut.model_validate(state, from_attributes=True)
+    return result
+
+
+@router.post("/{plugin_id}/sync", summary="为当前用户执行插件同步")
+async def sync_plugin(
+    plugin_id: str, request: Request, session: ApiSession, user: ApiUser
+) -> PluginSummaryOut:
+    """仅允许本人触发实例和用户均启用的插件回调。"""
+    from meridian.plugins.operations import PluginUserOperations
+
+    loaded = get_loaded_plugins().get(plugin_id)
+    if loaded is None or loaded.context.user_sync is None:
+        raise NotFoundError("插件同步不可用")
+    items = await PluginSettingsService().user_summaries(session, user.id)
+    item = next((entry for entry in items if entry.id == plugin_id and entry.enabled), None)
+    if item is None:
+        raise NotFoundError("插件同步不可用")
+    ctx = PluginUserContext(plugin_id=plugin_id, user_id=user.id)
+    status = await PluginUserOperations(ctx).run_sync(
+        session, request.state.runtime, loaded.context.user_sync
+    )
+    result = PluginSummaryOut.model_validate(item, from_attributes=True)
+    result.can_sync = True
+    result.run_state = PluginRunStateOut.model_validate(status, from_attributes=True)
+    return result
 
 
 @router.get("/{plugin_id}/settings", summary="插件用户侧设置")

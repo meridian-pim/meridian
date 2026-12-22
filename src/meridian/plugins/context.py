@@ -88,6 +88,7 @@ class PluginContext:
         self.user_settings: list[SettingDescriptor] = []
         self.user_settings_factories: list[UserSettingsFactory] = []
         self.user_enabled_by_default = True
+        self.user_sync: Callable[..., Awaitable[dict[str, int]]] | None = None
         self.jobs: list[JobRegistration] = []
         self.routers: list[APIRouter] = []
         self.api_permissions: list[PluginApiPermission] = []
@@ -97,6 +98,12 @@ class PluginContext:
         self.sync_items: list[SyncItemRegistration] = []
         self.reminder_types: list[ReminderType] = []
         self.reminder_providers: list[ReminderProvider] = []
+
+    def register_user_sync(self, callback: Callable[..., Awaitable[dict[str, int]]]) -> None:
+        """登记当前用户的同步操作，参数为事务、用户上下文和运行配置。"""
+        if self.user_sync is not None or not callable(callback):
+            raise PluginLoadError("用户同步回调无效或重复", plugin_id=self.info.id)
+        self.user_sync = callback
 
     def register_admin_setting(self, descriptor: SettingDescriptor) -> None:
         _validate_plugin_setting_key(descriptor.key, reserved_enabled=True)

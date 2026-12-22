@@ -11,7 +11,7 @@ import json
 import re
 from typing import Any
 
-from sqlalchemy import case, delete, func
+from sqlalchemy import case, delete, func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -143,6 +143,20 @@ class PluginStorageService:
                 UserPluginStorage.key == key,
             )
         )
+
+    @staticmethod
+    async def list_run_states(
+        session: AsyncSession, user_id: int, plugin_ids: list[str]
+    ) -> dict[str, UserPluginRunState]:
+        """为宿主一次读取本人可见插件的运行摘要。"""
+        _user(user_id)
+        rows = await session.scalars(
+            select(UserPluginRunState).where(
+                UserPluginRunState.user_id == user_id,
+                UserPluginRunState.plugin_id.in_(plugin_ids),
+            )
+        )
+        return {row.plugin_id: row for row in rows}
 
     async def get_run_state(self, session: AsyncSession, user_id: int) -> UserPluginRunState | None:
         """读取指定用户最近一次运行摘要。"""

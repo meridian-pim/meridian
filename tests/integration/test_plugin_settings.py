@@ -796,3 +796,47 @@ async def test_user_collection_setting_default_allows_generated(
             row for row in generated_patch.json()["items"] if row["key"] == "target_calendar"
         )
         assert saved["value"] == generated_id
+
+
+def test_user_sync_is_private_and_requires_enabled_plugin(
+    integration_settings: Settings,
+    api_account: tuple[str, str],
+    other_api_account: tuple[str, str],
+    tmp_path: Path,
+) -> None:
+    folder = tmp_path / "sync_probe"
+    folder.mkdir()
+    (folder / "__init__.py").write_text(
+        """
+async def sync(session, user, runtime):
+    return {"updated": 2}
+
+def register(ctx):
+    ctx.register_user_sync(sync)
+""",
+        encoding="utf-8",
+    )
+    settings = integration_settings.model_copy(update={"meridian_plugins_dir": tmp_path})
+    with TestClient(create_app(settings)) as client:
+        headers = login(client, api_account)
+        path = "/api/v1/plugins/sync_probe"
+        result = client.post(f"{path}/sync", headers=headers)
+        assert result.status_code == 200, result.text
+        assert result.json()["run_state"]["counts"] == {"updated": 2}
+        assert result.json()["can_sync"] is True
+        disabled = client.patch(f"{path}/enabled", json={"enabled": False}, headers=headers)
+        assert disabled.status_code == 200
+        assert disabled.json()["run_state"]["counts"] == {"updated": 2}
+        assert client.post(f"{path}/sync", headers=headers).status_code == 404
+        from meridian.plugins.loader import get_loaded_plugins
+
+        loaded = get_loaded_plugins().get("sync_probe")
+        assert loaded is not None
+        loaded.context.user_sync = None
+        items = client.get("/api/v1/plugins").json()["items"]
+        summary = next(entry for entry in items if entry["id"] == "sync_probe")
+        assert not summary["can_sync"] and summary["run_state"]["counts"] == {"updated": 2}
+        login(client, other_api_account)
+        items = client.get("/api/v1/plugins").json()["items"]
+        item = next(entry for entry in items if entry["id"] == "sync_probe")
+        assert item["enabled"] and item["run_state"] is None

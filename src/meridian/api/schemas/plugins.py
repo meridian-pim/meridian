@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Literal
 
 from pydantic import BaseModel, Field, StrictInt
@@ -12,6 +13,15 @@ type PluginOrigin = Literal["in-tree", "dir"]
 type PluginSettingValue = SettingScalar | list[StrictInt]
 
 
+class PluginRunStateOut(BaseModel):
+    """当前用户最近一次插件同步的安全摘要。"""
+
+    last_attempt_at: datetime
+    last_success_at: datetime | None
+    error_code: str | None
+    counts: dict[str, int] | None
+
+
 class PluginSummaryOut(BaseModel):
     id: str
     name: str
@@ -20,6 +30,8 @@ class PluginSummaryOut(BaseModel):
     enabled: bool
     has_user_settings: bool
     has_admin_settings: bool
+    can_sync: bool = False
+    run_state: PluginRunStateOut | None = None
 
 
 class PluginListOut(BaseModel):
