@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import copy
 import hashlib
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Any, assert_never
 
 from meridian.db.types import OverlayKind, OverlayScope
@@ -201,6 +201,30 @@ def apply_occurrences(
         )
     out.sort(key=lambda item: (item.instance_start, item.uid))
     return out
+
+
+def apply_component_rows(
+    component: CalComponent,
+    rows: list[OverlayRow],
+    collection_id: int,
+    uid: str,
+    *,
+    recurrence_id: str | None = None,
+    instance_start: datetime | None = None,
+) -> CalComponent:
+    """对原始组件应用选中实例的字段覆盖。"""
+    probe_start = instance_start or datetime(1970, 1, 1, tzinfo=UTC)
+    probe = OverlayOccurrenceIn(
+        collection_id=collection_id,
+        uid=uid,
+        resource_id=None,
+        recurrence_id=recurrence_id,
+        instance_start=probe_start,
+        instance_end=probe_start,
+    )
+    matching = [row for row in rows if row.kind == OverlayKind.PATCH and row_matches(probe, row)]
+    merged, _rev = merge_patches(matching)
+    return apply_component(component, merged) if merged else component
 
 
 def apply_component(component: CalComponent, patch: dict[str, object]) -> CalComponent:

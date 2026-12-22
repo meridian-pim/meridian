@@ -193,6 +193,19 @@ getctag = str(collection.sync_seq)
 `raw_data` 写 `RECURRENCE-ID` / `EXDATE`，也禁止拆只读 UID。ICS 例外与覆盖层窗口
 是两套东西，apply 时叠在展开结果上。见 [ADR 0014](adr/0014-readonly-calendar-overlay.md)。
 
+### 覆盖层查看与恢复
+
+只读来源的事件和待办分别使用 `/api/v1/events` 和 `/api/v1/tasks` 下的接口：
+
+- `GET /{resource_id}/overlay/original` 可传 `recurrence_id`，返回来源实例、覆盖后的各字段、可恢复窗口及同一快照的 ETag。原文取自当前来源。
+- `POST /{resource_id}/overlay/clear` 可指定 `scope`、`recurrence_id` 和 `fields`。省略 scope 沿用整 UID 清除；`this` 精确匹配该实例，`this_and_future` 精确匹配所选起点的窗口，`all` 恢复该 UID 的所有补丁和隐藏窗口。字段恢复只作用于补丁；省略 fields 则清除匹配的整行。指定 scope 的恢复保留覆盖层新增项及其评论。Web 面板通过 `If-Match` 提交对比时的 ETag，收到 `412` 后重新加载对比。时间字段 `dtstart`、`dtend`、`due`、`tzid`、`time_type` 作为一组恢复，避免留下不一致的时间值。待办的状态、完成百分比和完成时间也作为一组恢复。
+- `GET /api/v1/calendars/overlays/hidden` 列出当前用户的隐藏行；`POST /{events|tasks}/overlay/{overlay_id}/restore` 恢复指定隐藏行。来源已删除时仍可列出孤儿隐藏行，资源信息为空；集合同时支持事件和待办而来源已不存在时，无法确定类型，恢复会报冲突。
+- 恢复成功返回短期 `undo_token`，通过 `POST /{events|tasks}/overlay/undo` 撤销。令牌有效期为五分钟，限定用户、类型和 UID；同一 UID 后续覆盖写入或再次恢复会使旧令牌失效。迁移 `0044` 创建 `calendar_overlay_undo`，记录用户、集合、UID 和修订号，并在恢复时清理过期标记。恢复与撤销同时推进集合及 UID 视图修订号，保留重叠窗口原有的合并优先级。
+
+Web 详情中的覆盖信息面板可对比当前值与来源、只看差异，选择可用窗口恢复字段或整项；时间恢复按上述字段组进行。隐藏项列表支持确认恢复及短期撤销。覆盖层新增项可通过 `DELETE /api/v1/calendars/{collection_id}/overlays/add?uid=…` 删除。此操作使用新增项的 ETag，并保留同 UID 的来源资源及其覆盖行。
+
+当前限制：覆盖层只保存修改值，不保存修改时的原文字段基线，也没有覆盖层历史或自动回收孤儿覆盖层的机制；生成集合与外部集合一样采用只读来源覆盖机制。后续若要判断来源是否与用户修改发生冲突，可在新建覆盖时保存被修改字段的原文基线；这需要另行设计迁移和历史数据处理。
+
 ### 展开窗口
 
 `calendar_occurrences` 维护一个滑动窗口：

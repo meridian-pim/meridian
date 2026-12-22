@@ -23,14 +23,13 @@ from meridian.domain.events.service import user_tzid
 from meridian.domain.events.write import (
     _validate_scope,
     assert_overlay_allowed,
-    assert_overlay_if_match,
+    lock_overlay_target,
     overlay_put_result,
     overlay_result_for_target,
     owned_calendar,
     range_start_from_recurrence_id,
     writable_calendar,
 )
-from meridian.domain.overlay.apply import view_etag
 from meridian.domain.overlay.patch import partial_to_overlay_patch, task_fields_to_overlay_patch
 from meridian.domain.overlay.resolve import CalendarTarget, resolve_calendar_target
 from meridian.domain.overlay.service import OverlayService
@@ -270,21 +269,42 @@ class TaskWriteService:
         user_id: int,
         resource_id: int | str,
         meta: WriteMeta,
-    ) -> None:
-        """清除该 UID 上的覆盖层（含取消隐藏与 overlay-add）。"""
+        *,
+        scope: RecurrenceScope | None = None,
+        recurrence_id: str | None = None,
+        fields: list[str] | None = None,
+    ) -> dict[str, object] | None:
+        """恢复所选覆盖层；未指定范围时兼容旧的整 UID 清除。"""
         target = await self._target(session, user_id, resource_id)
         assert_overlay_allowed(self._collections, target.collection, meta)
-        original = None if target.resource is None else target.resource.etag
-        rev = await self._overlay.max_rev_for_uid(
-            session, user_id, target.collection_id, target.uid
+        await lock_overlay_target(self._overlay, session, user_id, target, meta)
+        if scope is None:
+            if recurrence_id is not None or fields is not None:
+                raise InvalidPayloadError("恢复字段或实例时必须指定范围")
+            await self._overlay.clear(
+                session,
+                user_id,
+                collection_id=target.collection_id,
+                uid=target.uid,
+                component_type=ComponentType.VTODO,
+            )
+            return None
+        _validate_scope(scope, recurrence_id)
+        anchor = (
+            range_start_from_recurrence_id(recurrence_id, canonical=True)
+            if recurrence_id is not None
+            else None
         )
-        assert_overlay_if_match(view_etag(original, rev), meta.if_match)
-        await self._overlay.clear(
+        return await self._overlay.clear_selected(
             session,
             user_id,
             collection_id=target.collection_id,
             uid=target.uid,
             component_type=ComponentType.VTODO,
+            scope=scope,
+            recurrence_id=recurrence_id,
+            range_start=anchor if scope == "this_and_future" else None,
+            fields=fields,
         )
 
     async def _put_existing(
@@ -327,11 +347,7 @@ class TaskWriteService:
         recurrence_id: str | None,
     ) -> PutResult:
         patch = partial_to_overlay_patch(fields)
-        original = None if target.resource is None else target.resource.etag
-        rev = await self._overlay.max_rev_for_uid(
-            session, user_id, target.collection_id, target.uid
-        )
-        assert_overlay_if_match(view_etag(original, rev), meta.if_match)
+        await lock_overlay_target(self._overlay, session, user_id, target, meta)
         range_start = (
             range_start_from_recurrence_id(recurrence_id) if scope == "this_and_future" else None
         )
@@ -360,11 +376,7 @@ class TaskWriteService:
     ) -> PutResult:
         """overlay-add 没有远端原文可藏，DELETE 清掉 sidecar；原文只读待办才 hide。"""
         if target.is_overlay_add:
-            original = None if target.resource is None else target.resource.etag
-            rev = await self._overlay.max_rev_for_uid(
-                session, user_id, target.collection_id, target.uid
-            )
-            assert_overlay_if_match(view_etag(original, rev), meta.if_match)
+            await lock_overlay_target(self._overlay, session, user_id, target, meta)
             await self._overlay.clear(
                 session,
                 user_id,
@@ -384,11 +396,7 @@ class TaskWriteService:
         scope: RecurrenceScope,
         recurrence_id: str | None,
     ) -> PutResult:
-        original = None if target.resource is None else target.resource.etag
-        rev = await self._overlay.max_rev_for_uid(
-            session, user_id, target.collection_id, target.uid
-        )
-        assert_overlay_if_match(view_etag(original, rev), meta.if_match)
+        await lock_overlay_target(self._overlay, session, user_id, target, meta)
         range_start = (
             range_start_from_recurrence_id(recurrence_id) if scope == "this_and_future" else None
         )

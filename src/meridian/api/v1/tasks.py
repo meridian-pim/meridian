@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import asyncio
 from datetime import date, datetime, time, timedelta
 from typing import Annotated, Any
 from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, Query, Request, Response
+from fastapi.responses import JSONResponse
 
 from meridian.api.deps import (
     ApiSession,
@@ -17,7 +19,14 @@ from meridian.api.deps import (
     rest_token_scopes,
     rest_write_meta,
 )
-from meridian.api.schemas.common import OverlayClearIn, PageOut, ResourceWriteOut
+from meridian.api.schemas.common import (
+    OverlayClearIn,
+    OverlayOriginalOut,
+    OverlayUndoIn,
+    OverlayUndoOut,
+    PageOut,
+    ResourceWriteOut,
+)
 from meridian.api.schemas.events import CalendarWriteOut
 from meridian.api.schemas.tasks import (
     PriorityBandIn,
@@ -31,6 +40,7 @@ from meridian.api.v1._serializers import (
     extract_patch_calendar_id,
     list_occurrence_page,
     optional_json_object,
+    original_overlay_fields,
     parse_optional_temporal,
     parsed_overlay_add_body,
     parsed_resource_body,
@@ -53,6 +63,8 @@ from meridian.domain.app_settings.runtime import RuntimeSettings
 from meridian.domain.collections.service import CollectionService
 from meridian.domain.events.service import EventService
 from meridian.domain.events.write import writable_calendar
+from meridian.domain.overlay.apply import view_etag
+from meridian.domain.overlay.service import OverlayService, decode_undo, encode_undo
 from meridian.domain.tasks.schemas import TaskFields
 from meridian.domain.tasks.service import TaskService
 from meridian.domain.tasks.write import TaskWriteService
@@ -63,6 +75,34 @@ router = APIRouter(prefix="/tasks", tags=["tasks"])
 TaskReadUser = Annotated[User, Depends(require_rest_scopes("host:tasks.read"))]
 TaskWriteUser = Annotated[User, Depends(require_rest_scopes("host:tasks.write"))]
 TaskDeleteUser = Annotated[User, Depends(require_rest_scopes("host:tasks.delete"))]
+
+
+@router.get(
+    "/{resource_id}/overlay/original",
+    summary="读取待办覆盖层的原始字段",
+    response_model=OverlayOriginalOut | None,
+)
+async def get_task_overlay_original(
+    resource_id: str,
+    request: Request,
+    session: ApiSession,
+    user: ApiUser,
+    recurrence_id: str | None = None,
+) -> OverlayOriginalOut | None:
+    target = await rest_calendar_target(request, session, user.id, resource_id, "VTODO")
+    if target.resource is None:
+        return None
+    view = await OverlayService().view_for_uid(session, user.id, target.collection_id, target.uid)
+    fields = await asyncio.to_thread(
+        original_overlay_fields,
+        target.resource.raw_data,
+        user.default_tzid,
+        recurrence_id,
+        view.rows,
+    )
+    fields["etag"] = view_etag(target.resource.etag, view.revision)
+    return OverlayOriginalOut.model_validate(fields)
+
 
 _VIEWS = frozenset({"today", "upcoming", "all", "completed"})
 _UNDATED_VIEWS = frozenset({"all", "completed", "today", "upcoming"})
@@ -513,10 +553,36 @@ async def complete_task(
     return write_result_body(result, target.collection_id)
 
 
+@router.post("/overlay/{overlay_id}/restore", summary="恢复隐藏项", response_model=OverlayUndoOut)
+async def restore_hidden_task(
+    overlay_id: int,
+    request: Request,
+    session: ApiSession,
+    user: ApiUser,
+) -> OverlayUndoOut:
+    snapshot = await OverlayService().restore_hidden(
+        session, user.id, overlay_id, component_type="VTODO"
+    )
+    return OverlayUndoOut(undo_token=encode_undo(snapshot, request.app.state.settings.app_secret))
+
+
+@router.post("/overlay/undo", summary="撤销覆盖层恢复", status_code=204)
+async def undo_task_overlay(
+    request: Request,
+    session: ApiSession,
+    user: ApiUser,
+    body: OverlayUndoIn,
+) -> Response:
+    snapshot = decode_undo(body.undo_token, request.app.state.settings.app_secret)
+    await OverlayService().undo_clear(session, user.id, snapshot, component_type="VTODO")
+    return Response(status_code=204)
+
+
 @router.post(
     "/{resource_id}/overlay/clear",
-    summary="清除该 UID 上的覆盖层（含取消隐藏与 overlay-add）",
-    status_code=204,
+    summary="恢复覆盖层",
+    response_model=OverlayUndoOut,
+    responses={204: {"description": "兼容旧版清除"}},
 )
 async def clear_task_overlay(
     resource_id: str,
@@ -525,12 +591,19 @@ async def clear_task_overlay(
     user: ApiUser,
     body: OverlayClearIn | None = None,
 ) -> Response:
-    del body
     runtime: RuntimeSettings = request.state.runtime
-    await TaskWriteService(runtime).clear_overlay(
+    body = body or OverlayClearIn()
+    snapshot = await TaskWriteService(runtime).clear_overlay(
         session,
         user.id,
         resource_id,
         rest_write_meta(request, user),
+        scope=body.scope,
+        recurrence_id=body.recurrence_id,
+        fields=body.fields,
     )
-    return Response(status_code=204)
+    if snapshot is None:
+        return Response(status_code=204)
+    return JSONResponse(
+        {"undo_token": encode_undo(snapshot, request.app.state.settings.app_secret)}
+    )

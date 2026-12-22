@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import asyncio
+
 import pytest
 from fastapi.testclient import TestClient
 from lxml import etree
@@ -136,6 +138,80 @@ def _token_seq(token: str) -> int:
     if len(parts) < 2:
         raise AssertionError(f"malformed sync-token: {token}")
     return int(parts[1])
+
+
+def test_overlay_removal_invalidates_sync_token_when_another_row_is_newer(
+    dav_client: TestClient,
+    dav_account: tuple[str, str],
+    dav_auth_header: dict[str, str],
+    integration_settings: Settings,
+) -> None:
+    """删除非最大版本覆盖行后，旧的 DAV 同步令牌必须失效。"""
+    from tests.integration.test_api_events import _seed_external_event
+
+    from meridian.db.models.collection import DavCollection
+    from meridian.db.models.resource import DavResource
+    from meridian.domain.overlay.service import OverlayService
+
+    username, _ = dav_account
+
+    async def user_id() -> int:
+        engine = create_engine(integration_settings)
+        try:
+            async with session_scope(create_session_factory(engine)) as session:
+                return (await UserService().get_by_username(session, username)).id
+        finally:
+            await engine.dispose()
+
+    owner = asyncio.run(user_id())
+    collection_id, event_id, task_id = _seed_external_event(integration_settings, owner)
+
+    async def change(clear: bool) -> str:
+        engine = create_engine(integration_settings)
+        try:
+            async with session_scope(create_session_factory(engine)) as session:
+                collection = await session.get(DavCollection, collection_id)
+                event = await session.get(DavResource, event_id)
+                task = await session.get(DavResource, task_id)
+                assert collection and event and task and event.uid and task.uid
+                service = OverlayService()
+                if clear:
+                    await service.clear_selected(
+                        session,
+                        owner,
+                        collection_id=collection_id,
+                        uid=event.uid,
+                        component_type="VEVENT",
+                        scope="all",
+                        recurrence_id=None,
+                        range_start=None,
+                        fields=None,
+                    )
+                else:
+                    await service.hide(session, owner, collection_id=collection_id, uid=event.uid)
+                    await service.hide(session, owner, collection_id=collection_id, uid=task.uid)
+                return collection.slug
+        finally:
+            await engine.dispose()
+
+    slug = asyncio.run(change(False))
+    url = f"/dav/calendars/{username}/{slug}/"
+
+    def report(token: str | None):
+        return dav_client.request(
+            "REPORT",
+            url,
+            headers={**dav_auth_header, "Content-Type": _XML_TYPE, "Depth": "1"},
+            content=_sync_xml(token),
+        )
+
+    initial = report(None)
+    assert initial.status_code == 207, initial.text
+    token = _sync_token(parse_xml(initial.content))
+    asyncio.run(change(True))
+    response = report(token)
+    assert response.status_code == 403, response.text
+    assert b"valid-sync-token" in response.content
 
 
 def test_initial_empty_token_returns_live_and_token(

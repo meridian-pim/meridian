@@ -30,9 +30,17 @@ from meridian.db.models.collection import DavCollection
 from meridian.db.models.resource import DavResource
 from meridian.domain.collections.service import CollectionService
 from meridian.domain.events.schemas import RecurrenceScope, SplitResult
-from meridian.domain.overlay.apply import view_etag
+from meridian.domain.events.write import range_start_from_recurrence_id
+from meridian.domain.overlay.apply import (
+    apply_component,
+    apply_component_rows,
+    merge_patches,
+    row_matches,
+    view_etag,
+)
 from meridian.domain.overlay.patch import event_fields_from_patch, task_fields_from_patch
 from meridian.domain.overlay.resolve import CalendarTarget
+from meridian.domain.overlay.schemas import OverlayKind, OverlayOccurrenceIn, OverlayRow
 from meridian.domain.overlay.service import OverlayService
 from meridian.domain.resources.schemas import PutResult
 from meridian.domain.tags.schemas import normalize_tag_name
@@ -40,8 +48,16 @@ from meridian.domain.tags.service import TagService
 from meridian.formats.ical.alarms import classify_alarms
 from meridian.formats.ical.from_fields import PartialFields, from_event_fields, from_task_fields
 from meridian.formats.ical.parse import parse as parse_ical
+from meridian.formats.ical.recurrence import expand
 from meridian.formats.ical.serialize import serialize
-from meridian.formats.ical.structure import CalComponent
+from meridian.formats.ical.structure import CalComponent, CalProp
+from meridian.formats.ical.timemodel import (
+    TimePoint,
+    classify_prop,
+    format_time_value,
+    shift,
+    vtimezone_map,
+)
 
 PATCH_KEYS = (
     "summary",
@@ -261,6 +277,164 @@ def _optional_time_type(value: object | None) -> TimeTypeIn | None:
     return _as_time_type(value)
 
 
+def original_overlay_fields(
+    raw: str, tzid: str, recurrence_id: str | None, rows: list[OverlayRow] | None = None
+) -> dict[str, Any]:
+    """提取指定原始实例的对比字段，保留源时区与空值。"""
+    parsed = parse_ical(raw, default_tzid=tzid)
+    start, end, due = parsed.span.start, parsed.span.end, parsed.due
+    override = None
+    tz_map = vtimezone_map(parsed.tree)
+    anchor_time = None
+    if recurrence_id:
+        anchor = parsed.master.get("DTSTART") or parsed.master.get("DUE")
+        anchor_time = range_start_from_recurrence_id(recurrence_id, canonical=True)
+        try:
+            point = classify_prop(
+                CalProp("RECURRENCE-ID", anchor.params if anchor else (), recurrence_id),
+                default_tzid=tzid,
+                tz_map=tz_map,
+            )
+            window_start = point.utc - timedelta(days=1)
+            window_end = point.utc + timedelta(days=1)
+        except (ValueError, OverflowError) as exc:
+            raise InvalidPayloadError("非法 recurrence_id", recurrence_id=recurrence_id) from exc
+        override = next(
+            (
+                item
+                for item in parsed.overrides
+                if (rid := item.get("RECURRENCE-ID")) and rid.value == recurrence_id
+            ),
+            None,
+        )
+        if override is not None:
+            # 例外可能被移到原窗口外。未指定结束时间时沿用系列时长。
+            moved = override.get("DTSTART")
+            start = classify_prop(moved, default_tzid=tzid, tz_map=tz_map) if moved else point
+            finish = override.get("DTEND")
+            end = (
+                classify_prop(finish, default_tzid=tzid, tz_map=tz_map)
+                if finish
+                else shift(start, parsed.span.end.utc - parsed.span.start.utc, default_tzid=tzid)
+            )
+        else:
+            candidates = expand(
+                parsed,
+                window_start=window_start,
+                window_end=window_end,
+                default_tzid=tzid,
+            )
+            occurrence = next(
+                (item for item in candidates if item.recurrence_id == recurrence_id), None
+            )
+            if occurrence is None:
+                raise NotFoundError("重复实例不存在", recurrence_id=recurrence_id)
+            start, end = occurrence.start, occurrence.end
+        if override and (deadline := override.get("DUE")):
+            due = classify_prop(deadline, default_tzid=tzid, tz_map=tz_map)
+        elif due is not None:
+            # 按本地日历时间计算，避免跨夏令时时到期时间偏移一小时。
+            due = shift(due, start.local - parsed.span.start.local, default_tzid=tzid)
+
+    def value(name: str) -> str | None:
+        component = override if override and override.get(name) else parsed.master
+        return component.text(name)
+
+    source = {
+        name: value(name.upper()) for name in ("summary", "description", "location", "status")
+    }
+    points = {
+        "start": start if value("DTSTART") is not None else None,
+        "end": end if parsed.component_type == "VEVENT" and not parsed.undated else None,
+        "due": due,
+    }
+    source.update({name: _format_point(point) if point else None for name, point in points.items()})
+    current = source.copy()
+    scopes = []
+    restorable_fields: dict[str, list[str]] = {}
+    if rows:
+        probe = OverlayOccurrenceIn(
+            collection_id=rows[0].collection_id,
+            uid=parsed.uid,
+            resource_id=None,
+            recurrence_id=recurrence_id,
+            instance_start=start.utc,
+            instance_end=end.utc,
+        )
+        matches = [row for row in rows if row_matches(probe, row)]
+        patch, _ = merge_patches(matches)
+        for key in ("summary", "description", "location", "status"):
+            if key in patch:
+                changed = patch[key]
+                current[key] = changed if isinstance(changed, str) else None
+        current.update(_overlay_instance_times(parsed.component_type, points, patch, tzid, tz_map))
+        if recurrence_id:
+            if any(row.scope == "this" for row in matches):
+                scopes.append("this")
+            # 单次和未来窗口仅允许从原来的起点恢复，不能扩大到相邻窗口。
+            if any(
+                row.scope == "this_and_future" and row.range_start == anchor_time for row in rows
+            ):
+                scopes.append("this_and_future")
+        scopes.append("all")
+        # 与 clear_selected 的窗口匹配规则一致；all 包含整个 UID 的所有窗口。
+        for scope in scopes:
+            selected = [
+                row
+                for row in rows
+                if row.kind == OverlayKind.PATCH
+                and (
+                    scope == "all"
+                    or (
+                        scope == "this"
+                        and row.scope == scope
+                        and row.recurrence_id == recurrence_id
+                    )
+                    or (
+                        scope == "this_and_future"
+                        and recurrence_id is not None
+                        and row.scope == scope
+                        and row.range_start == anchor_time
+                    )
+                )
+            ]
+            restorable_fields[scope] = sorted({key for row in selected for key in row.patch})
+    return {
+        **source,
+        "current_text": current,
+        "available_scopes": scopes,
+        "restorable_fields": restorable_fields,
+    }
+
+
+def _overlay_instance_times(
+    component_type: str,
+    points: dict[str, TimePoint | None],
+    patch: dict[str, object],
+    tzid: str,
+    tz_map: dict[str, CalComponent],
+) -> dict[str, str | None]:
+    # 先把实例的时间点写入组件，再用与 DAV 相同的时间补丁规则合成。
+    time_patch: dict[str, object] = {
+        key: patch[key] for key in ("dtstart", "dtend", "due", "time_type", "tzid") if key in patch
+    }
+    if not time_patch:
+        return {}
+    names = {"start": "DTSTART", "end": "DTEND", "due": "DUE"}
+    source = CalComponent(name=component_type)
+    for name, point in points.items():
+        if point is not None:
+            value, params = format_time_value(point)
+            source.props.append(CalProp(names[name], params, value))
+    applied = apply_component(source, time_patch)
+    return {
+        name: _format_point(classify_prop(prop, default_tzid=tzid, tz_map=tz_map))
+        if (prop := applied.get(ical_name))
+        else None
+        for name, ical_name in names.items()
+    }
+
+
 async def parsed_resource_body(
     session: Any,
     resource: Any,
@@ -275,16 +449,9 @@ async def parsed_resource_body(
     if apply_overlay:
         overlay = OverlayService()
         uid = resource.uid or parsed.uid
-        applied = await overlay.apply_component(
-            session,
-            user.id,
-            resource.collection_id,
-            uid,
-            parsed.master,
-            recurrence_id=None,
-            instance_start=None,
-        )
-        overlay_rev = await overlay.max_rev_for_uid(session, user.id, resource.collection_id, uid)
+        view = await overlay.view_for_uid(session, user.id, resource.collection_id, uid)
+        applied = apply_component_rows(parsed.master, view.rows, resource.collection_id, uid)
+        overlay_rev = view.revision
         if applied is not parsed.master:
             tree = copy.deepcopy(parsed.tree)
             _replace_master(tree, applied)
@@ -314,28 +481,17 @@ async def parsed_overlay_add_body(
     user: Any,
 ) -> EventOut | TaskOut:
     overlay = OverlayService()
-    add = await overlay.get_add_for_user_uid(
-        session, user.id, target.uid, component_type=target.component_type
-    )
+    view = await overlay.view_for_uid(session, user.id, target.collection_id, target.uid)
+    add = next((row for row in view.rows if row.id == target.overlay_id), None)
     if add is None:
         raise NotFoundError("资源不存在", uid=target.uid)
-    rows = await overlay.list_for_uid(session, user.id, target.collection_id, target.uid)
-    overlay_rev = max((row.overlay_rev for row in rows), default=add.overlay_rev)
     now = get_clock().now()
     if target.component_type == "VTODO":
         raw = from_task_fields(task_fields_from_patch(add.patch), uid=target.uid, dtstamp=now)
     else:
         raw = from_event_fields(event_fields_from_patch(add.patch), uid=target.uid, dtstamp=now)
     parsed = await asyncio.to_thread(parse_ical, raw, default_tzid=user.default_tzid)
-    applied = await overlay.apply_component(
-        session,
-        user.id,
-        target.collection_id,
-        target.uid,
-        parsed.master,
-        recurrence_id=None,
-        instance_start=None,
-    )
+    applied = apply_component_rows(parsed.master, view.rows, target.collection_id, target.uid)
     if applied is not parsed.master:
         tree = copy.deepcopy(parsed.tree)
         _replace_master(tree, applied)
@@ -348,7 +504,7 @@ async def parsed_overlay_add_body(
         parsed,
         public_id=href,
         href=href,
-        etag=view_etag(None, overlay_rev),
+        etag=view_etag(None, view.revision),
         uid=target.uid,
         collection_id=target.collection_id,
         tags=[],

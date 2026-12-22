@@ -12,7 +12,7 @@ import pytest
 from meridian.db.types import CollectionType, ComponentType, OverlayKind, OverlayScope, SourceType
 from meridian.domain.app_settings.runtime import RuntimeSettings
 from meridian.domain.imex.service import ImportExportService
-from meridian.domain.overlay.schemas import OverlayRow
+from meridian.domain.overlay.schemas import OverlayRow, OverlayView
 from meridian.domain.overlay.service import OverlayService
 
 pytestmark = pytest.mark.unit
@@ -78,10 +78,11 @@ def _resource(*, raw: str = _RAW, uid: str = _UID) -> SimpleNamespace:
 def _bind_overlay(service: ImportExportService, rows_by_uid: dict[str, list[OverlayRow]]) -> None:
     overlay = OverlayService()
 
-    async def list_for_uid(
+    async def view_for_uid(
         _session: object, _user_id: int, _collection_id: int, uid: str
-    ) -> list[OverlayRow]:
-        return list(rows_by_uid.get(uid, []))
+    ) -> OverlayView:
+        rows = rows_by_uid.get(uid, [])
+        return OverlayView(rows, max((row.overlay_rev for row in rows), default=0))
 
     async def list_adds_for_collection(
         _session: object, _user_id: int, _collection_id: int
@@ -91,7 +92,7 @@ def _bind_overlay(service: ImportExportService, rows_by_uid: dict[str, list[Over
             found.extend(row for row in rows if row.kind == OverlayKind.ADD)
         return found
 
-    overlay.list_for_uid = list_for_uid  # type: ignore[method-assign,assignment]
+    overlay.view_for_uid = view_for_uid  # type: ignore[method-assign,assignment]
     overlay.list_adds_for_collection = list_adds_for_collection  # type: ignore[method-assign,assignment]
     service._overlay = overlay
 

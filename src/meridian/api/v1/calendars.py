@@ -4,7 +4,8 @@ from __future__ import annotations
 
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, Query, Request, Response
+from fastapi import APIRouter, Depends, Header, Query, Request, Response
+from sqlalchemy import and_, select
 
 from meridian.api.deps import (
     ApiSession,
@@ -15,12 +16,18 @@ from meridian.api.deps import (
     rest_write_meta,
 )
 from meridian.api.schemas.collections import CollectionCreateIn, CollectionOut, CollectionPatchIn
-from meridian.api.schemas.common import PageOut
+from meridian.api.schemas.common import HiddenOverlaysOut, PageOut
 from meridian.api.v1.collections_common import serialize_collections
-from meridian.core.errors import InvalidPayloadError, NotFoundError
+from meridian.core.errors import InvalidPayloadError, NotFoundError, PreconditionFailedError
+from meridian.db.models.calendar_index import CalendarIndex
+from meridian.db.models.calendar_overlay import CalendarOverlay
 from meridian.db.models.collection import DavCollection
+from meridian.db.models.resource import DavResource
+from meridian.db.types import CollectionType, OverlayKind, SourceType
 from meridian.domain.app_settings.runtime import RuntimeSettings
 from meridian.domain.collections.service import UNSET, CollectionService
+from meridian.domain.overlay.apply import view_etag
+from meridian.domain.overlay.service import OverlayService
 
 router = APIRouter(prefix="/calendars", tags=["calendars"])
 
@@ -91,6 +98,102 @@ async def create_calendar(
         runtime=runtime,
     )
     return await _out(session, request, user, row)
+
+
+@router.get(
+    "/overlays/hidden", summary="列出当前用户隐藏的覆盖层", response_model=HiddenOverlaysOut
+)
+async def list_hidden_overlays(
+    session: ApiSession, user: ApiUser
+) -> dict[str, list[dict[str, Any]]]:
+    stmt = (
+        select(CalendarOverlay, DavCollection, DavResource, CalendarIndex.summary)
+        .join(
+            DavCollection,
+            and_(
+                DavCollection.id == CalendarOverlay.collection_id,
+                DavCollection.user_id == user.id,
+                DavCollection.deleted_at.is_(None),
+            ),
+        )
+        .outerjoin(
+            DavResource,
+            and_(
+                DavResource.collection_id == CalendarOverlay.collection_id,
+                DavResource.uid == CalendarOverlay.uid,
+                DavResource.deleted_at.is_(None),
+            ),
+        )
+        .outerjoin(CalendarIndex, CalendarIndex.resource_id == DavResource.id)
+        .where(CalendarOverlay.user_id == user.id, CalendarOverlay.kind == "hide")
+        .order_by(CalendarOverlay.id)
+    )
+    rows = (await session.execute(stmt)).all()
+
+    def component_type(collection: DavCollection, resource: DavResource | None) -> str | None:
+        if resource is not None:
+            candidate = str(resource.component_type)
+        elif len(collection.supported_components) == 1:
+            candidate = str(collection.supported_components[0])
+        else:
+            return None
+        return candidate if candidate in {"VEVENT", "VTODO"} else None
+
+    return {
+        "items": [
+            {
+                "id": overlay.id,
+                "uid": overlay.uid,
+                "resource_id": resource.id if resource else None,
+                "component_type": component_type(collection, resource),
+                "can_restore": (
+                    collection.source_type != SourceType.LOCAL
+                    and component_type(collection, resource) in {"VEVENT", "VTODO"}
+                    and component_type(collection, resource) in collection.supported_components
+                ),
+                "summary": summary,
+                "recurrence_id": overlay.recurrence_id,
+                "scope": overlay.scope,
+                "range_start": overlay.range_start.isoformat() if overlay.range_start else None,
+                "collection_id": collection.id,
+                "collection_name": collection.name,
+                "collection_color": collection.color,
+            }
+            for overlay, collection, resource, summary in rows
+        ]
+    }
+
+
+@router.delete("/{collection_id}/overlays/add", summary="删除个人新增项", status_code=204)
+async def delete_overlay_add(
+    collection_id: int,
+    session: ApiSession,
+    user: ApiUser,
+    uid: Annotated[str, Query(min_length=1)],
+    if_match: Annotated[str, Header(alias="If-Match")],
+) -> Response:
+    """只删除指定集合的 ADD，避免同 UID 原文被通用删除入口选中。"""
+    collection = await CollectionService().get_owned(session, user.id, collection_id)
+    if collection.type != CollectionType.CALENDAR or collection.source_type == SourceType.LOCAL:
+        raise NotFoundError("个人新增项不存在")
+    overlay = OverlayService()
+    await overlay.lock_collection(session, user.id, collection_id)
+    view = await overlay.view_for_uid(session, user.id, collection_id, uid)
+    add = next((row for row in view.rows if row.kind == OverlayKind.ADD), None)
+    if add is None:
+        raise NotFoundError("个人新增项不存在")
+    current_etag = view_etag(None, view.revision)
+    if if_match != current_etag:
+        raise PreconditionFailedError("etag 不匹配", expected=current_etag)
+    await overlay.clear(
+        session,
+        user.id,
+        collection_id=collection_id,
+        uid=uid,
+        add_only=True,
+        component_type=str(add.patch.get("component_type") or "VEVENT"),
+    )
+    return Response(status_code=204)
 
 
 @router.get("/{collection_id}", summary="日历详情", response_model=CollectionOut)

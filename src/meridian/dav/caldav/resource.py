@@ -32,6 +32,7 @@ from meridian.dav.webdav.props import (
     requested_prop_names,
 )
 from meridian.domain.collections.service import CollectionService
+from meridian.domain.overlay.service import OverlayService
 from meridian.domain.resources.repository import ResourceRepository
 from meridian.domain.resources.schemas import WriteMeta
 from meridian.domain.resources.service import ResourceService
@@ -106,6 +107,7 @@ async def delete_resource(
 ) -> Response:
     collection = await _calendar_collection(session, user, slug)
     if applies_overlay_view(collection, dav_show_original_of(request)):
+        await OverlayService().lock_collection(session, user.id, collection.id)
         runtime = await current_runtime(session)
         default_tzid = user.default_tzid or runtime.users.default_tzid
         resource = await resolve_view_resource(

@@ -35,6 +35,14 @@ class OverlayRow:
     updated_at: datetime | None = None
 
 
+@dataclass(slots=True)
+class OverlayView:
+    """同一快照中的 UID 覆盖行和视图修订号。"""
+
+    rows: list[OverlayRow] = field(default_factory=list)
+    revision: int = 0
+
+
 @dataclass(frozen=True, slots=True)
 class OverlayOccurrenceIn:
     collection_id: int

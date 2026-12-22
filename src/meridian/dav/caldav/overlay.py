@@ -19,9 +19,14 @@ from meridian.dav.webdav.props import CollectionView, PropContext
 from meridian.db.types import OverlayScope
 from meridian.domain.events.write import range_start_from_recurrence_id
 from meridian.domain.overlay.apply import view_etag
-from meridian.domain.overlay.schemas import OverlayKind, OverlayRow
+from meridian.domain.overlay.schemas import OverlayKind, OverlayRow, OverlayView
 from meridian.domain.overlay.service import OverlayService
-from meridian.domain.overlay.synthesize import overlay_add_href, plan_overlay_put
+from meridian.domain.overlay.synthesize import (
+    overlay_add_href,
+    plan_overlay_put,
+    synthesize_add_row,
+    synthesize_calendar,
+)
 from meridian.domain.resources.repository import ResourceRepository
 from meridian.formats.ical.parse import parse as parse_ical
 
@@ -93,41 +98,19 @@ async def list_view_members(
     if not applies_overlay_view(collection, show_original):
         return live
     overlay = OverlayService()
-    rows = await overlay.list_for_collection(session, user.id, collection.id)
-    by_uid: dict[str, list[OverlayRow]] = {}
-    for row in rows:
-        by_uid.setdefault(row.uid, []).append(row)
+    views = await overlay.views_for_collections(session, user.id, [collection.id])
     members: list[Any] = []
-    for resource in live:
-        uid = str(resource.uid or "")
-        uid_rows = by_uid.get(uid, [])
-        if _fully_hidden(uid_rows):
-            continue
-        members.append(
-            await _wrap_dav_resource(
-                session,
-                overlay,
-                user.id,
-                collection.id,
-                resource,
-                uid_rows,
-                default_tzid=default_tzid,
-            )
-        )
     dav_uids = {str(resource.uid or "") for resource in live}
-    for row in rows:
-        if row.kind != OverlayKind.ADD or row.uid in dav_uids:
+    for resource in live:
+        view = views.get((collection.id, str(resource.uid or "")), OverlayView())
+        if not _fully_hidden(view.rows):
+            members.append(_wrap_dav_resource(resource, view, default_tzid=default_tzid))
+    for (_collection_id, uid), view in views.items():
+        if uid in dav_uids:
             continue
-        members.append(
-            await _wrap_add_resource(
-                session,
-                overlay,
-                user.id,
-                row,
-                by_uid.get(row.uid, []),
-                default_tzid=default_tzid,
-            )
-        )
+        for row in view.rows:
+            if row.kind == OverlayKind.ADD:
+                members.append(_wrap_add_resource(row, view, default_tzid=default_tzid))
     members.sort(key=lambda item: str(item.href))
     return members
 
@@ -150,28 +133,18 @@ async def resolve_view_resource(
             return resource
         overlay = OverlayService()
         uid = str(resource.uid or "")
-        uid_rows = await overlay.list_for_uid(session, user.id, collection.id, uid)
-        if _fully_hidden(uid_rows):
+        view = await overlay.view_for_uid(session, user.id, collection.id, uid)
+        if _fully_hidden(view.rows):
             raise NotFoundError("资源不存在", href=href)
-        return await _wrap_dav_resource(
-            session,
-            overlay,
-            user.id,
-            collection.id,
-            resource,
-            uid_rows,
-            default_tzid=default_tzid,
-        )
+        return _wrap_dav_resource(resource, view, default_tzid=default_tzid)
     if overlay_on:
-        overlay = OverlayService()
-        adds = await overlay.list_adds_for_collection(session, user.id, collection.id)
-        for row in adds:
-            if overlay_add_href(row.uid) != href:
+        views = await OverlayService().views_for_collections(session, user.id, [collection.id])
+        for (_collection_id, uid), view in views.items():
+            if overlay_add_href(uid) != href:
                 continue
-            uid_rows = await overlay.list_for_uid(session, user.id, collection.id, row.uid)
-            return await _wrap_add_resource(
-                session, overlay, user.id, row, uid_rows, default_tzid=default_tzid
-            )
+            for row in view.rows:
+                if row.kind == OverlayKind.ADD:
+                    return _wrap_add_resource(row, view, default_tzid=default_tzid)
     raise NotFoundError("资源不存在", href=href)
 
 
@@ -189,6 +162,7 @@ async def put_overlay(
     """把 PUT 解释成 overlay。返回 (created, etag, canonical_href)。"""
     incoming = parse_ical(body, default_tzid=default_tzid)
     overlay = OverlayService()
+    await overlay.lock_collection(session, user.id, collection.id)
     repo = ResourceRepository()
     dav_row = await repo.get_by_href(session, collection.id, href)
     if dav_row is not None and dav_row.deleted_at is not None:
@@ -324,58 +298,44 @@ async def delete_overlay(
     )
 
 
-async def _wrap_dav_resource(
-    session: Any,
-    overlay: OverlayService,
-    user_id: int,
-    collection_id: int,
+def _wrap_dav_resource(
     resource: Any,
-    rows: list[OverlayRow],
+    view: OverlayView,
     *,
     default_tzid: str,
 ) -> OverlayResource:
     uid = str(resource.uid or "")
-    text, rev = await overlay.synthesize_raw(
-        session,
-        user_id,
-        collection_id,
-        uid,
-        resource.raw_data,
-        default_tzid=default_tzid,
-    )
+    text = synthesize_calendar(resource.raw_data, resource.collection_id, view.rows, default_tzid)
     encoded = text.encode("utf-8")
     return OverlayResource(
         href=resource.href,
-        etag=view_etag(resource.etag, rev),
+        etag=view_etag(resource.etag, view.revision),
         content_type=resource.content_type,
         size_bytes=len(encoded),
         component_type=resource.component_type,
         updated_at=resource.updated_at,
         raw_data=text,
         uid=uid,
-        collection_id=collection_id,
-        overlay_rows=tuple(rows),
+        collection_id=resource.collection_id,
+        overlay_rows=tuple(view.rows),
         id=int(resource.id),
         source_raw=resource.raw_data,
     )
 
 
-async def _wrap_add_resource(
-    session: Any,
-    overlay: OverlayService,
-    user_id: int,
+def _wrap_add_resource(
     row: OverlayRow,
-    rows: list[OverlayRow],
+    view: OverlayView,
     *,
     default_tzid: str,
 ) -> OverlayResource:
-    text, rev = await overlay.synthesize_add(session, user_id, row, default_tzid=default_tzid)
+    text = synthesize_add_row(row, view.rows, default_tzid)
     encoded = text.encode("utf-8")
     component_type = str(row.patch.get("component_type") or "VEVENT")
     updated = row.updated_at or get_clock().now()
     return OverlayResource(
         href=overlay_add_href(row.uid),
-        etag=view_etag(None, rev),
+        etag=view_etag(None, view.revision),
         content_type="text/calendar",
         size_bytes=len(encoded),
         component_type=component_type,
@@ -383,7 +343,7 @@ async def _wrap_add_resource(
         raw_data=text,
         uid=row.uid,
         collection_id=row.collection_id,
-        overlay_rows=tuple(rows),
+        overlay_rows=tuple(view.rows),
         id=0,
         source_raw=None,
     )

@@ -8,6 +8,7 @@ import re
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
 
+from meridian.core.clock import get_clock
 from meridian.core.errors import InvalidPayloadError
 from meridian.core.ids import is_valid_href
 from meridian.db.types import OverlayKind
@@ -26,8 +27,9 @@ from meridian.formats.ical.from_fields import (
     from_event_fields,
     from_task_fields,
 )
-from meridian.formats.ical.parse import ParsedCalendarObject
+from meridian.formats.ical.parse import ParsedCalendarObject, parse
 from meridian.formats.ical.recurrence import format_recurrence_id
+from meridian.formats.ical.serialize import serialize
 from meridian.formats.ical.structure import CalComponent
 from meridian.formats.ical.timemodel import TimePoint, TimeType, classify_prop, vtimezone_map
 
@@ -43,6 +45,26 @@ def overlay_add_href(uid: str) -> str:
             return href
     digest = hashlib.sha256(uid.encode("utf-8")).hexdigest()[:32]
     return f"overlay-{digest}.ics"
+
+
+def synthesize_calendar(
+    raw: str, collection_id: int, rows: list[OverlayRow], default_tzid: str
+) -> str:
+    """合成 DAV 正文，使用调用方已读取的覆盖行。"""
+    if not any(row.kind == OverlayKind.PATCH for row in rows):
+        return raw
+    parsed = parse(raw, default_tzid=default_tzid)
+    tree = apply_rows_to_calendar(
+        parsed.tree, rows, collection_id=collection_id, default_tzid=default_tzid
+    )
+    return serialize(tree).decode("utf-8")
+
+
+def synthesize_add_row(row: OverlayRow, rows: list[OverlayRow], default_tzid: str) -> str:
+    """以 ADD 行为原文合成覆盖新增项。"""
+    dtstamp = row.updated_at or get_clock().now()
+    raw = ics_from_add_patch(row.uid, row.patch, dtstamp=dtstamp)
+    return synthesize_calendar(raw, row.collection_id, rows, default_tzid)
 
 
 def apply_rows_to_calendar(

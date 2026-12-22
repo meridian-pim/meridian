@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import replace
 from datetime import UTC, datetime
 
@@ -15,6 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from meridian.core.clock import Clock, get_clock
 from meridian.core.errors import (
     InvalidPayloadError,
+    NotFoundError,
     PreconditionFailedError,
     UnsupportedComponentError,
 )
@@ -36,6 +38,7 @@ from meridian.domain.overlay.apply import view_etag
 from meridian.domain.overlay.patch import event_fields_to_overlay_patch, partial_to_overlay_patch
 from meridian.domain.overlay.resolve import CalendarTarget, resolve_calendar_target
 from meridian.domain.overlay.service import OverlayService
+from meridian.domain.resources.repository import ResourceRepository
 from meridian.domain.resources.schemas import PutResult, WriteMeta
 from meridian.domain.resources.service import ResourceService
 from meridian.formats.ical.from_fields import format_utc_dtstamp, from_event_fields
@@ -274,9 +277,43 @@ class EventWriteService:
         user_id: int,
         resource_id: int | str,
         meta: WriteMeta,
-    ) -> None:
-        """清除该 UID 上的覆盖层（含取消隐藏与 overlay-add）。"""
-        await self._clear_overlay(session, user_id, resource_id, meta, ComponentType.VEVENT)
+        *,
+        scope: RecurrenceScope | None = None,
+        recurrence_id: str | None = None,
+        fields: list[str] | None = None,
+    ) -> dict[str, object] | None:
+        """恢复所选覆盖层；未指定范围时兼容旧的整 UID 清除。"""
+        target = await self._target(session, user_id, resource_id, ComponentType.VEVENT)
+        assert_overlay_allowed(self._collections, target.collection, meta)
+        await lock_overlay_target(self._overlay, session, user_id, target, meta)
+        if scope is None:
+            if recurrence_id is not None or fields is not None:
+                raise InvalidPayloadError("恢复字段或实例时必须指定范围")
+            await self._overlay.clear(
+                session,
+                user_id,
+                collection_id=target.collection_id,
+                uid=target.uid,
+                component_type=ComponentType.VEVENT,
+            )
+            return None
+        _validate_scope(scope, recurrence_id)
+        anchor = (
+            range_start_from_recurrence_id(recurrence_id, canonical=True)
+            if recurrence_id is not None
+            else None
+        )
+        return await self._overlay.clear_selected(
+            session,
+            user_id,
+            collection_id=target.collection_id,
+            uid=target.uid,
+            component_type=ComponentType.VEVENT,
+            scope=scope,
+            recurrence_id=recurrence_id,
+            range_start=anchor if scope == "this_and_future" else None,
+            fields=fields,
+        )
 
     async def _put_existing(
         self,
@@ -322,7 +359,7 @@ class EventWriteService:
         recurrence_id: str | None,
     ) -> PutResult:
         patch = partial_to_overlay_patch(fields)
-        await self._assert_overlay_match(session, user_id, target, meta)
+        await lock_overlay_target(self._overlay, session, user_id, target, meta)
         range_start = (
             range_start_from_recurrence_id(recurrence_id) if scope == "this_and_future" else None
         )
@@ -351,7 +388,7 @@ class EventWriteService:
     ) -> PutResult:
         """overlay-add 没有远端原文可藏，DELETE 清掉 sidecar；原文只读事件才 hide。"""
         if target.is_overlay_add:
-            await self._assert_overlay_match(session, user_id, target, meta)
+            await lock_overlay_target(self._overlay, session, user_id, target, meta)
             await self._overlay.clear(
                 session,
                 user_id,
@@ -371,7 +408,7 @@ class EventWriteService:
         scope: RecurrenceScope,
         recurrence_id: str | None,
     ) -> PutResult:
-        await self._assert_overlay_match(session, user_id, target, meta)
+        await lock_overlay_target(self._overlay, session, user_id, target, meta)
         range_start = (
             range_start_from_recurrence_id(recurrence_id) if scope == "this_and_future" else None
         )
@@ -398,7 +435,7 @@ class EventWriteService:
     ) -> None:
         target = await self._target(session, user_id, resource_id, component)
         assert_overlay_allowed(self._collections, target.collection, meta)
-        await self._assert_overlay_match(session, user_id, target, meta)
+        await lock_overlay_target(self._overlay, session, user_id, target, meta)
         await self._overlay.clear(
             session,
             user_id,
@@ -406,19 +443,6 @@ class EventWriteService:
             uid=target.uid,
             component_type=component,
         )
-
-    async def _assert_overlay_match(
-        self,
-        session: AsyncSession,
-        user_id: int,
-        target: CalendarTarget,
-        meta: WriteMeta,
-    ) -> None:
-        original = None if target.resource is None else target.resource.etag
-        rev = await self._overlay.max_rev_for_uid(
-            session, user_id, target.collection_id, target.uid
-        )
-        assert_overlay_if_match(view_etag(original, rev), meta.if_match)
 
     async def _writable_calendar(
         self,
@@ -509,6 +533,33 @@ def overlay_result_for_target(target: CalendarTarget, overlay_rev: int) -> PutRe
     )
 
 
+async def lock_overlay_target(
+    overlay: OverlayService,
+    session: AsyncSession,
+    user_id: int,
+    target: CalendarTarget,
+    meta: WriteMeta,
+) -> None:
+    """在集合写锁内校验覆盖 ETag 和新增项的存活状态。"""
+    await overlay.lock_collection(session, user_id, target.collection_id)
+    view = await overlay.view_for_uid(session, user_id, target.collection_id, target.uid)
+    original = None
+    if target.resource is not None:
+        resource = await ResourceRepository().get_for_update(session, target.resource.id)
+        if (
+            resource is None
+            or resource.deleted_at is not None
+            or resource.collection_id != target.collection_id
+            or resource.uid != target.uid
+            or resource.component_type != target.component_type
+        ):
+            raise NotFoundError("资源不存在", uid=target.uid)
+        original = resource.etag
+    assert_overlay_if_match(view_etag(original, view.revision), meta.if_match)
+    if target.is_overlay_add and not any(row.id == target.overlay_id for row in view.rows):
+        raise NotFoundError("资源不存在", uid=target.uid)
+
+
 def assert_overlay_if_match(current_etag: str, if_match: str | None) -> None:
     match_tags = parse_etag_list(if_match)
     if match_tags is None:
@@ -517,17 +568,22 @@ def assert_overlay_if_match(current_etag: str, if_match: str | None) -> None:
         raise PreconditionFailedError("etag 不匹配", expected=current_etag)
 
 
-def range_start_from_recurrence_id(recurrence_id: str | None) -> datetime:
+def range_start_from_recurrence_id(
+    recurrence_id: str | None, *, canonical: bool = False
+) -> datetime:
     if not recurrence_id:
         raise InvalidPayloadError("重复编辑需要 recurrence_id")
+    # 新恢复接口接受实例列表返回的完整标识，避免日期别名命中其他窗口。
+    if canonical and re.fullmatch(r"[0-9]{8}(?:T[0-9]{6}Z?)?", recurrence_id) is None:
+        raise InvalidPayloadError("非法 recurrence_id", recurrence_id=recurrence_id)
     text = recurrence_id.strip()
     try:
         if len(text) == 8 and text.isdigit():
             return datetime.strptime(text, "%Y%m%d").replace(tzinfo=UTC)
-        if text.endswith("Z") and "T" in text:
+        if len(text) == 16 and text.endswith("Z") and text[:8].isdigit():
             return datetime.strptime(text, "%Y%m%dT%H%M%SZ").replace(tzinfo=UTC)
-        if "T" in text and len(text) >= 15 and text[:8].isdigit():
-            return datetime.strptime(text[:15], "%Y%m%dT%H%M%S").replace(tzinfo=UTC)
+        if len(text) == 15 and "T" in text and text[:8].isdigit():
+            return datetime.strptime(text, "%Y%m%dT%H%M%S").replace(tzinfo=UTC)
         parsed = datetime.fromisoformat(text.replace("Z", "+00:00"))
     except ValueError as exc:
         raise InvalidPayloadError("非法 recurrence_id", recurrence_id=recurrence_id) from exc

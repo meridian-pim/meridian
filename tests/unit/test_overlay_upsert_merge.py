@@ -22,6 +22,7 @@ class _Nested:
 
 def _session() -> SimpleNamespace:
     return SimpleNamespace(
+        execute=AsyncMock(),
         flush=AsyncMock(),
         refresh=AsyncMock(),
         begin_nested=lambda: _Nested(),
