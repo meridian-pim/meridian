@@ -38,10 +38,10 @@ class Settings(BaseSettings):
     dev_watermark: bool = False
     # 第三方插件目录（只扫下一层子目录）。空 = 只加载一等 src/meridian/plugins/<id>/。
     meridian_plugins_dir: Path | None = None
+    meridian_plugins_safe_mode: bool = False
+    meridian_plugins_failure_mode: Literal["strict", "skip"] = "strict"
     # 演示种子必须显式启用，并使用操作者自行提供的非仓库固定口令。
-    demo_seed_enabled: bool = Field(
-        default=False, validation_alias="MERIDIAN_DEMO_SEED_ENABLED"
-    )
+    demo_seed_enabled: bool = Field(default=False, validation_alias="MERIDIAN_DEMO_SEED_ENABLED")
     demo_seed_password: SecretStr | None = Field(
         default=None, validation_alias="MERIDIAN_DEMO_SEED_PASSWORD"
     )

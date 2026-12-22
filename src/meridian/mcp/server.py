@@ -12,13 +12,13 @@ from starlette.routing import Route
 
 from meridian import __version__
 from meridian.mcp.auth import McpHttpGuard, McpProtocolMiddleware
-from meridian.mcp.context import bind_host_app
 from meridian.mcp.tools import register_all
 
 HostApp = Any
 
 
-def build_mcp_server() -> MCPServer[Any]:
+def build_mcp_server() -> tuple[MCPServer[Any], tuple[str, ...]]:
+    """构建 MCP 服务及本次登记的插件写工具名单。"""
     server: MCPServer[Any] = MCPServer(
         name="meridian",
         version=__version__,
@@ -33,8 +33,7 @@ def build_mcp_server() -> MCPServer[Any]:
     register_all(server)
     from meridian.plugins.mount import register_plugin_mcp_tools
 
-    register_plugin_mcp_tools(server)
-    return server
+    return server, register_plugin_mcp_tools(server)
 
 
 def _disabled_transport_security() -> TransportSecuritySettings:
@@ -42,10 +41,9 @@ def _disabled_transport_security() -> TransportSecuritySettings:
     return TransportSecuritySettings(enable_dns_rebinding_protection=False)
 
 
-def mount_mcp(app: HostApp) -> None:
+def mount_mcp(app: HostApp) -> tuple[str, ...]:
     """始终挂载 ``/mcp``；是否对外服务由守卫读 ``mcp.enabled``。"""
-    bind_host_app(app)
-    server = build_mcp_server()
+    server, write_tools = build_mcp_server()
     inner = server.streamable_http_app(
         streamable_http_path="/mcp",
         host="127.0.0.1",
@@ -63,6 +61,7 @@ def mount_mcp(app: HostApp) -> None:
             methods=["GET", "POST", "DELETE", "PUT", "PATCH", "HEAD", "OPTIONS"],
         )
     )
+    return write_tools
 
 
 @asynccontextmanager

@@ -38,6 +38,8 @@ TIER1_KEYS: frozenset[str] = frozenset(
         "log_format",
         "db_preflight",
         "meridian_plugins_dir",
+        "meridian_plugins_failure_mode",
+        "meridian_plugins_safe_mode",
     }
 )
 

@@ -427,6 +427,7 @@ class LoadedPlugin:
 @dataclass
 class PluginRegistry:
     plugins: dict[str, LoadedPlugin] = field(default_factory=dict)
+    recovering: bool = False
 
     def add(self, loaded: LoadedPlugin) -> None:
         plugin_id = loaded.info.id

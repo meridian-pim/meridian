@@ -21,8 +21,10 @@ from meridian.domain.reminders.registry import (
     ReminderProvider,
     ReminderProviderContext,
     registered_reminder_providers,
+    registered_reminder_types,
 )
 from meridian.plugins.context import plugin_is_enabled
+from meridian.plugins.names import PLUGIN_KIND_PREFIX
 
 log = get_logger(__name__)
 
@@ -102,27 +104,44 @@ async def _claim_deliveries(
     limit: int,
 ) -> list[tuple[int, str]]:
     """使用 SKIP LOCKED 领取一批未完成的提供商投递任务。"""
-    async with session_scope(factory) as session:
-        rows = (
-            (
-                await session.execute(
-                    select(ReminderProviderDelivery)
-                    .where(
-                        ReminderProviderDelivery.status == "pending",
-                        ReminderProviderDelivery.next_attempt_at <= now,
-                        or_(
-                            ReminderProviderDelivery.locked_at.is_(None),
-                            ReminderProviderDelivery.locked_at <= now - _CLAIM_LEASE,
-                        ),
-                    )
-                    .order_by(ReminderProviderDelivery.id)
-                    .limit(max(1, min(limit, 1_000)))
-                    .with_for_update(skip_locked=True)
-                )
+    from meridian.plugins.loader import get_loaded_plugins
+
+    stmt = select(ReminderProviderDelivery).where(
+        ReminderProviderDelivery.status == "pending",
+        ReminderProviderDelivery.next_attempt_at <= now,
+        or_(
+            ReminderProviderDelivery.locked_at.is_(None),
+            ReminderProviderDelivery.locked_at <= now - _CLAIM_LEASE,
+        ),
+    )
+    if get_loaded_plugins().recovering:
+        # 在限量领取前排除暂不可用的插件定义，以免影响其他提供商。
+        type_ids = [*registered_reminder_types(), "plugin_direct"]
+        missing_type = (
+            select(ReminderNotification.id)
+            .where(
+                ReminderNotification.id == ReminderProviderDelivery.notification_id,
+                ReminderNotification.type.startswith(PLUGIN_KIND_PREFIX, autoescape=True),
+                ReminderNotification.type.not_in(type_ids),
             )
-            .scalars()
-            .all()
+            .exists()
         )
+        stmt = stmt.where(
+            or_(
+                ~ReminderProviderDelivery.provider_id.startswith(
+                    PLUGIN_KIND_PREFIX, autoescape=True
+                ),
+                ReminderProviderDelivery.provider_id.in_(sorted(provider_ids)),
+            ),
+            ~missing_type,
+        )
+    stmt = (
+        stmt.order_by(ReminderProviderDelivery.id)
+        .limit(max(1, min(limit, 1_000)))
+        .with_for_update(skip_locked=True)
+    )
+    async with session_scope(factory) as session:
+        rows = (await session.scalars(stmt)).all()
         claims: list[tuple[int, str]] = []
         for row in rows:
             if row.provider_id not in provider_ids:
@@ -253,8 +272,6 @@ async def _delivery_is_enabled(
         return False
     if notification.type == "plugin_direct":
         return True
-
-    from meridian.domain.reminders.registry import registered_reminder_types
 
     definition = registered_reminder_types().get(notification.type)
     if definition is None:

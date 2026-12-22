@@ -4,22 +4,34 @@ from __future__ import annotations
 
 import importlib.util
 import sys
+from collections.abc import Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from pathlib import Path
 from types import ModuleType
 
+from meridian.core.logging import get_logger
 from meridian.plugins.context import (
     LoadedPlugin,
     PluginContext,
     PluginRegistry,
     validate_visible_when_references,
 )
-from meridian.plugins.errors import PluginLoadError
-from meridian.plugins.manifest import PLUGIN_ID_RE, PluginInfo, PluginOrigin
+from meridian.plugins.errors import PluginLoadError, PluginStartupError
+from meridian.plugins.manifest import (
+    PLUGIN_API_VERSION,
+    PLUGIN_ID_RE,
+    PluginFailureMode,
+    PluginInfo,
+    PluginOrigin,
+)
 
 _IN_TREE_ROOT = Path(__file__).resolve().parent
 _EXT_MODULE_PREFIX = "meridian_ext_plugin_"
 
+log = get_logger(__name__)
 _LOADED: PluginRegistry | None = None
+_PREPARING: ContextVar[PluginRegistry | None] = ContextVar("plugins_preparing", default=None)
 
 
 def in_tree_plugins_root() -> Path:
@@ -27,6 +39,9 @@ def in_tree_plugins_root() -> Path:
 
 
 def get_loaded_plugins() -> PluginRegistry:
+    preparing = _PREPARING.get()
+    if preparing is not None:
+        return preparing
     return _LOADED if _LOADED is not None else PluginRegistry()
 
 
@@ -37,9 +52,11 @@ def plugins_are_loaded() -> bool:
 
 def reset_loaded_plugins() -> None:
     global _LOADED
+    from meridian.mcp.auth import set_plugin_write_tools
     from meridian.plugins.mount import drop_plugin_jobs
 
     drop_plugin_jobs()
+    set_plugin_write_tools(())
     _LOADED = None
 
 
@@ -47,115 +64,242 @@ def load_plugins(
     *,
     in_tree_root: Path | None = None,
     extra_dir: Path | None = None,
+    safe_mode: bool = False,
+    failure_mode: PluginFailureMode = "strict",
 ) -> PluginRegistry:
-    """扫描并 ``register``。失败则抛 ``PluginLoadError``，由启动路径转成退出。"""
+    """登记并公布插件。严格模式下失败会保留此前可用的注册表。"""
+    with prepare_plugins(
+        in_tree_root=in_tree_root,
+        extra_dir=extra_dir,
+        safe_mode=safe_mode,
+        failure_mode=failure_mode,
+    ) as registry:
+        return registry
+
+
+@contextmanager
+def prepare_plugins(
+    *,
+    in_tree_root: Path | None = None,
+    extra_dir: Path | None = None,
+    safe_mode: bool = False,
+    failure_mode: PluginFailureMode = "strict",
+) -> Iterator[PluginRegistry]:
+    """暂存登记和装配结果，完整通过后再公布。"""
     global _LOADED
-    registry = PluginRegistry()
-    tree = in_tree_root if in_tree_root is not None else _IN_TREE_ROOT
-    _load_source(registry, tree, origin="in-tree")
-    if extra_dir is not None:
-        _load_source(registry, extra_dir, origin="dir")
-    _LOADED = registry
+    registry = PluginRegistry(recovering=safe_mode)
+    previous_modules: dict[str, dict[str, ModuleType]] = {}
+    committed = False
     try:
-        for loaded in registry.plugins.values():
-            loaded.context.resolve_user_settings()
-    except Exception:
-        _LOADED = None
-        raise
-    return registry
+        tree = in_tree_root if in_tree_root is not None else _IN_TREE_ROOT
+        _load_source(registry, tree, origin="in-tree", previous_modules=previous_modules)
+        if safe_mode:
+            log.info("meridian.plugins.safe_mode")
+        elif extra_dir is not None:
+            _load_source(
+                registry,
+                extra_dir,
+                origin="dir",
+                previous_modules=previous_modules,
+                skip_failed=failure_mode == "skip",
+            )
+
+        # 用户设置工厂会通过宿主 API 读取其他插件的注册项和内置定义。
+        token = _PREPARING.set(registry)
+        try:
+            for loaded in registry.plugins.values():
+                try:
+                    loaded.context.resolve_user_settings()
+                except (Exception, SystemExit) as exc:
+                    raise PluginStartupError(
+                        "用户设置工厂执行失败，请检查描述符、设置键重复和显示条件。",
+                        stage="user_settings",
+                        origin=loaded.info.origin,
+                        plugin_id=loaded.info.id,
+                    ) from exc
+            yield registry
+        finally:
+            _PREPARING.reset(token)
+        _LOADED = registry
+        committed = True
+    finally:
+        if not committed:
+            for module_name, previous in previous_modules.items():
+                _restore_modules(module_name, previous)
 
 
-def _load_source(registry: PluginRegistry, root: Path, *, origin: PluginOrigin) -> None:
-    if origin == "dir" and not root.exists():
-        return
-    if not root.is_dir():
-        raise PluginLoadError(f"插件目录不是文件夹：{root}")
-    for path in _iter_plugin_dirs(root):
+def _load_source(
+    registry: PluginRegistry,
+    root: Path,
+    *,
+    origin: PluginOrigin,
+    previous_modules: dict[str, dict[str, ModuleType]],
+    skip_failed: bool = False,
+) -> None:
+    try:
+        if origin == "dir" and not root.exists():
+            return
+        paths = _iter_plugin_dirs(root)
+    except OSError as exc:
+        raise PluginStartupError(
+            "无法扫描插件根目录，请检查路径及目录读取权限。",
+            stage="discovery",
+            origin=origin,
+        ) from exc
+
+    for path in paths:
         plugin_id = path.name
-        if PLUGIN_ID_RE.fullmatch(plugin_id) is None:
-            raise PluginLoadError(
-                f"非法插件 id {plugin_id!r}（目录 {path}）：必须匹配 ^[a-z][a-z0-9_]*$",
-                plugin_id=plugin_id,
-            )
-        init = path / "__init__.py"
-        if not init.is_file():
-            raise PluginLoadError(
-                f"插件 {plugin_id} 缺少 __init__.py（{path}）",
-                plugin_id=plugin_id,
-            )
-        module = _import_plugin_module(plugin_id, path, origin=origin)
+        module_name = _module_name(plugin_id, origin)
+        try:
+            _load_candidate(registry, path, origin, module_name, previous_modules)
+        except PluginStartupError as exc:
+            if not skip_failed:
+                raise
+            previous = previous_modules.pop(module_name, None)
+            if previous is not None:
+                _restore_modules(module_name, previous)
+            registry.recovering = True
+            exc.report(log.warning, "meridian.plugins.skipped")
+
+
+def _load_candidate(
+    registry: PluginRegistry,
+    path: Path,
+    origin: PluginOrigin,
+    module_name: str,
+    previous_modules: dict[str, dict[str, ModuleType]],
+) -> None:
+    plugin_id = path.name
+    if PLUGIN_ID_RE.fullmatch(plugin_id) is None:
+        raise PluginStartupError(
+            "非法插件 id，请检查目录名是否匹配 ^[a-z][a-z0-9_]*$。",
+            stage="discovery",
+            origin=origin,
+        )
+    if registry.get(plugin_id) is not None:
+        raise PluginStartupError(
+            "重复插件 id，请检查内置和外部插件是否同名。",
+            stage="discovery",
+            origin=origin,
+            plugin_id=plugin_id,
+        )
+
+    try:
+        has_init = (path / "__init__.py").is_file()
+    except OSError as exc:
+        raise PluginStartupError(
+            "无法读取插件入口，请检查目录及文件权限。",
+            stage="discovery",
+            origin=origin,
+            plugin_id=plugin_id,
+        ) from exc
+    if not has_init:
+        raise PluginStartupError(
+            "缺少 __init__.py，请检查插件目录结构。",
+            stage="discovery",
+            origin=origin,
+            plugin_id=plugin_id,
+        )
+
+    previous_modules[module_name] = _remove_modules(module_name)
+    try:
+        module = _import_plugin_module(module_name, path)
+    except (Exception, SystemExit) as exc:
+        raise PluginStartupError(
+            "无法导入插件，请检查插件入口及 Python 依赖。",
+            stage="import",
+            origin=origin,
+            plugin_id=plugin_id,
+        ) from exc
+
+    # 从模块命名空间读取静态声明，避免模块的 __getattr__ 在兼容性检查中执行。
+    manifest = vars(module)
+    api_version = manifest.get("PLUGIN_API_VERSION", PLUGIN_API_VERSION)
+    if type(api_version) is not int or api_version != PLUGIN_API_VERSION:
+        raise PluginStartupError(
+            f"不兼容的 PLUGIN_API_VERSION，宿主支持整数 {PLUGIN_API_VERSION}。",
+            stage="compatibility",
+            origin=origin,
+            plugin_id=plugin_id,
+        )
+
+    try:
         register = getattr(module, "register", None)
-        if not callable(register):
-            raise PluginLoadError(
-                f"插件 {plugin_id} 没有 callable register(ctx)",
-                plugin_id=plugin_id,
-            )
-        name = str(getattr(module, "PLUGIN_NAME", plugin_id))
-        version = str(getattr(module, "PLUGIN_VERSION", "0.0.0"))
+    except (Exception, SystemExit) as exc:
+        raise PluginStartupError(
+            "无法读取 register(ctx)，请检查插件入口。",
+            stage="register",
+            origin=origin,
+            plugin_id=plugin_id,
+        ) from exc
+    if not callable(register):
+        raise PluginStartupError(
+            "没有 callable register(ctx)，请检查插件入口。",
+            stage="register",
+            origin=origin,
+            plugin_id=plugin_id,
+        )
+    try:
         info = PluginInfo(
             id=plugin_id,
-            name=name,
-            version=version,
+            name=str(getattr(module, "PLUGIN_NAME", plugin_id)),
+            version=str(getattr(module, "PLUGIN_VERSION", "0.0.0")),
             origin=origin,
             path=path,
         )
         context = PluginContext(info)
-        try:
-            register(context)
-        except PluginLoadError:
-            raise
-        except Exception as exc:
-            raise PluginLoadError(
-                f"插件 {plugin_id} 的 register() 失败：{exc}",
-                plugin_id=plugin_id,
-            ) from exc
+        register(context)
         validate_visible_when_references(context.user_settings, plugin_id)
         validate_visible_when_references(context.admin_settings, plugin_id)
-        registry.add(LoadedPlugin(info=info, context=context, module=module))
+    except (Exception, SystemExit) as exc:
+        raise PluginStartupError(
+            "register() 失败，请检查插件入口及注册项。",
+            stage="register",
+            origin=origin,
+            plugin_id=plugin_id,
+            detail=exc if isinstance(exc, PluginLoadError) else None,
+        ) from exc
+    registry.add(LoadedPlugin(info=info, context=context, module=module))
 
 
 def _iter_plugin_dirs(root: Path) -> list[Path]:
-    dirs: list[Path] = []
-    for child in sorted(root.iterdir(), key=lambda item: item.name):
-        if not child.is_dir():
-            continue
-        if child.name.startswith("_") or child.name.startswith("."):
-            continue
-        if child.name == "__pycache__":
-            continue
-        dirs.append(child)
-    return dirs
+    return [
+        child
+        for child in sorted(root.iterdir(), key=lambda item: item.name)
+        if not child.name.startswith(("_", ".")) and child.is_dir()
+    ]
 
 
-def _import_plugin_module(
-    plugin_id: str,
-    path: Path,
-    *,
-    origin: PluginOrigin,
-) -> ModuleType:
-    # 一等也按路径 exec，测试才能把 in_tree_root 指到临时目录。
-    # 模块名仍挂在 meridian.plugins 下，和 ``import meridian.plugins.<id>`` 一致。
+def _module_name(plugin_id: str, origin: PluginOrigin) -> str:
     if origin == "in-tree":
-        module_name = f"meridian.plugins.{plugin_id}"
-    else:
-        module_name = f"{_EXT_MODULE_PREFIX}{plugin_id}"
-    if module_name in sys.modules:
-        del sys.modules[module_name]
+        # 一等也按路径 exec，测试可以把 in_tree_root 指到临时目录。
+        return f"meridian.plugins.{plugin_id}"
+    return f"{_EXT_MODULE_PREFIX}{plugin_id}"
+
+
+def _remove_modules(module_name: str) -> dict[str, ModuleType]:
+    prefix = f"{module_name}."
+    return {
+        name: sys.modules.pop(name)
+        for name in tuple(sys.modules)
+        if name == module_name or name.startswith(prefix)
+    }
+
+
+def _restore_modules(module_name: str, previous: dict[str, ModuleType]) -> None:
+    _remove_modules(module_name)
+    sys.modules.update(previous)
+
+
+def _import_plugin_module(module_name: str, path: Path) -> ModuleType:
     spec = importlib.util.spec_from_file_location(
         module_name,
         path / "__init__.py",
         submodule_search_locations=[str(path)],
     )
     if spec is None or spec.loader is None:
-        raise PluginLoadError(f"无法加载插件 {plugin_id}（{path}）", plugin_id=plugin_id)
+        raise ImportError("无法创建插件模块")
     module = importlib.util.module_from_spec(spec)
     sys.modules[module_name] = module
-    try:
-        spec.loader.exec_module(module)
-    except Exception as exc:
-        sys.modules.pop(module_name, None)
-        raise PluginLoadError(
-            f"无法导入插件 {plugin_id}：{exc}",
-            plugin_id=plugin_id,
-        ) from exc
+    spec.loader.exec_module(module)
     return module

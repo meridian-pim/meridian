@@ -57,6 +57,18 @@ Meridian 支持多个用户的数据隔离，但不提供日历共享或 ACL。�
 
 生产配置按单个 Uvicorn worker 运行，因为应用内调度器不能在多个 worker 中重复启动。水平扩展前需先完成调度器的跨进程协调设计和验证。
 
+## 插件启动与恢复
+
+第三方插件通过 `MERIDIAN_PLUGINS_DIR` 指定，只读取目录下一层的 Python 包。插件作者可以在入口声明 `PLUGIN_API_VERSION = 1`。宿主在调用 `register(ctx)` 前检查声明，未声明的插件按 API v1 处理。声明中的整数与插件自己的 `PLUGIN_VERSION` 分开。
+
+- 正常运行使用默认的 `MERIDIAN_PLUGINS_FAILURE_MODE=strict`。插件启动失败时，日志会记录失败阶段、来源和已知的插件 ID。修复插件后重新启动。
+- 需要跳过单个坏插件时，可在应用环境中设置 `MERIDIAN_PLUGINS_FAILURE_MODE=skip`。可归属到单个第三方包的发现、兼容性、导入或 `register` 失败会写入 `meridian.plugins.skipped`。动态用户设置工厂、任务依赖和全局装配失败仍会中止启动。
+- 需要立即恢复核心服务时，可在应用环境中设置 `MERIDIAN_PLUGINS_SAFE_MODE=true`，沿用部署时的 Compose 文件参数，运行 `docker compose up -d --no-deps --force-recreate meridian` 重建应用容器。安全模式保留内置插件并跳过整个外部插件目录。修复后移除该变量或设为 `false`，再重建应用容器。
+
+恢复启动保留现有插件配置和数据。暂不可用插件的队列任务会等到插件恢复后再执行，已有待投递提醒继续遵守原到期规则。跳过模式可以在插件导入或登记失败后撤销宿主负责的模块与登记结果。插件代码可能已经执行，因此切换安全模式需要启动新进程。
+
+凭据轮换命令 `meridian external rekey` 严格加载插件设置描述符，用来识别旧版本的加密设置。先恢复插件正常加载，再执行凭据轮换。
+
 ## 升级
 
 先备份数据库，再停止应用，拉取目标镜像并执行数据库迁移。应用停止期间不要运行旧版 worker 或其他旧版实例。

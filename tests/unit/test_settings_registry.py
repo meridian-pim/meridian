@@ -208,6 +208,8 @@ def test_tier1_keys_are_bootstrap_only() -> None:
                 "log_format",
                 "db_preflight",
                 "meridian_plugins_dir",
+                "meridian_plugins_failure_mode",
+                "meridian_plugins_safe_mode",
             }
         )
         == TIER1_KEYS

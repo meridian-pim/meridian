@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sys
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -9,7 +10,12 @@ import pytest
 
 from meridian.plugins.context import PluginContext
 from meridian.plugins.errors import PluginLoadError
-from meridian.plugins.loader import load_plugins, reset_loaded_plugins
+from meridian.plugins.loader import (
+    get_loaded_plugins,
+    load_plugins,
+    plugins_are_loaded,
+    reset_loaded_plugins,
+)
 
 pytestmark = pytest.mark.unit
 
@@ -217,6 +223,100 @@ def test_register_exception_fails(tmp_path: Path) -> None:
     )
     with pytest.raises(PluginLoadError, match="register\\(\\) 失败"):
         load_plugins(in_tree_root=in_tree)
+
+
+@pytest.mark.parametrize("declaration", ["2", "True", "'1'"])
+def test_incompatible_declaration_prevents_registration(tmp_path: Path, declaration: str) -> None:
+    _write_plugin(
+        tmp_path,
+        "incompatible",
+        code=f"PLUGIN_API_VERSION = {declaration}\ndef register(ctx):\n    raise AssertionError\n",
+    )
+
+    with pytest.raises(PluginLoadError, match="宿主支持整数 1"):
+        load_plugins(in_tree_root=tmp_path)
+    assert not plugins_are_loaded()
+    assert "meridian.plugins.incompatible" not in sys.modules
+
+
+def test_supported_declaration_loads(tmp_path: Path) -> None:
+    _write_plugin(tmp_path, "compatible", code="PLUGIN_API_VERSION = 1\ndef register(ctx): pass\n")
+
+    assert load_plugins(in_tree_root=tmp_path).ids() == ["compatible"]
+
+
+def test_skip_external_failure_cleans_partial_package_and_keeps_others(tmp_path: Path) -> None:
+    tree = tmp_path / "tree"
+    extra = tmp_path / "extra"
+    tree.mkdir()
+    extra.mkdir()
+    _write_plugin(tree, "builtin")
+    broken = _write_plugin(
+        extra,
+        "broken",
+        code="""\
+from . import private
+
+def register(ctx):
+    ctx.register_live_kind("plugin_broken_first")
+    raise SystemExit("private-token")
+""",
+    )
+    (broken / "private.py").write_text("VALUE = 1\n", encoding="utf-8")
+    _write_plugin(extra, "working")
+
+    registry = load_plugins(in_tree_root=tree, extra_dir=extra, failure_mode="skip")
+
+    assert registry.ids() == ["builtin", "working"]
+    assert "meridian_ext_plugin_broken" not in sys.modules
+    assert "meridian_ext_plugin_broken.private" not in sys.modules
+
+
+def test_strict_replacement_restores_previous_modules_and_registry(tmp_path: Path) -> None:
+    tree = tmp_path / "tree"
+    extra = tmp_path / "extra"
+    tree.mkdir()
+    extra.mkdir()
+    _write_plugin(tree, "builtin")
+    prior = load_plugins(in_tree_root=tree)
+    prior_builtin = sys.modules["meridian.plugins.builtin"]
+
+    _write_plugin(extra, "aaa_works")
+    _write_plugin(extra, "zzz_breaks", code="raise RuntimeError('private-token')\n")
+
+    with pytest.raises(PluginLoadError, match="无法导入插件") as raised:
+        load_plugins(in_tree_root=tree, extra_dir=extra)
+
+    assert "private-token" not in str(raised.value)
+    assert str(raised.value.__cause__) == "private-token"
+    assert get_loaded_plugins() is prior
+    assert sys.modules["meridian.plugins.builtin"] is prior_builtin
+    assert "meridian_ext_plugin_aaa_works" not in sys.modules
+    assert "meridian_ext_plugin_zzz_breaks" not in sys.modules
+
+
+def test_skip_keeps_dynamic_factory_failures_strict(tmp_path: Path) -> None:
+    tree = tmp_path / "tree"
+    extra = tmp_path / "extra"
+    tree.mkdir()
+    extra.mkdir()
+    _write_plugin(
+        extra,
+        "broken_factory",
+        code="""\
+def settings():
+    raise RuntimeError("private-token")
+
+def register(ctx):
+    ctx.register_user_settings_factory(settings)
+""",
+    )
+
+    with pytest.raises(PluginLoadError, match="用户设置工厂执行失败"):
+        load_plugins(in_tree_root=tree, extra_dir=extra, failure_mode="skip")
+
+    assert not plugins_are_loaded()
+    assert "meridian_ext_plugin_broken_factory" not in sys.modules
 
 
 def test_context_collects_registrations() -> None:

@@ -11,15 +11,18 @@ import math
 from collections.abc import Sequence
 from datetime import datetime, timedelta
 
-from sqlalchemy import and_, func, or_, select
+from sqlalchemy import and_, func, or_, select, true
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import InstrumentedAttribute
+from sqlalchemy.sql.elements import ColumnElement
 
 from meridian.core.clock import get_clock
 from meridian.core.errors import InvalidJobError, JobConflictError, NotFoundError, UnknownJobError
 from meridian.core.job_registry import JOBS, JobDescriptor
 from meridian.db.models.jobs import JobQueueItem, JobRun
 from meridian.db.types import JobRunStatus, JobState, JobTrigger
+from meridian.plugins.names import PLUGIN_JOB_PREFIX
 
 _ACTIVE_STATES = (JobState.PENDING, JobState.WAITING, JobState.RUNNING)
 _TERMINAL_STATES = (JobState.DONE, JobState.FAILED, JobState.CANCELLED)
@@ -70,6 +73,15 @@ def _descriptor_or_default(name: str, *, max_attempts: int) -> JobDescriptor:
             description="",
             max_attempts=max_attempts,
         )
+
+
+def _runnable_in_recovery(name: InstrumentedAttribute[str]) -> ColumnElement[bool]:
+    from meridian.plugins.loader import get_loaded_plugins
+
+    if not get_loaded_plugins().recovering:
+        return true()
+    names = [job_name for job_name in JOBS.names() if job_name.startswith(PLUGIN_JOB_PREFIX)]
+    return or_(~name.startswith(PLUGIN_JOB_PREFIX, autoescape=True), name.in_(names))
 
 
 def _is_json_friendly(value: object) -> bool:
@@ -201,6 +213,7 @@ class JobService:
             .where(
                 JobQueueItem.state == JobState.PENDING,
                 JobQueueItem.run_after <= now,
+                _runnable_in_recovery(JobQueueItem.job_name),
             )
             .order_by(
                 JobQueueItem.priority.desc(),
@@ -404,7 +417,9 @@ class JobService:
         """按优先级返回 waiting 项，供 worker 探测可用容量。"""
         stmt = (
             select(JobQueueItem)
-            .where(JobQueueItem.state == JobState.WAITING)
+            .where(
+                JobQueueItem.state == JobState.WAITING, _runnable_in_recovery(JobQueueItem.job_name)
+            )
             .order_by(JobQueueItem.priority.desc(), JobQueueItem.run_after, JobQueueItem.id)
             .offset(offset)
             .limit(limit)
@@ -470,6 +485,7 @@ class JobService:
                 JobRun.status == JobRunStatus.RUNNING,
                 or_(JobRun.worker_id.is_(None), JobRun.worker_id != exclude_worker_id),
             )
+        stmt = stmt.where(_runnable_in_recovery(JobRun.job_name))
         runs = list((await session.scalars(stmt)).all())
         now = get_clock().now()
         for run in runs:

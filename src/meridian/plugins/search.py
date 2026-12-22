@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import inspect
 from collections.abc import Mapping, Sequence
+from itertools import chain
 from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -14,9 +15,9 @@ from meridian.plugins.context import (
     SearchKindRegistration,
     plugin_is_enabled,
 )
-from meridian.plugins.errors import PluginLoadError
+from meridian.plugins.errors import PluginStartupError
 from meridian.plugins.loader import get_loaded_plugins
-from meridian.plugins.names import is_plugin_kind_for, plugin_kind_prefix
+from meridian.plugins.names import is_plugin_kind_for
 
 log = get_logger(__name__)
 
@@ -25,18 +26,19 @@ def validate_loaded_plugin_kinds() -> None:
     """装配时再核一遍前缀。register 已校验；这里拦住直接改 Context 列表。"""
     for loaded in get_loaded_plugins().plugins.values():
         plugin_id = loaded.info.id
-        for item in loaded.context.search_kinds:
-            if not is_plugin_kind_for(item.kind, plugin_id):
-                raise PluginLoadError(
-                    f"插件 kind {item.kind!r} 必须匹配 {plugin_kind_prefix(plugin_id)}<name>",
-                    plugin_id=plugin_id,
-                )
-        for kind in loaded.context.live_kinds:
-            if not is_plugin_kind_for(kind, plugin_id):
-                raise PluginLoadError(
-                    f"插件 kind {kind!r} 必须匹配 {plugin_kind_prefix(plugin_id)}<name>",
-                    plugin_id=plugin_id,
-                )
+        try:
+            kinds = chain(
+                (item.kind for item in loaded.context.search_kinds), loaded.context.live_kinds
+            )
+            if any(not is_plugin_kind_for(kind, plugin_id) for kind in kinds):
+                raise ValueError("插件 kind 不属于当前插件")
+        except (Exception, SystemExit) as exc:
+            raise PluginStartupError(
+                "插件 search/live kind 校验失败，请检查插件命名空间。",
+                stage="search_live",
+                origin=loaded.info.origin,
+                plugin_id=plugin_id,
+            ) from exc
 
 
 def enabled_search_registrations() -> list[tuple[str, SearchKindRegistration]]:

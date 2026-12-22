@@ -896,6 +896,7 @@ async def _external_rekey(session: AsyncSession, settings: Settings, *, old_secr
     from meridian.db.models.external import ExternalSource
     from meridian.db.models.user_plugin_setting import UserPluginSetting
     from meridian.domain.app_settings.redact import is_secret_setting_key
+    from meridian.plugins.errors import PluginStartupError
     from meridian.plugins.loader import get_loaded_plugins, load_plugins, plugins_are_loaded
     from meridian.sync.credentials import (
         PLUGIN_ENCRYPT_PREFIX,
@@ -921,7 +922,12 @@ async def _external_rekey(session: AsyncSession, settings: Settings, *, old_secr
     if not plugins_are_loaded():
         # CLI runs do not assemble the FastAPI app, so load descriptors explicitly.
         # A plugin load failure aborts before any ORM row is modified.
-        load_plugins(extra_dir=settings.meridian_plugins_dir)
+        try:
+            load_plugins(extra_dir=settings.meridian_plugins_dir)
+        except PluginStartupError as exc:
+            exc.report(log.error, "meridian.cli.plugins_failed")
+            sys.stderr.write(f"{exc.operator_message}\n")
+            return 1
 
     secret_settings: set[tuple[str, str]] = set()
     loaded_plugins = get_loaded_plugins()
@@ -934,9 +940,7 @@ async def _external_rekey(session: AsyncSession, settings: Settings, *, old_secr
                 secret_settings.add((plugin_id, descriptor.key))
 
     admin_rows = list(
-        await session.scalars(
-            select(AppSetting).where(AppSetting.key.like("plugin.%"))
-        )
+        await session.scalars(select(AppSetting).where(AppSetting.key.like("plugin.%")))
     )
     user_rows = list(await session.scalars(select(UserPluginSetting)))
 
@@ -1021,9 +1025,7 @@ async def _external_rekey(session: AsyncSession, settings: Settings, *, old_secr
     if failed:
         for kind, identifier in failed:
             log.error("无法预检可逆凭据密文", credential_type=kind, record_id=identifier)
-        sys.stdout.write(
-            f"rekeyed=0 failed={len(failed)} plugin_global=0 plugin_user=0\n"
-        )
+        sys.stdout.write(f"rekeyed=0 failed={len(failed)} plugin_global=0 plugin_user=0\n")
         return 1
 
     for source, attribute, encrypted_value in source_updates:

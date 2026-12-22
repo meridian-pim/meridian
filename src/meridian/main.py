@@ -68,8 +68,6 @@ class VersionInfoOut(BaseModel):
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     app.state.started_at = datetime.now(UTC)
     settings: Settings = app.state.settings
-    import meridian.jobs.tasks  # noqa: F401
-    from meridian.core.job_registry import JOBS
     from meridian.domain.app_settings.runtime import RuntimeSettings
     from meridian.domain.app_settings.service import (
         AppSettingsService,
@@ -120,21 +118,6 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         log_format=runtime.logging.format,
         error_log_level=runtime.logging.error_log_level,
     )
-    from meridian.plugins.errors import PluginLoadError
-    from meridian.plugins.loader import get_loaded_plugins, load_plugins
-    from meridian.plugins.mount import apply_plugin_jobs, apply_plugin_search_live
-
-    if getattr(app.state, "plugins", None) is None:
-        try:
-            app.state.plugins = load_plugins(extra_dir=settings.meridian_plugins_dir)
-        except PluginLoadError as exc:
-            log.error("meridian.startup.plugins_failed", error=str(exc), plugin_id=exc.plugin_id)
-            raise SystemExit(str(exc)) from exc
-        apply_plugin_jobs()
-        apply_plugin_search_live()
-    else:
-        app.state.plugins = get_loaded_plugins()
-    JOBS.validate_dependencies()
     try:
         from meridian.domain.plugin_settings.service import PluginSettingsService
 
@@ -215,29 +198,39 @@ def create_app(settings: Settings | None = None, *, dist_dir: Path | None = None
     from meridian.api.v1 import api_v1_router
 
     app.include_router(api_v1_router)
-    from meridian.plugins.errors import PluginLoadError
-    from meridian.plugins.loader import load_plugins
+    import meridian.jobs.tasks  # noqa: F401
+    from meridian.mcp.auth import set_plugin_write_tools
+    from meridian.mcp.context import bind_host_app
+    from meridian.mcp.server import mount_mcp
+    from meridian.plugins.errors import PluginStartupError
+    from meridian.plugins.loader import prepare_plugins
     from meridian.plugins.mount import (
         apply_plugin_jobs,
         apply_plugin_search_live,
         mount_plugin_http,
+        prepare_plugin_jobs,
     )
-
-    try:
-        app.state.plugins = load_plugins(extra_dir=settings.meridian_plugins_dir)
-    except PluginLoadError as exc:
-        log.error("meridian.startup.plugins_failed", error=str(exc), plugin_id=exc.plugin_id)
-        raise SystemExit(str(exc)) from exc
-    apply_plugin_jobs()
-    apply_plugin_search_live()
-    mount_plugin_http(app)
-    from meridian.mcp.server import mount_mcp
-
-    mount_mcp(app)
     from meridian.web.static import mount_web
 
-    # 必须在其余路由之后：SPA fallback 只覆盖 /app /admin /widget，但仍应后挂以免抢匹配。
-    mount_web(app, dist_dir=dist_dir)
+    try:
+        with prepare_plugins(
+            extra_dir=settings.meridian_plugins_dir,
+            safe_mode=settings.meridian_plugins_safe_mode,
+            failure_mode=settings.meridian_plugins_failure_mode,
+        ) as registry:
+            apply_plugin_search_live()
+            jobs = prepare_plugin_jobs()
+            mount_plugin_http(app)
+            write_tools = mount_mcp(app)
+            # SPA fallback 必须在 API、DAV 和 MCP 路由之后注册。
+            mount_web(app, dist_dir=dist_dir)
+            apply_plugin_jobs(jobs)
+    except PluginStartupError as exc:
+        exc.report(log.error, "meridian.startup.plugins_failed")
+        raise SystemExit(exc.operator_message) from None
+    app.state.plugins = registry
+    set_plugin_write_tools(write_tools)
+    bind_host_app(app)
 
     return app
 

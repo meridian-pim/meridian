@@ -8,8 +8,10 @@ from pathlib import Path
 from typing import Literal
 
 PLUGIN_ID_RE = re.compile(r"^[a-z][a-z0-9_]*$")
+PLUGIN_API_VERSION = 1
 
 PluginOrigin = Literal["in-tree", "dir"]
+PluginFailureMode = Literal["strict", "skip"]
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

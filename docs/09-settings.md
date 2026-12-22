@@ -208,7 +208,7 @@ argon2id 参数、sync-token 前缀。改这些等于改协议行为，不是产
 `DATABASE_URL`、`APP_SECRET`、`AUTO_MIGRATE`、`RESTART_STRATEGY`
 （`exit` | `touch` | `disabled`，默认 `exit`）。
 
-可选 `MERIDIAN_PLUGINS_DIR`：第三方插件目录（Tier 0 / bootstrap env），只扫下一层子目录；改插件代码后必须重启。见第 8 节与 [ADR 0013](adr/0013-plugin-runtime.md)。
+第三方插件启动配置由环境变量提供。`MERIDIAN_PLUGINS_DIR` 指定加载目录。`MERIDIAN_PLUGINS_FAILURE_MODE` 默认为 `strict`，设为 `skip` 可跳过单个外部包的加载失败。`MERIDIAN_PLUGINS_SAFE_MODE=true` 会在启动时跳过整个外部目录。修改这些变量或插件代码后需要重启进程。见[插件启动与恢复](deployment-operations.md#插件启动与恢复)。
 
 可选 `DEV_WATERMARK`（默认 `false`）：开了以后 `/version` 带 `dev_watermark`
 以及 Python / 主机名，Web UI 所有页面右下角显示开发水印。生产不要开。

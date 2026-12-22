@@ -19,6 +19,8 @@
 1. **插件是启动时导入的 Python 包。**
    每个插件实现 `register(ctx: PluginContext) -> None`。身份 `id` 等于目录名，
    必须匹配 `^[a-z][a-z0-9_]*$`。可选模块级 `PLUGIN_NAME` / `PLUGIN_VERSION`。
+   插件可声明 `PLUGIN_API_VERSION = 1`。兼容性版本独立于 Meridian 和插件自身的版本号。
+   遗留插件省略该字段时按 API v1 处理。宿主导入模块后、调用 `register` 前检查声明。
    `register` 里只把能力 append 到 Context（管理/用户描述符、jobs、router、
    MCP 工具、search kind、live kind）。真正挂到 FastAPI / 调度器 / MCP 是后续
    装配步骤，不是第二种注册表。
@@ -27,7 +29,9 @@
    - 一等：`src/meridian/plugins/<id>/`（只看该包下一层子目录）。
    - 第三方：bootstrap env `MERIDIAN_PLUGINS_DIR` 下一层子目录各一个包。
    第三方用 `importlib` 从路径加载，不进 `meridian.plugins` 的 import 图。
-   重复 id、非法 id、缺少 `__init__.py` / `register`、`register` 抛错 → 启动失败。
+   默认严格模式下，发现、兼容性、导入或登记失败均中止启动。装配成功后统一公布注册表。
+   恢复启动可以整批略过外部目录，也可以在单个外部插件发生可归属的加载失败时跳过该包。
+   动态设置工厂及全局装配失败仍中止启动。详见[插件启动与恢复](../deployment-operations.md#插件启动与恢复)。
 
 3. **代码必须重启，启用旗标热生效。**
    新装、删除、改插件源码要换进程，复用 [0007](0007-hot-reload-and-restart.md)
@@ -88,7 +92,7 @@
 
 **代价：**
 
-- 启动路径多一次扫目录和 `register()`；坏插件会让整个进程拒绝起来。
+- 启动路径多一次扫目录和 `register()`。严格模式下有加载失败时需要先修复插件或启用恢复启动。
 - `RuntimeSettings` / 主 `REGISTRY` 不再是「所有键」的全集，插件键走旁路。
 - 第三方目录里的代码与宿主同进程、同权限，本轮不隔离。
 - `enabled` 的进程内缓存与 jobs 热重排一样：多 worker 时 PATCH 只更新处理该请求的进程；其它 worker 仍用启动时 hydrate 的值，直到各自收到请求并再 hydrate，或进程重启。单进程部署下下一请求即生效。
