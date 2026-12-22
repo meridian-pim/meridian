@@ -330,7 +330,9 @@ const eventsQuery = useQuery({
   placeholderData: keepPreviousData,
 })
 
-const occurrences = computed(() => eventsQuery.data.value ?? [])
+const occurrences = computed(() =>
+  (eventsQuery.data.value ?? []).filter((item) => !item.overlay_hidden),
+)
 
 const tasksQuery = useQuery({
   meta: { syncReplaySafe: true },
@@ -387,7 +389,10 @@ const visibleRelatedEvents = computed(() => {
 
   const currentId = occurrenceEventId(occurrence)
   return (relatedEventsQuery.data.value ?? []).filter(
-    (item) => filter.isVisible(item.collection_id) && occurrenceEventId(item) !== currentId,
+    (item) =>
+      !item.overlay_hidden &&
+      filter.isVisible(item.collection_id) &&
+      occurrenceEventId(item) !== currentId,
   )
 })
 
@@ -413,7 +418,9 @@ const relatedTasksQuery = useQuery({
 })
 
 const visibleRelatedTasks = computed(() =>
-  (relatedTasksQuery.data.value ?? []).filter((item) => filter.isVisible(item.collection_id)),
+  (relatedTasksQuery.data.value ?? []).filter(
+    (item) => !item.overlay_hidden && filter.isVisible(item.collection_id),
+  ),
 )
 
 const overlappingRelatedItems = computed(() => {
@@ -436,7 +443,9 @@ const overlappingRelatedItems = computed(() => {
 
 const relatedCalendarItems = computed(() => overlappingRelatedItems.value)
 
-const taskOccurrences = computed(() => (ui.calendarShowTasks ? (tasksQuery.data.value ?? []) : []))
+const taskOccurrences = computed(() =>
+  ui.calendarShowTasks ? (tasksQuery.data.value ?? []).filter((item) => !item.overlay_hidden) : [],
+)
 
 const recordsQuery = useQuery({
   meta: { syncReplaySafe: true },

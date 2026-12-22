@@ -253,70 +253,72 @@ async function clear(field?: keyof OverlayFields): Promise<void> {
       <SheetHeader
         ><SheetTitle>{{ t(`${i18nPrefix}.overlayInfo.title`) }}</SheetTitle></SheetHeader
       >
-      <p v-if="isAdd" class="text-content-muted text-sm">
-        {{ t(`${i18nPrefix}.overlayInfo.noOriginal`) }}
-      </p>
-      <p v-else-if="loading" class="text-content-muted text-sm">
-        {{ t(`${i18nPrefix}.overlayInfo.loading`) }}
-      </p>
-      <p v-else-if="failed" role="alert" class="text-sm">
-        {{ t(`${i18nPrefix}.overlayInfo.loadFailed`) }}
-      </p>
-      <div v-else class="space-y-3 text-sm">
-        <label class="flex items-center gap-2"
-          ><input v-model="differencesOnly" type="checkbox" />{{
-            t(`${i18nPrefix}.overlayInfo.differencesOnly`)
-          }}</label
-        >
-        <div
-          v-for="key in rows"
-          :key="key"
-          class="rounded border border-border-subtle p-3"
-          :class="changed(key) && 'border-primary'"
-          :data-testid="`overlay-field-${key}`"
-        >
-          <div class="flex items-center justify-between gap-2">
-            <strong>{{ t(`${i18nPrefix}.overlayInfo.${key}`) }}</strong>
-            <Button
-              v-if="overlay === 'patch' && canRestore(key)"
-              variant="ghost"
-              size="sm"
-              :disabled="busy"
-              @click="clear(key)"
-              >{{
-                t(
-                  `${i18nPrefix}.overlayInfo.${['start', 'end', 'due'].includes(key) ? 'restoreTime' : kind === 'tasks' && key === 'status' ? 'restoreCompletion' : 'restoreField'}`,
-                )
-              }}</Button
-            >
+      <div class="flex shrink-0 flex-col gap-4 px-4">
+        <p v-if="isAdd" class="text-content-muted text-sm">
+          {{ t(`${i18nPrefix}.overlayInfo.noOriginal`) }}
+        </p>
+        <p v-else-if="loading" class="text-content-muted text-sm">
+          {{ t(`${i18nPrefix}.overlayInfo.loading`) }}
+        </p>
+        <p v-else-if="failed" role="alert" class="text-sm">
+          {{ t(`${i18nPrefix}.overlayInfo.loadFailed`) }}
+        </p>
+        <div v-else class="space-y-3 text-sm">
+          <label class="flex items-center gap-2"
+            ><input v-model="differencesOnly" type="checkbox" />{{
+              t(`${i18nPrefix}.overlayInfo.differencesOnly`)
+            }}</label
+          >
+          <div
+            v-for="key in rows"
+            :key="key"
+            class="rounded border border-border-subtle p-3"
+            :class="changed(key) && 'border-primary'"
+            :data-testid="`overlay-field-${key}`"
+          >
+            <div class="flex items-center justify-between gap-2">
+              <strong>{{ t(`${i18nPrefix}.overlayInfo.${key}`) }}</strong>
+              <Button
+                v-if="overlay === 'patch' && canRestore(key)"
+                variant="ghost"
+                size="sm"
+                :disabled="busy"
+                @click="clear(key)"
+                >{{
+                  t(
+                    `${i18nPrefix}.overlayInfo.${['start', 'end', 'due'].includes(key) ? 'restoreTime' : kind === 'tasks' && key === 'status' ? 'restoreCompletion' : 'restoreField'}`,
+                  )
+                }}</Button
+              >
+            </div>
+            <p class="whitespace-pre-wrap break-words">
+              {{ t(`${i18nPrefix}.overlayInfo.current`) }}: {{ display(effectiveCurrent[key]) }}
+            </p>
+            <p class="text-content-muted whitespace-pre-wrap break-words">
+              {{ t(`${i18nPrefix}.overlayInfo.original`) }}: {{ display(original?.[key]) }}
+            </p>
           </div>
-          <p class="whitespace-pre-wrap break-words">
-            {{ t(`${i18nPrefix}.overlayInfo.current`) }}: {{ display(effectiveCurrent[key]) }}
-          </p>
-          <p class="text-content-muted whitespace-pre-wrap break-words">
-            {{ t(`${i18nPrefix}.overlayInfo.original`) }}: {{ display(original?.[key]) }}
-          </p>
         </div>
+        <label v-if="recurrenceId && !isAdd" class="flex flex-col gap-1 text-sm">
+          {{ t(`${i18nPrefix}.overlayInfo.scope`) }}
+          <select
+            v-model="scope"
+            class="rounded border border-border-subtle bg-surface p-2"
+            data-testid="overlay-scope"
+          >
+            <option v-if="availableScopes.includes('this')" value="this">
+              {{ t(`${i18nPrefix}.overlayInfo.this`) }}
+            </option>
+            <option v-if="availableScopes.includes('this_and_future')" value="this_and_future">
+              {{ t(`${i18nPrefix}.overlayInfo.thisAndFuture`) }}
+            </option>
+            <option v-if="availableScopes.includes('all')" value="all">
+              {{ t(`${i18nPrefix}.overlayInfo.all`) }}
+            </option>
+          </select>
+        </label>
       </div>
-      <label v-if="recurrenceId && !isAdd" class="flex flex-col gap-1 text-sm">
-        {{ t(`${i18nPrefix}.overlayInfo.scope`) }}
-        <select
-          v-model="scope"
-          class="rounded border border-border-subtle bg-surface p-2"
-          data-testid="overlay-scope"
-        >
-          <option v-if="availableScopes.includes('this')" value="this">
-            {{ t(`${i18nPrefix}.overlayInfo.this`) }}
-          </option>
-          <option v-if="availableScopes.includes('this_and_future')" value="this_and_future">
-            {{ t(`${i18nPrefix}.overlayInfo.thisAndFuture`) }}
-          </option>
-          <option v-if="availableScopes.includes('all')" value="all">
-            {{ t(`${i18nPrefix}.overlayInfo.all`) }}
-          </option>
-        </select>
-      </label>
-      <SheetFooter>
+      <SheetFooter class="shrink-0">
         <Button
           type="button"
           variant="outline"

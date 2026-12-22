@@ -96,43 +96,45 @@ async function restore(item: HiddenItem): Promise<void> {
       <SheetHeader
         ><SheetTitle>{{ t('app.calendar.overlayInfo.hiddenItems') }}</SheetTitle></SheetHeader
       >
-      <p v-if="loading">{{ t('app.calendar.overlayInfo.loading') }}</p>
-      <div v-else-if="error">
-        <p role="alert">{{ t('app.calendar.overlayInfo.loadFailed') }}</p>
-        <Button variant="outline" @click="load">{{ t('app.calendar.overlayInfo.retry') }}</Button>
-      </div>
-      <p v-else-if="!items.length">{{ t('app.calendar.overlayInfo.noHidden') }}</p>
-      <div
-        v-for="item in items"
-        :key="item.id"
-        class="rounded border border-border-subtle p-3 text-sm"
-      >
-        <p>{{ item.summary ?? item.uid }}</p>
-        <p class="text-content-muted">
-          {{ item.collection_name }} ·
-          {{
-            t(
-              `app.calendar.overlayInfo.${item.scope === 'this_and_future' ? 'thisAndFuture' : item.scope}`,
-            )
-          }}
-          <span v-if="item.recurrence_id || item.range_start"
-            >· {{ item.recurrence_id ?? item.range_start }}</span
-          >
-        </p>
-        <p v-if="item.resource_id == null" class="text-content-muted">
-          {{
-            t(
-              `app.calendar.overlayInfo.${item.can_restore ? 'sourceMissing' : 'sourceUnrecoverable'}`,
-            )
-          }}
-        </p>
-        <Button
-          variant="outline"
-          size="sm"
-          :disabled="busy !== null || !item.can_restore"
-          @click="restore(item)"
-          >{{ t('app.calendar.overlayInfo.restoreHidden') }}</Button
+      <div class="flex shrink-0 flex-col gap-4 px-4">
+        <p v-if="loading">{{ t('app.calendar.overlayInfo.loading') }}</p>
+        <div v-else-if="error">
+          <p role="alert">{{ t('app.calendar.overlayInfo.loadFailed') }}</p>
+          <Button variant="outline" @click="load">{{ t('app.calendar.overlayInfo.retry') }}</Button>
+        </div>
+        <p v-else-if="!items.length">{{ t('app.calendar.overlayInfo.noHidden') }}</p>
+        <div
+          v-for="item in items"
+          :key="item.id"
+          class="rounded border border-border-subtle p-3 text-sm"
         >
+          <p>{{ item.summary ?? item.uid }}</p>
+          <p class="text-content-muted">
+            {{ item.collection_name }} ·
+            {{
+              t(
+                `app.calendar.overlayInfo.${item.scope === 'this_and_future' ? 'thisAndFuture' : item.scope}`,
+              )
+            }}
+            <span v-if="item.recurrence_id || item.range_start"
+              >· {{ item.recurrence_id ?? item.range_start }}</span
+            >
+          </p>
+          <p v-if="item.resource_id == null" class="text-content-muted">
+            {{
+              t(
+                `app.calendar.overlayInfo.${item.can_restore ? 'sourceMissing' : 'sourceUnrecoverable'}`,
+              )
+            }}
+          </p>
+          <Button
+            variant="outline"
+            size="sm"
+            :disabled="busy !== null || !item.can_restore"
+            @click="restore(item)"
+            >{{ t('app.calendar.overlayInfo.restoreHidden') }}</Button
+          >
+        </div>
       </div>
     </SheetContent>
   </Sheet>

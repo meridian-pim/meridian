@@ -18,6 +18,7 @@ import type { CalendarOverlapMode } from '@/api/types'
 import { recurrenceScopeState, resolveRecurrenceScope } from '@/components/calendar/recurrenceScope'
 import { resolveUnsaved, unsavedState } from '@/composables/useConfirm'
 import { createQueryClient } from '@/lib/query'
+import { queryKeys } from '@/api/queryKeys'
 import { appRoutes } from '@/router/app.routes'
 import { useAuthStore } from '@/stores/auth'
 import { CALENDAR_FILTER_STORAGE_KEY, useCalendarFilterStore } from '@/stores/calendarFilter'
@@ -220,6 +221,7 @@ const CalendarEngineStub = defineComponent({
   name: 'CalendarEngine',
   props: {
     overlapMode: { type: String, default: 'overlay' },
+    events: { type: Array, default: () => [] },
   },
   emits: ['dates-set', 'select', 'event-click', 'event-drop'],
   setup(props, { emit, expose }) {
@@ -410,7 +412,10 @@ async function waitPanelGone(): Promise<void> {
   })
 }
 
-async function mountView(overlapMode: CalendarOverlapMode = 'overlay') {
+async function mountView(
+  overlapMode: CalendarOverlapMode = 'overlay',
+  queryClient = createQueryClient(),
+) {
   const pinia = createPinia()
   setActivePinia(pinia)
   useAuthStore().applySession({
@@ -429,7 +434,6 @@ async function mountView(overlapMode: CalendarOverlapMode = 'overlay') {
   const router = createRouter({ history: createMemoryHistory(), routes: [appRoutes] })
   await router.push({ name: 'app-calendar', query: { view: 'month', date: '2026-08-21' } })
   await router.isReady()
-  const queryClient = createQueryClient()
   queryClient.setDefaultOptions({ queries: { retry: false } })
   const wrapper = mount(CalendarView, {
     attachTo: document.body,
@@ -578,6 +582,54 @@ describe('CalendarView 重叠模式', () => {
       wrapper.unmount()
     },
   )
+})
+
+describe('CalendarView 隐藏覆盖层', () => {
+  it('过滤事件和待办，并在查询失效后反映恢复及撤销', async () => {
+    localStorage.removeItem(CALENDAR_FILTER_STORAGE_KEY)
+    localStorage.setItem(CALENDAR_TASKS_STORAGE_KEY, 'true')
+    fetchCalendarsMock.mockResolvedValue({ items: [calendar()], next_cursor: null })
+    let hidden = true
+    fetchOccsMock.mockImplementation(async () => [
+      occ(),
+      occ({ id: 2, uid: 'uid-2', overlay: 'hide', overlay_hidden: hidden }),
+    ])
+    fetchTasksMock.mockImplementation(async () => ({
+      items: [
+        taskOcc(),
+        taskOcc({ id: 8, uid: 'todo-8', overlay: 'hide', overlay_hidden: hidden }),
+      ],
+      next_cursor: null,
+    }))
+    const queryClient = createQueryClient()
+    const wrapper = await mountView('overlay', queryClient)
+    const ids = () =>
+      (wrapper.getComponent(CalendarEngineStub).props('events') as { id: string }[]).map(
+        (item) => item.id,
+      )
+    expect(ids()).toEqual(expect.arrayContaining(['1', 'task:7']))
+    expect(ids()).not.toContain('2')
+    expect(ids()).not.toContain('task:8')
+
+    hidden = false
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: queryKeys.events.all }),
+      queryClient.invalidateQueries({ queryKey: queryKeys.tasks.all }),
+    ])
+    await flushPromises()
+    expect(ids()).toEqual(expect.arrayContaining(['2', 'task:8']))
+
+    hidden = true
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: queryKeys.events.all }),
+      queryClient.invalidateQueries({ queryKey: queryKeys.tasks.all }),
+    ])
+    await flushPromises()
+    expect(ids()).not.toContain('2')
+    expect(ids()).not.toContain('task:8')
+    wrapper.unmount()
+    localStorage.removeItem(CALENDAR_TASKS_STORAGE_KEY)
+  })
 })
 
 describe('CalendarView 详情关联项', () => {
