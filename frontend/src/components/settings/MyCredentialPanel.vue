@@ -1,16 +1,19 @@
 <script setup lang="ts">
-import { computed, reactive, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/vue-query'
 
 import {
   createMyCredential,
   fetchMyCredentials,
+  fetchMyTokenUsage,
+  rotateMyToken,
   patchMyCredentialShowOriginal,
   revokeMyCredential,
   type MeCredentialKind,
   type MeCredentialOut,
   type MePluginApiPermissionOut,
+  type MeTokenUsage,
 } from '@/api/meCredentials'
 import { cursorPagination, flattenPages } from '@/api/client'
 import { queryKeys } from '@/api/queryKeys'
@@ -43,20 +46,80 @@ import {
 } from '@/components/ui/select'
 import { confirm } from '@/composables/useConfirm'
 import { useToast } from '@/composables/useToast'
+import { SESSION_CHANGED_KEY, sessionIsCurrent, sessionToken } from '@/lib/sessionGuard'
+import { useAuthStore } from '@/stores/auth'
+import { presetPluginScopes } from '@/components/settings/patPermissions'
+import { activeSecretOperation } from '@/components/settings/secretOperation'
 
 const props = defineProps<{
   kind: MeCredentialKind
   permissions?: MePluginApiPermissionOut[]
   permissionsLoading?: boolean
   permissionsError?: string
+  presetPluginId?: string
+  issueOnly?: boolean
 }>()
 
 const { t, locale } = useI18n()
 const queryClient = useQueryClient()
 const toasts = useToast()
+const auth = useAuthStore()
+const secretOperationPending = ref(false)
+const secretOwner = Symbol('credential-panel')
+function acquireSecretOperation(): boolean {
+  if (activeSecretOperation.value !== null) return false
+  activeSecretOperation.value = secretOwner
+  secretOperationPending.value = true
+  return true
+}
+function releaseSecretOperation(): void {
+  if (activeSecretOperation.value === secretOwner) activeSecretOperation.value = null
+}
+
 const includeRevoked = ref(true)
 const issueOpen = ref(false)
 const issued = ref<IssuedSecret | null>(null)
+watch(
+  issued,
+  (value) => {
+    if (!value && !secretOperationPending.value) releaseSecretOperation()
+  },
+  { flush: 'sync' },
+)
+const usageOpen = ref(false)
+const usageLoading = ref(false)
+const usageError = ref('')
+const usageItems = ref<MeTokenUsage[]>([])
+const usageRow = ref<MeCredentialOut | null>(null)
+let usageRequest = 0
+let disposed = false
+watch(usageOpen, (open) => {
+  if (!open) {
+    usageRequest++
+    usageItems.value = []
+    usageRow.value = null
+  }
+})
+onBeforeUnmount(() => {
+  disposed = true
+  usageRequest++
+  issued.value = null
+  releaseSecretOperation()
+})
+const permissionGroups = computed(() => {
+  const groups = new Map<string, MePluginApiPermissionOut[]>()
+  for (const permission of props.permissions ?? []) {
+    const group = groups.get(permission.plugin_id) ?? []
+    group.push(permission)
+    groups.set(permission.plugin_id, group)
+  }
+  return [...groups.entries()]
+})
+function permissionTitle(permission: MePluginApiPermissionOut): string {
+  return permission.plugin_id === '@host'
+    ? t(`app.settings.credentials.hostPermissions.${permission.key}`)
+    : permission.title
+}
 type ExpiryOption = '30' | '90' | '365' | 'never' | 'custom'
 const form = reactive({
   label: '',
@@ -66,11 +129,43 @@ const form = reactive({
   allowedCidrs: '',
   scopes: [] as string[],
 })
+function clearSensitiveState(): void {
+  issued.value = null
+  issueOpen.value = false
+  usageOpen.value = false
+  usageRequest++
+  usageItems.value = []
+  usageRow.value = null
+  form.label = ''
+  form.scopes = []
+  form.allowedCidrs = ''
+}
+watch(
+  () => auth.user?.id,
+  (next, previous) => {
+    if (next !== previous) clearSensitiveState()
+  },
+  { flush: 'sync' },
+)
+function onSessionStorage(event: StorageEvent): void {
+  if (event.key === SESSION_CHANGED_KEY) clearSensitiveState()
+}
+onMounted(() => window.addEventListener('storage', onSessionStorage))
+onBeforeUnmount(() => window.removeEventListener('storage', onSessionStorage))
+watch(
+  () => props.presetPluginId,
+  (next, previous) => {
+    if (next !== previous) clearSensitiveState()
+  },
+  { flush: 'sync' },
+)
+
 const fieldErrors = reactive({ label: '', expiry: '', scopes: '' })
 
 const key = computed(() => queryKeys.meCredentials.list(props.kind, {}))
 const listQuery = useInfiniteQuery({
   queryKey: computed(() => [...key.value, { includeRevoked: includeRevoked.value }]),
+  enabled: computed(() => !props.issueOnly),
   queryFn: ({ pageParam, signal }) =>
     fetchMyCredentials(
       props.kind,
@@ -175,7 +270,9 @@ function credentialBody() {
 
 const issueMutation = useMutation({
   mutationFn: async () => {
+    const session = sessionToken()
     const created = await createMyCredential(props.kind, credentialBody())
+    if (disposed || session !== sessionToken() || !sessionIsCurrent()) return
     const secret = created.password ?? created.token
     if (!secret) throw new Error(t('app.settings.credentials.missingSecret'))
     const kind = props.kind
@@ -206,11 +303,29 @@ const issueMutation = useMutation({
     issueMutation.reset()
   },
   onError: (error) => toasts.error(apiErrorMessage(error, t('common.error.generic'))),
+  onSettled: () => {
+    secretOperationPending.value = false
+    if (!issued.value) releaseSecretOperation()
+  },
 })
 
 function rowActions(row: MeCredentialOut): DataTableRowAction[] {
-  if (row.revoked_at) return []
   const actions: DataTableRowAction[] = []
+  if (props.kind === 'pluginApi') {
+    actions.push({
+      id: 'usage',
+      label: t('app.settings.credentials.usage'),
+      onSelect: () => void onUsage(row),
+    })
+    if (!row.revoked_at && (!row.expires_at || Date.parse(row.expires_at) > Date.now())) {
+      actions.push({
+        id: 'rotate',
+        label: t('app.settings.credentials.rotate'),
+        onSelect: () => void onRotate(row),
+      })
+    }
+  }
+  if (row.revoked_at) return actions
   if ((props.kind === 'dav' || props.kind === 'mcp') && row.show_original != null) {
     actions.push({
       id: 'toggle-original',
@@ -229,6 +344,58 @@ function rowActions(row: MeCredentialOut): DataTableRowAction[] {
   return actions
 }
 
+async function onUsage(row: MeCredentialOut): Promise<void> {
+  if (activeSecretOperation.value || issued.value) return
+  const requestId = ++usageRequest
+  const session = sessionToken()
+  const current = () =>
+    !disposed && requestId === usageRequest && session === sessionToken() && sessionIsCurrent()
+  usageItems.value = []
+  usageRow.value = row
+  usageError.value = ''
+  usageOpen.value = true
+  usageLoading.value = true
+  try {
+    const result = await fetchMyTokenUsage(row.id)
+    if (current()) usageItems.value = result.items
+  } catch (error) {
+    if (current()) usageError.value = apiErrorMessage(error, t('common.error.generic'))
+  } finally {
+    if (current()) usageLoading.value = false
+  }
+}
+
+async function onRotate(row: MeCredentialOut): Promise<void> {
+  if (issued.value || issueOpen.value || !acquireSecretOperation()) return
+  const session = sessionToken()
+  try {
+    const ok = await confirm({
+      title: t('app.settings.credentials.rotateTitle', { label: row.label }),
+      description: t('app.settings.credentials.rotateDescription'),
+      confirmLabel: t('app.settings.credentials.rotate'),
+      destructive: true,
+    })
+    if (!ok || disposed || session !== sessionToken() || !sessionIsCurrent()) return
+    try {
+      const created = await rotateMyToken(row.id)
+      if (disposed || session !== sessionToken() || !sessionIsCurrent()) return
+      if (!created.token) throw new Error(t('app.settings.credentials.missingSecret'))
+      issued.value = {
+        kind: 'pluginApi',
+        secret: created.token,
+        label: created.label,
+        ...(created.prefix ? { prefix: created.prefix } : {}),
+      }
+      invalidate()
+    } catch (error) {
+      toasts.error(apiErrorMessage(error, t('common.error.generic')))
+    }
+  } finally {
+    secretOperationPending.value = false
+    if (!issued.value) releaseSecretOperation()
+  }
+}
+
 async function onToggleOriginal(row: MeCredentialOut, showOriginal: boolean): Promise<void> {
   try {
     if (props.kind === 'dav' || props.kind === 'mcp') {
@@ -241,13 +408,15 @@ async function onToggleOriginal(row: MeCredentialOut, showOriginal: boolean): Pr
 }
 
 async function onRevoke(row: MeCredentialOut): Promise<void> {
+  if (activeSecretOperation.value || issued.value) return
+  const session = sessionToken()
   const ok = await confirm({
     title: t('app.settings.credentials.revokeTitle', { label: row.label }),
     description: t('app.settings.credentials.revokeDescription', { kind: label.value }),
     confirmLabel: t('admin.action.revoke'),
     destructive: true,
   })
-  if (!ok) return
+  if (!ok || disposed || session !== sessionToken() || !sessionIsCurrent()) return
   try {
     await revokeMyCredential(props.kind, row.id)
     toasts.success(t('app.settings.credentials.revokedToast'))
@@ -258,15 +427,30 @@ async function onRevoke(row: MeCredentialOut): Promise<void> {
 }
 
 function openIssue(): void {
+  if (activeSecretOperation.value || issued.value) return
   fieldErrors.label = ''
   fieldErrors.expiry = ''
   fieldErrors.scopes = ''
+  form.scopes = presetPluginScopes(props.permissions ?? [], props.presetPluginId)
   if (props.kind === 'dav') form.expiry = 'never'
   else form.expiry = '90'
   issueOpen.value = true
 }
 
 function submitIssue(): void {
+  if (activeSecretOperation.value || issued.value || issueMutation.isPending.value) return
+  const allowedScopes = new Set(
+    (props.permissions ?? [])
+      .filter(
+        (item) =>
+          !props.presetPluginId ||
+          (item.plugin_id === props.presetPluginId &&
+            item.plugin_id !== '@host' &&
+            item.scope === `${props.presetPluginId}.${item.key}`),
+      )
+      .map((item) => item.scope),
+  )
+  form.scopes = form.scopes.filter((scope) => allowedScopes.has(scope))
   fieldErrors.label = form.label.trim() ? '' : t('app.settings.credentials.labelRequired')
   const expiresAt = expiryDate()
   fieldErrors.expiry = expiresAt === undefined ? t('app.settings.credentials.invalidExpiry') : ''
@@ -275,6 +459,7 @@ function submitIssue(): void {
       ? t('app.settings.credentials.scopesRequired')
       : ''
   if (fieldErrors.label || fieldErrors.expiry || fieldErrors.scopes) return
+  if (!acquireSecretOperation()) return
   issueMutation.mutate()
 }
 
@@ -288,31 +473,45 @@ function toggleScope(scope: string, value: boolean | 'indeterminate'): void {
 <template>
   <section class="flex flex-col gap-3">
     <div class="flex flex-wrap items-center justify-between gap-3">
-      <div>
+      <div v-if="!issueOnly">
         <h3 class="text-content text-base font-medium">{{ label }}</h3>
         <p class="text-content-muted mt-1 text-xs">
           {{ t(`app.settings.credentials.hint.${kind}`) }}
         </p>
       </div>
       <div class="flex items-center gap-3">
-        <label class="inline-flex items-center gap-2 text-sm">
+        <label v-if="!issueOnly" class="inline-flex items-center gap-2 text-sm">
           <Checkbox
             :model-value="includeRevoked"
             @update:model-value="includeRevoked = $event === true"
           />
           {{ t('app.settings.credentials.includeRevoked') }}
         </label>
-        <Button type="button" size="sm" @click="openIssue">
-          {{ t('app.settings.credentials.create') }}
+        <Button
+          type="button"
+          size="sm"
+          :disabled="Boolean(activeSecretOperation) || Boolean(issued)"
+          @click="openIssue"
+        >
+          {{
+            t(
+              issueOnly
+                ? 'app.settings.credentials.createForPlugin'
+                : 'app.settings.credentials.create',
+            )
+          }}
         </Button>
       </div>
     </div>
     <ErrorState
-      v-if="listQuery.isError.value"
+      v-if="!issueOnly && listQuery.isError.value"
       :message="apiErrorMessage(listQuery.error.value, t('common.error.generic'))"
       @retry="listQuery.refetch()"
     />
-    <RefreshingFrame v-else :refreshing="listQuery.isFetching.value && !listQuery.isPending.value">
+    <RefreshingFrame
+      v-else-if="!issueOnly"
+      :refreshing="listQuery.isFetching.value && !listQuery.isPending.value"
+    >
       <DataTable
         :columns="columns"
         :data="rows"
@@ -405,22 +604,36 @@ function toggleScope(scope: string, value: boolean | 'indeterminate'): void {
             <p v-else-if="!permissions?.length" class="text-content-muted text-xs">
               {{ t('admin.credentials.pluginApiScopesUnavailable') }}
             </p>
-            <label
-              v-for="permission in permissions"
-              :key="permission.scope"
-              class="border-border-subtle flex items-start gap-2 rounded-md border p-3 text-sm"
+            <div
+              v-for="[group, groupPermissions] in permissionGroups"
+              :key="group"
+              class="flex flex-col gap-2"
             >
-              <Checkbox
-                :model-value="form.scopes.includes(permission.scope)"
-                @update:model-value="toggleScope(permission.scope, $event)"
-              />
-              <span class="flex min-w-0 flex-col gap-1">
-                <span class="font-medium"
-                  >{{ permission.title }} <code class="text-xs">{{ permission.scope }}</code></span
-                >
-                <span class="text-content-muted text-xs">{{ permission.description }}</span>
-              </span>
-            </label>
+              <h4 class="text-sm font-medium">
+                {{ group === '@host' ? t('app.settings.credentials.hostGroup') : group }}
+              </h4>
+              <label
+                v-for="permission in groupPermissions"
+                :key="permission.scope"
+                class="border-border-subtle flex items-start gap-2 rounded-md border p-3 text-sm"
+              >
+                <Checkbox
+                  :model-value="form.scopes.includes(permission.scope)"
+                  @update:model-value="toggleScope(permission.scope, $event)"
+                />
+                <span class="flex min-w-0 flex-col gap-1">
+                  <span class="font-medium"
+                    >{{ permissionTitle(permission) }}
+                    <code class="text-xs">{{ permission.scope }}</code></span
+                  >
+                  <span
+                    v-if="permission.plugin_id !== '@host'"
+                    class="text-content-muted text-xs"
+                    >{{ permission.description }}</span
+                  >
+                </span>
+              </label>
+            </div>
             <p v-if="fieldErrors.scopes" class="text-danger text-xs">{{ fieldErrors.scopes }}</p>
           </fieldset>
         </div>
@@ -431,13 +644,53 @@ function toggleScope(scope: string, value: boolean | 'indeterminate'): void {
           <Button
             type="button"
             :disabled="
-              issueMutation.isPending.value || (kind === 'pluginApi' && !permissions?.length)
+              issueMutation.isPending.value ||
+              Boolean(activeSecretOperation) ||
+              Boolean(issued) ||
+              (kind === 'pluginApi' && !permissions?.length)
             "
             @click="submitIssue"
           >
             {{ t('app.settings.credentials.create') }}
           </Button>
         </DialogFooter>
+      </DialogContent>
+    </Dialog>
+    <Dialog v-model:open="usageOpen">
+      <DialogContent class="sm:max-w-xl">
+        <DialogHeader
+          ><DialogTitle>{{ t('app.settings.credentials.usage') }}</DialogTitle
+          ><DialogDescription>{{
+            t('app.settings.credentials.usageDescription')
+          }}</DialogDescription></DialogHeader
+        >
+        <dl v-if="usageRow" class="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-sm">
+          <dt>{{ t('app.settings.credentials.lastUsed') }}</dt>
+          <dd>{{ formatDateTime(usageRow.last_used_at, locale) }}</dd>
+          <dt>{{ t('app.settings.credentials.ip') }}</dt>
+          <dd>{{ usageRow.last_used_ip ?? '—' }}</dd>
+          <dt>{{ t('app.settings.credentials.route') }}</dt>
+          <dd>{{ usageRow.last_used_route ?? '—' }}</dd>
+          <dt>{{ t('app.settings.credentials.userAgent') }}</dt>
+          <dd class="break-all">{{ usageRow.last_used_user_agent ?? '—' }}</dd>
+        </dl>
+        <p v-if="usageLoading">{{ t('common.loading') }}</p>
+        <p v-else-if="usageError" class="text-danger">{{ usageError }}</p>
+        <p v-else-if="!usageItems.length">{{ t('app.settings.credentials.noUsage') }}</p>
+        <ul v-else class="max-h-96 space-y-3 overflow-auto text-sm">
+          <li
+            v-for="(item, index) in usageItems"
+            :key="index"
+            class="border-border-subtle rounded-md border p-3"
+          >
+            <p>{{ formatDateTime(item.created_at, locale) }}</p>
+            <p>{{ t('app.settings.credentials.ip') }}: {{ item.ip ?? '—' }}</p>
+            <p>{{ t('app.settings.credentials.route') }}: {{ item.route ?? '—' }}</p>
+            <p class="break-all">
+              {{ t('app.settings.credentials.userAgent') }}: {{ item.user_agent ?? '—' }}
+            </p>
+          </li>
+        </ul>
       </DialogContent>
     </Dialog>
     <SecretOnceDialog v-model="issued" />

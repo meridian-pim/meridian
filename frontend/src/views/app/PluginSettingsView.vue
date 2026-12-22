@@ -5,6 +5,8 @@ import { useQuery } from '@tanstack/vue-query'
 import { onBeforeRouteUpdate, useRoute } from 'vue-router'
 
 import { fetchPlugins } from '@/api/plugins'
+import { fetchMyPluginApiPermissions } from '@/api/meCredentials'
+import MyCredentialPanel from '@/components/settings/MyCredentialPanel.vue'
 import { queryKeys } from '@/api/queryKeys'
 import { apiErrorMessage } from '@/components/admin/errors'
 import { formatDateTime, formatInteger } from '@/components/admin/format'
@@ -26,6 +28,13 @@ const listQuery = useQuery({
 })
 const plugin = computed(
   () => listQuery.data.value?.items.find((item) => item.id === pluginId.value) ?? null,
+)
+const permissionsQuery = useQuery({
+  queryKey: queryKeys.meCredentials.pluginApiPermissions,
+  queryFn: ({ signal }) => fetchMyPluginApiPermissions(signal),
+})
+const pluginPermissions = computed(() =>
+  (permissionsQuery.data.value?.items ?? []).filter((item) => item.plugin_id === pluginId.value),
 )
 const hasSettings = computed(() => plugin.value?.has_user_settings === true)
 const {
@@ -164,6 +173,14 @@ function syncSavedSettings(): void {
         </template>
         <p v-else class="text-content-muted">{{ t('app.settings.plugins.noRuns') }}</p>
       </section>
+      <MyCredentialPanel
+        v-if="pluginPermissions.length"
+        :key="pluginId"
+        kind="pluginApi"
+        issue-only
+        :permissions="pluginPermissions"
+        :preset-plugin-id="pluginId"
+      />
       <ErrorState
         v-if="settingsError"
         :message="apiErrorMessage(settingsQuery.error.value, t('common.error.generic'))"

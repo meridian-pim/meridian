@@ -386,19 +386,53 @@ const enUS: typeof zhCN = {
       credentials: {
         title: 'Access credentials',
         description:
-          'Manage personal credentials for DAV, MCP, widgets, and plugin APIs. Secrets are shown only once when created.',
+          'Manage DAV, MCP, and widget credentials and personal access tokens. Secrets are shown only once when created.',
         kind: {
           dav: 'DAV application password',
           mcp: 'MCP token',
           widget: 'Widget token',
-          pluginApi: 'Plugin API token',
+          pluginApi: 'Personal access token',
         },
         hint: {
           dav: 'Create a separate password for CalDAV clients and revoke it at any time.',
           mcp: 'For MCP clients that call Meridian tools.',
           widget:
             'Read-only access for widgets. Treat token URLs like credentials and share them carefully.',
-          pluginApi: 'Grant only the permissions declared by the selected plugins.',
+          pluginApi: 'Grant only the host and plugin permissions you need.',
+        },
+        hostGroup: 'Host permissions',
+        usage: 'Usage history',
+        usageDescription: 'Recent requests; unavailable details are shown as a dash.',
+        noUsage: 'No usage recorded',
+        ip: 'IP address',
+        route: 'Route',
+        userAgent: 'User agent',
+        rotate: 'Rotate',
+        rotateTitle: 'Rotate “{label}”?',
+        rotateDescription:
+          'The old token stops working immediately. The new token keeps its permissions and expiry and is shown only once.',
+        createForPlugin: 'Create a personal access token for this plugin',
+        hostPermissions: {
+          calendar: {
+            read: 'Read events',
+            write: 'Create and edit events',
+            delete: 'Delete events',
+          },
+          tasks: {
+            read: 'Read tasks',
+            write: 'Write tasks',
+            delete: 'Delete tasks',
+          },
+          contacts: {
+            read: 'Read contacts',
+            write: 'Write contacts',
+            delete: 'Delete contacts',
+          },
+          time: {
+            read: 'Read time',
+            write: 'Write time',
+            delete: 'Delete time',
+          },
         },
         label: 'Name',
         scopes: 'Granted scopes',

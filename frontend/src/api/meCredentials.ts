@@ -15,6 +15,9 @@ export interface MeCredentialOut {
   show_original?: boolean
   allowed_cidrs?: string
   scopes?: string[]
+  last_used_ip?: string | null
+  last_used_user_agent?: string | null
+  last_used_route?: string | null
 }
 
 export interface MeCredentialCreateIn {
@@ -31,6 +34,8 @@ export interface MeCredentialCreatedOut extends MeCredentialOut {
 }
 
 export interface MePluginApiPermissionOut {
+  plugin_id: string
+  key: string
   scope: string
   title: string
   description: string
@@ -88,4 +93,19 @@ export function fetchMyPluginApiPermissions(
   signal?: AbortSignal,
 ): Promise<MePluginApiPermissionsOut> {
   return api.get<MePluginApiPermissionsOut>('/me/plugin-api-permissions', { signal })
+}
+
+export interface MeTokenUsage {
+  created_at: string
+  ip: string | null
+  user_agent: string | null
+  route: string | null
+}
+
+export function fetchMyTokenUsage(tokenId: number): Promise<{ items: MeTokenUsage[] }> {
+  return api.get(`/me/plugin-api-tokens/${tokenId}/usage`, { networkOnly: true })
+}
+
+export function rotateMyToken(tokenId: number): Promise<MeCredentialCreatedOut> {
+  return api.post(`/me/plugin-api-tokens/${tokenId}/rotate`)
 }
