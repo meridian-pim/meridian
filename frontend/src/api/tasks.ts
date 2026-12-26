@@ -32,11 +32,19 @@ export function fetchTasks(
   query: TaskListQuery,
   signal?: AbortSignal,
   networkOnly = false,
+  options: { offlineTaskWindow?: boolean } = {},
 ): Promise<Page<TaskOccurrenceOut>> {
-  return api.get<TaskListPage>('/tasks', { query, signal, networkOnly }).then((page) => ({
-    items: page.items,
-    next_cursor: page.next_cursor ?? null,
-  }))
+  return api
+    .get<TaskListPage>('/tasks', {
+      query,
+      signal,
+      networkOnly,
+      offlineTaskWindow: options.offlineTaskWindow,
+    })
+    .then((page) => ({
+      items: page.items,
+      next_cursor: page.next_cursor ?? null,
+    }))
 }
 
 export function taskResourcePath(id: string | number): string {

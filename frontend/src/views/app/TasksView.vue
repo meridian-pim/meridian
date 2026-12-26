@@ -45,6 +45,7 @@ import { useHotkeys } from '@/composables/useHotkeys'
 import { useUnsavedGuard } from '@/composables/useUnsavedGuard'
 import { useOptimisticMutation } from '@/composables/useOptimisticMutation'
 import { useToast } from '@/composables/useToast'
+import { offlineState } from '@/lib/offlineState'
 import { isPlaceholderRefreshing, keepPreviousDataWhen } from '@/lib/query'
 import { useCalendarFilterStore } from '@/stores/calendarFilter'
 import { useUiStore } from '@/stores/ui'
@@ -195,7 +196,12 @@ const listQuery = useInfiniteQuery({
   meta: { syncReplaySafe: true },
   enabled: computed(() => !overlayConstrains.value || visibleTodoIds.value.length > 0),
   queryFn: ({ queryKey, pageParam, signal }) =>
-    fetchTasks({ ...(queryKey[1].filters?.request as TaskListQuery), cursor: pageParam }, signal),
+    fetchTasks(
+      { ...(queryKey[1].filters?.request as TaskListQuery), cursor: pageParam },
+      signal,
+      false,
+      { offlineTaskWindow: true },
+    ),
   placeholderData: keepPreviousDataWhen((previousQueryKey) => {
     const params = previousQueryKey[1]
     return (
@@ -225,7 +231,12 @@ const completedQuery = useInfiniteQuery({
   ),
   enabled: computed(() => completedRequested.value && urlState.value.view === 'all'),
   queryFn: ({ queryKey, pageParam, signal }) =>
-    fetchTasks({ ...(queryKey[1].filters?.request as TaskListQuery), cursor: pageParam }, signal),
+    fetchTasks(
+      { ...(queryKey[1].filters?.request as TaskListQuery), cursor: pageParam },
+      signal,
+      false,
+      { offlineTaskWindow: true },
+    ),
   ...cursorPagination<TaskOccurrenceOut>(),
 })
 
@@ -501,6 +512,17 @@ watch(
       />
       <HiddenOverlays />
     </ContentToolbar>
+    <p
+      v-if="offlineState.displayingStale && offlineState.snapshot"
+      role="status"
+      class="px-4 py-2 text-sm"
+    >
+      {{
+        t('app.shell.sync.stale', {
+          time: new Date(offlineState.snapshot.savedAt).toLocaleString(),
+        })
+      }}
+    </p>
     <div class="relative flex min-h-0 min-w-0 flex-1">
       <div class="min-h-0 min-w-0 flex-1 overflow-auto">
         <TaskList

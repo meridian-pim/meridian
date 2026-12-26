@@ -131,6 +131,24 @@ function rangeIsCached(
   )
 }
 
+/** 将无界待办列表约束到快照；将至视图还受在线默认 90 天窗口约束。 */
+export function offlineTaskWindowUrl(url: URL, snapshot: OfflineSnapshot): URL | null {
+  const window = snapshot.taskWindow
+  if (!window) return null
+  let start = Date.parse(window.start)
+  let end = Date.parse(window.end)
+  if (url.searchParams.get('view') === 'upcoming') {
+    const now = Date.now()
+    start = Math.max(start, now)
+    end = Math.min(end, now + 90 * 24 * 60 * 60 * 1000)
+  }
+  if (!Number.isFinite(start) || !Number.isFinite(end) || start >= end) return null
+  const bounded = new URL(url)
+  bounded.searchParams.set('start', new Date(start).toISOString())
+  bounded.searchParams.set('end', new Date(end).toISOString())
+  return bounded
+}
+
 /** 读取下载范围内可回答的请求；没有缓存的详情和分页游标明确返回未命中。 */
 export function readOfflineRequest(url: URL, snapshot: OfflineSnapshot): OfflineResult {
   if (!url.pathname.startsWith('/api/v1/')) return MISSING

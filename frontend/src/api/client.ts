@@ -11,7 +11,7 @@
  */
 
 import { i18n } from '@/i18n'
-import { readOfflineRequest } from '@/lib/offlineRead'
+import { offlineTaskWindowUrl, readOfflineRequest } from '@/lib/offlineRead'
 import { markOfflineDataUsed, offlineState } from '@/lib/offlineState'
 import { activeOfflineUser, announceSessionChange } from '@/lib/offlineStore'
 import { expectedSessionUser, sessionIsCurrent, sessionToken } from '@/lib/sessionGuard'
@@ -84,6 +84,8 @@ interface RequestOptions {
   signal?: AbortSignal
   /** 下载快照时必须从服务器读取，不能把旧缓存写回为新数据。 */
   networkOnly?: boolean
+  /** 待办页面离线时允许使用快照中明确的时间范围。 */
+  offlineTaskWindow?: boolean
   /** 对会话核验请求也强制检查预期账号。 */
   expectedUser?: number
   /** 登录等公开接口的 401 不应清会话、跳转登录页 */
@@ -357,6 +359,7 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
     skipForbiddenHandler,
     csrfRetried = false,
     networkOnly = false,
+    offlineTaskWindow = false,
     expectedUser: explicitExpectedUser,
   } = options
   const verb = method.toUpperCase()
@@ -375,7 +378,21 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
       activeOfflineUser() !== offlineState.snapshot.user.id
     )
       return { found: false }
-    return readOfflineRequest(new URL(url, window.location.origin), offlineState.snapshot)
+    const cacheUrl = new URL(url, window.location.origin)
+    if (
+      offlineTaskWindow &&
+      path === '/tasks' &&
+      !cacheUrl.searchParams.has('start') &&
+      !cacheUrl.searchParams.has('end') &&
+      !cacheUrl.searchParams.has('cursor') &&
+      expectedSessionUser() === offlineState.snapshot.user.id &&
+      offlineState.snapshot.taskWindow
+    ) {
+      const bounded = offlineTaskWindowUrl(cacheUrl, offlineState.snapshot)
+      if (!bounded) return { found: false }
+      return readOfflineRequest(bounded, offlineState.snapshot)
+    }
+    return readOfflineRequest(cacheUrl, offlineState.snapshot)
   }
   if (offlineState.preferCache && !signal?.aborted) {
     const cached = readCached()
