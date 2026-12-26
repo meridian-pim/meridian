@@ -9,6 +9,8 @@ import { fetchCalendars, type Collection } from '@/api/collections'
 import {
   clearEventOverlay,
   copyEvent,
+  createEvent,
+  fetchEvent,
   fetchEventOccurrences,
   patchEvent,
   type EventOccurrenceOut,
@@ -41,6 +43,7 @@ vi.mock('@/api/events', async (importOriginal) => {
     ...actual,
     fetchEventOccurrences: vi.fn(),
     fetchEvent: vi.fn(),
+    createEvent: vi.fn(),
     copyEvent: vi.fn(),
     patchEvent: vi.fn(),
     clearEventOverlay: vi.fn(),
@@ -102,6 +105,19 @@ vi.mock('@/components/calendar/EventEditor.vue', () => ({
               },
               '保存',
             ),
+            h(
+              'button',
+              {
+                type: 'button',
+                'data-testid': 'editor-create',
+                onClick: () =>
+                  void (props.persist as ((payload: unknown) => Promise<boolean>) | undefined)?.({
+                    mode: 'create',
+                    body: { summary: 'Created' },
+                  }),
+              },
+              '创建',
+            ),
           ],
         )
     },
@@ -110,6 +126,8 @@ vi.mock('@/components/calendar/EventEditor.vue', () => ({
 
 const fetchCalendarsMock = vi.mocked(fetchCalendars)
 const fetchOccsMock = vi.mocked(fetchEventOccurrences)
+const fetchEventMock = vi.mocked(fetchEvent)
+const createEventMock = vi.mocked(createEvent)
 const fetchTasksMock = vi.mocked(fetchTasks)
 const copyEventMock = vi.mocked(copyEvent)
 const patchEventMock = vi.mocked(patchEvent)
@@ -415,6 +433,7 @@ async function waitPanelGone(): Promise<void> {
 async function mountView(
   overlapMode: CalendarOverlapMode = 'overlay',
   queryClient = createQueryClient(),
+  query: Record<string, string> = { view: 'month', date: '2026-08-21' },
 ) {
   const pinia = createPinia()
   setActivePinia(pinia)
@@ -432,7 +451,7 @@ async function mountView(
     csrf_token: 'csrf',
   })
   const router = createRouter({ history: createMemoryHistory(), routes: [appRoutes] })
-  await router.push({ name: 'app-calendar', query: { view: 'month', date: '2026-08-21' } })
+  await router.push({ name: 'app-calendar', query })
   await router.isReady()
   queryClient.setDefaultOptions({ queries: { retry: false } })
   const wrapper = mount(CalendarView, {
@@ -542,6 +561,128 @@ describe('CalendarView 侧栏守卫', () => {
     expect(wrapper.find('[data-testid="item-editor"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="event-details"]').exists()).toBe(false)
     expect(document.querySelector('[data-testid="detail-panel"]')).toBeNull()
+    wrapper.unmount()
+  })
+
+  it.each([false, true])(
+    '创建后关闭详情时丢弃未完成的定位（关闭后打开其他事件：%s）',
+    async (openOther) => {
+      const queryClient = createQueryClient()
+      const wrapper = await mountView('overlay', queryClient)
+      const created = occ({ id: 3, uid: 'uid-3', summary: 'Created' })
+      let finishQuery!: (value: EventOccurrenceOut[]) => void
+      fetchOccsMock
+        .mockResolvedValueOnce([occ(), occ({ id: 2, uid: 'uid-2', summary: 'Other' }), created])
+        .mockImplementationOnce(
+          () =>
+            new Promise((resolve) => {
+              finishQuery = resolve
+            }),
+        )
+      createEventMock.mockResolvedValueOnce({ id: 3 } as never)
+      fetchEventMock.mockImplementationOnce(async () => {
+        void queryClient.invalidateQueries({ queryKey: queryKeys.events.all })
+        return {
+          ...created,
+          dtstart: created.instance_start,
+          dtend: created.instance_end,
+          alarm_complexity: 'none',
+        } as never
+      })
+      await selectCreateEvent(wrapper)
+      await wrapper.get('[data-testid="editor-create"]').trigger('click')
+      await vi.waitFor(() => {
+        expect(
+          wrapper.get('[data-testid="stub-event-details"]').attributes('data-occurrence-id'),
+        ).toBe('3')
+        expect(finishQuery).toBeTypeOf('function')
+      })
+      await wrapper.get('[data-testid="detail-overlay"]').trigger('click')
+      await flushPromises()
+      await waitPanelGone()
+      if (openOther) {
+        await wrapper.get('[data-testid="stub-event-2"]').trigger('click')
+        await flushPromises()
+        expect(
+          wrapper.get('[data-testid="stub-event-details"]').attributes('data-occurrence-id'),
+        ).toBe('2')
+      }
+      finishQuery([occ(), occ({ id: 2, uid: 'uid-2', summary: 'Other' }), created])
+      await flushPromises()
+      if (openOther) {
+        expect(
+          wrapper.get('[data-testid="stub-event-details"]').attributes('data-occurrence-id'),
+        ).toBe('2')
+      } else {
+        expect(wrapper.find('[data-testid="stub-event-details"]').exists()).toBe(false)
+      }
+      wrapper.unmount()
+    },
+  )
+
+  it('创建定位不写临时 id，关闭详情不抢占进行中的页面导航', async () => {
+    const wrapper = await mountView()
+    let finishNavigation!: () => void
+    const waiting = new Promise<void>((resolve) => {
+      finishNavigation = resolve
+    })
+    const router = wrapper.vm.$router
+    let createdIdNavigation = false
+    let navigationWaiting = false
+    const stopGuard = router.beforeEach(async (to) => {
+      if (to.query.id === '3') createdIdNavigation = true
+      if (to.name === 'app-tasks') {
+        navigationWaiting = true
+        await waiting
+      }
+    })
+    const created = occ({ id: 3, uid: 'uid-3', summary: 'Created' })
+    createEventMock.mockResolvedValueOnce({ id: 3 } as never)
+    fetchOccsMock.mockResolvedValue([
+      occ(),
+      occ({ id: 2, uid: 'uid-2', summary: 'Other' }),
+      created,
+    ])
+    fetchEventMock.mockResolvedValueOnce({
+      ...created,
+      dtstart: created.instance_start,
+      dtend: created.instance_end,
+      alarm_complexity: 'none',
+    } as never)
+    await selectCreateEvent(wrapper)
+    await wrapper.get('[data-testid="editor-create"]').trigger('click')
+    await vi.waitFor(() => {
+      expect(
+        wrapper.get('[data-testid="stub-event-details"]').attributes('data-occurrence-id'),
+      ).toBe('3')
+    })
+    expect(createdIdNavigation).toBe(false)
+    const navigation = router.push({ name: 'app-tasks' })
+    await vi.waitFor(() => expect(navigationWaiting).toBe(true))
+    await wrapper.get('[data-testid="detail-overlay"]').trigger('click')
+    await flushPromises()
+    await waitPanelGone()
+    finishNavigation()
+    await navigation
+    await flushPromises()
+    expect(router.currentRoute.value.name).toBe('app-tasks')
+    expect(router.currentRoute.value.query.id).toBeUndefined()
+    expect(wrapper.find('[data-testid="stub-event-details"]').exists()).toBe(false)
+    stopGuard()
+    wrapper.unmount()
+  })
+
+  it('外部事件深链仍能解析并打开对应详情', async () => {
+    const wrapper = await mountView('overlay', createQueryClient(), {
+      view: 'month',
+      date: '2026-08-21',
+      id: '2',
+    })
+    await vi.waitFor(() => {
+      expect(
+        wrapper.get('[data-testid="stub-event-details"]').attributes('data-occurrence-id'),
+      ).toBe('2')
+    })
     wrapper.unmount()
   })
 

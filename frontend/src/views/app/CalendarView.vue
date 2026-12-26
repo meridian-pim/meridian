@@ -137,6 +137,7 @@ const parsed = parseCalendarQuery(route.query, timeZone.value)
 const view = ref<CalendarViewName>(parsed.view)
 const date = ref(parsed.date)
 const pendingEventId = ref<number | null>(parsed.eventId)
+const pendingCreatedEvent = ref(false)
 const highlightedOccurrenceId = ref<string | null>(null)
 const range = ref<{ start: string; end: string } | null>(null)
 
@@ -563,6 +564,7 @@ function replaceQuery(
 function clearEventHighlight(): void {
   highlightedOccurrenceId.value = null
   pendingEventId.value = null
+  pendingCreatedEvent.value = false
 }
 
 function tryApplyEventDeepLink(): void {
@@ -582,6 +584,7 @@ function tryApplyEventDeepLink(): void {
   })
 
   pendingEventId.value = null
+  pendingCreatedEvent.value = false
   replaceQuery(view.value, date.value, null)
 
   if (result.status === 'miss') {
@@ -617,6 +620,7 @@ watch(
       selectedPriorities.value = filters.priorities
     }
     if (next.eventId != null) {
+      pendingCreatedEvent.value = false
       if (query.date == null) {
         void resolveEventReference(next.eventId)
         return
@@ -651,6 +655,7 @@ function applyCalendarFilters(filters: {
 }
 
 async function resolveEventReference(id: number): Promise<void> {
+  pendingCreatedEvent.value = false
   pendingEventId.value = null
   try {
     const event = await fetchEvent(id)
@@ -687,7 +692,7 @@ watch(
 )
 
 watch([view, date], ([nextView, nextDate]) => {
-  replaceQuery(nextView, nextDate, pendingEventId.value)
+  replaceQuery(nextView, nextDate, pendingCreatedEvent.value ? null : pendingEventId.value)
 })
 
 watch(
@@ -1180,16 +1185,22 @@ async function showCreatedEvent(id: number | string): Promise<void> {
     detailOcc.value = occ
     previewOcc.value = occ
     highlightedOccurrenceId.value = occurrenceEventId(occ)
+    pendingCreatedEvent.value = urlId !== null
     pendingEventId.value = urlId
     detailOpen.value = true
-    replaceQuery(view.value, eventDate, urlId)
+    // 创建后的定位只在本页内部使用，不写临时 id 导航以免关闭时反向打开详情。
+    replaceQuery(view.value, eventDate, null)
   } catch {
+    pendingCreatedEvent.value = urlId !== null
     pendingEventId.value = urlId
     detailOpen.value = true
   }
 }
 
 function closeDetails(): void {
+  // 用户已关闭详情，延迟完成的实例查询不能再执行旧的深链定位。
+  pendingEventId.value = null
+  pendingCreatedEvent.value = false
   detailOpen.value = false
   detailOcc.value = null
   replaceQuery(view.value, date.value, null)
