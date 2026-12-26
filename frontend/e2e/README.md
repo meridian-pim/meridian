@@ -21,6 +21,9 @@ cd frontend && npx playwright install chromium
 ```
 
 手机 project 用 Chromium 套 iPhone 15 视口（不另装 WebKit）。
+GitHub CI 的浏览器任务使用专用数据库，并在启动服务前将该数据库的
+`auth.rate_limit_per_minute` 设为 6000；浏览器及 API 辅助请求均来自同一个 CI IP，
+默认额度可能被整批测试耗尽。生产默认值不变，本地运行沿用本地配置。
 需要跨浏览器验证时另装 `npx playwright install firefox webkit`。默认运行仅包含
 `chromium` 和 `mobile`；设置 `E2E_ALL_BROWSERS=1` 启用四个项目，随后可使用
 `--project=firefox` 或 `--project=webkit` 单独选择。

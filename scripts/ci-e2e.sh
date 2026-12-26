@@ -21,6 +21,9 @@ uv sync --locked --all-groups
   npm run build-only -- --outDir ../src/meridian/web/dist --emptyOutDir
 )
 uv run meridian migrate
+# 所有浏览器请求均来自同一个 CI IP，真实后端仍启用限流，但提高专用数据库的额度。
+uv run meridian config set auth.rate_limit_per_minute 6000
+test "$(uv run meridian config get auth.rate_limit_per_minute)" = 6000
 uv run meridian create-user --username e2e --password e2e-password --tzid Asia/Shanghai --admin
 export E2E_BASE_URL=http://127.0.0.1:8000 E2E_NO_SERVER=1
 uv run meridian serve --host 127.0.0.1 --port 8000 &
