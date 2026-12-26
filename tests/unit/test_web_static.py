@@ -20,13 +20,13 @@ def _fake_dist(tmp_path: Path) -> Path:
     assets = dist / "assets"
     assets.mkdir(parents=True)
     (dist / "index.html").write_text(_INDEX, encoding="utf-8")
-    (assets / "x.js").write_text("console.log(1);\n", encoding="utf-8")
+    (assets / "x.js").write_bytes(b"console.log(1);\n")
     vditor = assets / "vditor" / "dist"
     vditor.mkdir(parents=True)
-    (vditor / "index.css").write_text("/* vditor */\n", encoding="utf-8")
+    (vditor / "index.css").write_bytes(b"/* vditor */\n")
     (dist / "favicon.ico").write_bytes(b"ico")
     (dist / "app").mkdir()
-    (dist / "app" / "hello.txt").write_text("real-file\n", encoding="utf-8")
+    (dist / "app" / "hello.txt").write_bytes(b"real-file\n")
     return dist
 
 
