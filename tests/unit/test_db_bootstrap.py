@@ -66,3 +66,22 @@ def test_format_bootstrap_config_error_missing_fields(monkeypatch: pytest.Monkey
     message = format_bootstrap_config_error(caught.value)
     assert "缺少" in message
     assert ".env.example" in message
+
+
+def test_programmatic_migration_preserves_logging(caplog: pytest.LogCaptureFixture) -> None:
+    """应用内迁移不得替换宿主 root handler 或禁用已有 logger。"""
+    import io
+    import logging
+
+    from alembic import command
+
+    from meridian.db.migrate import alembic_config
+
+    logger = logging.getLogger("meridian.test.migration_logging")
+    caplog.set_level(logging.WARNING)
+    config = alembic_config(sqlalchemy_url="postgresql+asyncpg://test:test@localhost/test")
+    config.output_buffer = io.StringIO()
+    command.upgrade(config, "head", sql=True)
+    logger.warning("migration preserved logging")
+    assert "migration preserved logging" in caplog.text
+    assert caplog.handler in logging.getLogger().handlers

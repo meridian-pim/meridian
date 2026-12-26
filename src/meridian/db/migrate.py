@@ -14,6 +14,8 @@ def alembic_ini() -> Path:
 
 def alembic_config(*, sqlalchemy_url: str | None = None) -> Config:
     cfg = Config(str(alembic_ini()))
+    # 应用内调用沿用宿主进程日志配置，不重置 root handlers。
+    cfg.attributes["configure_logger"] = False
     if sqlalchemy_url:
         cfg.set_main_option("sqlalchemy.url", sqlalchemy_url)
     return cfg
