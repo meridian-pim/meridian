@@ -21,12 +21,14 @@ def _resource(
     *,
     start: datetime | None,
     due: datetime | None = None,
+    is_all_day: bool = False,
 ) -> SimpleNamespace:
     return SimpleNamespace(
         resource_id=resource_id,
         collection_id=8,
         dtstart_utc=start,
         dtend_utc=None,
+        is_all_day=is_all_day,
         due_utc=due,
         summary=f"task {resource_id}",
         description=None,
@@ -41,7 +43,7 @@ def _resource(
 
 async def test_resource_master_page_uses_one_master_marker_without_expansion() -> None:
     anchor = datetime(2040, 1, 1, tzinfo=UTC)
-    rows = [_resource(3, start=anchor)]
+    rows = [_resource(3, start=anchor, is_all_day=True)]
     result = SimpleNamespace(all=lambda: rows)
     session = SimpleNamespace(execute=AsyncMock(return_value=result))
     service = TaskService(cast(Any, SimpleNamespace()))
@@ -61,6 +63,7 @@ async def test_resource_master_page_uses_one_master_marker_without_expansion() -
     assert items[0].instance_start == anchor
     assert items[0].instance_end == anchor
     assert items[0].recurrence_id is None
+    assert items[0].is_all_day is True
     cursor = decode_cursor(_encode_occ_cursor(items[0]))
     assert cursor is not None
     assert _occ_cursor_mark(cursor) == _occ_key(items[0])
@@ -89,3 +92,4 @@ async def test_resource_master_uses_due_and_skips_undated_or_already_represented
     assert len(items) == 1
     assert items[0].resource_id == 2
     assert items[0].instance_start == due
+    assert items[0].is_all_day is False
