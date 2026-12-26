@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test'
+import { expect, test, type Page } from '@playwright/test'
 
 import {
   createDailyEvent,
@@ -6,7 +6,14 @@ import {
   fillLabeled,
   openWeekCalendar,
 } from './helpers/calendar'
-import { deleteEventsMatching, listEventsMatching } from './helpers/api'
+import {
+  apiFetch,
+  apiJson,
+  createNonAdminUser,
+  deleteAdminUser,
+  deleteEventsMatching,
+  listEventsMatching,
+} from './helpers/api'
 import { loginViaUi } from './helpers/auth'
 import { waitForCalendar } from './helpers/ui'
 import { unique } from './helpers/unique'
@@ -34,15 +41,105 @@ test('周视图新建事件后网格里能看到', async ({ page, isMobile }) =>
   }
 })
 
+test('多条全天事件随内容扩展，并可在周视图和日视图访问', async ({ page, browser, isMobile }) => {
+  test.skip(isMobile, '全天事件布局在桌面覆盖')
+  await loginViaUi(page)
+  const username = unique('allday-layout')
+  const user = await createNonAdminUser(page, username, 'password-ok')
+  const context = await browser.newContext()
+  let calendarPage: Page | undefined
+  try {
+    calendarPage = await context.newPage()
+    await loginViaUi(calendarPage, username, 'password-ok')
+    const me = await apiJson<{ user: { default_tzid: string } }>(
+      calendarPage,
+      'GET',
+      '/api/v1/auth/me',
+    )
+    const today = await calendarPage.evaluate(
+      (timeZone) => new Intl.DateTimeFormat('en-CA', { timeZone }).format(new Date()),
+      me.user.default_tzid,
+    )
+    const calendars = await apiJson<{
+      items: Array<{ id: number; writable: boolean; supported_components: string[] }>
+    }>(calendarPage, 'GET', '/api/v1/calendars')
+    const calendar = calendars.items.find(
+      (item) => item.writable && item.supported_components.includes('VEVENT'),
+    )
+    expect(calendar).toBeDefined()
+    if (!calendar) throw new Error('未找到可写日历')
+    const titles = Array.from({ length: 6 }, (_, index) => `${username}-${index + 1}`)
+    const errors: string[] = []
+    calendarPage.on('pageerror', (error) => errors.push(error.message))
+    await openWeekCalendar(calendarPage)
+    const header = calendarPage.getByRole('rowheader', { name: '全天' })
+    await expect(header).toBeVisible()
+    const height = async () => (await header.boundingBox())?.height ?? 0
+    const emptyHeight = await height()
+    const create = async (title: string) => {
+      const response = await apiFetch(calendarPage!, 'POST', '/api/v1/events', {
+        data: { calendar_id: calendar.id, summary: title, dtstart: today, time_type: 'date' },
+      })
+      expect(response.ok(), `创建全天事件失败: ${response.status()}`).toBe(true)
+    }
+    await calendarPage.goto('about:blank')
+    await create(titles[0]!)
+    await openWeekCalendar(calendarPage)
+    const engine = calendarPage.getByTestId('calendar-engine')
+    await expect(engine.getByRole('button', { name: titles[0], exact: true })).toBeVisible()
+    await expect.poll(height).toBeGreaterThan(emptyHeight)
+    const oneHeight = await height()
+    await calendarPage.goto('about:blank')
+    for (const title of titles.slice(1)) await create(title)
+    await openWeekCalendar(calendarPage)
+    await expect(engine.getByRole('button', { name: titles[0], exact: true })).toBeVisible()
+    await expect.poll(height).toBeGreaterThan(oneHeight)
+
+    for (const view of ['week', 'day']) {
+      if (view === 'day') {
+        await calendarPage.goto('/app/calendar?view=day')
+        await waitForCalendar(calendarPage)
+      }
+      const more = engine.getByRole('button', { name: /另外 .*个/ })
+      const visibleTitles = () =>
+        Promise.all(
+          titles.map((title) =>
+            engine.getByRole('button', { name: title, exact: true }).isVisible(),
+          ),
+        )
+      await expect
+        .poll(async () => (await visibleTitles()).every(Boolean) || (await more.isVisible()))
+        .toBe(true)
+      const visible = await visibleTitles()
+      if (visible.some((item) => !item)) {
+        await more.click()
+      }
+      for (const title of titles) {
+        await expect(
+          calendarPage.getByRole('button', { name: title, exact: true }).first(),
+        ).toBeVisible()
+      }
+    }
+    expect(errors).toEqual([])
+  } finally {
+    try {
+      if (calendarPage) await deleteEventsMatching(calendarPage, username)
+    } finally {
+      await context.close()
+      await deleteAdminUser(page, user.id)
+    }
+  }
+})
+
 test('编辑重复事件会弹出范围框，可确认仅此次', async ({ page, isMobile }) => {
   test.skip(isMobile, '重复范围对话框只在桌面覆盖')
   const title = unique('e2e-rrule')
   await loginViaUi(page)
   await openWeekCalendar(page)
   try {
-    await createDailyEvent(page, title)
     const pageErrors: string[] = []
     page.on('pageerror', (error) => pageErrors.push(error.message))
+    await createDailyEvent(page, title)
 
     await page.getByTestId('calendar-engine').getByText(title).first().click()
     const details = page.getByRole('heading', { name: '事件详情' })

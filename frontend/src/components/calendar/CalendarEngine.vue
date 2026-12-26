@@ -749,6 +749,8 @@ const calendarOptions = computed<CalendarOptions>(() => ({
   selectMirror: true,
   nowIndicator: true,
   allDaySlot: true,
+  allDayHeaderClass: 'meridian-all-day-header',
+  dayCellInnerClass: 'meridian-day-cell-inner',
   dayMaxEvents: true,
   expandRows: expandRowsForZoom(zoomIndex.value, defaultZoom.value),
   height: '100%',

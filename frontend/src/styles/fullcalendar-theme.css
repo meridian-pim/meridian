@@ -214,6 +214,12 @@
   min-height: 22px;
 }
 
+/* FullCalendar 测量全天事件后会写入 min-height；推迟到下一帧生效，避免同一轮观察中重排时间网格。 */
+.meridian-calendar [role='row']:has(> .meridian-all-day-header) .meridian-day-cell-inner {
+  min-height: 0;
+  transition: min-height 1ms step-end;
+}
+
 /* 窄屏行高改由 CalendarEngine 的 slotMinHeight / 缩放档位驱动，不再写死 2rem。 */
 
 .meridian-calendar .fc-timegrid-event.meridian-event-point-task {
