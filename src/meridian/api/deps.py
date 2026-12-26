@@ -6,6 +6,7 @@ L1 适配层：不 import ``meridian.db``。session factory 挂在 ``app.state``
 from __future__ import annotations
 
 import ipaddress
+import logging
 import re
 from collections import defaultdict
 from collections.abc import AsyncIterator, Awaitable, Callable
@@ -35,6 +36,8 @@ from meridian.domain.resources.service import ResourceService, run_after_commit_
 from meridian.domain.users.service import UserService
 from meridian.domain.widget_tokens.service import WidgetTokenService
 
+logger = logging.getLogger(__name__)
+
 Session = Any
 User = Any
 _PLUGIN_SCOPE_DEPENDENCY_MARKER = object()
@@ -50,7 +53,10 @@ async def get_session(request: Request) -> AsyncIterator[Session]:
         except Exception:
             await session.rollback()
             raise
-        await run_after_commit_hooks(session)
+        try:
+            await run_after_commit_hooks(session)
+        except Exception:
+            logger.exception("事务已提交，但提交后钩子执行失败")
 
 
 def client_ip(request: Request) -> str | None:
@@ -66,7 +72,7 @@ def client_ip(request: Request) -> str | None:
 
 async def optional_user(
     request: Request,
-    session: Annotated[Session, Depends(get_session)],
+    session: Annotated[Session, Depends(get_session, scope="function")],
 ) -> User | None:
     runtime = await AppSettingsService().get_snapshot(session)
     request.state.runtime = runtime
@@ -152,7 +158,7 @@ def check_widget_rate_limit(
 
 async def widget_user(
     request: Request,
-    session: Annotated[Session, Depends(get_session)],
+    session: Annotated[Session, Depends(get_session, scope="function")],
     user: Annotated[User | None, Depends(optional_user)],
 ) -> User:
     """``/api/v1/widget/*`` 专用：会话可写，Bearer / widget cookie 只读。
@@ -228,7 +234,7 @@ class PluginApiPrincipal:
 
 async def plugin_api_principal(
     request: Request,
-    session: Annotated[Session, Depends(get_session)],
+    session: Annotated[Session, Depends(get_session, scope="function")],
 ) -> PluginApiPrincipal:
     """使用用户签发的插件 API Bearer Token 认证；不接受会话或 Widget Token。"""
     verified, user = await _verify_api_token(request, session)
@@ -353,7 +359,7 @@ def require_rest_scopes(*scopes: str) -> Any:
 
     async def _require_scopes(
         request: Request,
-        session: Annotated[Session, Depends(get_session)],
+        session: Annotated[Session, Depends(get_session, scope="function")],
     ) -> User:
         if not _has_bearer_authorization(request):
             return await current_user(request, await optional_user(request, session))
@@ -378,7 +384,7 @@ def require_plugin_scope(scope_key: str) -> Any:
     async def _require_scope(
         request: Request,
         principal: Annotated[PluginApiPrincipal, Depends(plugin_api_principal)],
-        session: Annotated[Session, Depends(get_session)],
+        session: Annotated[Session, Depends(get_session, scope="function")],
     ) -> PluginApiPrincipal:
         plugin_id = getattr(request.state, "plugin_id", None)
         if not isinstance(plugin_id, str):
@@ -412,7 +418,7 @@ def _registered_plugin_scope_key(dependency: object) -> str | None:
 
 async def require_admin(
     request: Request,
-    session: Annotated[Session, Depends(get_session)],
+    session: Annotated[Session, Depends(get_session, scope="function")],
     user: Annotated[User, Depends(current_user)],
 ) -> User:
     """要求当前用户为管理员。
@@ -456,7 +462,7 @@ def resource_service(request: Request) -> ResourceService:
     return ResourceService(runtime)
 
 
-ApiSession = Annotated[Session, Depends(get_session)]
+ApiSession = Annotated[Session, Depends(get_session, scope="function")]
 ApiUser = Annotated[User, Depends(current_user)]
 ApiAdmin = Annotated[User, Depends(require_admin)]
 ApiWidgetUser = Annotated[User, Depends(widget_user)]

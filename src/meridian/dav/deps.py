@@ -6,6 +6,7 @@ L1 adapter: does not import ``meridian.db``. Session factory lives on
 
 from __future__ import annotations
 
+import logging
 from collections.abc import AsyncIterator
 from typing import Annotated, Any
 
@@ -17,6 +18,8 @@ from meridian.dav.paths import COMPAT_ROOT, DAV_ROOT
 from meridian.domain.app_settings.runtime import RuntimeSettings
 from meridian.domain.app_settings.service import AppSettingsService
 from meridian.domain.resources.service import run_after_commit_hooks
+
+logger = logging.getLogger(__name__)
 
 Session = Any
 User = Any
@@ -54,7 +57,10 @@ async def get_session(request: Request) -> AsyncIterator[Session]:
         except Exception:
             await session.rollback()
             raise
-        await run_after_commit_hooks(session)
+        try:
+            await run_after_commit_hooks(session)
+        except Exception:
+            logger.exception("事务已提交，但提交后钩子执行失败")
 
 
 async def current_runtime(session: Session) -> RuntimeSettings:
@@ -63,7 +69,7 @@ async def current_runtime(session: Session) -> RuntimeSettings:
 
 async def current_user(
     request: Request,
-    session: Annotated[Session, Depends(get_session)],
+    session: Annotated[Session, Depends(get_session, scope="function")],
 ) -> User:
     bind_dav_view(request)
     runtime = await current_runtime(session)
@@ -89,5 +95,5 @@ def assert_same_user(path_user: str, user: User) -> None:
         raise PermissionDeniedError("禁止访问其他用户的 DAV 资源")
 
 
-DavSession = Annotated[Session, Depends(get_session)]
+DavSession = Annotated[Session, Depends(get_session, scope="function")]
 DavUser = Annotated[User, Depends(current_user)]
