@@ -1,0 +1,157 @@
+name: Verify Meridian
+
+on:
+  workflow_call:
+    inputs:
+      commit:
+        type: string
+        required: true
+      main:
+        type: boolean
+        required: true
+      extended:
+        type: boolean
+        required: true
+
+permissions:
+  contents: read
+
+env:
+  UV_LOCKED: '1'
+  UV_PYTHON: '3.13'
+  NPM_CONFIG_REGISTRY: https://registry.npmjs.org
+  NPM_CONFIG_REPLACE_REGISTRY_HOST: registry.npmmirror.com
+  APP_SECRET: '0000000000000000000000000000000000000000000000000000000000000000'
+  DATABASE_URL: postgresql+asyncpg://meridian:meridian@127.0.0.1:5432/meridian_test
+
+jobs:
+  backend:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    services: &database
+      postgres:
+        image: postgres:17-alpine@sha256:18cfe3ef5e6815560c98237d6216d1e5119702fb0f3894c8785dd58b8bbe5d73
+        env:
+          POSTGRES_USER: meridian
+          POSTGRES_PASSWORD: meridian
+          POSTGRES_DB: meridian_test
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U meridian -d meridian_test"
+          --health-interval 3s --health-timeout 5s --health-retries 20
+    steps:
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.commit }}
+          persist-credentials: false
+      - &uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: '0.12.19'
+          enable-cache: ${{ github.event_name != 'schedule' }}
+      - run: uv lock --check && uv sync --locked --all-groups
+      - run: uv run ruff check . && uv run ruff format --check .
+      - run: uv run mypy
+      - name: Unit, PostgreSQL, migrations and DAV
+        run: |
+          uv run python -m pytest --cov --cov-report=json --cov-report=term-missing
+          uv run python scripts/check-coverage.py
+
+  frontend:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - *checkout
+      - &node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+          cache: ${{ github.event_name != 'schedule' && 'npm' || '' }}
+          cache-dependency-path: frontend/package-lock.json
+          package-manager-cache: false
+      - *uv
+      - name: Typecheck, lint, Vitest and production build
+        working-directory: frontend
+        run: |
+          npm ci
+          npm run typecheck
+          npm run lint:check
+          npm run test -- --maxWorkers=2
+          npm run build-only
+          test -f ../src/meridian/web/dist/meridian-sw.js
+      - name: Verify generated API types
+        run: |
+          make gen-types
+          git diff --exit-code -- frontend/src/api/generated/schema.d.ts
+
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    services: *database
+    strategy:
+      fail-fast: false
+      matrix:
+        project: ${{ fromJSON(inputs.extended && '["chromium","mobile","offline","firefox","webkit"]' || inputs.main && '["chromium","mobile","offline"]' || '["chromium"]') }}
+    steps:
+      - *checkout
+      - name: Supply the browser runner to pre-migration branches
+        if: github.event_name == 'schedule' && inputs.commit != github.sha
+        run: |
+          if [[ ! -f scripts/ci-e2e.sh ]]; then
+            git fetch --no-tags --depth=1 origin "$GITHUB_SHA"
+            # 配置和驱动成对使用，测试文件与应用代码仍取待测分支。
+            git restore --source="$GITHUB_SHA" --worktree -- scripts/ci-e2e.sh frontend/playwright.config.ts
+          fi
+      - *uv
+      - *node
+      - run: bash scripts/ci-e2e.sh "${{ matrix.project }}"
+      - name: Failed browser diagnostics
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: playwright-${{ inputs.commit }}-${{ matrix.project }}
+          path: |
+            frontend/playwright-report/
+            frontend/test-results/
+          retention-days: 3
+          if-no-files-found: ignore
+
+  compatibility:
+    if: inputs.main || inputs.extended
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm, windows-2025, macos-15]
+        python: ['3.13', '3.14']
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    env:
+      UV_PYTHON: ${{ matrix.python }}
+    steps:
+      - *checkout
+      - *uv
+      # 先在干净环境验证所有运行依赖有 wheel，不能用缓存的本地构建掩盖缺失。
+      - run: uv sync --locked --no-dev --no-install-project --no-build --no-cache
+      - run: uv sync --locked --all-groups
+      - run: uv run python -c "import asyncpg, cryptography, lxml.etree, orjson, meridian.main"
+      - run: uv run python -m pytest -m unit
+
+  image:
+    if: inputs.main || inputs.extended
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ fromJSON(inputs.extended && '["ubuntu-24.04","ubuntu-24.04-arm"]' || '["ubuntu-24.04"]') }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 35
+    steps:
+      - *checkout
+      - name: Supply the image runner to pre-migration branches
+        if: github.event_name == 'schedule' && inputs.commit != github.sha
+        run: |
+          if [[ ! -f scripts/ci-image.sh ]]; then
+            git fetch --no-tags --depth=1 origin "$GITHUB_SHA"
+            git restore --source="$GITHUB_SHA" --worktree -- scripts/ci-image.sh
+          fi
+      - run: bash scripts/ci-image.sh

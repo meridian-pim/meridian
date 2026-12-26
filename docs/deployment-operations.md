@@ -6,7 +6,7 @@
 
 推荐使用 Compose 管理的 PostgreSQL，数据库只加入 Compose 内部网络，不向宿主机或公网发布 5432 端口。已有 PostgreSQL 的部署可继续使用基础 Compose 文件，维持原连接方式。
 
-普通部署只需要 Docker Engine 和 Docker Compose Plugin，不需要 Python、Node 或本地镜像构建工具。当前 GitLab Registry 可能需要项目访问权限；公开 GHCR 镜像待 GitHub 仓库创建和发布配置完成后使用。
+普通部署只需要 Docker Engine 和 Docker Compose Plugin，不需要 Python、Node 或本地镜像构建工具。当前 GitLab Registry 可能需要项目访问权限；公开 GHCR 镜像待发布流程验收完成后使用。
 
 ### Compose 管理 PostgreSQL（推荐）
 
@@ -127,10 +127,18 @@ docker compose -f docker-compose.yml -f docker-compose.postgres.yml up -d --no-b
 
 ## CI、镜像与公开发布
 
-- 原 GitLab CI 配置如下。代码和镜像构建或核验输入的变更触发检查。非默认分支已有 MR 时由 MR 流水线执行轻量检查。首次推送非默认分支时与默认分支比较，后续推送与该分支的上一次提交比较。`main` 还会跑 PostgreSQL、DAV、迁移、前端生产构建和容器镜像验收。
-- Playwright / Chromium E2E 在代码分支和 MR 流水线上手动触发。PostgreSQL 部署冒烟在 `main` 流水线上手动触发。两个任务均为可选。
-- GitLab 仅为受保护的正式版本 tag 构建发布镜像，镜像通过许可证检查后推送到 GitLab Registry。正式 tag 应指向 `main` 上已通过重型流水线的提交。GitLab 主分支应启用成功流水线门禁，直接提交后等待对应流水线成功再打 tag。
-- GitHub 首次导入期间停用 Actions。下述流程是原有 GitLab 配置，尚未迁移到 GitHub。
-- GitHub Release workflow 通过变量 `MERIDIAN_GITLAB_REGISTRY_IMAGE` 和 secrets `GITLAB_REGISTRY_USER` / `GITLAB_REGISTRY_TOKEN` 从 GitLab Registry 复制正式镜像，然后创建 GitHub Release。目标路径取 GitHub 仓库全名的小写形式，计划使用 `ghcr.io/meridian-pim/meridian`。
-- 迁移时需重新核对 GitHub Actions secrets、包可见性和分支规则。纯文档修改应跳过 CI；GitHub 未将路径过滤后跳过的 workflow 设为无条件必需检查，以免文档 PR 被平台挂起。
-- 当前镜像只在 AMD64 上完成了既有构建与运行流程；ARM64 尚未验证，不声明支持。
+主程序通过 [GitHub Actions](../.github/workflows/ci.yml) 在 GitHub 托管的标准 Runner 上运行[各项检查](../.github/workflows/checks.yml)。GitLab 存档独立运行，开发者只向 GitHub 推送。CI 不需要生产凭据、私有插件或内部网络。
+
+| 触发方式 | 检查范围 |
+|---|---|
+| 分支推送和 PR | 锁文件、Ruff、mypy、pytest 全套（PostgreSQL 17、升级、DAV、覆盖率）、前端类型与 lint、Vitest、生产构建、OpenAPI 类型和 Chromium 桌面 E2E |
+| 推送 main | 另跑移动端模拟、生产构建离线恢复、Python 兼容性、Linux AMD64 镜像部署验收及 CodeQL 静态扫描 |
+| 夜间、手动和推送 CI 工作流或执行脚本变更 | 包含主线测试与镜像验收，增加 Firefox、WebKit 和 Linux ARM64 原生镜像部署验收。CodeQL 仅在推送 main 时运行 |
+
+- 在 Actions 中选择 Meridian CI → Run workflow，指定分支即可手动执行完整回归。普通文档变更跳过重任务，许可证和镜像核验材料仍受检查。分支保护可使用固定的 `CI result` 检查。
+- 定时任务由默认分支每天北京时间 00:17 发起。按 GitHub 仓库活动时间查前一自然日各分支的推送和合并，比较当天首尾差异，选择最后的提交并按 SHA 去重。无变更或近期已手动完整通过的提交无需重复回归。查询失败会报告错误。具体运行时间可能受平台排队影响。
+- 重新运行按原运行的创建时间选日期，已不可取的提交记入日志并跳过。超过一周活动查询窗口时改用手动完整回归。旧分支缺少执行脚本时，夜间任务从调度时的主线取对应脚本和配套 Playwright 配置。应用代码与测试用例仍取待测提交。
+- 主线使用 CodeQL 扫描 Python 和 JavaScript/TypeScript（含 Vue），结果写入 GitHub 的代码扫描页面。规则与旧 GitLab Semgrep 有差异。只有独立的主线扫描任务授予 `security-events: write`。
+- 兼容性任务在 Linux x64/ARM64、Windows x64 和 macOS ARM64 上分别用 Python 3.13、3.14 验证无缓存安装生产依赖的预编译包，再检查导入和单元测试。矩阵表示待验证目标，实际支持情况以通过的结果为准。
+- 每个浏览器任务使用独立的临时 PostgreSQL、测试账号和后端托管的前端生产构建。失败时保留 Playwright 报告和诊断文件 3 天。禁止向公共 CI 注入真实用户数据。
+- 镜像验收覆盖许可证、非 root 用户、版本信息、Compose 配置、迁移、就绪和首次管理员初始化。CI 不上传镜像、不创建 Release、不部署。旧的 GitLab 镜像转发流程已停用，正式发布须另行完成[发布验收](public/release-checklist.md)。

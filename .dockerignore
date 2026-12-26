@@ -21,7 +21,6 @@ build
 .git
 .gitignore
 .github
-.gitlab-ci.yml
 .pre-commit-config.yaml
 
 # 缓存

@@ -1,73 +1,104 @@
-name: External PR checks
+name: Meridian CI
 
-# GitLab remains the development CI. This workflow runs only for pull requests
-# opened against a future public mirror and only when code/build inputs change.
 on:
+  push:
+    branches: ['**']
   pull_request:
-    paths:
-      - 'src/**'
-      - 'tests/**'
-      - 'frontend/**'
-      - 'scripts/**'
-      - 'deploy/**'
-      - 'Dockerfile'
-      - 'docker-compose*.yml'
-      - '.dockerignore'
-      - 'Makefile'
-      - 'pyproject.toml'
-      - 'uv.lock'
-      - 'alembic.ini'
-      - '.python-version'
-      - '.pre-commit-config.yaml'
-      - '.gitlab-ci.yml'
-      - '.github/workflows/**'
-      - '.env.example'
-      - 'skills-lock.json'
+  workflow_dispatch:
+  schedule:
+    # 00:17 Asia/Shanghai，检查刚结束的自然日。
+    - cron: '17 16 * * *'
 
 permissions:
   contents: read
 
+concurrency:
+  # PR 验证完整合并结果，push 只验证本次增量。文档推送不能取消先前的代码验证。
+  group: ci-${{ github.event_name }}-${{ github.ref }}-${{ github.event_name == 'push' && github.sha || '' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
-  lightweight:
-    runs-on: ubuntu-latest
+  plan:
+    if: github.event.deleted != true
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      commits: ${{ steps.select.outputs.commits }}
+      extended: ${{ steps.select.outputs.extended }}
     steps:
-      - uses: actions/checkout@v5
-
-      - uses: astral-sh/setup-uv@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          python-version: '3.13'
-          enable-cache: true
+          fetch-depth: 0
+          persist-credentials: false
+      - id: select
+        env:
+          GH_TOKEN: ${{ github.event_name == 'schedule' && github.token || '' }}
+        run: python3 scripts/ci_plan.py
 
-      - uses: actions/setup-node@v4
+  verify:
+    needs: plan
+    if: needs.plan.outputs.commits != '[]'
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        commit: ${{ fromJSON(needs.plan.outputs.commits) }}
+    name: Verify ${{ matrix.commit }}
+    uses: ./.github/workflows/checks.yml
+    with:
+      commit: ${{ matrix.commit }}
+      extended: ${{ needs.plan.outputs.extended == 'true' }}
+      main: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+
+  security:
+    needs: plan
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.plan.outputs.commits != '[]'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    permissions:
+      actions: read
+      contents: read
+      security-events: write
+    strategy:
+      fail-fast: false
+      matrix:
+        language: [python, javascript-typescript]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          node-version: '22'
-          cache: npm
-          cache-dependency-path: frontend/package-lock.json
+          persist-credentials: false
+      - uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          languages: ${{ matrix.language }}
+      - uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          category: /language:${{ matrix.language }}
 
-      - name: Verify lockfile
-        run: uv lock --check
-
-      - name: Install Python dependencies
-        run: uv sync --frozen --all-groups
-
-      - name: Lint and type check
+  # 将这个固定名称的检查用于分支保护，文档 PR 也会有明确的结果。
+  result:
+    name: CI result
+    if: >-
+      always() && github.event.deleted != true &&
+      (github.event_name != 'schedule' || needs.plan.outputs.commits != '[]')
+    needs: [plan, verify, security]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - env:
+          PLAN: ${{ needs.plan.result }}
+          COMMITS: ${{ needs.plan.outputs.commits }}
+          VERIFY: ${{ needs.verify.result }}
+          SECURITY: ${{ needs.security.result }}
         run: |
-          uv run ruff check .
-          uv run ruff format --check .
-          uv run mypy
-
-      - name: Python unit tests
-        run: uv run pytest -m unit
-
-      - name: Frontend checks
-        working-directory: frontend
-        run: |
-          npm ci
-          npm run typecheck
-          npm run lint:check
-          npm run test -- --maxWorkers=2
-
-      - name: Verify generated API types
-        run: |
-          make gen-types
-          git diff --exit-code -- frontend/src/api/generated/schema.d.ts
+          test "$PLAN" = success
+          if [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF" == refs/heads/main && "$COMMITS" != "[]" ]]; then
+            test "$SECURITY" = success
+          fi
+          if [[ "$COMMITS" == "[]" ]]; then
+            test "$VERIFY" = skipped
+          else
+            test "$VERIFY" = success
+          fi

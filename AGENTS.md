@@ -19,4 +19,4 @@ Meridian 是自托管的 CalDAV / CardDAV 个人信息管理服务。先核对 [
 ## 审查与交付
 
 - 按[提交技能](.agents/skills/commit-and-push/SKILL.md)审查本任务补丁。关注权限、数据完整性和回归。中文 Angular 格式，每个独立工作块单独提交。已有未提交任务时，切换无关任务前确认如何分组。
-- 不把本地 pytest、Vitest 或 make test 当提交门槛。按 [GitLab CI](.gitlab-ci.yml) 判断触发条件。只有明确要求时推送，随后跟踪对应提交的云端流水线。未推送、无匹配任务、未运行完整测试分别说明。
+- 不把本地 pytest、Vitest 或 make test 当提交门槛。按 [GitHub Actions](.github/workflows/ci.yml) 判断触发条件。主程序只推 GitHub，GitLab 存档由独立任务同步。只有明确要求时推送，随后跟踪对应提交的云端流水线。未推送、无匹配任务、未运行完整测试分别说明。

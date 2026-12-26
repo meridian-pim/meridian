@@ -69,7 +69,7 @@
 
 ### P3 · 覆盖率门禁未覆盖 API、同步和任务模块
 
-- **位置：** `pyproject.toml`、`scripts/check-coverage.py`、`.gitlab-ci.yml`。
+- **位置：** `pyproject.toml`、`scripts/check-coverage.py`、`.github/workflows/checks.yml`。
 - **依据：** Coverage 排除了 `api/`、`sync/`、`jobs/`；门禁只对格式解析和资源写入模块设置阈值。
 - **影响：** 这些模块的覆盖率变化不会触发阈值失败，但不能据此推断模块没有测试。
 - **建议：** 后续优先为认证授权、同步失败恢复和任务生命周期等关键路径补充测试，再逐步纳入可维护的目录级阈值。

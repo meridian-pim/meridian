@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 
-# CI 会把 NODE / PYTHON / UV 换成国内镜像前缀；本地默认官方名，
+# GitHub Actions 用摘要固定各阶段镜像。本地默认使用官方名，
 # 若 Docker daemon 配了 registry-mirrors（如 docker.1ms.run）同样走加速。
 ARG NODE_IMAGE=node:22-bookworm-slim
 ARG PYTHON_IMAGE=python:3.13-slim
@@ -22,7 +22,7 @@ WORKDIR /build
 
 COPY frontend/package.json frontend/package-lock.json* ./
 # 探测绑在同一层：optional 安装失败时 npm ci 仍会成功，单独缓存会让 vite 必挂。
-RUN npm ci && node --input-type=module -e "await import('rolldown')"
+RUN npm ci --replace-registry-host=registry.npmmirror.com && node --input-type=module -e "await import('rolldown')"
 
 COPY frontend/ ./
 COPY THIRD-PARTY-NOTICES.md ./THIRD-PARTY-NOTICES.md
@@ -32,7 +32,7 @@ COPY THIRD-PARTY-NOTICES.md ./THIRD-PARTY-NOTICES.md
 # 直接调 vite，不走 `npm run build`：那个脚本是 `run-p typecheck "build-only {@}"`，
 # 经 npm 与 run-p 两层转发后 `--outDir dist` 会塌成位置参数，实际执行成
 # `vite build dist`，于是 rolldown 去找 dist/index.html 当入口并报 UNRESOLVED_ENTRY。
-# 类型检查由 CI 的 lint-web 负责，镜像里不必再跑一遍。
+# 类型检查由 CI 的 frontend 任务负责，镜像里不必再跑一遍。
 RUN npx vite build --outDir dist --emptyOutDir
 
 

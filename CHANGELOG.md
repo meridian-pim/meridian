@@ -6,8 +6,8 @@
 
 - 增加生产 Compose PostgreSQL overlay，推荐新部署使用内置数据库，同时保留 `docker-compose.yml` 连接外部 PostgreSQL 的兼容方式。
 - 将应用容器就绪检查改为 `/ready`；补充初始化、升级、备份恢复、容器安全、插件信任边界和多用户部署说明。ARM64 仍未声明支持。
-- GitLab CI 改为代码分支 push / MR 轻量检查、main 相关代码变更重型检查；纯文档变更不创建流水线，Playwright 仅手动触发。
-- GitHub Actions 仅为未来公开镜像的外部代码 PR 提供轻量检查；增加可配置的 GitLab Registry → GHCR 版本镜像复制与 GitHub Release 流程，不预设 GitHub 仓库地址。
+- 主程序 CI 迁至 GitHub Actions，分支推送和 PR 运行前后端、数据库及 Chromium 测试。主线增加 Python 跨平台安装、移动端、离线和镜像验收。夜间按北京时间筛选前一天有变更的分支，补充跨浏览器及 ARM64 镜像检查。
+- 停用 GitLab CI 与旧镜像转发流程。当前 CI 只构建和验证，不发布镜像或部署。
 
 ### 凭据管理
 

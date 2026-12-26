@@ -32,6 +32,6 @@
 
 ## CI 核验
 
-GitLab 的 `image-check` 和正式 tag 构建都在实际分发镜像内运行 `scripts/check-image-licenses.py`。检查将已安装的 Python 依赖和前端静态发行清单与审查清单逐项比对，并核对项目许可与 Vditor 补充及随包原始许可文件。新增未核对的依赖或缺失许可文件会导致失败。Python 与 npm 文本使用 [`license-text-sha256.json`](license-text-sha256.json) 中来自已审查镜像的 SHA-256 指纹。依赖、许可标识或文本变化时，应重新核对上游发行物再更新清单和指纹。
+GitHub Actions 的 `image` 任务通过 `scripts/ci-image.sh` 在实际构建的镜像内运行 `scripts/check-image-licenses.py`。检查将已安装的 Python 依赖和前端静态发行清单与审查清单逐项比对，并核对项目许可与 Vditor 补充及随包原始许可文件。新增未核对的依赖或缺失许可文件会导致失败。Python 与 npm 文本使用 [`license-text-sha256.json`](license-text-sha256.json) 中来自已审查镜像的 SHA-256 指纹。依赖、许可标识或文本变化时，应重新核对上游发行物再更新清单和指纹。
 
-`image-check` 还解析内置和外部 PostgreSQL 的 Compose 配置。可手动运行 `postgres-deploy-smoke`，用临时数据库验证迁移、应用就绪和首次初始化。备份恢复须在发布前手动演练。分支和发版任务详见[部署与运维](../deployment-operations.md#ci镜像与公开发布)。
+同一任务还解析内置和外部 PostgreSQL 的 Compose 配置，并用临时数据库验证迁移、应用就绪和首次初始化。备份恢复须在发布前手动演练。分支和发版任务详见[部署与运维](../deployment-operations.md#ci镜像与公开发布)。
