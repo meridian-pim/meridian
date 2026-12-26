@@ -1,7 +1,7 @@
 import { expect, type Locator, type Page } from '@playwright/test'
 
 import { listEventsMatching } from './api'
-import { openNewItem, waitForCalendar } from './ui'
+import { closeCreatedDetail, openNewItem, waitForCalendar } from './ui'
 
 /** 浏览器时区下的「2026年8月19日」，对齐 FullCalendar zh-cn 格子名。 */
 export async function todayZh(page: Page): Promise<string> {
@@ -112,11 +112,7 @@ export async function createDailyEvent(page: Page, title: string, allDay = true)
     `创建重复事件失败: ${response.status()} ${await response.text()}`,
   ).toBeTruthy()
   await expectEventOnCalendar(page, title)
-  const details = page.getByRole('dialog', { name: '事件详情' })
-  if (await details.isVisible()) {
-    await page.keyboard.press('Escape')
-    await expect(details).toBeHidden()
-  }
+  await closeCreatedDetail(page, '事件详情')
 }
 
 export async function expectEventOnCalendar(page: Page, title: string): Promise<void> {

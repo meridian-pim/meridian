@@ -35,3 +35,12 @@ export async function goToAdminFromUserMenu(page: Page): Promise<void> {
   await page.getByRole('menuitem', { name: '管理' }).click()
   await expect(page).toHaveURL(/\/admin/, { timeout: 15_000 })
 }
+
+/** 等待创建后的详情加载，再通过可见关闭按钮关闭分栏或抽屉。 */
+export async function closeCreatedDetail(page: Page, title: '事件详情' | '待办详情'): Promise<void> {
+  const detail = page.getByTestId('detail-panel')
+  await expect(detail.getByRole('heading', { name: title })).toBeVisible()
+  await detail.getByRole('button', { name: '关闭' }).click()
+  await expect(detail).toBeHidden()
+  await expect(page.getByTestId('detail-overlay')).toBeHidden()
+}

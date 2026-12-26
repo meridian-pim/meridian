@@ -2,7 +2,7 @@ import { expect, test, type Page } from '@playwright/test'
 
 import { deleteTasksMatching } from './helpers/api'
 import { loginAndOpen } from './helpers/auth'
-import { openNewItem } from './helpers/ui'
+import { closeCreatedDetail, openNewItem } from './helpers/ui'
 import { unique } from './helpers/unique'
 
 async function createTaskFromTopbar(page: Page, title: string): Promise<void> {
@@ -10,10 +10,7 @@ async function createTaskFromTopbar(page: Page, title: string): Promise<void> {
   await expect(page.getByRole('heading', { name: '新建待办' })).toBeVisible({ timeout: 20_000 })
   await page.locator('#task-title').fill(title)
   await page.getByRole('button', { name: '保存' }).click()
-  const detail = page.getByRole('dialog', { name: '待办详情' })
-  await expect(detail).toBeVisible()
-  await detail.getByRole('button', { name: '关闭' }).click()
-  await expect(detail).toBeHidden()
+  await closeCreatedDetail(page, '待办详情')
 }
 
 test('无日期待办添加后立刻出现，勾选后进入已完成', async ({ page, isMobile }) => {

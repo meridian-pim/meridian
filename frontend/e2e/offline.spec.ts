@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test'
 
 import { apiFetch, deleteTasksMatching } from './helpers/api'
 import { loginAndOpen } from './helpers/auth'
-import { openNewItem } from './helpers/ui'
+import { closeCreatedDetail, openNewItem } from './helpers/ui'
 import { unique } from './helpers/unique'
 
 test('下载数据后断网重开页面，恢复连接后隐藏旧信息提示', async ({ page, context }) => {
@@ -51,10 +51,7 @@ test('下载数据后断网重开页面，恢复连接后隐藏旧信息提示',
     await openNewItem(page, '任务')
     await page.locator('#task-title').fill(title)
     await page.getByRole('button', { name: '保存' }).click()
-    const detail = page.getByRole('dialog', { name: '待办详情' })
-    await expect(detail).toBeVisible()
-    await detail.getByRole('button', { name: '关闭' }).click()
-    await expect(detail).toBeHidden()
+    await closeCreatedDetail(page, '待办详情')
     await expect(page.getByRole('listitem').filter({ hasText: title })).toBeVisible()
     async function createTimeRecord(
       description: string,
