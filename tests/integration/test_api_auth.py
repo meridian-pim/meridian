@@ -32,6 +32,30 @@ def test_login_me_logout(api_client: TestClient, api_account: tuple[str, str]) -
     assert api_client.get("/api/v1/auth/me").status_code == 401
 
 
+def test_csrf_cookie_refresh_rejects_unexpected_values(
+    api_client: TestClient, api_account: tuple[str, str]
+) -> None:
+    username, password = api_account
+    api_client.cookies.set("meridian_csrf", "invalid-value", domain="testserver.local", path="/")
+    signed_in = api_client.post(
+        "/api/v1/auth/login", json={"username": username, "password": password}
+    )
+    assert signed_in.status_code == 200
+    token = signed_in.json()["csrf_token"]
+    assert token == api_client.cookies.get("meridian_csrf")
+    assert token != "invalid-value"
+
+    refreshed = api_client.get("/api/v1/auth/me")
+    assert refreshed.json()["csrf_token"] == token
+    api_client.cookies.set("meridian_csrf", "invalid-value", domain="testserver.local", path="/")
+    refreshed = api_client.get("/api/v1/auth/me")
+    assert refreshed.status_code == 200
+    replacement = refreshed.json()["csrf_token"]
+    assert replacement != "invalid-value"
+    assert replacement == api_client.cookies.get("meridian_csrf")
+    assert "invalid-value" not in refreshed.headers.get("set-cookie", "")
+
+
 def test_logout_revokes_copied_session_cookie(
     api_client: TestClient, api_account: tuple[str, str]
 ) -> None:

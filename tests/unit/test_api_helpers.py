@@ -2,15 +2,18 @@
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 import pytest
 from starlette.requests import Request
 from starlette.responses import Response
 
-from meridian.api.csrf import assert_csrf, new_csrf_token, request_csrf_ok
+from meridian.api.csrf import assert_csrf, new_csrf_token, request_csrf_ok, valid_csrf_token
 from meridian.api.ids import parse_resource_ref
 from meridian.api.pagination import clamp_limit, decode_cursor, encode_cursor
 from meridian.api.session import dump_session, dump_widget_cookie, load_session, load_widget_cookie
 from meridian.core.errors import InvalidPayloadError, PermissionDeniedError
+from meridian.domain.app_settings.runtime import RuntimeSettings
 
 pytestmark = pytest.mark.unit
 
@@ -86,9 +89,47 @@ def test_csrf_double_submit() -> None:
     token = new_csrf_token()
     assert request_csrf_ok(_request("POST", cookie=token, header=token))
     assert not request_csrf_ok(_request("POST", cookie=token, header="other"))
+    assert not request_csrf_ok(_request("POST", cookie="é", header="é"))
     assert_csrf(_request("GET"))
     with pytest.raises(PermissionDeniedError):
         assert_csrf(_request("POST", cookie=token, header="nope"))
+
+
+@pytest.mark.parametrize(
+    "value", [None, "", "a" * 42, "a" * 44, "a" * 42 + ";", "a" * 42 + "é", "a" * 10000]
+)
+def test_csrf_token_rejects_non_generated_formats(value: str | None) -> None:
+    assert not valid_csrf_token(value)
+
+
+def test_csrf_token_accepts_generated_format() -> None:
+    assert valid_csrf_token(new_csrf_token())
+
+
+@pytest.mark.parametrize("valid", [True, False])
+def test_auth_session_refresh_only_reflects_valid_csrf(
+    valid: bool, monkeypatch: pytest.MonkeyPatch, runtime_settings: RuntimeSettings
+) -> None:
+    from meridian.api.v1 import auth
+
+    value = new_csrf_token() if valid else "invalid-value"
+    request = _request("GET", cookie=value)
+    request.scope["app"] = SimpleNamespace(
+        state=SimpleNamespace(settings=SimpleNamespace(app_secret=SECRET))
+    )
+    request.scope["scheme"] = "https"
+    response = Response()
+    user = SimpleNamespace(id=1, session_epoch=0)
+    monkeypatch.setattr(auth, "user_out", lambda _: {"id": 1, "username": "alice"})
+    monkeypatch.setattr(auth, "AuthSessionOut", lambda **kwargs: SimpleNamespace(**kwargs))
+
+    result = auth.emit_auth_session(request, response, user, runtime_settings)
+    assert valid_csrf_token(result.csrf_token)
+    assert (result.csrf_token == value) is valid
+    cookies = response.headers.getlist("set-cookie")
+    assert any(f"meridian_csrf={result.csrf_token}" in cookie for cookie in cookies)
+    if not valid:
+        assert all(value not in cookie for cookie in cookies)
 
 
 def test_cookie_helpers_set_flags() -> None:

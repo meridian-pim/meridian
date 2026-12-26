@@ -12,7 +12,7 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Path, Request, Response
 from fastapi.responses import JSONResponse
 
-from meridian.api.csrf import new_csrf_token
+from meridian.api.csrf import new_csrf_token, valid_csrf_token
 from meridian.api.deps import ApiSession, ApiUser, client_ip
 from meridian.api.pagination import clamp_limit, decode_cursor, encode_cursor
 from meridian.api.schemas.auth import (
@@ -129,7 +129,12 @@ def emit_auth_session(
     user: Any,
     runtime: RuntimeSettings,
 ) -> AuthSessionOut:
-    csrf_token = request.cookies.get(CSRF_COOKIE) or new_csrf_token()
+    existing_token = request.cookies.get(CSRF_COOKIE)
+    csrf_token = (
+        existing_token
+        if existing_token is not None and valid_csrf_token(existing_token)
+        else new_csrf_token()
+    )
     set_auth_cookies(
         response,
         request,
