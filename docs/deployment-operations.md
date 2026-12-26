@@ -136,6 +136,7 @@ docker compose -f docker-compose.yml -f docker-compose.postgres.yml up -d --no-b
 | 夜间、手动和推送 CI 工作流或执行脚本变更 | 包含主线测试与镜像验收，增加 Firefox、WebKit 和 Linux ARM64 原生镜像部署验收。CodeQL 仅在推送 main 时运行 |
 
 - 在 Actions 中选择 Meridian CI → Run workflow，指定分支即可手动执行完整回归。普通文档变更跳过重任务，许可证和镜像核验材料仍受检查。分支保护可使用固定的 `CI result` 检查。
+- 若要在推送修复时复验完整矩阵，可在本次推送最后一条提交的说明中单独写一行 `CI: full`。该标记仅对分支推送生效，也可覆盖普通文档跳过规则。PR 仍按合并结果执行常规检查。
 - 定时任务由默认分支每天北京时间 00:17 发起。按 GitHub 仓库活动时间查前一自然日各分支的推送和合并，比较当天首尾差异，选择最后的提交并按 SHA 去重。无变更或近期已手动完整通过的提交无需重复回归。查询失败会报告错误。具体运行时间可能受平台排队影响。
 - 重新运行按原运行的创建时间选日期，已不可取的提交记入日志并跳过。超过一周活动查询窗口时改用手动完整回归。旧分支缺少执行脚本时，夜间任务从调度时的主线取对应脚本和配套 Playwright 配置。应用代码与测试用例仍取待测提交。
 - 主线使用 CodeQL 扫描 Python 和 JavaScript/TypeScript（含 Vue），结果写入 GitHub 的代码扫描页面。规则与旧 GitLab Semgrep 有差异。只有独立的主线扫描任务授予 `security-events: write`。

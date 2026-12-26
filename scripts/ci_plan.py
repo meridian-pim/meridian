@@ -161,6 +161,11 @@ def select_commits(event: str, payload: dict[str, Any], sha: str) -> tuple[list[
     else:
         before = payload["before"]
     paths = _changed_paths(before, sha)
+    # 默认分支尚未启用手动调度时，修复跨平台失败也能在同一分支复验。
+    if event == "push":
+        message = (payload.get("head_commit") or {}).get("message") or ""
+        if "CI: full" in message.splitlines():
+            return [_sha(sha)], True
     if paths is not None and not needs_ci(paths) and not _readme_removed(paths, sha):
         return [], False
     extended = event == "push" and (

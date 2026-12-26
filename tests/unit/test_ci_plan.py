@@ -93,6 +93,23 @@ def test_dispatch_and_pr(monkeypatch: pytest.MonkeyPatch) -> None:
     )
 
 
+def test_explicit_full_push_requires_a_separate_line(monkeypatch: pytest.MonkeyPatch) -> None:
+    """仅推送末次提交的独立标记可显式复验完整矩阵，正文提及标记不触发。"""
+    monkeypatch.setattr(ci_plan, "_changed_paths", lambda *_: ["src/app.py"])
+    payload: dict[str, Any] = {
+        "before": A,
+        "head_commit": {"message": "fix: 修复兼容性\n\nCI: full"},
+    }
+    assert ci_plan.select_commits("push", payload, B) == ([B], True)
+    payload["head_commit"] = {"message": "docs: 说明 CI: full 用法"}
+    assert ci_plan.select_commits("push", payload, B) == ([B], False)
+    payload["head_commit"] = None
+    assert ci_plan.select_commits("push", payload, B) == ([B], False)
+    payload["head_commit"] = {"message": "CI: full"}
+    payload["pull_request"] = {"base": {"sha": A}}
+    assert ci_plan.select_commits("pull_request", payload, B) == ([B], False)
+
+
 def test_nightly_drops_deleted_tip_after_midnight() -> None:
     """调度前已删除的分支不再可用，当日新推送则留到下一晚。"""
     today = _push("temp", timestamp="2026-12-26T16:01:00Z")
