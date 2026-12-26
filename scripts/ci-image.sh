@@ -5,6 +5,26 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 commit=$(git rev-parse HEAD)
 image="meridian:ci-${commit:0:12}"
+version=dev
+build_time=1970-01-01T00:00:00Z
+if [[ -n ${MERIDIAN_RELEASE_TAG:-} ]]; then
+  image="meridian:release-${commit:0:12}"
+  version=$MERIDIAN_RELEASE_TAG
+  if [[ ! $version =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-rc\.(0|[1-9][0-9]*))?$ ]]; then
+    echo "无效的发布标签: $version" >&2
+    exit 1
+  fi
+  if [[ $(git rev-parse --verify "refs/tags/$version^{commit}" 2>/dev/null) != "$commit" ]]; then
+    echo "发布标签 $version 不指向当前提交" >&2
+    exit 1
+  fi
+  build_time=${MERIDIAN_BUILD_TIME:-$(date -u +%Y-%m-%dT%H:%M:%SZ)}
+  if [[ ! $build_time =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$ ]] ||
+     [[ $(date -u -d "$build_time" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null) != "$build_time" ]]; then
+    echo "无效的 UTC 构建时间: $build_time" >&2
+    exit 1
+  fi
+fi
 work_dir=$(mktemp -d)
 suffix="$(basename "$work_dir" | tr '[:upper:]._' '[:lower:]--')"
 network="meridian-smoke-$suffix"
@@ -17,15 +37,24 @@ cleanup() {
 }
 trap cleanup EXIT
 
-docker build \
+docker build --iidfile "$work_dir/image-id" \
   --build-arg NODE_IMAGE='node:22-bookworm-slim@sha256:83f487e0a63425e5b4d146fb5e5be574bcbe1b7b843d3ebafdd95eaf7767a7e5' \
   --build-arg PYTHON_IMAGE='python:3.13-slim@sha256:9d2e5553305c7c7b0097999bb17187c69b921ccd6bc9d40e4bb5ebe652c00285' \
   --build-arg UV_IMAGE='ghcr.io/astral-sh/uv:0.12.10@sha256:2bb3ebca0a796a155094a27773d290c4b074572e6107f171d88d086682fd2500' \
   --build-arg NPM_CONFIG_REGISTRY=https://registry.npmjs.org \
   --build-arg UV_DEFAULT_INDEX=https://pypi.org/simple \
-  --build-arg VERSION=dev --build-arg COMMIT_ID="$commit" \
+  --build-arg VERSION="$version" --build-arg COMMIT_ID="$commit" \
   --build-arg COMMIT_OFFSET=0 --build-arg GIT_COMMIT="$commit" \
-  --build-arg BUILD_TIME=1970-01-01T00:00:00Z -t "$image" .
+  --build-arg BUILD_TIME="$build_time" \
+  --label org.opencontainers.image.source=https://github.com/meridian-pim/meridian \
+  --label "org.opencontainers.image.revision=$commit" \
+  --label "org.opencontainers.image.version=$version" -t "$image" .
+
+image=$(cat "$work_dir/image-id")
+if [[ ! $image =~ ^sha256:[0-9a-f]{64}$ ]]; then
+  echo "构建返回的镜像 ID 无效: $image" >&2
+  exit 1
+fi
 
 tar -cf - scripts/check-image-licenses.py docs/release/license-text-sha256.json \
   docs/release/python-dependency-licenses.json docs/release/npm-dependency-licenses.json \
@@ -36,8 +65,11 @@ tar -cf - scripts/check-image-licenses.py docs/release/license-text-sha256.json 
 test "$(docker image inspect "$image" --format '{{.Config.User}}')" = meridian
 docker run --rm --read-only --tmpfs /tmp --security-opt no-new-privileges --entrypoint python "$image" -c 'import os; assert os.getuid() == 1001'
 docker run --rm --entrypoint test "$image" -f /app/src/meridian/web/dist/index.html
-docker run --rm --entrypoint python --env "EXPECTED=$commit" "$image" -c \
-  'import os; from meridian.domain.app_settings.build_info import COMMIT_ID; from meridian.domain.app_settings.version_info import get_version_info; assert COMMIT_ID == os.environ["EXPECTED"]; assert get_version_info().commit_id == COMMIT_ID'
+docker run --rm --entrypoint python --env "EXPECTED_COMMIT=$commit" --env "EXPECTED_VERSION=$version" --env "EXPECTED_TIME=$build_time" "$image" -c \
+  'import os; from meridian.domain.app_settings import build_info; from meridian.domain.app_settings.version_info import get_version_info; info = get_version_info(); assert build_info.COMMIT_ID == build_info.GIT_COMMIT == info.commit_id == os.environ["EXPECTED_COMMIT"]; assert build_info.VERSION == info.version == os.environ["EXPECTED_VERSION"]; assert build_info.COMMIT_OFFSET == info.commit_offset == 0; assert build_info.BUILD_TIME == os.environ["EXPECTED_TIME"]'
+test "$(docker image inspect "$image" --format '{{index .Config.Labels "org.opencontainers.image.source"}}')" = https://github.com/meridian-pim/meridian
+test "$(docker image inspect "$image" --format '{{index .Config.Labels "org.opencontainers.image.revision"}}')" = "$commit"
+test "$(docker image inspect "$image" --format '{{index .Config.Labels "org.opencontainers.image.version"}}')" = "$version"
 
 export APP_SECRET=00000000000000000000000000000000 POSTGRES_PASSWORD=example DATABASE_URL=postgresql+asyncpg://example:example@db.example.invalid:5432/meridian
 cp docker-compose.yml docker-compose.postgres.yml "$work_dir/"
@@ -94,3 +126,6 @@ for _ in range(20):
 else:
     raise SystemExit("首次设置完成后仍要求初始化")
 PY
+if [[ ${GITHUB_ACTIONS:-} == true && -n ${MERIDIAN_RELEASE_TAG:-} ]]; then
+  printf 'image_id=%s\n' "$image" >> "${GITHUB_OUTPUT:?GITHUB_OUTPUT 未设置}"
+fi
