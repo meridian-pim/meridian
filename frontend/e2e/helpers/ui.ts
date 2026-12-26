@@ -5,12 +5,26 @@ export async function waitForCalendar(page: Page): Promise<void> {
   await expect(page.getByTestId('calendar-toolbar')).toBeVisible({ timeout: 15_000 })
 }
 
-export async function openNewItem(
-  page: Page,
-  kind: '事件' | '任务' | '联系人',
-): Promise<void> {
+export async function openNewItem(page: Page, kind: '事件' | '任务' | '联系人'): Promise<void> {
   await page.getByRole('button', { name: '新建', exact: true }).click()
-  await page.getByRole('menuitem', { name: kind, exact: true }).click()
+  const item = page.getByRole('menuitem', { name: kind, exact: true })
+  const menu = page.getByRole('menu').filter({ has: item })
+  await expect(menu).toBeVisible()
+  // 仅等待菜单自身正在运行的有限动画，不等待子元素或无限动画。
+  await expect
+    .poll(() =>
+      menu.evaluate((element) =>
+        element
+          .getAnimations({ subtree: false })
+          .some(
+            (animation) =>
+              animation.playState === 'running' &&
+              Number.isFinite(animation.effect?.getComputedTiming().endTime),
+          ),
+      ),
+    )
+    .toBe(false)
+  await item.click()
 }
 
 /** 日历页的 c 快捷键与「新建 → 事件」一样走 openCreate，避开双菜单。 */
@@ -37,7 +51,10 @@ export async function goToAdminFromUserMenu(page: Page): Promise<void> {
 }
 
 /** 等待创建后的详情加载，再通过可见关闭按钮关闭分栏或抽屉。 */
-export async function closeCreatedDetail(page: Page, title: '事件详情' | '待办详情'): Promise<void> {
+export async function closeCreatedDetail(
+  page: Page,
+  title: '事件详情' | '待办详情',
+): Promise<void> {
   const detail = page.getByTestId('detail-panel')
   await expect(detail.getByRole('heading', { name: title })).toBeVisible()
   await detail.getByRole('button', { name: '关闭' }).click()
