@@ -1,4 +1,4 @@
-import { expect, type Page } from '@playwright/test'
+import { expect, type Locator, type Page } from '@playwright/test'
 
 export async function waitForCalendar(page: Page): Promise<void> {
   await expect(page.getByTestId('calendar-engine')).toBeVisible({ timeout: 30_000 })
@@ -9,21 +9,7 @@ export async function openNewItem(page: Page, kind: '事件' | '任务' | '联�
   await page.getByRole('button', { name: '新建', exact: true }).click()
   const item = page.getByRole('menuitem', { name: kind, exact: true })
   const menu = page.getByRole('menu').filter({ has: item })
-  await expect(menu).toBeVisible()
-  // 仅等待菜单自身正在运行的有限动画，不等待子元素或无限动画。
-  await expect
-    .poll(() =>
-      menu.evaluate((element) =>
-        element
-          .getAnimations({ subtree: false })
-          .some(
-            (animation) =>
-              animation.playState === 'running' &&
-              Number.isFinite(animation.effect?.getComputedTiming().endTime),
-          ),
-      ),
-    )
-    .toBe(false)
+  await waitForOwnFiniteAnimations(menu)
   await item.click()
 }
 
@@ -50,6 +36,24 @@ export async function goToAdminFromUserMenu(page: Page): Promise<void> {
   await expect(page).toHaveURL(/\/admin/, { timeout: 15_000 })
 }
 
+/** 等待元素自身的有限动画完成，不等待子元素或无限动画。 */
+export async function waitForOwnFiniteAnimations(element: Locator): Promise<void> {
+  await expect(element).toBeVisible()
+  await expect
+    .poll(() =>
+      element.evaluate((node) =>
+        node
+          .getAnimations({ subtree: false })
+          .some(
+            (animation) =>
+              animation.playState === 'running' &&
+              Number.isFinite(animation.effect?.getComputedTiming().endTime),
+          ),
+      ),
+    )
+    .toBe(false)
+}
+
 /** 等待创建后的详情加载，再通过可见关闭按钮关闭分栏或抽屉。 */
 export async function closeCreatedDetail(
   page: Page,
@@ -57,6 +61,9 @@ export async function closeCreatedDetail(
 ): Promise<void> {
   const detail = page.getByTestId('detail-panel')
   await expect(detail.getByRole('heading', { name: title })).toBeVisible()
+  // Vue 在插入节点前标记 enter 类；等待它移除可避开动画尚未开始的一帧。
+  await expect(detail).not.toHaveClass(/\bdetail-panel-enter-(?:from|active|to)\b/)
+  await waitForOwnFiniteAnimations(detail)
   await detail.getByRole('button', { name: '关闭' }).click()
   await expect(detail).toBeHidden()
   await expect(page.getByTestId('detail-overlay')).toBeHidden()

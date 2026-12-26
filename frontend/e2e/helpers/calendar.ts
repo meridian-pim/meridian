@@ -1,7 +1,7 @@
 import { expect, type Locator, type Page } from '@playwright/test'
 
 import { listEventsMatching } from './api'
-import { closeCreatedDetail, openNewItem, waitForCalendar } from './ui'
+import { closeCreatedDetail, openNewItem, waitForCalendar, waitForOwnFiniteAnimations } from './ui'
 
 /** 浏览器时区下的「2026年8月19日」，对齐 FullCalendar zh-cn 格子名。 */
 export async function todayZh(page: Page): Promise<string> {
@@ -101,7 +101,10 @@ export async function createDailyEvent(page: Page, title: string, allDay = true)
   const freq = editor.getByRole('combobox', { name: '重复' })
   await expect(freq).toBeVisible()
   await freq.click()
-  await page.getByRole('option', { name: '每天' }).click()
+  const daily = page.getByRole('option', { name: '每天' })
+  const listbox = page.getByRole('listbox').filter({ has: daily })
+  await waitForOwnFiniteAnimations(listbox)
+  await daily.click()
   await expect(freq).toContainText('每天')
 
   const posted = page.waitForResponse(isCreateEventPost, { timeout: 20_000 })
