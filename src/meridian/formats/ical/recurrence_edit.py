@@ -336,10 +336,10 @@ def _until_before(split: TimePoint) -> str:
     if split.is_all_day:
         previous = split.as_date - timedelta(days=1)
         return previous.strftime("%Y%m%d")
-    instant = split.local - timedelta(seconds=1)
-    if split.time_type is TimeType.UTC:
-        return instant.strftime("%Y%m%dT%H%M%SZ")
-    return instant.strftime("%Y%m%dT%H%M%S")
+    if split.time_type in {TimeType.UTC, TimeType.ZONED}:
+        # RFC 5545 要求带时区的 DTSTART 使用 UTC UNTIL，先转换再减秒以跨越 DST。
+        return (split.utc - timedelta(seconds=1)).strftime("%Y%m%dT%H%M%SZ")
+    return (split.local - timedelta(seconds=1)).strftime("%Y%m%dT%H%M%S")
 
 
 def _with_until(rrule: str, until: str) -> str:

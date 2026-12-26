@@ -12,7 +12,14 @@ from dateutil.rrule import rrulestr
 from meridian.core.errors import InvalidPayloadError
 from meridian.formats.ical.parse import ParsedCalendarObject
 from meridian.formats.ical.structure import CalProp
-from meridian.formats.ical.timemodel import TimePoint, TimeType, classify_prop, shift, vtimezone_map
+from meridian.formats.ical.timemodel import (
+    TimePoint,
+    TimeType,
+    classify_prop,
+    resolve_tzid,
+    shift,
+    vtimezone_map,
+)
 
 _UNTIL_RE = re.compile(r"(?:^|;)UNTIL=([^;]+)", re.IGNORECASE)
 _COUNT_RE = re.compile(r"(?:^|;)COUNT=(\d+)", re.IGNORECASE)
@@ -174,7 +181,7 @@ def _rrule_starts(
     start = parsed.span.start
     dtstart = _rrule_dtstart(start, default_tzid)
     try:
-        rule = rrulestr(parsed.rrule, dtstart=dtstart)
+        rule = rrulestr(_normalize_legacy_until(parsed, default_tzid), dtstart=dtstart)
     except (ValueError, TypeError):
         return []
 
@@ -190,6 +197,24 @@ def _rrule_starts(
             raise InvalidPayloadError(_cap_message(max_instances))
         found.append(_from_rule_space(instant, start, default_tzid))
     return found
+
+
+def _normalize_legacy_until(parsed: ParsedCalendarObject, default_tzid: str) -> str:
+    """展开时兼容旧版带 TZID 但 UNTIL 缺少 Z 的规则，不修改原文。"""
+    rrule = parsed.rrule or ""
+    if parsed.span.start.time_type is not TimeType.ZONED:
+        return rrule
+    match = _UNTIL_RE.search(rrule)
+    if match is None or re.fullmatch(r"[0-9]{8}T[0-9]{6}", match.group(1)) is None:
+        return rrule
+    try:
+        until = _until_from_rrule(rrule, parsed, default_tzid)
+    except (InvalidPayloadError, ValueError):
+        return rrule
+    if until is None:
+        return rrule
+    utc_until = until.strftime("%Y%m%dT%H%M%SZ")
+    return rrule[: match.start(1)] + utc_until + rrule[match.end(1) :]
 
 
 def _until_from_rrule(
@@ -213,6 +238,14 @@ def _until_from_rrule(
     else:
         params = ()
     point = classify_prop(CalProp("DTSTART", params, raw), default_tzid=default_tzid, tz_map=tz_map)
+    if start.time_type is TimeType.ZONED and start.tzid and not raw.endswith("Z") and "T" in raw:
+        # 旧版在拆分点的本地时间减一秒，跳时边界可能产生不存在的本地时间。
+        # 使用跳时后的偏移，使截止时间落在边界之前；普通及重复时刻仍沿用原解释。
+        zone = resolve_tzid(start.tzid, tz_map)
+        roundtrip = point.utc.astimezone(zone).replace(tzinfo=None)
+        if roundtrip != point.local:
+            alternative = point.local.replace(tzinfo=zone, fold=1).astimezone(ZoneInfo("UTC"))
+            return min(point.utc, alternative)
     return point.utc
 
 

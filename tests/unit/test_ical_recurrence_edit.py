@@ -72,7 +72,7 @@ def test_this_and_future_produces_two_uids() -> None:
     assert old.summary == "Weekly"
     assert new.summary == "future title"
     assert old.rrule is not None and "UNTIL=" in old.rrule
-    assert "20260824T085959" in (old.rrule or "")
+    assert "UNTIL=20260824T005959Z" in (old.rrule or "")
     start = new.master.get("DTSTART")
     assert start is not None
     assert start.value == "20260824T090000"
