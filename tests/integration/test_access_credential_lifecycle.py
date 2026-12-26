@@ -149,9 +149,7 @@ async def test_deactivation_rollback_does_not_leave_partial_revocation(
     )
     dav = await users.create_dav_password_for_user(db_session, user_id=user.id, label="dav")
     mcp = await McpTokenService().issue_for_user(db_session, user_id=user.id, label="mcp")
-    widget = await WidgetTokenService().issue_for_user(
-        db_session, user_id=user.id, label="widget"
-    )
+    widget = await WidgetTokenService().issue_for_user(db_session, user_id=user.id, label="widget")
     plugin = PluginApiToken(
         user_id=user.id,
         label="plugin",

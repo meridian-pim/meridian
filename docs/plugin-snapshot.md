@@ -10,13 +10,20 @@
 from meridian.plugins.snapshot import SnapshotScope, plan_snapshot
 
 scope = SnapshotScope(
-    plugin_id="example", user_id=user_id, collection_id=collection_id,
-    stream="tasks", source="account-1:all",
+    plugin_id="example",
+    user_id=user_id,
+    collection_id=collection_id,
+    stream="tasks",
+    source="account-1:all",
 )
 plan = plan_snapshot(
-    source_uids, existing_uids,
-    source_scope=scope, existing_scope=stored_scope,
-    uid_prefix="example-task-", mode="full", complete=True,
+    source_uids,
+    existing_uids,
+    source_scope=scope,
+    existing_scope=stored_scope,
+    uid_prefix="example-task-",
+    mode="full",
+    complete=True,
 )
 # 按 plan.create、plan.update、plan.delete 调用宿主写入服务；统一提交。
 ```

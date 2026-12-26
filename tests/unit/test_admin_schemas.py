@@ -89,9 +89,7 @@ def test_dav_list_item_omits_password_and_hash() -> None:
     ).model_dump()
     assert "password" not in dumped
     assert "password_hash" not in dumped
-    owner_item = MyDavCredentialOut.model_validate(
-        {**dumped, "expires_at": None}
-    ).model_dump()
+    owner_item = MyDavCredentialOut.model_validate({**dumped, "expires_at": None}).model_dump()
     assert "password" not in owner_item
     created = MyDavCredentialCreatedOut.model_validate(
         {**dumped, "expires_at": None, "password": "once-only-secret"}
@@ -122,13 +120,9 @@ def test_mcp_list_item_omits_token_and_hash() -> None:
     assert dumped["prefix"] == "mrd_1a"
     assert "token" not in dumped
     assert "token_hash" not in dumped
-    owner_item = MyMcpTokenOut.model_validate(
-        {**dumped, "expires_at": None}
-    ).model_dump()
+    owner_item = MyMcpTokenOut.model_validate({**dumped, "expires_at": None}).model_dump()
     assert "token" not in owner_item
-    created = MyMcpTokenCreatedOut.model_validate(
-        {**dumped, "token": "mrd_1a_secret"}
-    ).model_dump()
+    created = MyMcpTokenCreatedOut.model_validate({**dumped, "token": "mrd_1a_secret"}).model_dump()
     assert created["token"] == "mrd_1a_secret"
     assert dumped["show_original"] is False
     with pytest.raises(ValidationError):

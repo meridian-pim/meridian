@@ -294,16 +294,22 @@ def test_admin_credential_routes_are_read_only_and_force_revoke(
     target_account = (target["username"], _PASSWORD)
     user_id = int(target["id"])
 
-    assert api_client.post(
-        "/api/v1/admin/dav-credentials",
-        json={"user_id": user_id, "label": "not allowed"},
-        headers=admin_headers,
-    ).status_code == 405
-    assert api_client.patch(
-        "/api/v1/admin/mcp-tokens/1",
-        json={"show_original": True},
-        headers=admin_headers,
-    ).status_code == 405
+    assert (
+        api_client.post(
+            "/api/v1/admin/dav-credentials",
+            json={"user_id": user_id, "label": "not allowed"},
+            headers=admin_headers,
+        ).status_code
+        == 405
+    )
+    assert (
+        api_client.patch(
+            "/api/v1/admin/mcp-tokens/1",
+            json={"show_original": True},
+            headers=admin_headers,
+        ).status_code
+        == 405
+    )
 
     api_client.post("/api/v1/auth/logout", headers=csrf_headers(api_client))
     owner_headers = login(api_client, target_account)
@@ -326,17 +332,23 @@ def test_admin_credential_routes_are_read_only_and_force_revoke(
     assert admin_list.status_code == 200
     assert secret not in json.dumps(admin_list.json())
     assert any(item["id"] == credential_id for item in admin_list.json()["items"])
-    assert api_client.delete(
-        f"/api/v1/me/dav-credentials/{credential_id}", headers=admin_headers
-    ).status_code == 404
+    assert (
+        api_client.delete(
+            f"/api/v1/me/dav-credentials/{credential_id}", headers=admin_headers
+        ).status_code
+        == 404
+    )
     revoked = api_client.delete(
         f"/api/v1/admin/dav-credentials/{credential_id}", headers=admin_headers
     )
     assert revoked.status_code == 204
 
-    assert api_client.get(
-        "/api/v1/admin/dav-credentials", params={"user_id": user_id}, headers=admin_headers
-    ).json()["items"][0]["revoked_at"] is not None
+    assert (
+        api_client.get(
+            "/api/v1/admin/dav-credentials", params={"user_id": user_id}, headers=admin_headers
+        ).json()["items"][0]["revoked_at"]
+        is not None
+    )
 
 
 async def test_admin_user_actions_write_audit(

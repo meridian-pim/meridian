@@ -195,19 +195,27 @@ def test_access_credential_expiry_migration_preserves_existing_rows(
                         ).scalar_one()
                     )
                     await connection.execute(
-                        text("INSERT INTO dav_credentials (user_id, label, password_hash) VALUES (:user_id, 'dav', 'dav-hash')"),
+                        text(
+                            "INSERT INTO dav_credentials (user_id, label, password_hash) VALUES (:user_id, 'dav', 'dav-hash')"
+                        ),
                         {"user_id": user_id},
                     )
                     await connection.execute(
-                        text("INSERT INTO mcp_tokens (user_id, label, token_hash) VALUES (:user_id, 'mcp', 'mcp-hash')"),
+                        text(
+                            "INSERT INTO mcp_tokens (user_id, label, token_hash) VALUES (:user_id, 'mcp', 'mcp-hash')"
+                        ),
                         {"user_id": user_id},
                     )
                     await connection.execute(
-                        text("INSERT INTO widget_tokens (user_id, label, token_hash) VALUES (:user_id, 'widget', 'widget-hash')"),
+                        text(
+                            "INSERT INTO widget_tokens (user_id, label, token_hash) VALUES (:user_id, 'widget', 'widget-hash')"
+                        ),
                         {"user_id": user_id},
                     )
                     await connection.execute(
-                        text("INSERT INTO plugin_api_tokens (user_id, label, token_hash, scopes) VALUES (:user_id, 'plugin', 'plugin-hash', '[\"sample.read\"]'::jsonb)"),
+                        text(
+                            "INSERT INTO plugin_api_tokens (user_id, label, token_hash, scopes) VALUES (:user_id, 'plugin', 'plugin-hash', '[\"sample.read\"]'::jsonb)"
+                        ),
                         {"user_id": user_id},
                     )
             finally:
@@ -229,9 +237,7 @@ def test_access_credential_expiry_migration_preserves_existing_rows(
                     return {
                         table: tuple(
                             str(value)
-                            for value in (
-                                await connection.execute(text(query))
-                            ).scalars()
+                            for value in (await connection.execute(text(query))).scalars()
                         )
                         for table, query in queries.items()
                     }
@@ -260,11 +266,7 @@ def test_access_credential_expiry_migration_preserves_existing_rows(
                         "widget_tokens": "SELECT expires_at FROM widget_tokens ORDER BY id",
                     }
                     return {
-                        table: tuple(
-                            (
-                                await connection.execute(text(query))
-                            ).scalars()
-                        )
+                        table: tuple((await connection.execute(text(query))).scalars())
                         for table, query in queries.items()
                     }
             finally:

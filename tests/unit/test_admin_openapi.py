@@ -179,7 +179,11 @@ def test_credential_issuance_is_self_service_and_admin_routes_are_read_only(
     ):
         assert "get" in spec["paths"][credential_path]
         assert "post" not in spec["paths"][credential_path]
-        item_path = credential_path + "/{credential_id}" if credential_path.endswith("dav-credentials") else credential_path + "/{token_id}"
+        item_path = (
+            credential_path + "/{credential_id}"
+            if credential_path.endswith("dav-credentials")
+            else credential_path + "/{token_id}"
+        )
         assert "delete" in spec["paths"][item_path]
         assert "patch" not in spec["paths"][item_path]
 
@@ -196,11 +200,13 @@ def test_credential_issuance_is_self_service_and_admin_routes_are_read_only(
         ]["schema"]["$ref"]
         created = spec["components"]["schemas"][created_ref.rsplit("/", 1)[-1]]
         assert secret_field in created["properties"]
-        list_ref = spec["paths"][path]["get"]["responses"]["200"]["content"][
-            "application/json"
-        ]["schema"]["$ref"]
+        list_ref = spec["paths"][path]["get"]["responses"]["200"]["content"]["application/json"][
+            "schema"
+        ]["$ref"]
         page = spec["components"]["schemas"][list_ref.rsplit("/", 1)[-1]]
-        item = spec["components"]["schemas"][page["properties"]["items"]["items"]["$ref"].rsplit("/", 1)[-1]]
+        item = spec["components"]["schemas"][
+            page["properties"]["items"]["items"]["$ref"].rsplit("/", 1)[-1]
+        ]
         assert secret_field not in item["properties"]
         assert "token_hash" not in item["properties"]
 

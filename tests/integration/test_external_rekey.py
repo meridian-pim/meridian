@@ -65,7 +65,9 @@ async def _purge_external(settings: Settings) -> None:
 
 async def _purge_plugin_settings(settings: Settings, plugin_id: str) -> None:
     async with _session(settings) as session:
-        await session.execute(delete(AppSetting).where(AppSetting.key.like(f"plugin.{plugin_id}.%")))
+        await session.execute(
+            delete(AppSetting).where(AppSetting.key.like(f"plugin.{plugin_id}.%"))
+        )
         await session.execute(
             delete(UserPluginSetting).where(UserPluginSetting.plugin_id == plugin_id)
         )
@@ -257,7 +259,9 @@ def test_external_rekey_covers_ics_and_plugin_secrets(
                 name="ics subscription",
                 kind=ExternalKind.ICS,
                 base_url="https://feed.example/calendar.ics",
-                encrypted_url=encrypt_secret("https://feed.example/calendar.ics?key=hidden", app_secret=_OLD_SECRET),
+                encrypted_url=encrypt_secret(
+                    "https://feed.example/calendar.ics?key=hidden", app_secret=_OLD_SECRET
+                ),
                 sync_interval_seconds=3600,
                 enabled=True,
             )
@@ -308,8 +312,14 @@ def test_external_rekey_covers_ics_and_plugin_secrets(
         assert decrypt_secret(new_url, app_secret=integration_settings.app_secret).endswith(
             "key=hidden"
         )
-        assert decrypt_plugin_setting(new_global, app_secret=integration_settings.app_secret) == "global-secret"
-        assert decrypt_plugin_setting(new_user, app_secret=integration_settings.app_secret) == "legacy-user-secret"
+        assert (
+            decrypt_plugin_setting(new_global, app_secret=integration_settings.app_secret)
+            == "global-secret"
+        )
+        assert (
+            decrypt_plugin_setting(new_user, app_secret=integration_settings.app_secret)
+            == "legacy-user-secret"
+        )
         assert ordinary == "plain preference"
     finally:
         asyncio.run(_purge_external(integration_settings))

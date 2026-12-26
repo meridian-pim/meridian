@@ -98,9 +98,7 @@ def test_reencrypt_plugin_setting_preserves_plugin_key_domain() -> None:
     assert decrypt_plugin_setting(rotated, app_secret=_OTHER) == _PASSWORD
     with pytest.raises(InvalidPayloadError):
         decrypt_plugin_setting(rotated, app_secret=_SECRET)
-    legacy_rotated = reencrypt_plugin_setting(
-        _PASSWORD, old_secret=_SECRET, new_secret=_OTHER
-    )
+    legacy_rotated = reencrypt_plugin_setting(_PASSWORD, old_secret=_SECRET, new_secret=_OTHER)
     assert decrypt_plugin_setting(legacy_rotated, app_secret=_OTHER) == _PASSWORD
 
 

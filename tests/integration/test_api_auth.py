@@ -90,9 +90,9 @@ def test_user_manages_access_credentials_with_type_specific_defaults(
         headers=headers,
     )
     assert mcp.status_code == 201, mcp.text
-    assert abs(
-        (datetime.fromisoformat(mcp.json()["expires_at"]) - custom_expiry).total_seconds()
-    ) < 2
+    assert (
+        abs((datetime.fromisoformat(mcp.json()["expires_at"]) - custom_expiry).total_seconds()) < 2
+    )
     assert mcp.json()["token"].startswith(mcp.json()["prefix"] + "_")
 
     widget = api_client.post(
@@ -112,9 +112,7 @@ def test_user_manages_access_credentials_with_type_specific_defaults(
     assert widget.json()["token"] not in str(widget_list.json())
     assert dav.json()["password"] not in str(dav_list.json())
 
-    revoked = api_client.delete(
-        f"/api/v1/me/mcp-tokens/{mcp.json()['id']}", headers=headers
-    )
+    revoked = api_client.delete(f"/api/v1/me/mcp-tokens/{mcp.json()['id']}", headers=headers)
     assert revoked.status_code == 204
     assert any(
         item["id"] == mcp.json()["id"] and item["revoked_at"] is not None

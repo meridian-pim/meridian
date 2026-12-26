@@ -51,14 +51,11 @@ async def seed() -> int:
     settings = get_settings()
     if not settings.demo_seed_enabled:
         sys.stderr.write(
-            "seed: 已拒绝；仅在隔离的开发/测试实例中设置 "
-            "MERIDIAN_DEMO_SEED_ENABLED=true 后运行\n"
+            "seed: 已拒绝；仅在隔离的开发/测试实例中设置 MERIDIAN_DEMO_SEED_ENABLED=true 后运行\n"
         )
         return 2
     if settings.demo_seed_password is None:
-        sys.stderr.write(
-            "seed: 缺少 MERIDIAN_DEMO_SEED_PASSWORD；请提供自己的演示账号口令\n"
-        )
+        sys.stderr.write("seed: 缺少 MERIDIAN_DEMO_SEED_PASSWORD；请提供自己的演示账号口令\n")
         return 2
     password = settings.demo_seed_password.get_secret_value()
     if len(password) < 12:
