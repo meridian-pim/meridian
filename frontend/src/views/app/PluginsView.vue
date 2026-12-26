@@ -46,7 +46,9 @@ function sectionRoute(section: string): string {
         class="rounded-md px-3 py-1.5 text-sm"
         :class="item === 'plugins' ? 'bg-brand text-brand-contrast' : 'text-content-muted'"
       >
-        {{ t(`app.settings.section.${item}`) }}
+        {{
+          t(item === 'sync' ? 'app.settings.section.sync.title' : `app.settings.section.${item}`)
+        }}
       </RouterLink>
     </nav>
     <div class="flex flex-wrap items-start justify-between gap-3">

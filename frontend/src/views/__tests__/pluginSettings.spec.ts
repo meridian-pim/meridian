@@ -22,6 +22,7 @@ import { queryKeys } from '@/api/queryKeys'
 import { nextSettingDrafts, visiblePluginSettings } from '@/components/plugins/pluginSettings'
 import UserPluginSyncButton from '@/components/plugins/UserPluginSyncButton.vue'
 import { resolveUnsaved, unsavedState } from '@/composables/useConfirm'
+import { i18n } from '@/i18n'
 import { createQueryClient } from '@/lib/query'
 import { adminRoutes } from '@/router/admin.routes'
 import { appRoutes } from '@/router/app.routes'
@@ -385,6 +386,26 @@ describe('user plugin settings entry', { timeout: 15_000 }, () => {
     })
     expect(listEmpty.wrapper.text()).not.toContain('Kitchen Sink')
     listEmpty.wrapper.unmount()
+  })
+
+  it('设置和插件页面的同步入口显示中英文标题', async () => {
+    const originalLocale = i18n.global.locale.value
+    try {
+      for (const [locale, label] of [
+        ['zh-CN', '同步与离线'],
+        ['en-US', 'Sync and offline'],
+      ] as const) {
+        i18n.global.locale.value = locale
+        const settings = await mountSettings([])
+        expect(settings.wrapper.get('a[href="/app/settings/sync"]').text()).toBe(label)
+        settings.wrapper.unmount()
+        const plugins = await mountUserList([])
+        expect(plugins.wrapper.get('a[href="/app/settings/sync"]').text()).toBe(label)
+        plugins.wrapper.unmount()
+      }
+    } finally {
+      i18n.global.locale.value = originalLocale
+    }
   })
 
   it('无用户描述符的插件可以在列表中启用并手动同步', async () => {

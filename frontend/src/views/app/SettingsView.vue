@@ -196,7 +196,9 @@ function resetCalendarSnapMinutesDraft(): void {
         :to="{ name: sectionRoute(item) }"
         class="rounded-md px-3 py-1.5 text-sm"
         :class="section === item ? 'bg-brand text-brand-contrast' : 'text-content-muted'"
-        >{{ t(`app.settings.section.${item}`) }}</RouterLink
+        >{{
+          t(item === 'sync' ? 'app.settings.section.sync.title' : `app.settings.section.${item}`)
+        }}</RouterLink
       >
     </nav>
 
