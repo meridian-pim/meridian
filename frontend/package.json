@@ -1,6 +1,6 @@
 {
   "name": "meridian-frontend",
-  "version": "1.9.0",
+  "version": "1.10.0-rc.1",
   "private": true,
   "type": "module",
   "description": "Meridian Web UI —— 单项目三布局：/app /admin /widget",
