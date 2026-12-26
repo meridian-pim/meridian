@@ -15,7 +15,8 @@ test('下载数据后断网重开页面，恢复连接后隐藏旧信息提示',
   let timeRecordIds: number[] = []
   await loginAndOpen(page, '/app/tasks?view=all')
   const me = await page.request.get('/api/v1/auth/me')
-  const originalSettings = (await me.json()).user.sync_settings as unknown
+  const user = (await me.json()).user as { sync_settings: unknown; default_tzid: string }
+  const originalSettings = user.sync_settings
   async function cleanup(): Promise<void> {
     await context.setOffline(false)
     const results = await Promise.allSettled([
@@ -44,10 +45,16 @@ test('下载数据后断网重开页面，恢复连接后隐藏旧信息提示',
     if (settings.status === 'rejected') throw settings.reason
     expect(settings.value.ok(), `恢复同步设置失败：HTTP ${settings.value.status()}`).toBe(true)
   }
+  let testError: unknown
+  let cleanupError: unknown
   try {
     await openNewItem(page, '任务')
     await page.locator('#task-title').fill(title)
     await page.getByRole('button', { name: '保存' }).click()
+    const detail = page.getByRole('dialog', { name: '待办详情' })
+    await expect(detail).toBeVisible()
+    await detail.getByRole('button', { name: '关闭' }).click()
+    await expect(detail).toBeHidden()
     await expect(page.getByRole('listitem').filter({ hasText: title })).toBeVisible()
     async function createTimeRecord(
       description: string,
@@ -66,11 +73,21 @@ test('下载数据后断网重开页面，恢复连接后隐藏旧信息提示',
       timeRecordIds = [...timeRecordIds, id]
       return id
     }
-    const now = new Date()
+    const now = new Date(await page.evaluate(() => Date.now()))
+    // 固定在账号时区的当日中午，避免凌晨跨日和运行机器时区影响离线窗口。
+    const timeParts = new Intl.DateTimeFormat('en-GB', {
+      timeZone: user.default_tzid,
+      hour: '2-digit',
+      minute: '2-digit',
+      hourCycle: 'h23',
+    }).formatToParts(now)
+    const hour = Number(timeParts.find((part) => part.type === 'hour')?.value)
+    const minute = Number(timeParts.find((part) => part.type === 'minute')?.value)
+    const includedStart = new Date(now.getTime() + (12 * 60 - hour * 60 - minute) * 60_000)
     const includedTimeRecordId = await createTimeRecord(
       includedTimeDescription,
-      new Date(now.getTime() - 15 * 60 * 1000),
-      now,
+      includedStart,
+      new Date(includedStart.getTime() + 15 * 60_000),
     )
     const excludedStart = new Date(now.getTime() - 49 * 60 * 60 * 1000)
     const excludedTimeRecordId = await createTimeRecord(
@@ -159,9 +176,27 @@ test('下载数据后断网重开页面，恢复连接后隐藏旧信息提示',
       )
       .toBe(true)
 
+    // 数据快照与页面缓存独立完成；断网前还需确认 SW 接管并缓存入口。
+    await expect
+      .poll(
+        () =>
+          page.evaluate(async () => {
+            if (!navigator.serviceWorker.controller?.scriptURL.endsWith('/meridian-sw.js')) {
+              return false
+            }
+            const keys = await caches.keys()
+            for (const key of keys.filter((name) => name.startsWith('meridian-pages-'))) {
+              if (await (await caches.open(key)).match('/app/')) return true
+            }
+            return false
+          }),
+        { timeout: 60_000 },
+      )
+      .toBe(true)
     await context.setOffline(true)
     await page.goto('/app/tasks?view=all')
     await expect(page.getByRole('listitem').filter({ hasText: title })).toBeVisible()
+    await expect(page.getByRole('status').filter({ hasText: '仅显示已下载范围' })).toBeVisible()
     await page.getByRole('button', { name: '同步状态和操作' }).click()
     await expect(page.getByTestId('sync-stale-hint')).toContainText('正在显示旧信息')
     await page.goto('/app/time?tab=report')
@@ -208,7 +243,16 @@ test('下载数据后断网重开页面，恢复连接后隐藏旧信息提示',
       )
     })
     expect(pageCacheCount).toBe(0)
+  } catch (error) {
+    testError = error
+    throw error
   } finally {
-    await cleanup()
+    try {
+      await cleanup()
+    } catch (error) {
+      cleanupError = error
+      if (testError) console.error('离线测试清理失败：', error)
+    }
   }
+  if (cleanupError) throw cleanupError
 })
