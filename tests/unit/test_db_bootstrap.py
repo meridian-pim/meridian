@@ -45,10 +45,17 @@ def test_expected_app_tables_include_core() -> None:
     assert ALEMBIC_TABLE not in names
 
 
-def test_alembic_head_is_0037() -> None:
+def test_alembic_head_is_0044() -> None:
     from meridian.db.bootstrap import alembic_head
 
-    assert alembic_head() == "0037"
+    assert alembic_head() == "0044"
+
+
+def test_alembic_config_is_readable_with_system_encodings() -> None:
+    from meridian.db.migrate import alembic_ini
+
+    # Alembic and logging.config read this file using the platform default encoding.
+    assert alembic_ini().read_bytes().isascii()
 
 
 def test_format_bootstrap_config_error_missing_fields(monkeypatch: pytest.MonkeyPatch) -> None:
