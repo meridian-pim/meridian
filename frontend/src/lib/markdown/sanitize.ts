@@ -20,7 +20,7 @@ export function scrubPreviewHtml(root: ParentNode): void {
   })
   root.querySelectorAll('img').forEach((img) => {
     const src = img.getAttribute('src') ?? ''
-    if (!src || src.startsWith('data:') || src.startsWith('javascript:') || !SAFE_IMG.test(src)) {
+    if (!SAFE_IMG.test(src)) {
       img.remove()
     }
   })

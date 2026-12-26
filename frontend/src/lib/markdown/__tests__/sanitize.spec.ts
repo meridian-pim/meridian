@@ -14,12 +14,35 @@ describe('scrubPreviewHtml', () => {
 
   it('去掉 data URI 图片，保留 https', () => {
     const root = document.createElement('div')
-    root.innerHTML =
-      `<img src="data:image/png;base64,aaaa"><img src="https://example.com/a.png">`
+    root.innerHTML = `<img src="data:image/png;base64,aaaa"><img src="https://example.com/a.png">`
     scrubPreviewHtml(root)
     const imgs = [...root.querySelectorAll('img')]
     expect(imgs).toHaveLength(1)
     expect(imgs[0]?.getAttribute('src')).toBe('https://example.com/a.png')
+  })
+
+  it('仅保留现有支持的图片地址格式', () => {
+    const root = document.createElement('div')
+    const sources = [
+      'http://example.com/a.png',
+      'HTTPS://example.com/a.png',
+      '/images/a.png',
+      '//example.com/a.png',
+      'images/a.png',
+      'DATA:image/png;base64,aaaa',
+      'JaVaScRiPt:alert(1)',
+      ' https://example.com/a.png',
+      '',
+    ]
+    for (const src of sources) {
+      const img = document.createElement('img')
+      img.setAttribute('src', src)
+      root.append(img)
+    }
+    scrubPreviewHtml(root)
+    expect([...root.querySelectorAll('img')].map((img) => img.getAttribute('src'))).toEqual(
+      sources.slice(0, 3),
+    )
   })
 
   it('去掉 javascript/data href，给 target=_blank 补 rel', () => {
