@@ -27,7 +27,11 @@ export function offlinePagePlugin(): Plugin {
       vditorFiles.sort()
       const html = bundle['index.html']
       if (!html || html.type !== 'asset') throw new Error('缺少离线页面入口 index.html')
-      const hash = createHash('sha256').update(String(html.source)).update(JSON.stringify(assets))
+      // 缓存协议变化时更新修订号，让新旧 worker 在安装和清理时使用独立缓存。
+      const hash = createHash('sha256')
+        .update('page-cache-v2')
+        .update(String(html.source))
+        .update(JSON.stringify(assets))
       for (const file of vditorFiles) hash.update(file).update(readFileSync(join(vditorRoot, file)))
       const version = hash.digest('hex').slice(0, 16)
       const urls = [
@@ -37,8 +41,16 @@ export function offlinePagePlugin(): Plugin {
           (name) => `/assets/vditor/dist/${name.split('/').map(encodeURIComponent).join('/')}`,
         ),
       ]
-      const worker = `
-const CACHE = ${JSON.stringify(`meridian-pages-${version}`)};
+      const worker = renderPageCacheWorker(`meridian-pages-${version}`, urls)
+      this.emitFile({ type: 'asset', fileName: 'meridian-sw.js', source: worker })
+    },
+  }
+}
+
+/** 生成供浏览器执行的页面缓存脚本。 */
+export function renderPageCacheWorker(cacheName: string, urls: string[]): string {
+  return `
+const CACHE = ${JSON.stringify(cacheName)};
 const URLS = ${JSON.stringify(urls)};
 self.addEventListener('install', event => {
   event.waitUntil((async () => {
@@ -66,10 +78,11 @@ self.addEventListener('fetch', event => {
   if (request.mode === 'navigate' && (['/', '/login', '/setup', '/forbidden', '/app'].includes(url.pathname) || url.pathname.startsWith('/app/'))) {
     event.respondWith(fetch(request).catch(async () => (await caches.open(CACHE)).match('/app/')));
   } else if (url.pathname.startsWith('/assets/')) {
-    event.respondWith((async () => (await caches.open(CACHE)).match(request) || fetch(request))());
+    event.respondWith((async () => {
+      const cache = await caches.open(CACHE);
+      const cached = await cache.match(request);
+      return cached ?? fetch(request);
+    })());
   }
 });`
-      this.emitFile({ type: 'asset', fileName: 'meridian-sw.js', source: worker })
-    },
-  }
 }
