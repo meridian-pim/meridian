@@ -157,13 +157,27 @@ describe('实时连接', () => {
   it('主要数据仍有过期查询时不更新全量同步时间', async () => {
     setActivePinia(createPinia())
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-    await client.fetchQuery({ queryKey: ['events', { start: 'old' }], queryFn: () => [] })
+    const eventKey = ['events', { start: 'old' }] as const
+    const load = vi
+      .fn()
+      .mockResolvedValueOnce('initial')
+      .mockImplementationOnce(async () => {
+        // 重放期间新出现的失效查询不在本次重放清单中，不能计作全量同步。
+        client.setQueryData(eventKey, [])
+        await client.invalidateQueries({ queryKey: eventKey, refetchType: 'none' })
+        return 'refreshed'
+      })
+    await client.fetchQuery({
+      queryKey: ['concurrent'],
+      queryFn: load,
+      meta: { syncReplaySafe: true },
+    })
     syncStatus.connection = 'connected'
     syncStatus.lastFullSyncedAt = 123
 
     await refreshSync(client)
 
-    expect(client.getQueryState(['events', { start: 'old' }])?.isInvalidated).toBe(true)
+    expect(client.getQueryState(eventKey)?.isInvalidated).toBe(true)
     expect(syncStatus.lastFullSyncedAt).toBe(123)
     client.clear()
   })

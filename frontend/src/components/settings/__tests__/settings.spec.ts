@@ -180,6 +180,12 @@ describe('settings profile chrome', () => {
           component: SettingsView,
           meta: { settingsSection: 'account' },
         },
+        {
+          path: '/app/settings/security',
+          name: 'app-settings-security',
+          component: SettingsView,
+          meta: { settingsSection: 'security' },
+        },
         { path: '/app/tags', name: 'app-tags', component: { template: '<div />' } },
         { path: '/app/calendars', name: 'app-calendars', component: { template: '<div />' } },
         {

@@ -79,6 +79,7 @@ describe('api client', () => {
   it('离线只读取当前账号快照，网络专用请求不回退', async () => {
     const snapshot = {
       user: { id: 7, default_tzid: 'UTC' },
+      eventWindow: { start: '2026-01-01T00:00:00Z', end: '2026-02-01T00:00:00Z' },
       events: [],
       tasks: [],
       contacts: [],
@@ -89,13 +90,14 @@ describe('api client', () => {
     offlineState.snapshot = snapshot
     localStorage.setItem(ACTIVE_USER_KEY, '7')
     fetchMock.mockRejectedValue(new TypeError('network unavailable'))
-    await expect(api.get('/events')).resolves.toEqual({ items: [], next_cursor: null })
+    const query = { start: '2026-01-10T00:00:00Z', end: '2026-01-11T00:00:00Z' }
+    await expect(api.get('/events', { query })).resolves.toEqual({ items: [], next_cursor: null })
     expect(offlineState.displayingStale).toBe(true)
-    await expect(api.get('/events', { networkOnly: true })).rejects.toMatchObject({
+    await expect(api.get('/events', { query, networkOnly: true })).rejects.toMatchObject({
       code: 'network_error',
     })
     localStorage.setItem(ACTIVE_USER_KEY, '8')
-    await expect(api.get('/events')).rejects.toMatchObject({ code: 'network_error' })
+    await expect(api.get('/events', { query })).rejects.toMatchObject({ code: 'network_error' })
   })
 
   it('数组查询参数展开成重复键，后端的 list[int] 才收得到', async () => {
