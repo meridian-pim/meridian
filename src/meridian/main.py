@@ -269,6 +269,15 @@ def _request_is_https(request: Request) -> bool:
     return request.url.scheme == "https"
 
 
+async def _rest_rate_limited_response(request: Request, exc: RateLimitedError) -> Response:
+    """限流可能发生在异常处理器之外的中间件，统一审计和错误体。"""
+    await _try_audit_rate_limited(request, exc)
+    return JSONResponse(
+        status_code=429,
+        content={"error": {"code": exc.code, "message": exc.message, "detail": exc.detail}},
+    )
+
+
 async def _live_snapshot(request: Request) -> RuntimeSettings:
     return await load_live_snapshot(getattr(request.app.state, "session_factory", None))
 
@@ -290,7 +299,10 @@ def _register_middleware(app: FastAPI) -> None:
     ) -> Response:
         from meridian.api.middleware import rest_rate_limit_middleware
 
-        return await rest_rate_limit_middleware(request, call_next)
+        try:
+            return await rest_rate_limit_middleware(request, call_next)
+        except RateLimitedError as exc:
+            return await _rest_rate_limited_response(request, exc)
 
     @app.middleware("http")
     async def request_context(
@@ -376,7 +388,10 @@ def _register_exception_handlers(app: FastAPI) -> None:
     @app.exception_handler(MeridianError)
     async def handle_domain_error(request: Request, exc: MeridianError) -> Response:
         if isinstance(exc, RateLimitedError):
-            await _try_audit_rate_limited(request, exc)
+            if _is_dav_path(request.url.path):
+                await _try_audit_rate_limited(request, exc)
+                return exception_to_response(exc)
+            return await _rest_rate_limited_response(request, exc)
         if _is_dav_path(request.url.path):
             return exception_to_response(exc)
         return JSONResponse(
