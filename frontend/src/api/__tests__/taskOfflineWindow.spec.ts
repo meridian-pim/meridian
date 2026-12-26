@@ -109,6 +109,14 @@ describe('待办页面离线范围', () => {
     ).rejects.toMatchObject({ code: 'network_error' })
   })
 
+  it('旧快照没有任务窗口时不应报错或伪造数据', async () => {
+    offlineState.snapshot = { ...snapshot, taskWindow: undefined } as unknown as OfflineSnapshot
+    fetchMock.mockRejectedValue(new TypeError('offline'))
+    await expect(
+      fetchTasks({ view: 'all' }, undefined, false, { offlineTaskWindow: true }),
+    ).rejects.toMatchObject({ code: 'network_error' })
+  })
+
   it('不放宽显式范围、游标或已取消请求', async () => {
     fetchMock.mockRejectedValue(new TypeError('offline'))
     await expect(
