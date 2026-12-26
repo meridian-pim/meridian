@@ -1,7 +1,7 @@
 import { expect, type Locator, type Page } from '@playwright/test'
 
 import { listEventsMatching } from './api'
-import { waitForCalendar } from './ui'
+import { openNewItem, waitForCalendar } from './ui'
 
 /** 浏览器时区下的「2026年8月19日」，对齐 FullCalendar zh-cn 格子名。 */
 export async function todayZh(page: Page): Promise<string> {
@@ -43,7 +43,21 @@ async function clickTodaysAllDayCell(page: Page): Promise<void> {
   const day = await todayZh(page)
   const cell = page.getByRole('row', { name: /^全天/ }).getByRole('gridcell', { name: day })
   await expect(cell).toBeVisible({ timeout: 15_000 })
-  await cell.click()
+  // 空周的空状态覆盖日历网格，此时使用其新建入口。
+  const emptyCreate = page.getByRole('button', { name: '新建事件', exact: true })
+  if (await emptyCreate.isVisible()) {
+    await emptyCreate.click()
+    return
+  }
+  try {
+    await cell.click({ timeout: 3_000 })
+  } catch (error) {
+    if (!(await emptyCreate.isVisible())) throw error
+    await emptyCreate.click()
+  }
+  const createEvent = page.getByRole('menuitem', { name: '新建事件', exact: true })
+  await expect(createEvent.or(page.getByLabel('添加标题'))).toBeVisible()
+  if (await createEvent.isVisible()) await createEvent.click()
 }
 
 async function waitForTitleField(page: Page, timeout = 5_000): Promise<boolean> {
@@ -62,26 +76,11 @@ async function expandEditorAdvanced(editor: Locator): Promise<void> {
   await expect(freq).toBeVisible()
 }
 
-async function openFullEditor(page: Page): Promise<void> {
-  const more = page.getByRole('button', { name: '更多选项' })
-  if (await more.first().isVisible()) {
-    await more.first().click()
-    return
-  }
-  await page.getByTestId('calendar-engine').click()
-  await page.keyboard.press('c')
-}
-
 /** 点今天全天格打开快速添加；打不开再走完整编辑器。 */
 export async function createVisibleEvent(page: Page, title: string): Promise<void> {
   await clickTodaysAllDayCell(page)
   const posted = page.waitForResponse(isCreateEventPost, { timeout: 20_000 })
-
-  if (!(await waitForTitleField(page))) {
-    await openFullEditor(page)
-    await expect(page.getByRole('heading', { name: '新建事件' })).toBeVisible({ timeout: 20_000 })
-  }
-
+  expect(await waitForTitleField(page)).toBe(true)
   await fillLabeled(page.getByLabel('添加标题'), title)
   await page.getByRole('button', { name: '保存' }).click()
 
@@ -90,17 +89,13 @@ export async function createVisibleEvent(page: Page, title: string): Promise<voi
   await expectEventOnCalendar(page, title)
 }
 
-export async function createDailyEvent(page: Page, title: string): Promise<void> {
-  await clickTodaysAllDayCell(page)
-  if (await page.getByRole('button', { name: '更多选项' }).first().isVisible()) {
-    await page.getByRole('button', { name: '更多选项' }).first().click()
-  } else {
-    await openFullEditor(page)
-  }
+export async function createDailyEvent(page: Page, title: string, allDay = true): Promise<void> {
+  await openNewItem(page, '事件')
 
   const editor = page.getByTestId('item-editor')
   await expect(editor.getByRole('heading', { name: '新建事件' })).toBeVisible({ timeout: 20_000 })
   await fillLabeled(editor.getByLabel('添加标题'), title)
+  if (allDay) await editor.getByRole('switch', { name: '全天' }).check()
   await expandEditorAdvanced(editor)
 
   const freq = editor.getByRole('combobox', { name: '重复' })
@@ -117,6 +112,11 @@ export async function createDailyEvent(page: Page, title: string): Promise<void>
     `创建重复事件失败: ${response.status()} ${await response.text()}`,
   ).toBeTruthy()
   await expectEventOnCalendar(page, title)
+  const details = page.getByRole('dialog', { name: '事件详情' })
+  if (await details.isVisible()) {
+    await page.keyboard.press('Escape')
+    await expect(details).toBeHidden()
+  }
 }
 
 export async function expectEventOnCalendar(page: Page, title: string): Promise<void> {

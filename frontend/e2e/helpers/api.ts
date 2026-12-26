@@ -14,6 +14,7 @@ export interface EventHit {
   etag: string | null
   instance_start?: string
   instance_end?: string
+  recurrence_id?: string | null
   is_all_day?: boolean
   is_recurring?: boolean
   time_type?: string
@@ -48,7 +49,6 @@ export interface AdminUserHit {
 export interface DavCredentialHit {
   id: number
   label: string
-  username: string
   revoked_at: string | null
 }
 
@@ -204,11 +204,11 @@ export async function disableAdminUser(page: Page, userId: number): Promise<void
 }
 
 export async function listDavCredentials(page: Page): Promise<DavCredentialHit[]> {
-  return listAll<DavCredentialHit>(page, '/api/v1/admin/dav-credentials', {
+  return listAll<DavCredentialHit>(page, '/api/v1/me/dav-credentials', {
     include_revoked: 'true',
   })
 }
 
 export async function revokeDavCredential(page: Page, id: number): Promise<void> {
-  await apiFetch(page, 'DELETE', `/api/v1/admin/dav-credentials/${id}`)
+  await apiFetch(page, 'DELETE', `/api/v1/me/dav-credentials/${id}`)
 }

@@ -18,15 +18,24 @@ test.describe('管理端冒烟', () => {
     await page.goto('/admin/dav')
     await expect(page.getByRole('heading', { name: 'DAV 集合' })).toBeVisible({ timeout: 15_000 })
     await expect(page.getByRole('heading', { name: 'DAV 客户端访问' })).toBeVisible()
-    await expect(page.getByText('apple').or(page.getByText('default')).first()).toBeVisible({
-      timeout: 15_000,
-    })
+    // 新数据库没有 DAV 客户端访问记录时显示空状态。
+    await expect(
+      page
+        .getByText('还没有客户端访问记录')
+        .or(page.getByText('apple'))
+        .or(page.getByText('default'))
+        .first(),
+    ).toBeVisible({ timeout: 15_000 })
 
     const highlights = page.getByRole('row').filter({ hasText: 'Highlights' }).first()
     await expect(highlights).toBeVisible()
     await expect(highlights.getByRole('button', { name: '删除' })).toHaveCount(0)
 
-    const writable = page.getByRole('row').filter({ hasText: '本地' }).filter({ hasNotText: 'Highlights' }).first()
+    const writable = page
+      .getByRole('row')
+      .filter({ hasText: '本地' })
+      .filter({ hasNotText: 'Highlights' })
+      .first()
     await expect(writable.getByRole('button', { name: '删除' })).toBeVisible()
   })
 })

@@ -10,6 +10,8 @@ import { defineConfig, devices } from '@playwright/test'
  * 等到超时（「Timed out waiting 60000ms from config.webServer」）。
  */
 const baseURL = process.env.E2E_BASE_URL ?? 'http://localhost:5173'
+// 默认本地运行只需要 Chromium，跨浏览器验证时显式启用额外项目。
+const includeExtraBrowsers = process.env.E2E_ALL_BROWSERS === '1'
 
 export default defineConfig({
   testDir: './e2e',
@@ -38,6 +40,8 @@ export default defineConfig({
       name: 'mobile',
       use: { ...devices['iPhone 15'], browserName: 'chromium' },
     },
+    ...(includeExtraBrowsers ? [{ name: 'firefox', use: { ...devices['Desktop Firefox'] } }] : []),
+    ...(includeExtraBrowsers ? [{ name: 'webkit', use: { ...devices['Desktop Safari'] } }] : []),
   ],
 
   webServer: process.env.E2E_NO_SERVER

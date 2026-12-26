@@ -13,7 +13,7 @@ test('只填姓名就能保存联系人', async ({ page, isMobile }) => {
   test.skip(isMobile, '联系人编辑器在桌面覆盖；手机 FAB 双菜单不稳定')
   const name = unique('e2e-contact')
   await loginAndOpen(page, '/app/contacts')
-  await expect(page.getByLabel('搜索联系人')).toBeVisible()
+  await expect(page.getByRole('button', { name: '搜索和筛选联系人' })).toBeVisible()
   try {
     await openContactEditor(page)
     const editor = page.getByTestId('item-editor')
@@ -33,7 +33,7 @@ test('自定义字段在改其它字段后仍然保留', async ({ page, isMobile
   const name = unique('e2e-cf')
   const fieldValue = unique('e2e-val')
   await loginAndOpen(page, '/app/contacts')
-  await expect(page.getByLabel('搜索联系人')).toBeVisible()
+  await expect(page.getByRole('button', { name: '搜索和筛选联系人' })).toBeVisible()
   try {
     await openContactEditor(page)
     const create = page.getByTestId('item-editor')
