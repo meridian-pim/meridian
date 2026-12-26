@@ -124,6 +124,8 @@ def test_recurring_occurrences_and_this_scope(
         json={
             "calendar_id": calendar_id,
             "summary": "Weekly drill",
+            "description": "master description",
+            "location": "master room",
             "dtstart": "2026-09-07T09:00:00+08:00",
             "dtend": "2026-09-07T10:00:00+08:00",
             "time_type": "zoned",
@@ -144,7 +146,15 @@ def test_recurring_occurrences_and_this_scope(
 
     patched = api_client.patch(
         f"/api/v1/events/{resource_id}",
-        json={"summary": "just this", "scope": "this", "recurrence_id": recurrence_id},
+        json={
+            "summary": "just this",
+            "location": "",
+            "description": "changed description",
+            "priority": 2,
+            "status": "CONFIRMED",
+            "scope": "this",
+            "recurrence_id": recurrence_id,
+        },
         headers=headers,
     )
     assert patched.status_code == 200, patched.text
@@ -156,6 +166,40 @@ def test_recurring_occurrences_and_this_scope(
     assert "RECURRENCE-ID" in body["raw_data"]
     still = api_client.get(f"/api/v1/events/{resource_id}/occurrences", params=_OCC_WINDOW)
     assert len(still.json()["items"]) >= 4
+
+    listed = api_client.get("/api/v1/events", params=_OCC_WINDOW)
+    assert listed.status_code == 200, listed.text
+    items = [item for item in listed.json()["items"] if item["id"] == resource_id]
+    changed = next(item for item in items if item["recurrence_id"] == recurrence_id)
+    assert changed["summary"] == "just this"
+    assert changed["location"] is None
+    assert changed["priority"] == 2
+    assert changed["status"] == "CONFIRMED"
+    assert all(item["summary"] == "Weekly drill" for item in items if item is not changed)
+    assert all(item["location"] == "master room" for item in items if item is not changed)
+    searched = api_client.get("/api/v1/events", params={**_OCC_WINDOW, "q": "just this"})
+    assert any(item["recurrence_id"] == recurrence_id for item in searched.json()["items"])
+
+    description_search = api_client.get(
+        "/api/v1/events", params={**_OCC_WINDOW, "q": "changed description"}
+    )
+    assert any(
+        item["recurrence_id"] == recurrence_id for item in description_search.json()["items"]
+    )
+
+    cleared = api_client.patch(
+        f"/api/v1/events/{resource_id}",
+        json={"summary": "", "scope": "this", "recurrence_id": recurrence_id},
+        headers=headers,
+    )
+    assert cleared.status_code == 200, cleared.text
+    listed = api_client.get("/api/v1/events", params=_OCC_WINDOW)
+    changed = next(
+        item
+        for item in listed.json()["items"]
+        if item["id"] == resource_id and item["recurrence_id"] == recurrence_id
+    )
+    assert changed["summary"] is None
 
 
 def test_copy_event_to_another_calendar(

@@ -16,7 +16,9 @@ from meridian.domain.overlay.apply import view_etag
 from meridian.domain.overlay.schemas import OverlayOccurrenceIn, OverlayOccurrenceOut
 from meridian.domain.overlay.service import OverlayService
 from meridian.formats.ical.parse import ParsedCalendarObject, parse
-from meridian.formats.ical.recurrence import expand, recurrence_until
+from meridian.formats.ical.recurrence import expand, format_recurrence_id, recurrence_until
+from meridian.formats.ical.structure import CalComponent
+from meridian.formats.ical.timemodel import classify_prop, vtimezone_map
 
 
 class EventService:
@@ -224,7 +226,7 @@ class EventService:
             default_tzid=default_tzid,
             include_cancelled=include_cancelled,
         )
-        inputs = await self._overlay_inputs(session, rows)
+        inputs = await self._overlay_inputs(session, rows, default_tzid=default_tzid)
         if apply_overlay:
             out = await OverlayService().apply_occurrences(
                 session,
@@ -242,15 +244,27 @@ class EventService:
         return out
 
     async def _overlay_inputs(
-        self, session: AsyncSession, rows: list[CalendarOccurrence]
+        self, session: AsyncSession, rows: list[CalendarOccurrence], *, default_tzid: str
     ) -> list[OverlayOccurrenceIn]:
         ids = list(dict.fromkeys(int(row.resource_id) for row in rows))
         packed = await _load_overlay_projections(session, ids)
+        exception_ids = {
+            int(row.resource_id)
+            for row in rows
+            if row.is_exception
+            and packed.get(int(row.resource_id), {}).get("component_type") == "VEVENT"
+        }
+        exceptions = await _load_event_exceptions(session, exception_ids, default_tzid)
         out: list[OverlayOccurrenceIn] = []
         for row in rows:
             meta = packed.get(int(row.resource_id))
             if meta is None:
                 continue
+            exception = (
+                exceptions.get((int(row.resource_id), row.recurrence_id))
+                if row.recurrence_id is not None
+                else None
+            )
             out.append(
                 OverlayOccurrenceIn(
                     collection_id=int(row.collection_id),
@@ -259,12 +273,18 @@ class EventService:
                     recurrence_id=row.recurrence_id,
                     instance_start=row.instance_start,
                     instance_end=row.instance_end,
-                    summary=_as_str(meta["summary"]),
-                    description=_as_str(meta["description"]),
-                    location=_as_str(meta["location"]),
-                    status=_as_str(meta["status"]),
+                    summary=exception.text("SUMMARY") if exception else _as_str(meta["summary"]),
+                    description=exception.text("DESCRIPTION")
+                    if exception
+                    else _as_str(meta["description"]),
+                    location=exception.text("LOCATION") if exception else _as_str(meta["location"]),
+                    status=exception.text("STATUS") if exception else _as_str(meta["status"]),
                     percent_complete=_as_int(meta["percent_complete"]),
-                    priority=_as_int(meta["priority"]),
+                    priority=(
+                        _ical_int(exception.text("PRIORITY"))
+                        if exception
+                        else _as_int(meta["priority"])
+                    ),
                     due_utc=_as_dt(meta["due_utc"]),
                     etag=_as_str(meta["etag"]),
                     component_type=_component_type(meta["component_type"]),
@@ -273,6 +293,31 @@ class EventService:
                 )
             )
         return out
+
+
+async def _load_event_exceptions(
+    session: AsyncSession, resource_ids: set[int], default_tzid: str
+) -> dict[tuple[int, str], CalComponent]:
+    """读取实例例外字段；缺失属性表示该实例没有对应值。"""
+    if not resource_ids:
+        return {}
+    rows = await session.execute(
+        select(DavResource.id, DavResource.raw_data, CalendarIndex.component_type)
+        .join(CalendarIndex, CalendarIndex.resource_id == DavResource.id)
+        .where(DavResource.id.in_(resource_ids), DavResource.deleted_at.is_(None))
+    )
+    result: dict[tuple[int, str], CalComponent] = {}
+    for resource_id, raw, component_type in rows:
+        if component_type != "VEVENT":
+            continue
+        parsed = parse(raw, default_tzid=default_tzid)
+        tz_map = vtimezone_map(parsed.tree)
+        for override in parsed.overrides:
+            rid = override.get("RECURRENCE-ID")
+            if rid is not None:
+                point = classify_prop(rid, default_tzid=default_tzid, tz_map=tz_map)
+                result[(resource_id, format_recurrence_id(point))] = override
+    return result
 
 
 async def _load_overlay_projections(
@@ -319,6 +364,10 @@ async def _load_overlay_projections(
             "is_all_day": row.is_all_day,
         }
     return packed
+
+
+def _ical_int(value: str | None) -> int | None:
+    return int(value) if value is not None and value in "0123456789" and len(value) == 1 else None
 
 
 def _as_str(value: object) -> str | None:

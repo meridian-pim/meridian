@@ -53,6 +53,49 @@ def test_original_recurring_instance_and_exception() -> None:
             original_overlay_fields(raw, "UTC", invalid)
 
 
+@pytest.mark.parametrize("component_type", ["VEVENT", "VTODO"])
+def test_exception_missing_text_respects_component_semantics(component_type: str) -> None:
+    raw = "\r\n".join(
+        [
+            "BEGIN:VCALENDAR",
+            "VERSION:2.0",
+            f"BEGIN:{component_type}",
+            "UID:fields",
+            "DTSTART:20261201T090000Z",
+            "DTEND:20261201T100000Z",
+            "RRULE:FREQ=DAILY;COUNT=2",
+            "SUMMARY:master",
+            "DESCRIPTION:master description",
+            "LOCATION:master location",
+            "STATUS:CONFIRMED",
+            f"END:{component_type}",
+            f"BEGIN:{component_type}",
+            "UID:fields",
+            "RECURRENCE-ID:20261202T090000Z",
+            "DTSTART:20261202T090000Z",
+            "DTEND:20261202T100000Z",
+            "SUMMARY:",
+            f"END:{component_type}",
+            "END:VCALENDAR",
+            "",
+        ]
+    )
+    fields = original_overlay_fields(raw, "UTC", "20261202T090000Z")
+    assert fields["summary"] == ""
+    expected = None if component_type == "VEVENT" else "master description"
+    assert fields["description"] == expected
+    expected = None if component_type == "VEVENT" else "master location"
+    assert fields["location"] == expected
+    expected = None if component_type == "VEVENT" else "CONFIRMED"
+    assert fields["status"] == expected
+    assert fields["current_text"]["description"] == fields["description"]
+    assert fields["start"] == "2026-12-02T09:00:00+00:00"
+    without_summary = original_overlay_fields(
+        raw.replace("SUMMARY:\r\n", ""), "UTC", "20261202T090000Z"
+    )
+    assert without_summary["summary"] == (None if component_type == "VEVENT" else "master")
+
+
 def test_all_day_task_due_only() -> None:
     raw = "\r\n".join(
         [

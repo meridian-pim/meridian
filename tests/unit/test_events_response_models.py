@@ -267,3 +267,13 @@ def test_event_occurrence_accepts_uid_string_id() -> None:
     )
     assert item.id == "uid:added-1"
     assert item.overlay == "add"
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [("0", 0), ("9", 9), ("²", None), ("９", None), ("10", None), ("", None), (None, None)],
+)
+def test_exception_priority_ignores_invalid_values(value: str | None, expected: int | None) -> None:
+    from meridian.domain.events.service import _ical_int
+
+    assert _ical_int(value) == expected

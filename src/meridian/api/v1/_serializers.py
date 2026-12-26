@@ -341,7 +341,12 @@ def original_overlay_fields(
         return component.text(name)
 
     source = {
-        name: value(name.upper()) for name in ("summary", "description", "location", "status")
+        name: (
+            override.text(name.upper())
+            if parsed.component_type == "VEVENT" and override is not None
+            else value(name.upper())
+        )
+        for name in ("summary", "description", "location", "status")
     }
     points = {
         "start": start if value("DTSTART") is not None else None,
