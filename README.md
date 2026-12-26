@@ -36,6 +36,8 @@ I later added overlays and plugins. For example, a plugin can sync classes and a
 
 ## Quick start
 
+To try a release candidate, use the [prerelease images](https://github.com/meridian-pim/meridian/releases) for Linux AMD64 or ARM64. Pin the exact RC tag. Release candidates never update `latest`. Read the upgrade notes and back up the database and its matching `.env` before migrating.
+
 With Docker, Docker Compose, and OpenSSL installed, build Meridian from source. Compose starts PostgreSQL alongside it.
 
 ```sh

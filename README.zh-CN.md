@@ -36,6 +36,8 @@ Meridian 是一个自带 Web 界面、可扩展、对 Agent 友好的自托管�
 
 ## 快速部署
 
+试用候选版本时，可从 [GitHub Releases](https://github.com/meridian-pim/meridian/releases) 获取 Linux AMD64 或 ARM64 镜像。请指定完整的 RC 标签，预发布不会更新 `latest`。升级前先阅读该版迁移说明，并同时备份数据库和配套的 `.env`。
+
 准备好 Docker、Docker Compose 和 OpenSSL，从源码构建 Meridian，数据库由 Compose 一起启动。
 
 ```sh

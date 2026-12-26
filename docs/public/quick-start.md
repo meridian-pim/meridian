@@ -5,7 +5,7 @@
 ## 准备
 
 - 一台安装 Docker Engine 和 Docker Compose Plugin 的 Linux 主机。
-- 可从主机访问的 Meridian 容器镜像。计划公开的 GHCR 镜像尚未发布，发布前请使用可访问的镜像或自行构建。
+- 可从主机访问的 Meridian 容器镜像。候选版本可从 [GitHub Releases](https://github.com/meridian-pim/meridian/releases) 下载。建议在隔离环境试用，先查看对应版本的升级说明。
 - 一个域名及 HTTPS 反向代理用于公开访问。应用容器默认只绑定到本机 `127.0.0.1:8000`。
 
 ## 启动
@@ -18,15 +18,17 @@ chmod 600 .env
 openssl rand -hex 32
 ```
 
-编辑 `.env`，设置随机且私有的 `APP_SECRET`、`POSTGRES_PASSWORD` 和可访问的 `MERIDIAN_IMAGE`。下面镜像名只是格式示例；发布前须替换占位符为实际可拉取的镜像标签：
+编辑 `.env`，用两次独立的随机值分别设置 `APP_SECRET` 和 `POSTGRES_PASSWORD`。将 `MERIDIAN_IMAGE` 固定为所选版本。下面以预发布为例，RC 不更新 `latest`。
 
 ```dotenv
 APP_SECRET=替换为openssl生成的随机值
 POSTGRES_PASSWORD=另一个随机密码
-MERIDIAN_IMAGE=ghcr.io/meridian-pim/meridian:<tag>
+MERIDIAN_IMAGE=ghcr.io/meridian-pim/meridian:v1.10.0-rc.1
 ```
 
-拉取镜像并启动应用与 PostgreSQL：
+如果不能从 GHCR 拉取，请下载对应架构的镜像归档和 `SHA256SUMS`，在同一目录按 Release 说明校验并执行 `docker load`。此时跳过下方的 `pull`，直接执行 `up` 和 `ps`。首次部署仍需获取 PostgreSQL 镜像。
+
+可直接访问 GHCR 时，拉取镜像并启动应用与 PostgreSQL。
 
 ```bash
 docker compose -f docker-compose.yml -f docker-compose.postgres.yml pull

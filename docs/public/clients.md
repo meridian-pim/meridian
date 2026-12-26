@@ -27,7 +27,7 @@
 meridian create-dav-password --username <用户名>
 ```
 
-具体选项以所安装版本的 `meridian create-dav-password --help` 为准。
+命令会将新密码一次性写到标准输出。请在私密终端运行，避免录屏、日志采集和输出重定向。具体选项以所安装版本的 `meridian create-dav-password --help` 为准。
 
 ## 客户端步骤
 

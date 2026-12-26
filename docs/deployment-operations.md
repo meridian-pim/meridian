@@ -1,12 +1,12 @@
 # 部署与运维
 
-本文描述当前容器部署、首次初始化、升级和数据库备份恢复流程。源码仓库为 `meridian-pim/meridian`，计划发布的镜像为 `ghcr.io/meridian-pim/meridian`；发布前以实际可访问的镜像为准。
+本文描述容器部署、首次初始化、升级和数据库备份恢复流程。源码仓库为 `meridian-pim/meridian`，镜像地址为 `ghcr.io/meridian-pim/meridian`，已发布版本见 [GitHub Releases](https://github.com/meridian-pim/meridian/releases)。
 
 ## 生产部署选择
 
 推荐使用 Compose 管理的 PostgreSQL，数据库只加入 Compose 内部网络，不向宿主机或公网发布 5432 端口。已有 PostgreSQL 的部署可继续使用基础 Compose 文件，维持原连接方式。
 
-普通部署只需要 Docker Engine 和 Docker Compose Plugin，不需要 Python、Node 或本地镜像构建工具。当前 GitLab Registry 可能需要项目访问权限；公开 GHCR 镜像待发布流程验收完成后使用。
+普通部署只需要 Docker Engine 和 Docker Compose Plugin。试用预发布请使用独立数据库，指定完整 RC 标签。若 GHCR 尚未开放匿名拉取，按对应 Release 的说明校验并导入镜像归档，跳过应用镜像的 `pull` 步骤。
 
 ### Compose 管理 PostgreSQL（推荐）
 
@@ -21,7 +21,7 @@ chmod 600 .env
 openssl rand -hex 32
 ```
 
-将一个结果填入 `APP_SECRET`，另一个填入 `POSTGRES_PASSWORD`；将 `MERIDIAN_IMAGE` 设置为当前可用镜像。公开发布后，镜像地址为 `ghcr.io/meridian-pim/meridian:<tag>`，以实际发布的标签为准。
+分别生成随机值填入 `APP_SECRET` 和 `POSTGRES_PASSWORD`。将 `MERIDIAN_IMAGE` 设置为 `ghcr.io/meridian-pim/meridian:<tag>`，用已发布的完整版本标签替换 `<tag>`。
 
 ```bash
 docker compose -f docker-compose.yml -f docker-compose.postgres.yml pull
@@ -142,4 +142,12 @@ docker compose -f docker-compose.yml -f docker-compose.postgres.yml up -d --no-b
 - 主线使用 CodeQL 扫描 Python 和 JavaScript/TypeScript（含 Vue），结果写入 GitHub 的代码扫描页面。规则与旧 GitLab Semgrep 有差异。只有独立的主线扫描任务授予 `security-events: write`。
 - 兼容性任务在 Linux x64/ARM64、Windows x64 和 macOS ARM64 上分别用 Python 3.13、3.14 验证无缓存安装生产依赖的预编译包，再检查导入和单元测试。矩阵表示待验证目标，实际支持情况以通过的结果为准。
 - 每个浏览器任务使用独立的临时 PostgreSQL、测试账号和后端托管的前端生产构建。失败时保留 Playwright 报告和诊断文件 3 天。禁止向公共 CI 注入真实用户数据。
-- 镜像验收覆盖许可证、非 root 用户、版本信息、Compose 配置、迁移、就绪和首次管理员初始化。CI 不上传镜像、不创建 Release、不部署。旧的 GitLab 镜像转发流程已停用，正式发布须另行完成[发布验收](public/release-checklist.md)。
+- 镜像验收覆盖许可证、非 root 用户、版本信息、Compose 配置、迁移、就绪和首次管理员初始化。常规 CI 不发布镜像、不创建 Release、不部署。旧的 GitLab 镜像转发流程已停用。
+
+### 手动发布候选版本
+
+1. 统一 Python 和前端版本，更新 `CHANGELOG.md`，添加 `docs/release/<tag>.md`。例如 `v1.10.0-rc.1` 对应 Python 版本 `1.10.0rc1` 和 npm 版本 `1.10.0-rc.1`。
+2. 将候选提交推送到 `main`，在推送末条提交的正文单独写一行 `CI: full`。确认完整矩阵及两项 CodeQL 通过，逐项核实告警。获得发布授权后，为该提交创建带注释的 RC 标签并只推送这个标签。
+3. 在 Actions 中选择 [Meridian prerelease](../.github/workflows/prerelease.yml)，从 `main` 手动运行，输入刚才的标签。工作流会核对版本、当前主线、标签及同一提交的 CI 结果。只接受 `vX.Y.Z-rc.N`，普通推送和外部 PR 都不会触发发布。
+4. 两个原生 Linux 运行器分别验收并导出镜像。发布任务使用仓库临时令牌将镜像推送到 GHCR，按架构摘要合成版本索引，并在 GitHub 预发布中附上两个压缩包、校验文件和镜像摘要。该流程不更新 `latest`，也不部署。
+5. 首次发布后检查包的可见性。在无登录凭据的环境验证匿名拉取、索引摘要和两种平台。包若仍为私有，可先用 Release 中的归档。已有同名 Release 或草稿时先核对现有产物，勿移动已发布标签。正式版仍须单独完成[发布验收](public/release-checklist.md)。
