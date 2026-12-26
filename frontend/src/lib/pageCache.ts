@@ -95,17 +95,19 @@ async function checkServerVersion(): Promise<void> {
 }
 
 /** 移除本应用的 Service Worker 和下载的页面，不影响其他应用的缓存。 */
-export async function clearPageCache(): Promise<void> {
+export async function clearPageCache(shouldClear: () => boolean = () => true): Promise<void> {
   if (enablePromise) await enablePromise.catch(() => undefined)
-  await removePageResources()
+  await removePageResources(shouldClear)
 }
 
-async function removePageResources(): Promise<void> {
+async function removePageResources(shouldClear: () => boolean = () => true): Promise<void> {
+  if (!shouldClear()) return
   enabledLocally = false
   if (updateTimer != null) window.clearInterval(updateTimer)
   updateTimer = undefined
   if ('serviceWorker' in navigator) {
     const registrations = await navigator.serviceWorker.getRegistrations()
+    if (!shouldClear()) return
     await Promise.all(
       registrations
         .filter(
@@ -119,6 +121,7 @@ async function removePageResources(): Promise<void> {
   }
   if ('caches' in window) {
     const keys = await caches.keys()
+    if (!shouldClear()) return
     await Promise.all(
       keys.filter((key) => key.startsWith(CACHE_PREFIX)).map((key) => caches.delete(key)),
     )

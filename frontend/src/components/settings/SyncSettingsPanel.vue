@@ -15,6 +15,7 @@ import { useToast } from '@/composables/useToast'
 import { resetOfflineState } from '@/lib/offlineState'
 import { clearOfflineSnapshot, clearOfflineSnapshots } from '@/lib/offlineStore'
 import { clearPageCache, enablePageCache } from '@/lib/pageCache'
+import { sessionIsCurrent, sessionToken } from '@/lib/sessionGuard'
 import { useAuthStore } from '@/stores/auth'
 
 type Settings = Omit<components['schemas']['SyncSettingsUpdate'], 'time_records'> & {
@@ -27,13 +28,7 @@ const queryClient = useQueryClient()
 const { t } = useI18n()
 const toasts = useToast()
 const busy = ref(false)
-const ranges: WindowKey[] = [
-  'events',
-  'tasks',
-  'time_records',
-  'event_details',
-  'task_details',
-]
+const ranges: WindowKey[] = ['events', 'tasks', 'time_records', 'event_details', 'task_details']
 
 function defaults(): Settings {
   return {
@@ -83,31 +78,56 @@ function setPageCache(value: boolean | 'indeterminate'): void {
 }
 
 async function save(): Promise<void> {
-  if (!valid.value || busy.value) return
+  if (!valid.value || busy.value || !auth.user || !sessionIsCurrent()) return
   busy.value = true
-  const previous = JSON.stringify(auth.user?.sync_settings ?? defaults())
-  const pageCacheWasEnabled = auth.user?.sync_settings?.page_cache === true
+  const initialUser = auth.user
+  const initialSession = sessionToken()
+  const isCurrent = () =>
+    sessionIsCurrent() && sessionToken() === initialSession && auth.user?.id === initialUser.id
+  const submitted = JSON.parse(JSON.stringify(draft.value)) as Settings
+  const previous = JSON.stringify(initialUser.sync_settings ?? defaults())
+  const pageCacheWasEnabled = initialUser.sync_settings?.page_cache === true
+  const settingsUnchanged = () =>
+    JSON.stringify(auth.user?.sync_settings ?? defaults()) === previous
+  const canCleanAbandonedInstall = () =>
+    isCurrent() &&
+    !pageCacheWasEnabled &&
+    submitted.page_cache &&
+    !auth.user?.sync_settings?.page_cache
   let settingsSaved = false
   try {
-    if (draft.value.page_cache) await enablePageCache()
-    const session = await updateMe({
-      sync_settings: JSON.parse(JSON.stringify(draft.value)) as Settings,
-    })
+    if (submitted.page_cache) await enablePageCache()
+    if (!isCurrent()) return
+    if (!settingsUnchanged()) {
+      if (canCleanAbandonedInstall()) await clearPageCache(canCleanAbandonedInstall)
+      return
+    }
+    const session = await updateMe({ sync_settings: submitted })
     settingsSaved = true
+    if (!isCurrent() || session.user.id !== initialUser.id || !settingsUnchanged()) return
     auth.applySession(session)
-    if (previous !== JSON.stringify(session.user.sync_settings) || !draft.value.data_cache) {
+    const appliedUser = auth.user
+    const saved = session.user.sync_settings
+    if (previous !== JSON.stringify(saved) || !saved?.data_cache) {
       await clearOfflineSnapshot(session.user.id)
+      if (!isCurrent() || auth.user !== appliedUser) return
       resetOfflineState()
     }
-    if (!draft.value.page_cache) await clearPageCache()
+    if (!saved?.page_cache) {
+      await clearPageCache(
+        () => isCurrent() && auth.user === appliedUser && !auth.user?.sync_settings?.page_cache,
+      )
+    }
+    if (!isCurrent() || auth.user !== appliedUser) return
     toasts.success(t('app.settings.section.sync.saved'))
-    if (draft.value.data_cache) {
+    if (saved?.data_cache) {
       await refreshSync(queryClient, true)
-      if (syncStatus.lastError) toasts.error(syncStatus.lastError)
+      if (isCurrent() && syncStatus.lastError) toasts.error(syncStatus.lastError)
     }
   } catch (error) {
-    if (!settingsSaved && !pageCacheWasEnabled && draft.value.page_cache) {
-      await clearPageCache().catch((cleanupError: unknown) => {
+    if (!isCurrent()) return
+    if (!settingsSaved && canCleanAbandonedInstall()) {
+      await clearPageCache(canCleanAbandonedInstall).catch((cleanupError: unknown) => {
         toasts.error(errorMessage(cleanupError, t('common.error.generic')))
       })
     }
@@ -172,7 +192,9 @@ async function clearPages(): Promise<void> {
     </div>
     <p class="text-content-muted text-xs">{{ t('app.settings.section.sync.cacheHint') }}</p>
     <fieldset :disabled="busy || !draft.data_cache" class="flex flex-col gap-3">
-      <legend class="text-sm font-medium">{{ t('app.settings.section.sync.downloadRange') }}</legend>
+      <legend class="text-sm font-medium">
+        {{ t('app.settings.section.sync.downloadRange') }}
+      </legend>
       <p class="text-content-muted text-xs">{{ t('app.settings.section.sync.rangeHint') }}</p>
       <div
         class="text-content-muted grid grid-cols-[minmax(0,1fr)_5rem_5rem] gap-2 text-xs"
@@ -198,7 +220,9 @@ async function clearPages(): Promise<void> {
           max="365"
           :aria-label="`${t(`app.settings.section.sync.ranges.${key}`)} ${t('app.settings.section.sync.before')}`"
         />
-        <Label class="sr-only" :for="`sync-${key}-after`">{{ t('app.settings.section.sync.after') }}</Label>
+        <Label class="sr-only" :for="`sync-${key}-after`">{{
+          t('app.settings.section.sync.after')
+        }}</Label>
         <Input
           :id="`sync-${key}-after`"
           v-model.number="draft[key].after"
@@ -215,14 +239,18 @@ async function clearPages(): Promise<void> {
           :aria-label="t('app.settings.section.sync.contactDetails')"
           v-model="draft.contact_details"
         />
-        <Label for="sync-contact-details">{{ t('app.settings.section.sync.contactDetails') }}</Label>
+        <Label for="sync-contact-details">{{
+          t('app.settings.section.sync.contactDetails')
+        }}</Label>
       </div>
     </fieldset>
     <p v-if="!valid" class="text-destructive text-xs" role="alert">
       {{ t('app.settings.section.sync.invalidRange') }}
     </p>
     <div class="flex flex-wrap gap-2">
-      <Button type="submit" :disabled="busy || !valid">{{ t('app.settings.section.sync.save') }}</Button>
+      <Button type="submit" :disabled="busy || !valid">{{
+        t('app.settings.section.sync.save')
+      }}</Button>
       <Button type="button" variant="outline" :disabled="busy" @click="clearData">{{
         t('app.settings.section.sync.clearData')
       }}</Button>
