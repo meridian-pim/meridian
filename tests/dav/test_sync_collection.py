@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 
+import httpx2
 import pytest
 from fastapi.testclient import TestClient
 from lxml import etree
@@ -197,7 +198,7 @@ def test_overlay_removal_invalidates_sync_token_when_another_row_is_newer(
     slug = asyncio.run(change(False))
     url = f"/dav/calendars/{username}/{slug}/"
 
-    def report(token: str | None):
+    def report(token: str | None) -> httpx2.Response:
         return dav_client.request(
             "REPORT",
             url,

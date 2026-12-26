@@ -134,7 +134,7 @@ def test_restore_one_window_keeps_siblings(
     user_id = int(api_client.get("/api/v1/auth/me").json()["user"]["id"])
     collection, event, _ = _seed_external_event(integration_settings, user_id)
     path = f"/api/v1/events/{event}"
-    query = {
+    query: dict[str, str | int] = {
         "calendars": collection,
         "start": "2026-09-07T00:00:00+08:00",
         "end": "2026-09-10T00:00:00+08:00",

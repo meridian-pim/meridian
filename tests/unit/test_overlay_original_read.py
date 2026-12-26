@@ -193,7 +193,7 @@ def test_restorable_fields_follow_exact_window_and_include_all_rows() -> None:
     def row(
         id_: int,
         scope: OverlayScope,
-        patch: dict,
+        patch: dict[str, object],
         recurrence_id: str | None = None,
         range_start: datetime | None = None,
         kind: OverlayKind = OverlayKind.PATCH,

@@ -1,7 +1,10 @@
 """覆盖层按字段恢复与安全撤销。"""
 
+from typing import Any, cast
+
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from meridian.core.config import Settings
 from tests.integration.conftest import login
@@ -111,7 +114,7 @@ def test_overlapping_windows_preserve_field_priority_on_restore_and_undo(
     edit("20260908", summary="second", location="second room")
     edit("20260907", summary="latest", location="latest room")
 
-    def occurrence() -> dict:
+    def occurrence() -> dict[str, Any]:
         response = api_client.get(
             "/api/v1/events",
             params={
@@ -121,7 +124,7 @@ def test_overlapping_windows_preserve_field_priority_on_restore_and_undo(
             },
         )
         assert response.status_code == 200, response.text
-        return response.json()["items"][0]
+        return cast(dict[str, Any], response.json()["items"][0])
 
     assert (occurrence()["summary"], occurrence()["location"]) == ("latest", "latest room")
     for invalid in ("20260908T000000garbage", "20260908T0000009Z"):
@@ -240,7 +243,9 @@ def test_overlay_update_rechecks_if_match_after_waiting_for_restore(
         waiting = asyncio.Event()
         lock = OverlayService.lock_collection
 
-        async def signal_lock(self, session, user_id, collection_id):
+        async def signal_lock(
+            self: OverlayService, session: AsyncSession, user_id: int, collection_id: int
+        ) -> None:
             waiting.set()
             await lock(self, session, user_id, collection_id)
 
@@ -355,7 +360,9 @@ def test_clear_rechecks_source_etag_inside_collection_lock(
     etag = api_client.get(path + "/overlay/original").json()["etag"]
     lock = OverlayService.lock_collection
 
-    async def change_source_then_lock(self, session, user_id, collection_id):
+    async def change_source_then_lock(
+        self: OverlayService, session: AsyncSession, user_id: int, collection_id: int
+    ) -> None:
         engine = create_engine(integration_settings)
         try:
             async with session_scope(create_session_factory(engine)) as sync_session:

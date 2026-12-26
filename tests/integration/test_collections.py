@@ -356,13 +356,16 @@ async def test_generated_collection_cascade_delete_and_restore_tracks_child_writ
     await db_session.refresh(collection)
     resource = await db_session.get(DavResource, created.resource_id)
     assert collection.deleted_at is not None
-    assert resource is not None and resource.deleted_at is not None
+    assert resource is not None
+    assert resource.deleted_at is not None
 
     await service.restore(db_session, collection.id, runtime=runtime_settings)
     await db_session.refresh(collection)
     await db_session.refresh(resource)
-    assert collection.deleted_at is None
-    assert resource.deleted_at is None
+    restored_collection = await db_session.get(DavCollection, collection.id)
+    assert restored_collection is not None and restored_collection.deleted_at is None
+    restored_resource = await db_session.get(DavResource, created.resource_id)
+    assert restored_resource is not None and restored_resource.deleted_at is None
 
     changes = list(
         (
