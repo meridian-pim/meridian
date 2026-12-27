@@ -35,6 +35,15 @@ describe('timezone date helpers', () => {
   const beforeMidnightUtc = new Date('2026-08-19T15:59:59.000Z')
   const afterMidnightUtc = new Date('2026-08-19T16:30:00.000Z')
 
+  it('切换时区和跨年时按当前时区取日期，非法时区不会污染上一次的结果', () => {
+    const instant = new Date('2026-12-31T12:00:00Z')
+    expect(formatYmdInZone(instant, 'UTC')).toBe('2026-12-31')
+    expect(formatYmdInZone(instant, 'Pacific/Kiritimati')).toBe('2027-01-01')
+    expect(() => formatYmdInZone(instant, 'Invalid/Zone')).toThrow(RangeError)
+    expect(formatYmdInZone(instant, 'Pacific/Kiritimati')).toBe('2027-01-01')
+    expect(formatYmdInZone(instant, 'UTC')).toBe('2026-12-31')
+  })
+
   it('formatYmdInZone / todayInZone 按 Asia/Shanghai 切日', () => {
     expect(formatYmdInZone(beforeMidnightUtc, shanghai)).toBe('2026-08-19')
     expect(formatYmdInZone(afterMidnightUtc, shanghai)).toBe('2026-08-20')

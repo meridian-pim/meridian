@@ -13,14 +13,22 @@ export function weekStartToFirstDay(weekStart: number): number {
   return 1
 }
 
+// 一个日历视图会连续处理大量同一时区的实例。只保留最近的格式器，避免按时区无限累积。
+let lastYmdFormatter: Intl.DateTimeFormat | undefined
+let lastYmdZone: string | undefined
+
 /** 按 IANA 时区把 Date 格式化成 `YYYY-MM-DD`。 */
 export function formatYmdInZone(date: Date, timeZone: string): string {
-  const parts = new Intl.DateTimeFormat('en-CA', {
-    timeZone,
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-  }).formatToParts(date)
+  if (!lastYmdFormatter || lastYmdZone !== timeZone) {
+    lastYmdFormatter = new Intl.DateTimeFormat('en-CA', {
+      timeZone,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    })
+    lastYmdZone = timeZone
+  }
+  const parts = lastYmdFormatter.formatToParts(date)
   const year = parts.find((part) => part.type === 'year')?.value
   const month = parts.find((part) => part.type === 'month')?.value
   const day = parts.find((part) => part.type === 'day')?.value
