@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { toast } from 'vue-sonner'
 
 import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
 import DevWatermark from '@/components/common/DevWatermark.vue'
 import { Toaster } from '@/components/ui/sonner'
+import { resolveConfirm, resolveUnsaved } from '@/composables/useConfirm'
 import { resolveLocalePreference } from '@/i18n'
 import { useAuthStore } from '@/stores/auth'
 import { useUiStore } from '@/stores/ui'
@@ -21,6 +23,16 @@ watch(
     document.documentElement.lang = resolved
   },
   { immediate: true },
+)
+
+watch(
+  () => auth.user?.id,
+  (_, previous) => {
+    if (previous == null) return
+    resolveConfirm(false)
+    resolveUnsaved('cancel')
+    toast.dismiss()
+  },
 )
 
 onMounted(() => ui.startThemeSync())
@@ -51,5 +63,9 @@ const toasterTheme = computed(() => {
   />
   <ConfirmDialog />
   <DevWatermark />
-  <RouterView />
+  <!-- 失去身份时立即卸载受保护的页面，避免草稿守卫阻止退出后仍显示原账号内容。 -->
+  <RouterView
+    v-if="!$route.meta.requiresAuth || auth.isAuthenticated"
+    :key="$route.meta.requiresAuth ? auth.user?.id : undefined"
+  />
 </template>

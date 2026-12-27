@@ -1,6 +1,6 @@
 import { VueQueryPlugin } from '@tanstack/vue-query'
 import { createPinia } from 'pinia'
-import { createApp } from 'vue'
+import { createApp, nextTick } from 'vue'
 
 import App from '@/App.vue'
 import { setForbiddenHandler, setUnauthorizedHandler } from '@/api/client'
@@ -37,7 +37,7 @@ setUnauthorizedHandler(() => {
     return
   }
   if (current.name === 'login') return
-  void router.replace({ name: 'login', query: { redirect: current.fullPath } })
+  void nextTick(() => router.replace({ name: 'login' }))
 })
 
 setForbiddenHandler(() => {
@@ -79,7 +79,7 @@ window.addEventListener('storage', (event) => {
   auth.clear()
   const current = router.currentRoute.value
   if (current.path.startsWith('/app') || current.path.startsWith('/admin')) {
-    void router.replace({ name: 'login', query: { redirect: current.fullPath } })
+    void nextTick(() => router.replace({ name: 'login' }))
   }
 })
 

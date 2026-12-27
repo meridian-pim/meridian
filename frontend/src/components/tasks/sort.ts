@@ -1,3 +1,5 @@
+import { accountPreferenceKey } from '@/lib/accountPreferences'
+
 /**
  * 待办多键排序（前后端同一字段名）。
  *
@@ -43,7 +45,7 @@ function isDir(value: unknown): value is TaskSortDir {
 }
 
 export function readTaskSort(): TaskSortConfig {
-  const raw = localStorage.getItem(TASK_SORT_STORAGE_KEY)
+  const raw = localStorage.getItem(accountPreferenceKey(TASK_SORT_STORAGE_KEY))
   if (!raw) return { keys: [], presetId: null }
   try {
     const parsed: unknown = JSON.parse(raw)
@@ -66,7 +68,7 @@ export function readTaskSort(): TaskSortConfig {
 }
 
 export function writeTaskSort(config: TaskSortConfig): void {
-  localStorage.setItem(TASK_SORT_STORAGE_KEY, JSON.stringify(config))
+  localStorage.setItem(accountPreferenceKey(TASK_SORT_STORAGE_KEY), JSON.stringify(config))
 }
 
 function fieldValue(item: TaskSortable, field: TaskSortField): number | string | null {

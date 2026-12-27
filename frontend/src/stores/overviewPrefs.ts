@@ -1,5 +1,7 @@
 import { defineStore } from 'pinia'
-import { computed, ref } from 'vue'
+import { computed } from 'vue'
+
+import { accountPreferenceKey, useAccountPreference } from '@/lib/accountPreferences'
 
 /** 今日页区块显示范围。 */
 export type OverviewRangeMode = 'today' | 'near' | 'future'
@@ -103,7 +105,7 @@ export function defaultOverviewPrefs(): OverviewPrefsState {
 function readPrefs(): OverviewPrefsState {
   const defaults = defaultOverviewPrefs()
   try {
-    const raw = localStorage.getItem(OVERVIEW_PREFS_STORAGE_KEY)
+    const raw = localStorage.getItem(accountPreferenceKey(OVERVIEW_PREFS_STORAGE_KEY))
     if (!raw) return defaults
     const parsed: unknown = JSON.parse(raw)
     if (!parsed || typeof parsed !== 'object') return defaults
@@ -119,7 +121,7 @@ function readPrefs(): OverviewPrefsState {
 }
 
 function writePrefs(state: OverviewPrefsState): void {
-  localStorage.setItem(OVERVIEW_PREFS_STORAGE_KEY, JSON.stringify(state))
+  localStorage.setItem(accountPreferenceKey(OVERVIEW_PREFS_STORAGE_KEY), JSON.stringify(state))
 }
 
 /** 区间对应向前看的天数（含今天为第 1 天）。 */
@@ -157,7 +159,7 @@ export function normalizeCalendarSelection(
 }
 
 export const useOverviewPrefsStore = defineStore('overviewPrefs', () => {
-  const prefs = ref<OverviewPrefsState>(readPrefs())
+  const prefs = useAccountPreference(readPrefs)
 
   const anySectionEnabled = computed(
     () =>

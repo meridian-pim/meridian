@@ -1,5 +1,7 @@
 import { ref, watch } from 'vue'
 
+import { accountPreferenceKey, useAccountPreference } from '@/lib/accountPreferences'
+import { expectedSessionUser } from '@/lib/sessionGuard'
 import type { FocusDisplayMode } from '@/lib/focusTimerDisplay'
 
 export const FOCUS_MODE_PREFS_KEY = 'meridian.focusMode'
@@ -18,7 +20,7 @@ const DEFAULT_PREFS: FocusModePrefs = {
 
 function readPrefs(): FocusModePrefs {
   try {
-    const raw = localStorage.getItem(FOCUS_MODE_PREFS_KEY)
+    const raw = localStorage.getItem(accountPreferenceKey(FOCUS_MODE_PREFS_KEY))
     if (!raw) return { ...DEFAULT_PREFS }
     const parsed = JSON.parse(raw) as Partial<FocusModePrefs>
     return {
@@ -33,7 +35,7 @@ function readPrefs(): FocusModePrefs {
 
 function writePrefs(prefs: FocusModePrefs): void {
   try {
-    localStorage.setItem(FOCUS_MODE_PREFS_KEY, JSON.stringify(prefs))
+    localStorage.setItem(accountPreferenceKey(FOCUS_MODE_PREFS_KEY), JSON.stringify(prefs))
   } catch {
     // ignore quota / private mode
   }
@@ -41,14 +43,15 @@ function writePrefs(prefs: FocusModePrefs): void {
 
 const open = ref(false)
 const selectedRecordId = ref<number | null>(null)
-const prefs = ref<FocusModePrefs>(readPrefs())
+const prefs = useAccountPreference(readPrefs)
 
 watch(
-  prefs,
-  (value) => {
-    writePrefs(value)
+  expectedSessionUser,
+  () => {
+    open.value = false
+    selectedRecordId.value = null
   },
-  { deep: true },
+  { flush: 'sync' },
 )
 
 export function useFocusMode() {
@@ -67,6 +70,7 @@ export function useFocusMode() {
 
   function patchPrefs(patch: Partial<FocusModePrefs>): void {
     prefs.value = { ...prefs.value, ...patch }
+    writePrefs(prefs.value)
   }
 
   return {

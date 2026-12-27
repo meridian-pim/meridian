@@ -728,7 +728,6 @@ describe('CalendarView 重叠模式', () => {
 describe('CalendarView 隐藏覆盖层', () => {
   it('过滤事件和待办，并在查询失效后反映恢复及撤销', async () => {
     localStorage.removeItem(CALENDAR_FILTER_STORAGE_KEY)
-    localStorage.setItem(CALENDAR_TASKS_STORAGE_KEY, 'true')
     fetchCalendarsMock.mockResolvedValue({ items: [calendar()], next_cursor: null })
     let hidden = true
     fetchOccsMock.mockImplementation(async () => [
@@ -744,6 +743,8 @@ describe('CalendarView 隐藏覆盖层', () => {
     }))
     const queryClient = createQueryClient()
     const wrapper = await mountView('overlay', queryClient)
+    useUiStore().setCalendarShowTasks(true)
+    await flushPromises()
     const ids = () =>
       (wrapper.getComponent(CalendarEngineStub).props('events') as { id: string }[]).map(
         (item) => item.id,

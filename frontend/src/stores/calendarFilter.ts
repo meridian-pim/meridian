@@ -1,5 +1,6 @@
 import { defineStore } from 'pinia'
-import { ref } from 'vue'
+
+import { accountPreferenceKey, useAccountPreference } from '@/lib/accountPreferences'
 
 /**
  * 侧栏勾选哪些日历叠加显示。UI 偏好，持久化到 localStorage（docs/11 §11）。
@@ -8,7 +9,7 @@ export const CALENDAR_FILTER_STORAGE_KEY = 'meridian.calendarHiddenIds'
 
 function readHiddenIds(): number[] {
   try {
-    const raw = localStorage.getItem(CALENDAR_FILTER_STORAGE_KEY)
+    const raw = localStorage.getItem(accountPreferenceKey(CALENDAR_FILTER_STORAGE_KEY))
     if (!raw) return []
     const parsed: unknown = JSON.parse(raw)
     if (!Array.isArray(parsed)) return []
@@ -19,11 +20,11 @@ function readHiddenIds(): number[] {
 }
 
 function writeHiddenIds(ids: number[]): void {
-  localStorage.setItem(CALENDAR_FILTER_STORAGE_KEY, JSON.stringify(ids))
+  localStorage.setItem(accountPreferenceKey(CALENDAR_FILTER_STORAGE_KEY), JSON.stringify(ids))
 }
 
 export const useCalendarFilterStore = defineStore('calendarFilter', () => {
-  const hiddenIds = ref<number[]>(readHiddenIds())
+  const hiddenIds = useAccountPreference(readHiddenIds)
 
   function isVisible(id: number): boolean {
     return !hiddenIds.value.includes(id)

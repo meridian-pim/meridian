@@ -1,5 +1,8 @@
 import { defineStore } from 'pinia'
-import { computed, onScopeDispose, ref } from 'vue'
+import { computed, onScopeDispose, ref, watch } from 'vue'
+
+import { accountPreferenceKey, useAccountPreference } from '@/lib/accountPreferences'
+import { expectedSessionUser } from '@/lib/sessionGuard'
 
 export type Theme = 'light' | 'dark' | 'auto'
 export const BRAND_COLORS = ['blue', 'violet', 'teal', 'green', 'amber', 'rose'] as const
@@ -47,7 +50,7 @@ function readTagDisplayPreference(value: unknown): TagDisplayPreference {
 }
 
 function readTagDisplayPreferences(): TagDisplayPreferences {
-  const stored = localStorage.getItem(TAG_DISPLAY_PREFS_STORAGE_KEY)
+  const stored = localStorage.getItem(accountPreferenceKey(TAG_DISPLAY_PREFS_STORAGE_KEY))
   if (stored === null) {
     return {
       calendar: { ...DEFAULT_TAG_DISPLAY_PREFERENCE },
@@ -93,15 +96,17 @@ function readSidebarCollapsed(): boolean {
 }
 
 function readCalendarShowTasks(): boolean {
-  return localStorage.getItem(CALENDAR_TASKS_STORAGE_KEY) === 'true'
+  return localStorage.getItem(accountPreferenceKey(CALENDAR_TASKS_STORAGE_KEY)) === 'true'
 }
 
 function readCalendarShowTimeRecords(): boolean {
-  return localStorage.getItem(CALENDAR_TIME_RECORDS_STORAGE_KEY) === 'true'
+  return localStorage.getItem(accountPreferenceKey(CALENDAR_TIME_RECORDS_STORAGE_KEY)) === 'true'
 }
 
 function readCalendarSnapMinutes(): number {
-  const stored = Number(localStorage.getItem(CALENDAR_SNAP_MINUTES_STORAGE_KEY))
+  const stored = Number(
+    localStorage.getItem(accountPreferenceKey(CALENDAR_SNAP_MINUTES_STORAGE_KEY)),
+  )
   if (
     Number.isInteger(stored) &&
     stored >= CALENDAR_SNAP_MINUTES_MIN &&
@@ -122,10 +127,10 @@ export const useUiStore = defineStore('ui', () => {
   const motionLevel = ref<MotionLevel>(readStoredMotionLevel())
   /** 桌面侧栏是否收成 56px 图标栏。手机 Sheet 开合不走这里。 */
   const sidebarCollapsed = ref(readSidebarCollapsed())
-  const calendarShowTasks = ref(readCalendarShowTasks())
-  const calendarShowTimeRecords = ref(readCalendarShowTimeRecords())
-  const calendarSnapMinutes = ref(readCalendarSnapMinutes())
-  const tagDisplayPreferences = ref(readTagDisplayPreferences())
+  const calendarShowTasks = useAccountPreference(readCalendarShowTasks)
+  const calendarShowTimeRecords = useAccountPreference(readCalendarShowTimeRecords)
+  const calendarSnapMinutes = useAccountPreference(readCalendarSnapMinutes)
+  const tagDisplayPreferences = useAccountPreference(readTagDisplayPreferences)
   const calendarTagCount = computed(() => tagDisplayPreferences.value.calendar.count)
   const calendarTagsUnlimited = computed(() => tagDisplayPreferences.value.calendar.unlimited)
   const calendarTagLimit = computed<number | null>(() =>
@@ -141,6 +146,16 @@ export const useUiStore = defineStore('ui', () => {
   const createMenuOpen = ref(false)
   /** 表单「更多选项」在当前会话内记住，不写 localStorage（docs/11 10.1）。 */
   const expandedFormSections = ref<Record<string, boolean>>({})
+
+  watch(
+    expectedSessionUser,
+    () => {
+      closeCommandPalette()
+      createMenuOpen.value = false
+      expandedFormSections.value = {}
+    },
+    { flush: 'sync' },
+  )
 
   let mediaQuery: MediaQueryList | undefined
   let mediaHandler: (() => void) | undefined
@@ -237,12 +252,12 @@ export const useUiStore = defineStore('ui', () => {
 
   function setCalendarShowTasks(show: boolean): void {
     calendarShowTasks.value = show
-    localStorage.setItem(CALENDAR_TASKS_STORAGE_KEY, String(show))
+    localStorage.setItem(accountPreferenceKey(CALENDAR_TASKS_STORAGE_KEY), String(show))
   }
 
   function setCalendarShowTimeRecords(show: boolean): void {
     calendarShowTimeRecords.value = show
-    localStorage.setItem(CALENDAR_TIME_RECORDS_STORAGE_KEY, String(show))
+    localStorage.setItem(accountPreferenceKey(CALENDAR_TIME_RECORDS_STORAGE_KEY), String(show))
   }
 
   /** 设置日历拖动的吸附步进并保存在本机。 */
@@ -255,11 +270,14 @@ export const useUiStore = defineStore('ui', () => {
       throw new RangeError('日历拖动步进必须是 1 到 30 之间的整数分钟')
     }
     calendarSnapMinutes.value = minutes
-    localStorage.setItem(CALENDAR_SNAP_MINUTES_STORAGE_KEY, String(minutes))
+    localStorage.setItem(accountPreferenceKey(CALENDAR_SNAP_MINUTES_STORAGE_KEY), String(minutes))
   }
 
   function persistTagDisplayPreferences(): void {
-    localStorage.setItem(TAG_DISPLAY_PREFS_STORAGE_KEY, JSON.stringify(tagDisplayPreferences.value))
+    localStorage.setItem(
+      accountPreferenceKey(TAG_DISPLAY_PREFS_STORAGE_KEY),
+      JSON.stringify(tagDisplayPreferences.value),
+    )
   }
 
   function setTagCount(view: keyof TagDisplayPreferences, count: number): void {

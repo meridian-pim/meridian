@@ -90,9 +90,12 @@ export function setSyncPaused(paused: boolean): void {
 
 /** 标记所有查询过期并刷新当前使用的查询。 */
 export function refreshSync(queryClient: QueryClient, repeatIfRunning = false): Promise<void> {
+  const generation = syncGeneration
   if (manualSyncPromise)
     return repeatIfRunning
-      ? manualSyncPromise.then(() => refreshSync(queryClient))
+      ? manualSyncPromise.then(() => {
+          if (generation === syncGeneration) return refreshSync(queryClient)
+        })
       : manualSyncPromise
 
   beginSync()
@@ -102,7 +105,6 @@ export function refreshSync(queryClient: QueryClient, repeatIfRunning = false): 
   const auth = useAuthStore()
   const initialUser = auth.user
   const initialSessionToken = sessionToken()
-  const generation = syncGeneration
   manualSyncPromise = (async () => {
     if (initialUser && syncStatus.connection === 'connected') {
       const session = await api.get<AuthSession>('/auth/me', {
@@ -210,8 +212,10 @@ export function refreshSync(queryClient: QueryClient, repeatIfRunning = false): 
       }
     })
     .finally(() => {
-      endSync()
-      manualSyncPromise = undefined
+      if (generation === syncGeneration) {
+        endSync()
+        manualSyncPromise = undefined
+      }
     })
 
   return manualSyncPromise
@@ -251,6 +255,7 @@ export function useLiveInvalidation(): void {
   const toasts = useToast()
   const auth = useAuthStore()
   const router = useRouter()
+  const generation = syncGeneration
   let source: EventSource | null = null
   let flushing = false
   let retryTimer: number | undefined
@@ -278,7 +283,12 @@ export function useLiveInvalidation(): void {
   }
 
   function disconnect(): void {
-    source?.close()
+    if (source) {
+      source.onopen = null
+      source.onmessage = null
+      source.onerror = null
+      source.close()
+    }
     source = null
     if (retryTimer != null) window.clearTimeout(retryTimer)
     retryTimer = undefined
@@ -290,10 +300,7 @@ export function useLiveInvalidation(): void {
     checkingSession = true
     try {
       if (!(await auth.fetchMe())) {
-        await router.replace({
-          name: 'login',
-          query: { redirect: router.currentRoute.value.fullPath },
-        })
+        await router.replace({ name: 'login' })
       }
     } catch {
       // 服务器不可达时保留此前已启用的离线身份。
@@ -322,18 +329,15 @@ export function useLiveInvalidation(): void {
       if (auth.offlineSession) {
         try {
           if (!(await auth.fetchMe())) {
-            await router.replace({
-              name: 'login',
-              query: { redirect: router.currentRoute.value.fullPath },
-            })
+            await router.replace({ name: 'login' })
             return
           }
         } catch (error) {
-          syncStatus.lastError = describeSyncError(error)
+          if (generation === syncGeneration) syncStatus.lastError = describeSyncError(error)
           return
         }
       }
-      void refreshSync(queryClient, true)
+      if (generation === syncGeneration) void refreshSync(queryClient, true)
     }
     source.onerror = () => {
       disconnect()
@@ -392,13 +396,15 @@ export function useLiveInvalidation(): void {
           ),
         ),
       )
-      syncStatus.lastError = null
+      if (generation === syncGeneration) syncStatus.lastError = null
     } catch (error) {
-      syncStatus.lastError = describeSyncError(error)
+      if (generation === syncGeneration) syncStatus.lastError = describeSyncError(error)
     } finally {
-      endSync()
-      flushing = false
-      if (!syncStatus.paused && dirtyKinds.size > 0) void flush()
+      if (generation === syncGeneration) {
+        endSync()
+        flushing = false
+        if (!syncStatus.paused && dirtyKinds.size > 0) void flush()
+      }
     }
   }
 
@@ -423,7 +429,7 @@ export function useLiveInvalidation(): void {
     }
     if (auth.user?.sync_settings?.page_cache) {
       void enablePageCache().catch((error: unknown) => {
-        syncStatus.lastError = describeSyncError(error)
+        if (generation === syncGeneration) syncStatus.lastError = describeSyncError(error)
       })
     }
     connect()
@@ -437,6 +443,15 @@ export function useLiveInvalidation(): void {
 
   onUnmounted(() => {
     syncGeneration += 1
+    manualSyncPromise = undefined
+    syncStatus.connection = 'connecting'
+    dirtyKinds.clear()
+    activeSyncCount = 0
+    syncStatus.isSyncing = false
+    if (syncStatus.paused) {
+      syncStatus.paused = false
+      focusManager.setFocused(undefined)
+    }
     if (updateLiveConnection === onPauseChange) updateLiveConnection = undefined
     reconnectLive = undefined
     if (fullSyncTimer != null) window.clearInterval(fullSyncTimer)
