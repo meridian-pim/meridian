@@ -61,8 +61,8 @@ cd frontend && npm run test:e2e:ui
 | `contacts.spec.ts`           | 只填姓名可保存；自定义字段改姓名后仍在（UI 自定义字段，不是完整 `X-APPLE-*`）                                                                                                                                        |
 | `readonly.spec.ts`           | 独立新用户的侧栏 Highlights 只读标记；未测只读事件编辑和拖拽。                                                                                                                                                       |
 | `admin-dav-password.spec.ts` | 用户在 `/app/settings/security` 自助创建、查看一次性 DAV 密码并吊销。                                                                                                                                                |
-| `admin-forbidden.spec.ts`    | 非管理员访问 `/admin` → `/forbidden`                                                                                                                                                                                 |
-| `admin-smoke.spec.ts`        | 管理员进 `/admin`、`/admin/users`、`/admin/dav`；客户端表；Highlights 无删除                                                                                                                                         |
+| `admin-forbidden.spec.ts`    | 非管理员使用个人数据与同步、访问后台被拒、同浏览器切号                                                                                                                                                                                 |
+| `admin-smoke.spec.ts`        | 管理员进 `/admin`、`/admin/users`、`/admin/dav`；客户端表与个人集合分离，Highlights 无删除                                                                                                                                         |
 | `widget.spec.ts`             | 未登录不跳登录；400×300 / 500×400 / 320×480 / 1280×720 / 1920×1080 无横滚；`theme=dark`+`chrome=0`；iframe；20 条日程区内滚动；空看板无新建；`#tag` chip 与 `interactive=0` 只读；`#token=` 无登录只读；`?sections=` |
 
 刻意不覆盖（真机 / 外部服务）：

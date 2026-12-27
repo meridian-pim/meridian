@@ -289,7 +289,7 @@ Dialog、Sheet 和 Drawer。详见第 8 节。动效只提供反馈，不得延�
 
 结构与 `/app` 完全相同，差别只有三处：
 
-1. 侧栏导航换成系统状态 / 用户与凭证 / DAV 集合 / 外部同步 / 全局历史 /
+1. 侧栏导航换成系统状态 / 站点信息 / 用户与凭证 / DAV 访问 / 同步历史 / 审计日志 /
    后台任务 / 错误日志 / 插件 / DAV 调试；
 2. 顶栏下方可能出现 **`pending_restart` 横幅**（`warning` 色，48px，可展开看是哪些键，
    带"重启"按钮）。没有待重启项时整条不渲染，不占位；
@@ -341,7 +341,7 @@ frontend/src/components/
 ├── tasks/       仅待办用
 ├── contacts/    仅联系人用
 ├── history/     历史版本抽屉与 diff
-├── admin/       仅管理端用
+├── admin/       管理组件和个人设置复用的数据表与查看器
 └── widget/      仅 Widget 用（隔离，见 5.4 与 [12-widget-ui.md](12-widget-ui.md)）
 ```
 
@@ -1219,16 +1219,15 @@ UI 要**明确提示这份文档不完整**，不能默默显示半截。DAV 的
 - `on_change` 非 `none` 的项，保存后弹询问「是否立即应用？」；
 - 保存成功后如果出现新的 `pending_restart`，顶部横幅立刻出现。
 
-### 14.6 本阶段补上的管理端接口
+### 14.6 个人数据与实例诊断
 
-- 集合软删 / 恢复走 `DELETE` / `POST /api/v1/admin/collections/{id}`（恢复是
-  `/restore`），不要用用户侧 `/calendars` 删除来充当管理操作。删除必须走
-  `ConfirmDialog`。恢复若 slug 冲突，后端返回 `conflict` 信封（「slug 已被占用，
-  无法恢复」），前端用 `apiErrorMessage` 展示，不要吞。
-- 单资源原文 `GET /api/v1/admin/resources/{id}` 会写 audit `resources.view`：
-  只在打开 Dialog 时请求，禁止在历史 / 集合列表渲染时预取。`raw_ical` /
-  `raw_vcard` 按库内原文展示，不要重新序列化或「美化」。
-- 外部同步运行历史 `GET /api/v1/admin/sync-runs`，游标「加载更多」。
+- 设置按账号与安全、日历与同步、显示偏好和扩展分组。宽屏左侧导航，窄屏用分组选择器。日历筛选、任务排序、今日页与专注偏好按浏览器内的账号分开，主题、品牌色、动效和侧栏折叠由当前浏览器共用。
+- 本人集合软删和恢复走 `DELETE /api/v1/me/collections/{id}` 和
+  `POST /api/v1/me/collections/{id}/restore`。删除必须确认，恢复遇到 slug 冲突时显示后端错误。
+- 个人历史走 `GET /api/v1/me/history`。仅在打开查看器时请求
+  `GET /api/v1/me/resources/{id}`，记录 `resources.view` 审计。原文按库内内容展示。
+- 个人同步明细走 `GET /api/v1/external-sources/{id}/runs`，全局运行摘要走
+  `GET /api/v1/admin/sync-runs`，均用游标加载更多。
 - DAV 客户端访问 `GET /api/v1/admin/dav-clients` 独立面板；表格横向滚动，
   不折叠列。`client_profile` 是读时用 `match_profile()` 算的，不入库。空 UA
   是 `""`，溢出桶是 `"[other]"`。

@@ -21,6 +21,7 @@
 | [05-core-mechanisms.md](05-core-mechanisms.md) | ETag、sync-token、时间模型、重复日程和历史版本。 |
 | [14-plugin-api.md](14-plugin-api.md) | 个人访问令牌（PAT）、插件 API 权限与 SDK 数据视图。 |
 | [插件快照对账](plugin-snapshot.md) | 来源范围、增量更新与删除保护。 |
+| [多账号与插件兼容性](multiuser-plugin-followup.md) | 内置同步和管理接口变化、待验证的插件与后续 SDK 讨论。 |
 | [插件权限与隔离设计](plugin-permissions-and-rpc.md) | 当前多账号边界、验证矩阵与未来 RPC 方案。 |
 | [adr/](adr) | 已采纳或已记录的架构决策；保留决策沿革。 |
 

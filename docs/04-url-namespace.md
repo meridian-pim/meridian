@@ -118,6 +118,12 @@ URL 布局必须在 Phase 0 一次定好。DAV 客户端会把发现到的 URL �
 /api/v1/auth/me                 GET     当前用户 + csrf_token，并刷新两个 cookie
 
 /api/v1/me                      PATCH   改 display_name / email / default_tzid / week_start / calendar_overlap_mode
+/api/v1/me/collections          GET     本人集合，include_deleted=true 可查已软删集合
+/api/v1/me/collections/{id}     DELETE
+/api/v1/me/collections/{id}/restore POST
+/api/v1/me/history              GET     跨本人集合的版本记录
+/api/v1/me/history/{resource_id}/{version_no}/restore POST
+/api/v1/me/resources/{id}       GET     本人资源原文、ETag、版本数
 /api/v1/me/password             POST    改密码，作废其它会话并重签当前 cookie
 /api/v1/me/dav-credentials      GET POST   本人 DAV 应用密码；`/{id}` 支持 PATCH show_original / DELETE
 /api/v1/me/mcp-tokens           GET POST   本人 MCP Token；`/{id}` 支持 PATCH show_original / DELETE
@@ -144,7 +150,7 @@ URL 布局必须在 Phase 0 一次定好。DAV 客户端会把发现到的 URL �
 
 只读集合（`source_type != local`）上的 `POST/PATCH/DELETE /events`、`PATCH /tasks`、
 `POST /tasks/{id}/complete` 写 sidecar 覆盖层，不改 `raw_data`。列表/详情默认已叠覆盖层。
-管理端资源 GET 仍返回原文。见 [ADR 0014](adr/0014-readonly-calendar-overlay.md)。
+本人资源原文接口仍返回原文。见 [ADR 0014](adr/0014-readonly-calendar-overlay.md)。
 
 /api/v1/addressbooks            GET POST
 /api/v1/contacts                GET POST
@@ -170,6 +176,7 @@ URL 布局必须在 Phase 0 一次定好。DAV 客户端会把发现到的 URL �
 /api/v1/external-sources        GET POST
 /api/v1/external-sources/test-connection POST      先验证再保存
 /api/v1/external-sources/{id}   GET PATCH DELETE
+/api/v1/external-sources/{id}/runs        GET       本人的 CalDAV 或 ICS 同步历史及错误
 /api/v1/external-sources/{id}/sync        POST      手动触发入队
 /api/v1/external-sources/{id}/collections GET
 /api/v1/external-sources/{id}/collections/{cid} PATCH  单集合开关
@@ -189,10 +196,11 @@ URL 布局必须在 Phase 0 一次定好。DAV 客户端会把发现到的 URL �
 /api/v1/admin/jobs              POST                入队
 /api/v1/admin/jobs/{queue_id}/cancel POST
 /api/v1/admin/jobs/{queue_id}/retry  POST
-/api/v1/admin/jobs/runs/{run_id}     GET            单次运行详情（含完整 error）；?include_hidden=
-/api/v1/admin/jobs/queue/{queue_id}  GET            队列项详情（含完整 last_error / payload）；?include_hidden=
+/api/v1/admin/jobs/runs/{run_id}     GET            单次运行详情（个人外部同步隐藏 error）；?include_hidden=
+/api/v1/admin/jobs/queue/{queue_id}  GET            队列项详情（个人外部同步隐藏 last_error）；?include_hidden=
 /api/v1/admin/error-logs        GET                 进程错误日志；?level=&source=&plugin_id=&since=&until=&q=&limit=&cursor=
-/api/v1/admin/collections       GET
+/api/v1/admin/history           GET                 兼容入口，限本人
+/api/v1/admin/collections       GET                 兼容入口，限本人
 /api/v1/admin/collections/{id}  DELETE
 /api/v1/admin/collections/{id}/restore POST
 /api/v1/admin/resources/{id}    GET                 原文 + ETag + 版本数
@@ -245,6 +253,14 @@ URL 布局必须在 Phase 0 一次定好。DAV 客户端会把发现到的 URL �
 
 工具命名 `<域>_<动作>`，完整列表见[产品定义](00-product.md)第二十二节。
 
+### 多账号接口兼容性
+
+- 个人数据接口使用本人 Web 会话，写操作沿用 CSRF 校验。旧 `/admin/history`、`/admin/collections` 和 `/admin/resources` 系列仍要求管理员身份，结果限本人。列表指定其他所有者返回空页，跨账号读写单个对象返回 404。调用方迁到上面的 `/me` 路径，不能通过指定用户编号操作别人的数据。
+- 创建账号可设置初始时区与周起始日。管理员更新账号时移除 `default_tzid` 和 `week_start` 字段，否则返回 422。用户通过 `PATCH /api/v1/me` 修改这两项。
+- 管理员保留跨用户账号维护、密码重置、凭据元数据与强制撤销权限。实例审计隐藏非本人的详情，DAV 调试日志只显示本人的请求和响应正文。路径、操作时间、来源编号等运维元数据仍可见。具有数据库、服务器或受信任插件代码访问权的运维人员不受 Web 端归属检查约束。
+- 全局同步记录保留结果与计数，错误明细在个人源历史中查看。管理任务接口拒绝直接入队或重试单个 `external_sync`，改用个人同步操作。停用或软删除账号后，内置同步跳过后续调度和已排队的执行，落库前重新核验账号。已发出的远端请求可能完成，已提交的批次保留。
+- 无需数据库迁移。浏览器中无法确认归属的旧个人偏好保留在原键，登录账号从默认值开始，首次使用时重新设置。
+
 ## 5. 前端 SPA 路由
 
 三个布局各自独立挂载，服务端对 `/app` `/admin` `/widget` 做前缀 SPA fallback
@@ -263,14 +279,16 @@ URL 布局必须在 Phase 0 一次定好。DAV 客户端会把发现到的 URL �
 /app/search               全局搜索结果
 /app/trash                回收站
 /app/settings
+/app/settings/data        我的集合、历史记录与原文
+/app/settings/external-sync  外部 CalDAV、ICS 管理入口和个人同步历史
 /app/settings/plugins
 /app/settings/plugins/{id}
 
 /admin/                   系统状态
 /admin/users
-/admin/dav
-/admin/external-sync
-/admin/history
+/admin/dav                DAV 客户端访问汇总
+/admin/external-sync      实例同步运行摘要
+/admin/history            审计日志
 /admin/jobs
 /admin/logs
 /admin/plugins

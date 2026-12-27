@@ -59,11 +59,11 @@ docker compose -f docker-compose.yml -f docker-compose.postgres.yml up -d --buil
 
 ## 多端同步
 
-在「账户与安全」里为设备创建 DAV 应用密码，再把服务器的 HTTPS 地址、用户名和应用密码填入 CalDAV 或 CardDAV 客户端。[客户端配置](docs/public/clients.md)
+在「设置 → 密码与凭证」里为设备创建 DAV 应用密码，再把服务器的 HTTPS 地址、用户名和应用密码填入 CalDAV 或 CardDAV 客户端。[客户端配置](docs/public/clients.md)
 
 ## 使用 Agent 操作
 
-启用 MCP 后，在「账户与安全」中创建 MCP 令牌。给 Agent 配置 Streamable HTTP 地址 `https://你的域名/mcp` 和 Bearer 令牌，就能让它查日程、记待办或更新联系人。比如「看看下周四有什么安排」。
+启用 MCP 后，在「设置 → 密码与凭证」中创建 MCP 令牌。给 Agent 配置 Streamable HTTP 地址 `https://你的域名/mcp` 和 Bearer 令牌，就能让它查日程、记待办或更新联系人。比如「看看下周四有什么安排」。
 
 ## 近况与贡献
 
