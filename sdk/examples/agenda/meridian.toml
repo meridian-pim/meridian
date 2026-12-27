@@ -1,0 +1,15 @@
+name = "日程导入示例"
+version = "1.0.0"
+sdk = ">=2.0.0,<3.0.0"
+scopes = ["user"]
+permissions = ["tasks.write"]
+interval = 3600
+
+[[settings]]
+key = "title"
+description = "首次导入的待办标题"
+default = "检查新日程"
+
+[[routes]]
+name = "status"
+description = "读取最近一次导入的待办编号"
