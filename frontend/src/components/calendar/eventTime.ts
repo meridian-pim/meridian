@@ -28,21 +28,17 @@ export function dateTimeLocalToIso(local: string, timeZone: string): string {
 }
 
 /**
- * datetime-local → 带偏移的 ISO，开头仍是墙上时间。
- * FullCalendar 选区和 `slice(0, 16)` 都能对上。
+ * datetime-local → 带偏移的 ISO，通常以本地墙上时间开头。
+ * 历史秒级偏移使用 UTC，夏令时缺口使用顺延后的本地时间。
  */
 export function dateTimeLocalToOffsetIso(local: string, timeZone: string): string {
   const value = local.length >= 16 ? local.slice(0, 16) : local
   if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(value)) return local
-  const instant = new Date(dateTimeLocalToIso(value, timeZone))
-  const asUtc = Date.parse(`${value}:00Z`)
-  if (Number.isNaN(instant.getTime()) || Number.isNaN(asUtc)) return `${value}:00`
-  const offsetMin = Math.round((asUtc - instant.getTime()) / 60_000)
-  const sign = offsetMin >= 0 ? '+' : '-'
-  const abs = Math.abs(offsetMin)
-  const hh = String(Math.floor(abs / 60)).padStart(2, '0')
-  const mm = String(abs % 60).padStart(2, '0')
-  return `${value}:00${sign}${hh}:${mm}`
+  const zoned = toZoned(parseDateTime(value), timeZone)
+  // 历史时区可能有秒级偏移，浏览器只接受分钟级偏移，此时用 UTC 表示同一瞬间。
+  if (zoned.offset % 60_000 !== 0) return zoned.toAbsoluteString()
+  const iso = zoned.toString()
+  return iso.slice(0, iso.indexOf('['))
 }
 
 /** 同一瞬间：把 datetime-local 墙钟从 fromTzid 换算到 toTzid。 */
@@ -156,8 +152,9 @@ export function formatEventWhen(
     const start = isoToDateInput(startIso, timeZone)
     const endCivil = endIso ? isoToDateInput(endIso, timeZone) : start
     const endInclusive = exclusiveEndToInclusive(endCivil, true, start)
+    // 已按用户时区取得民用日。把它作为 UTC 日期格式化，避免 UTC+12 及以东再次跨日。
     const fmt = new Intl.DateTimeFormat(locale, {
-      timeZone,
+      timeZone: 'UTC',
       dateStyle: 'medium',
     })
     const startLabel = fmt.format(new Date(`${start}T12:00:00Z`))

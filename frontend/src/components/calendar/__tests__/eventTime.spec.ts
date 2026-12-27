@@ -50,6 +50,15 @@ describe('formatEventWhen all-day', () => {
     ).toBe(formatEventWhen('2026-08-21', '2026-08-22', true, shanghai, 'zh-CN'))
   })
 
+  it.each(['Pacific/Auckland', 'Pacific/Kiritimati'])(
+    '全天事件详情在 %s 与日历格显示相同的民用日期',
+    (zone) => {
+      const label = (start: string, end: string) => formatEventWhen(start, end, true, zone, 'en-US')
+      expect(label('2026-12-31', '2027-01-01')).toBe('Dec 31, 2026')
+      expect(label('2026-12-31', '2027-01-02')).toBe('Dec 31, 2026 – Jan 1, 2027')
+    },
+  )
+
   it('already-inclusive same day stays one day', () => {
     const one = formatEventWhen('2026-08-21', '2026-08-21', true, shanghai, 'zh-CN')
     const exclusive = formatEventWhen('2026-08-21', '2026-08-22', true, shanghai, 'zh-CN')
@@ -116,10 +125,12 @@ describe('formatDragEdge', () => {
   const shanghai = 'Asia/Shanghai'
 
   it('timed uses default_tzid clock', () => {
-    expect(
-      formatDragEdge('2026-08-21T01:00:00.000Z', false, shanghai, 'zh-CN', 'start'),
-    ).toBe('09:00')
-    expect(formatDragEdge('2026-08-21T02:00:00.000Z', false, shanghai, 'zh-CN', 'end')).toBe('10:00')
+    expect(formatDragEdge('2026-08-21T01:00:00.000Z', false, shanghai, 'zh-CN', 'start')).toBe(
+      '09:00',
+    )
+    expect(formatDragEdge('2026-08-21T02:00:00.000Z', false, shanghai, 'zh-CN', 'end')).toBe(
+      '10:00',
+    )
   })
 
   it('all-day shows inclusive civil dates', () => {

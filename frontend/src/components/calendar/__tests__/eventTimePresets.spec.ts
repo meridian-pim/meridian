@@ -95,6 +95,19 @@ describe('snappedCreateTimes', () => {
 })
 
 describe('dateTimeLocalToOffsetIso', () => {
+  it.each([
+    ['America/New_York', '2026-03-08T02:30', '2026-03-08T03:30:00-04:00'],
+    ['Australia/Lord_Howe', '2026-10-04T02:15', '2026-10-04T02:45:00+11:00'],
+    ['America/New_York', '2026-11-01T01:30', '2026-11-01T01:30:00-04:00'],
+  ])('夏令时切换时使用 %s 在解析后瞬间的实际钟点和偏移', (zone, input, expected) => {
+    expect(dateTimeLocalToOffsetIso(input, zone)).toBe(expected)
+  })
+
+  it('历史秒级偏移仍能被提醒和日历选区解析为同一瞬间', () => {
+    const iso = dateTimeLocalToOffsetIso('1900-01-01T09:00', 'Europe/Paris')
+    expect(Date.parse(iso)).toBe(Date.parse('1900-01-01T08:50:39Z'))
+  })
+
   it('keeps the wall clock at the front so slice(0, 16) still works', () => {
     expect(dateTimeLocalToOffsetIso('2026-08-28T14:00', 'Asia/Shanghai')).toBe(
       '2026-08-28T14:00:00+08:00',
