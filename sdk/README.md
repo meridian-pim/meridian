@@ -11,7 +11,7 @@ uv build --offline --wheel sdk --out-dir tmp/sdk-dist
 mkdir -p tmp/sdk-example
 cp -R sdk/examples/agenda tmp/sdk-example/agenda
 uv venv --offline --python .venv/bin/python tmp/sdk-example/agenda/.venv
-uv pip install --offline --no-deps --python tmp/sdk-example/agenda/.venv/bin/python tmp/sdk-dist/meridian_sdk-2.0.0-py3-none-any.whl
+uv pip install --offline --no-deps --python tmp/sdk-example/agenda/.venv/bin/python tmp/sdk-dist/meridian_sdk-2.1.0-py3-none-any.whl
 tmp/sdk-example/agenda/.venv/bin/python -m unittest discover -s tmp/sdk-example/agenda
 .venv/bin/mypy --strict --python-executable tmp/sdk-example/agenda/.venv/bin/python tmp/sdk-example/agenda/plugin.py
 ```
@@ -76,3 +76,11 @@ description = "读取最近一次导入的待办编号"
 声明连接后通过 `ctx.connections.get("school")` 判断是否启用，导入时指定 `connection="school"`。每个槽提供地址、账号和凭据。协议通信由可信插件执行，宿主不会自动请求连接地址。设备查询入口签名为 `status(ctx: QueryContext, payload: dict[str, object]) -> dict[str, object]`，只能用 `ctx.get` 读取当前用户的非秘密插件数据。
 
 完整示例见 [agenda](examples/agenda)，宿主契约和限制见 [SDK v2 说明](../docs/plugin-sdk-v2.md)。
+
+## 2.1.0 新入口
+
+新插件声明 `sdk = ">=2.1.0,<3.0.0"`。只提供提醒或设备读取的插件应设 `sync = false`，避免登记手动同步。宿主根据清单注册能力，仍须用户启用并授权。
+
+- `[reminder]` 指定 `name`、`title`、`description`。默认调用 `send_reminder(ctx: UserContext, message: Reminder)`，仅提供本人的设置和提醒，失败抛出异常交由 outbox 处理。可选 `priorities = true` 登记每种提醒的整型优先级。秘密设置可以用 `bound_to = ["server_url"]` 绑定默认值为空的个人字符串字段，地址变更同时重填秘密。
+- `[[snapshots]]` 声明 `stream`、`prefix` 和 `kind`（`events` 或 `tasks`），申请对应写入和删除权限。声明布尔设置 `writable_calendars`、可写日历设置 `calendar_<stream>` 与名称设置 `calendar_<stream>_name`。先验证数据完整性和 UID 唯一性，再用 `ctx.apply_snapshot(stream, source, rows)` 独立提交一路。来源以稳定账号摘要开头，用冒号分隔后续范围，行是 UID 到 `EventFields` 或 `TaskFields` 的映射。返回冲突数。具体保护见[迁移说明](../docs/plugin-sdk-v2.md)。
+- `device_sync = true` 使用固定的[设备读取协议](../docs/14-plugin-api.md)。`device(ctx: DeviceContext)` 按操作返回 JSON 对象。宿主过滤数据并维护 SSE 连接。提醒 `transport = "sse"` 由宿主直接投递并等待 ACK，不执行自定义发送回调。

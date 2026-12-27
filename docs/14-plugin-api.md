@@ -48,6 +48,8 @@ Token 绑定单一用户。插件路由的用户身份来自 Token，不接受�
 
 SDK v2 通过 `[[routes]]` 声明查询入口。例如 [agenda 示例](../sdk/examples/agenda/meridian.toml) 登记了 `status`。用户启用并亲自授权后，为设备签发带 `agenda.status` 的 PAT，用该令牌向 `POST /api/v1/plugins/agenda/query/status` 提交 `{}`，即可查询自己的同步结果。宿主向查询入口提供只读的 `QueryContext`，回调可以读取该插件为当前用户保存的状态。请只把适合设备查询的字段放进响应，凭据使用秘密设置。
 
+2.1.0 的 `device_sync = true` 登记 `sync.read`。相对插件前缀，GET 路径为 `sync/config`、`sync/snapshot`、`sync/live-status`、`sync/items`、`sync/stream`。POST `sync/items/snapshots` 仅接受已启用的自定义项。宿主核验日历归属和分区开关，`device(ctx: DeviceContext)` 生成短请求响应。提醒声明 `transport = "sse"` 时，GET `reminders/stream` 和 POST `reminders/{notification_id}/ack` 分别要求 `reminders.read` 和 `reminders.ack`。同一收件人对已发提醒的重复确认在进程内缓存有效时返回 204。停用插件或撤销授权后，流在下一条消息或心跳时终止。
+
 旧版插件在 `register(ctx)` 中登记权限，并在每条 FastAPI 路由上声明所需权限：
 
 ```python
