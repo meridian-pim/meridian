@@ -5,6 +5,17 @@
 # 容器内不能用宿主机 .env 里的 localhost:5432，必须走 Compose 服务名 postgres。
 services:
   meridian:
+    # 本地构建独立命名，避免覆盖发行镜像。
+    image: meridian:local
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        VERSION: ${MERIDIAN_VERSION:-dev}
+        COMMIT_ID: ${MERIDIAN_COMMIT_ID:-}
+        COMMIT_OFFSET: ${MERIDIAN_COMMIT_OFFSET:-0}
+        GIT_COMMIT: ${MERIDIAN_COMMIT_ID:-}
+        BUILD_TIME: ${MERIDIAN_BUILD_TIME:-}
     environment:
       DATABASE_URL: postgresql+asyncpg://meridian:meridian@postgres:5432/meridian
     depends_on:

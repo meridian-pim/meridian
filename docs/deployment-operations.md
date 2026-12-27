@@ -6,7 +6,7 @@
 
 推荐使用 Compose 管理的 PostgreSQL，数据库只加入 Compose 内部网络，不向宿主机或公网发布 5432 端口。已有 PostgreSQL 的部署可继续使用基础 Compose 文件，维持原连接方式。
 
-普通部署只需要 Docker Engine 和 Docker Compose Plugin。试用预发布请使用独立数据库，指定完整 RC 标签。若 GHCR 尚未开放匿名拉取，按对应 Release 的说明校验并导入镜像归档，跳过应用镜像的 `pull` 步骤。
+首次部署见[快速部署](public/quick-start.md)。试用预发布请使用独立数据库，指定完整 RC 标签。若无法访问 GHCR，按对应 Release 的说明校验并导入镜像归档，跳过应用镜像的 `pull` 步骤。
 
 ### Compose 管理 PostgreSQL（推荐）
 
@@ -15,13 +15,13 @@ cp .env.example .env
 chmod 600 .env
 ```
 
-在 `.env` 中设置唯一的应用密钥、数据库密码和镜像地址。密码建议使用十六进制，以避免连接串转义：
+在 `.env` 中设置唯一的应用密钥和数据库密码。密码建议使用十六进制，以避免连接串转义：
 
 ```bash
 openssl rand -hex 32
 ```
 
-分别生成随机值填入 `APP_SECRET` 和 `POSTGRES_PASSWORD`。将 `MERIDIAN_IMAGE` 设置为 `ghcr.io/meridian-pim/meridian:<tag>`，用已发布的完整版本标签替换 `<tag>`。
+分别生成随机值填入 `APP_SECRET` 和 `POSTGRES_PASSWORD`。基础配置默认拉取候选版 `ghcr.io/meridian-pim/meridian:v1.10.0-rc.1`。如需指定其他已发布版本，在 `.env` 设置 `MERIDIAN_IMAGE`，填写带完整版本标签的镜像地址。
 
 ```bash
 docker compose -f docker-compose.yml -f docker-compose.postgres.yml pull
@@ -80,6 +80,17 @@ docker compose -f docker-compose.yml -f docker-compose.postgres.yml run --rm --n
 docker compose -f docker-compose.yml -f docker-compose.postgres.yml up -d --no-build
 docker compose -f docker-compose.yml -f docker-compose.postgres.yml ps
 ```
+
+<details>
+<summary>升级旧版源码部署</summary>
+
+基础文件已移除 `build`，单独执行 `up --build` 会复用已有镜像。保留原 Compose 项目、数据库卷和 `.env`，确认 `MERIDIAN_IMAGE=meridian:local`。备份后在原目录检出目标版本，用以下命令替换上面的 `pull meridian`，再继续迁移和启动。开发用的 `docker-compose.local.yml` 会切换数据库，升级时请沿用原来的 Compose 文件组合。
+
+```sh
+docker build -t meridian:local .
+```
+
+</details>
 
 使用外部数据库时去掉 `-f docker-compose.postgres.yml`。如果将 `AUTO_MIGRATE=true` 配入 `.env`，应用会在启动时升级已有数据库；默认值为 `false`，因此推荐使用上述显式迁移步骤。只有 `/ready` 返回成功并完成基本登录检查后，才恢复客户端流量。
 

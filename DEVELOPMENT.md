@@ -50,7 +50,7 @@ LOG_FORMAT=console
 
 ## 启动
 
-有可用镜像时可以直接部署。首次从源码构建见[快速部署](README.zh-CN.md#快速部署)。数据库部署选项、初始化、升级和恢复步骤见[部署与运维](docs/deployment-operations.md)。热重载（`make dev`）是改代码用的，不是实例启动。
+首次使用发布镜像或从源码构建见[快速部署](README.zh-CN.md#快速部署)。数据库部署选项、初始化、升级和恢复步骤见[部署与运维](docs/deployment-operations.md)。热重载（`make dev`）是改代码用的，不是实例启动。
 
 ```bash
 cp .env.example .env
@@ -62,7 +62,7 @@ make start
 # docker compose -f docker-compose.yml -f docker-compose.dev.yml -f docker-compose.local.yml up --build
 ```
 
-生产推荐 Compose 管理 PostgreSQL：设置 `APP_SECRET`、`POSTGRES_PASSWORD` 和可用的 `MERIDIAN_IMAGE` 后：
+生产推荐 Compose 管理 PostgreSQL：设置 `APP_SECRET` 和 `POSTGRES_PASSWORD` 后，默认使用候选版 `v1.10.0-rc.1`。可用 `MERIDIAN_IMAGE` 覆盖镜像地址。
 
 ```bash
 docker compose -f docker-compose.yml -f docker-compose.postgres.yml pull

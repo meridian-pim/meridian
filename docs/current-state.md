@@ -49,4 +49,4 @@ Meridian 是自托管的个人信息管理服务器，核心数据为日历、�
 - 协议与领域：icalendar、python-dateutil、vobject、lxml、官方 `mcp` Python SDK、APScheduler 和 PostgreSQL job queue。
 - Web：Vue 3、TypeScript、Vite、Tailwind CSS、Pinia、Vue Router、TanStack Vue Query；Node 版本约束见 `frontend/package.json`。
 - 开发与交付：uv workspace、Docker Compose 和 GitHub Actions。CI 分工、发布和容器安全说明见[部署与运维](deployment-operations.md)；详细分层与依赖方向见[架构文档](01-architecture.md)。
-- 容器目前未完成 ARM64 验证，不声明 ARM64 支持。
+- [快速部署](public/quick-start.md)使用候选版 `v1.10.0-rc.1`，可拉取 Linux AMD64 和 ARM64 镜像。

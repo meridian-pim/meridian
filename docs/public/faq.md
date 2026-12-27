@@ -38,7 +38,7 @@ Web 登录使用 Meridian 账户密码；CalDAV 和 CardDAV 建议使用“设�
 
 ## 支持 ARM64 吗？
 
-目前容器镜像的构建和运行测试使用 AMD64，暂不提供 ARM64 支持。
+[快速部署](quick-start.md)使用的候选版 `v1.10.0-rc.1` 提供 Linux AMD64 和 ARM64 镜像。
 
 ## 如何报告问题？
 

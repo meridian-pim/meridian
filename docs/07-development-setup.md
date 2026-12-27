@@ -2,7 +2,7 @@
 
 最短路径（配置、启动、测试）见仓库根目录 [开发与运维速查](../DEVELOPMENT.md)。本文补充端口、代理、DAV 客户端与常见问题。
 
-**实例启动**走 Compose（`make start`，或生产 `docker compose up --build`）。
+**实例启动**走 Compose（`make start`，生产部署见[快速部署](public/quick-start.md)）。
 **改代码**才用 `make dev`（uvicorn `--reload` + Vite）。两者不要混：`make dev` 不是新实例的一键安装。
 
 跑 CalDAV 协议不需要 Node；Web UI 已在 `frontend/`，生产由 FastAPI 挂载构建产物。
@@ -36,7 +36,7 @@ make start
 
 空库会在进程启动时 `alembic upgrade head`。打开 http://127.0.0.1:8000/ ，没有用户则进入 `/setup` 创建第一个管理员（默认日历 / 通讯录 / Highlights 一并创建）。不必先跑 `create-user`。`make seed` 仍是演示数据，不要当成新实例默认账号。
 
-生产（已有 PostgreSQL）：`.env` 填真实 `DATABASE_URL`，`docker compose up --build`（只用 `docker-compose.yml`）。
+生产（已有 PostgreSQL）：`.env` 填真实 `DATABASE_URL`，只用 `docker-compose.yml`，依次执行 `docker compose pull` 和 `docker compose up -d --no-build`。
 
 ### 2.2 改代码用
 

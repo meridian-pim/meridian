@@ -36,9 +36,9 @@ I later added overlays and plugins. For example, a plugin can sync classes and a
 
 ## Quick start
 
-To try a release candidate, use the [prerelease images](https://github.com/meridian-pim/meridian/releases) for Linux AMD64 or ARM64. Pin the exact RC tag. Release candidates never update `latest`. Read the upgrade notes and back up the database and its matching `.env` before migrating.
+For a fresh install, use the published [v1.10.0-rc.1 release candidate](https://github.com/meridian-pim/meridian/releases/tag/v1.10.0-rc.1). Compose defaults to `ghcr.io/meridian-pim/meridian:v1.10.0-rc.1` for Linux AMD64 and ARM64. The `latest` tag is currently unavailable.
 
-With Docker, Docker Compose, and OpenSSL installed, build Meridian from source. Compose starts PostgreSQL alongside it.
+Install Git, Docker, Docker Compose, and OpenSSL. The following commands get the deployment files. Compose starts PostgreSQL alongside Meridian.
 
 ```sh
 git clone https://github.com/meridian-pim/meridian.git
@@ -49,13 +49,31 @@ openssl rand -hex 32
 openssl rand -hex 32
 ```
 
-In `.env`, set `APP_SECRET` to the first random value and `POSTGRES_PASSWORD` to the second. Add `MERIDIAN_IMAGE=meridian:local`.
+In `.env`, set `APP_SECRET` to the first value. Uncomment `POSTGRES_PASSWORD` and set it to the second. Pin the image in `.env` as shown below. This also works with older Compose files that default to `latest`.
 
-```sh
-docker compose -f docker-compose.yml -f docker-compose.postgres.yml up -d --build
+```dotenv
+MERIDIAN_IMAGE=ghcr.io/meridian-pim/meridian:v1.10.0-rc.1
 ```
 
-Open [127.0.0.1:8000](http://127.0.0.1:8000/) on the Docker host to create the first administrator account. Set up an HTTPS reverse proxy before connecting other devices. Back up `.env` along with the database. [Deployment and backups](docs/deployment-operations.md)
+```sh
+docker compose -f docker-compose.yml -f docker-compose.postgres.yml pull
+docker compose -f docker-compose.yml -f docker-compose.postgres.yml up -d --no-build
+```
+
+Open [127.0.0.1:8000](http://127.0.0.1:8000/) on the Docker host to create the first administrator account. Set up an HTTPS reverse proxy before connecting other devices. Before upgrading, read the release notes and back up the database and its matching `.env`. [Deployment and backups](docs/deployment-operations.md)
+
+<details>
+<summary>Build an unreleased branch from source</summary>
+
+The release candidate contains the code shipped with that tag. To try unreleased changes, check out the desired branch in a separate clone, prepare a fresh `.env` as above, and use the command below in place of the pull and startup commands. It builds `meridian:local` and starts a development database. Use a separate Docker host if you already run Meridian. Ports 5432 and 8000 must be free.
+
+```sh
+docker compose -f docker-compose.yml -f docker-compose.dev.yml -f docker-compose.local.yml up -d --build
+```
+
+For an existing source installation, keep your project directory, database configuration, and `MERIDIAN_IMAGE=meridian:local`. The base file no longer defines `build`. Follow the [upgrade steps](docs/deployment-operations.md#升级), replacing the image pull with `docker build -t meridian:local .`.
+
+</details>
 
 ## Sync across devices
 

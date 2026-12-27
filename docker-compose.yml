@@ -7,19 +7,8 @@
 # 空库会在启动时建表；库不完整或未配置则进程退出。首次 Web UI 走 /setup。
 services:
   meridian:
-    # 设置 MERIDIAN_IMAGE 可选择其他镜像：
-    #   MERIDIAN_IMAGE=ghcr.io/meridian-pim/meridian:latest
-    #   docker compose pull && docker compose up -d --no-build
-    image: ${MERIDIAN_IMAGE:-ghcr.io/meridian-pim/meridian:latest}
-    build:
-      context: .
-      dockerfile: Dockerfile
-      args:
-        VERSION: ${MERIDIAN_VERSION:-dev}
-        COMMIT_ID: ${MERIDIAN_COMMIT_ID:-}
-        COMMIT_OFFSET: ${MERIDIAN_COMMIT_OFFSET:-0}
-        GIT_COMMIT: ${MERIDIAN_COMMIT_ID:-}
-        BUILD_TIME: ${MERIDIAN_BUILD_TIME:-}
+    # 可在 .env 中设置 MERIDIAN_IMAGE 覆盖默认候选版。
+    image: ${MERIDIAN_IMAGE:-ghcr.io/meridian-pim/meridian:v1.10.0-rc.1}
     container_name: meridian
     restart: unless-stopped
 

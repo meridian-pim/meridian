@@ -36,9 +36,9 @@ Meridian 是一个自带 Web 界面、可扩展、对 Agent 友好的自托管�
 
 ## 快速部署
 
-试用候选版本时，可从 [GitHub Releases](https://github.com/meridian-pim/meridian/releases) 获取 Linux AMD64 或 ARM64 镜像。请指定完整的 RC 标签，预发布不会更新 `latest`。升级前先阅读该版迁移说明，并同时备份数据库和配套的 `.env`。
+首次安装推荐从 GHCR 拉取已发布的[候选版 v1.10.0-rc.1](https://github.com/meridian-pim/meridian/releases/tag/v1.10.0-rc.1)。Compose 默认使用 `ghcr.io/meridian-pim/meridian:v1.10.0-rc.1`，提供 Linux AMD64 和 ARM64 镜像。当前 `latest` 标签不可用。
 
-准备好 Docker、Docker Compose 和 OpenSSL，从源码构建 Meridian，数据库由 Compose 一起启动。
+准备好 Git、Docker、Docker Compose 和 OpenSSL。以下命令获取部署配置，Compose 会一起启动 PostgreSQL。
 
 ```sh
 git clone https://github.com/meridian-pim/meridian.git
@@ -49,13 +49,31 @@ openssl rand -hex 32
 openssl rand -hex 32
 ```
 
-在 `.env` 中用第一串随机值设置 `APP_SECRET`，用第二串设置 `POSTGRES_PASSWORD`，再加一行 `MERIDIAN_IMAGE=meridian:local`。
+编辑 `.env`，将第一串随机值填入 `APP_SECRET`，取消 `POSTGRES_PASSWORD` 行的注释并填入第二串。在 `.env` 中加入下行，确保使用该候选版。旧版 Compose 文件也可用此设置覆盖默认的 `latest`。
 
-```sh
-docker compose -f docker-compose.yml -f docker-compose.postgres.yml up -d --build
+```dotenv
+MERIDIAN_IMAGE=ghcr.io/meridian-pim/meridian:v1.10.0-rc.1
 ```
 
-在本机打开 [127.0.0.1:8000](http://127.0.0.1:8000/) 创建管理员账号。跨设备访问前请配置 HTTPS 反向代理。备份数据库时请一并保存 `.env`。[部署、升级和备份](docs/deployment-operations.md)
+```sh
+docker compose -f docker-compose.yml -f docker-compose.postgres.yml pull
+docker compose -f docker-compose.yml -f docker-compose.postgres.yml up -d --no-build
+```
+
+在 Docker 主机上打开 [127.0.0.1:8000](http://127.0.0.1:8000/) 创建首个管理员。跨设备访问前配置 HTTPS 反向代理。升级前阅读版本说明并备份数据库及配套的 `.env`。[部署、升级和备份](docs/deployment-operations.md)
+
+<details>
+<summary>从源码试用未发布的分支</summary>
+
+候选版只包含发布时的代码。要试用分支上的新功能，请在独立的源码目录检出目标分支，按上文准备新的 `.env`，将拉取和启动命令换成下面这条。它会构建 `meridian:local` 并启动开发数据库。已有实例时请使用独立的 Docker 主机，并确保端口 5432 和 8000 空闲。
+
+```sh
+docker compose -f docker-compose.yml -f docker-compose.dev.yml -f docker-compose.local.yml up -d --build
+```
+
+旧版源码部署升级时，保留原项目目录、数据库配置和 `MERIDIAN_IMAGE=meridian:local`。基础配置已移除 `build`，请按[升级步骤](docs/deployment-operations.md#升级)用 `docker build -t meridian:local .` 替换拉取应用镜像的步骤。
+
+</details>
 
 ## 多端同步
 

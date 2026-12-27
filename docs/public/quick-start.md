@@ -2,50 +2,56 @@
 
 此页给出首次部署路径。镜像仓库、升级、数据库恢复、反向代理和长期运维细节见[部署与运维](../deployment-operations.md)。
 
-## 准备
+## 首次启动
 
-- 一台安装 Docker Engine 和 Docker Compose Plugin 的 Linux 主机。
-- 可从主机访问的 Meridian 容器镜像。候选版本可从 [GitHub Releases](https://github.com/meridian-pim/meridian/releases) 下载。建议在隔离环境试用，先查看对应版本的升级说明。
-- 一个域名及 HTTPS 反向代理用于公开访问。应用容器默认只绑定到本机 `127.0.0.1:8000`。
+首次安装推荐从 GHCR 拉取已发布的[候选版 v1.10.0-rc.1](https://github.com/meridian-pim/meridian/releases/tag/v1.10.0-rc.1)。Compose 默认使用 `ghcr.io/meridian-pim/meridian:v1.10.0-rc.1`，提供 Linux AMD64 和 ARM64 镜像。当前 `latest` 标签不可用。
 
-## 启动
+准备好 Git、Docker、Docker Compose 和 OpenSSL。以下命令获取部署配置，Compose 会一起启动 PostgreSQL。
 
-从项目源码或正式发行包取得 `docker-compose.yml`、`docker-compose.postgres.yml` 和 `.env.example`，放到部署目录后复制配置。源码见 [meridian-pim/meridian](https://github.com/meridian-pim/meridian)。没有可用镜像时，请先按[源码构建步骤](../../README.zh-CN.md#快速部署)启动。
-
-```bash
+```sh
+git clone https://github.com/meridian-pim/meridian.git
+cd meridian
 cp .env.example .env
 chmod 600 .env
 openssl rand -hex 32
+openssl rand -hex 32
 ```
 
-编辑 `.env`，用两次独立的随机值分别设置 `APP_SECRET` 和 `POSTGRES_PASSWORD`。将 `MERIDIAN_IMAGE` 固定为所选版本。下面以预发布为例，RC 不更新 `latest`。
+编辑 `.env`，将第一串随机值填入 `APP_SECRET`，取消 `POSTGRES_PASSWORD` 行的注释并填入第二串。在 `.env` 中加入下行，确保使用该候选版。旧版 Compose 文件也可用此设置覆盖默认的 `latest`。
 
 ```dotenv
-APP_SECRET=替换为openssl生成的随机值
-POSTGRES_PASSWORD=另一个随机密码
 MERIDIAN_IMAGE=ghcr.io/meridian-pim/meridian:v1.10.0-rc.1
 ```
 
-如果不能从 GHCR 拉取，请下载对应架构的镜像归档和 `SHA256SUMS`，在同一目录按 Release 说明校验并执行 `docker load`。此时跳过下方的 `pull`，直接执行 `up` 和 `ps`。首次部署仍需获取 PostgreSQL 镜像。
-
-可直接访问 GHCR 时，拉取镜像并启动应用与 PostgreSQL。
-
-```bash
+```sh
 docker compose -f docker-compose.yml -f docker-compose.postgres.yml pull
 docker compose -f docker-compose.yml -f docker-compose.postgres.yml up -d --no-build
 docker compose -f docker-compose.yml -f docker-compose.postgres.yml ps
 ```
 
-打开 `https://<你的域名>/`，首次启动会进入设置向导，由你创建第一个管理员；系统不提供默认管理员账号或默认密码。随后由管理员创建普通用户。
+若无法访问 GHCR，可按 Release 说明下载对应架构的镜像归档和 `SHA256SUMS`，校验后执行 `docker load`。确认导入镜像的标签与 Compose 配置一致，跳过应用镜像的拉取。首次部署仍需获取 PostgreSQL 镜像。
 
-确认应用可用：
+在 Docker 主机打开 [127.0.0.1:8000](http://127.0.0.1:8000/)，按设置向导创建首个管理员，再由管理员创建普通用户。确认应用可用：
 
-```bash
-curl -fsS https://<你的域名>/health
-curl -fsS https://<你的域名>/ready
+```sh
+curl -fsS http://127.0.0.1:8000/health
+curl -fsS http://127.0.0.1:8000/ready
 ```
 
 `/health` 检查进程响应，`/ready` 还检查数据库连接。日历或通讯录客户端应使用独立 DAV 应用密码，配置方法见[客户端指南](clients.md)。
+
+<details>
+<summary>从源码试用未发布的分支</summary>
+
+候选版只包含发布时的代码。要试用分支上的新功能，请在独立的源码目录检出目标分支，按上文准备新的 `.env`，将拉取和启动命令换成下面这条。它会构建 `meridian:local` 并启动开发数据库。已有实例时请使用独立的 Docker 主机，并确保端口 5432 和 8000 空闲。
+
+```sh
+docker compose -f docker-compose.yml -f docker-compose.dev.yml -f docker-compose.local.yml up -d --build
+```
+
+旧版源码部署升级时，保留原项目目录、数据库配置和 `MERIDIAN_IMAGE=meridian:local`。基础配置已移除 `build`，请按[升级步骤](../deployment-operations.md#升级)用 `docker build -t meridian:local .` 替换拉取应用镜像的步骤。
+
+</details>
 
 ## 部署后必做
 
