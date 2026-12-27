@@ -273,6 +273,7 @@ const columns = computed<DataTableColumnDef<DavRequestLogOut>[]>(() => [
           </DialogDescription>
         </DialogHeader>
         <template v-if="selected">
+          <p class="text-content-muted text-sm">{{ t('admin.debug.privacy') }}</p>
           <DavRequestBody :body="selected.request_body" :label="t('admin.debug.requestBody')" />
           <DavRequestBody :body="selected.response_body" :label="t('admin.debug.responseBody')" />
         </template>

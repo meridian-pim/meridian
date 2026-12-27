@@ -57,7 +57,17 @@ export const appRoutes: RouteRecordRaw = {
       redirect: { name: 'app-settings-appearance' },
     },
     ...(
-      ['appearance', 'today', 'account', 'security', 'reminders', 'highlights', 'sync'] as const
+      [
+        'appearance',
+        'today',
+        'account',
+        'security',
+        'reminders',
+        'highlights',
+        'sync',
+        'external-sync',
+        'data',
+      ] as const
     ).map((section) => ({
       path: `settings/${section}`,
       name: `app-settings-${section}`,

@@ -37,13 +37,6 @@ export type AdminSyncRunOutcome = components['schemas']['AdminSyncRunOutcome']
 export type AdminDavClientOut = components['schemas']['AdminDavClientOut']
 export type AdminDavClientProfile = components['schemas']['AdminDavClientProfile']
 export type AdminRateLimitLockOut = components['schemas']['AdminRateLimitLockOut']
-export type ExternalSourceOut = components['schemas']['ExternalSourceOut']
-export type ExternalSourceCreateIn = components['schemas']['ExternalSourceCreateIn']
-export type ExternalSourcePatchIn = components['schemas']['ExternalSourcePatchIn']
-export type ExternalCollectionOut = components['schemas']['ExternalCollectionOut']
-export type ConnectionTestIn = components['schemas']['ConnectionTestIn']
-export type ConnectionTestOut = components['schemas']['ConnectionTestOut']
-export type SyncEnqueueOut = components['schemas']['SyncEnqueueOut']
 export type CollectionCreateIn = components['schemas']['CollectionCreateIn']
 export type CollectionPatchIn = components['schemas']['CollectionPatchIn']
 export type CollectionOut = components['schemas']['CollectionOut']
@@ -71,10 +64,10 @@ export type AdminAuditQuery = NonNullable<
   operations['admin_list_audit_api_v1_admin_audit_get']['parameters']['query']
 >
 export type AdminHistoryQuery = NonNullable<
-  operations['admin_list_history_api_v1_admin_history_get']['parameters']['query']
+  operations['admin_list_history_api_v1_me_history_get']['parameters']['query']
 >
 export type AdminCollectionsQuery = NonNullable<
-  operations['admin_list_collections_api_v1_admin_collections_get']['parameters']['query']
+  operations['admin_list_collections_api_v1_me_collections_get']['parameters']['query']
 >
 export type DavRequestLogOut = components['schemas']['DavRequestLogOut']
 export type AdminDavRequestsQuery = NonNullable<
@@ -263,55 +256,55 @@ export function fetchAdminAudit(
     .then(asPage)
 }
 
-export function fetchAdminHistory(
+export function fetchOwnedHistory(
   query?: AdminHistoryQuery,
   signal?: AbortSignal,
 ): Promise<Page<AdminHistoryEntryOut>> {
   return api
-    .get<components['schemas']['PageOut_AdminHistoryEntryOut_']>('/admin/history', {
+    .get<components['schemas']['PageOut_AdminHistoryEntryOut_']>('/me/history', {
       query,
       signal,
     })
     .then(asPage)
 }
 
-export function restoreAdminHistory(
+export function restoreOwnedHistory(
   resourceId: number,
   versionNo: number,
 ): Promise<AdminHistoryRestoreOut> {
-  return api.post<AdminHistoryRestoreOut>(`/admin/history/${resourceId}/${versionNo}/restore`)
+  return api.post<AdminHistoryRestoreOut>(`/me/history/${resourceId}/${versionNo}/restore`)
 }
 
-export function fetchAdminCollections(
+export function fetchOwnedCollections(
   query?: AdminCollectionsQuery,
   signal?: AbortSignal,
 ): Promise<Page<AdminCollectionOut>> {
   return api
-    .get<components['schemas']['PageOut_AdminCollectionOut_']>('/admin/collections', {
+    .get<components['schemas']['PageOut_AdminCollectionOut_']>('/me/collections', {
       query,
       signal,
     })
     .then(asPage)
 }
 
-export function deleteAdminCollection(
+export function deleteOwnedCollection(
   collectionId: number,
   options?: { force?: boolean },
 ): Promise<void> {
-  return api.delete<void>(`/admin/collections/${collectionId}`, {
+  return api.delete<void>(`/me/collections/${collectionId}`, {
     query: options?.force ? { force: true } : undefined,
   })
 }
 
-export function restoreAdminCollection(collectionId: number): Promise<AdminCollectionOut> {
-  return api.post<AdminCollectionOut>(`/admin/collections/${collectionId}/restore`)
+export function restoreOwnedCollection(collectionId: number): Promise<AdminCollectionOut> {
+  return api.post<AdminCollectionOut>(`/me/collections/${collectionId}/restore`)
 }
 
-export function fetchAdminResource(
+export function fetchOwnedResource(
   resourceId: number,
   signal?: AbortSignal,
 ): Promise<AdminResourceOut> {
-  return api.get<AdminResourceOut>(`/admin/resources/${resourceId}`, { signal })
+  return api.get<AdminResourceOut>(`/me/resources/${resourceId}`, { signal })
 }
 
 export function fetchAdminSyncRuns(
@@ -368,60 +361,6 @@ export function fetchAdminErrorLogs(
   return api
     .get<components['schemas']['PageOut_ErrorLogOut_']>('/admin/error-logs', { query, signal })
     .then(asPage)
-}
-
-export function fetchExternalSources(signal?: AbortSignal): Promise<Page<ExternalSourceOut>> {
-  return api
-    .get<components['schemas']['PageOut_ExternalSourceOut_']>('/external-sources', { signal })
-    .then(asPage)
-}
-
-export function createExternalSource(body: ExternalSourceCreateIn): Promise<ExternalSourceOut> {
-  return api.post<ExternalSourceOut>('/external-sources', body)
-}
-
-export function patchExternalSource(
-  sourceId: number,
-  body: ExternalSourcePatchIn,
-): Promise<ExternalSourceOut> {
-  return api.patch<ExternalSourceOut>(`/external-sources/${sourceId}`, body)
-}
-
-export function deleteExternalSource(sourceId: number): Promise<void> {
-  return api.delete<void>(`/external-sources/${sourceId}`)
-}
-
-export function testExternalConnection(body: ConnectionTestIn): Promise<ConnectionTestOut> {
-  return api.post<ConnectionTestOut>('/external-sources/test-connection', body)
-}
-
-export function fetchExternalCollections(
-  sourceId: number,
-  signal?: AbortSignal,
-): Promise<Page<ExternalCollectionOut>> {
-  return api
-    .get<components['schemas']['PageOut_ExternalCollectionOut_']>(
-      `/external-sources/${sourceId}/collections`,
-      {
-        signal,
-      },
-    )
-    .then(asPage)
-}
-
-export function patchExternalCollection(
-  sourceId: number,
-  collectionId: number,
-  enabled: boolean,
-): Promise<ExternalCollectionOut> {
-  return api.patch<ExternalCollectionOut>(
-    `/external-sources/${sourceId}/collections/${collectionId}`,
-    { enabled },
-  )
-}
-
-export function enqueueExternalSync(sourceId: number): Promise<SyncEnqueueOut> {
-  return api.post<SyncEnqueueOut>(`/external-sources/${sourceId}/sync`)
 }
 
 export function createOwnedCalendar(body: CollectionCreateIn): Promise<CollectionOut> {

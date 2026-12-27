@@ -6,19 +6,17 @@ import { useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/vue-que
 import {
   createOwnedAddressbook,
   createOwnedCalendar,
-  deleteAdminCollection,
-  enqueueAdminJob,
-  fetchAdminCollections,
+  deleteOwnedCollection,
+  fetchOwnedCollections,
   patchOwnedAddressbook,
   patchOwnedCalendar,
-  restoreAdminCollection,
+  restoreOwnedCollection,
   type AdminCollectionOut,
 } from '@/api/admin'
 import { cursorPagination, flattenPages } from '@/api/client'
-import { queryKeys } from '@/api/queryKeys'
+import { invalidatePersonalData, queryKeys } from '@/api/queryKeys'
 import CopyButton from '@/components/admin/CopyButton.vue'
 import { apiErrorMessage } from '@/components/admin/errors'
-import { formatDateTime } from '@/components/admin/format'
 import type { DataTableColumnDef, DataTableRowAction } from '@/components/common/dataTable'
 import DataTable from '@/components/common/DataTable.vue'
 import ErrorState from '@/components/common/ErrorState.vue'
@@ -47,7 +45,7 @@ import { confirm } from '@/composables/useConfirm'
 import { useToast } from '@/composables/useToast'
 import { useAuthStore } from '@/stores/auth'
 
-const { t, locale } = useI18n()
+const { t } = useI18n()
 const toasts = useToast()
 const auth = useAuthStore()
 const queryClient = useQueryClient()
@@ -57,9 +55,11 @@ const editing = ref<AdminCollectionOut | null>(null)
 const form = reactive({ name: '', color: '', type: 'calendar' })
 
 const listQuery = useInfiniteQuery({
-  queryKey: computed(() => queryKeys.admin.collections.list({ includeDeleted: includeDeleted.value })),
+  queryKey: computed(() =>
+    queryKeys.personal.collections.list({ includeDeleted: includeDeleted.value }),
+  ),
   queryFn: ({ pageParam, signal }) =>
-    fetchAdminCollections({ cursor: pageParam, include_deleted: includeDeleted.value }, signal),
+    fetchOwnedCollections({ cursor: pageParam, include_deleted: includeDeleted.value }, signal),
   ...cursorPagination<AdminCollectionOut>(),
 })
 
@@ -90,7 +90,7 @@ function isDeleted(row: AdminCollectionOut): boolean {
 }
 
 function invalidate(): void {
-  void queryClient.invalidateQueries({ queryKey: queryKeys.admin.collections.all })
+  invalidatePersonalData(queryClient)
 }
 
 const columns = computed<DataTableColumnDef<AdminCollectionOut>[]>(() => [
@@ -99,38 +99,23 @@ const columns = computed<DataTableColumnDef<AdminCollectionOut>[]>(() => [
     header: t('admin.common.name'),
     cell: ({ row }) => {
       const item = row.original
-      if (!isDeleted(item)) return item.name
+      if (!isDeleted(item))
+        return h('span', { class: 'block max-w-56 truncate', title: item.name }, item.name)
       return h('span', { class: 'text-content-muted inline-flex items-center gap-2' }, [
         h('span', { class: 'line-through' }, item.name),
         h(Badge, { variant: 'secondary' }, () => t('admin.dav.deletedBadge')),
       ])
     },
   },
-  { accessorKey: 'slug', header: t('admin.dav.slug') },
-  { accessorKey: 'owner_username', header: t('admin.common.owner') },
   {
     accessorKey: 'type',
     header: t('admin.dav.kind'),
-    cell: ({ row }) => t(`admin.dav.${row.original.type}`),
+    cell: ({ row }) => `${t(`admin.dav.${row.original.type}`)} · ${row.original.resource_count}`,
   },
   {
     accessorKey: 'source_type',
     header: t('admin.dav.sourceType'),
     cell: ({ row }) => t(`admin.dav.${row.original.source_type}`),
-  },
-  { accessorKey: 'resource_count', header: t('admin.dav.resources'), meta: { tabular: true } },
-  { accessorKey: 'sync_seq', header: t('admin.dav.syncSeq'), meta: { tabular: true } },
-  {
-    accessorKey: 'created_at',
-    header: t('admin.common.time'),
-    meta: { tabular: true },
-    cell: ({ row }) => formatDateTime(row.original.created_at, locale.value),
-  },
-  {
-    accessorKey: 'deleted_at',
-    header: t('admin.dav.deletedAt'),
-    meta: { tabular: true },
-    cell: ({ row }) => formatDateTime(row.original.deleted_at, locale.value),
   },
   {
     id: 'copy-dav',
@@ -142,10 +127,8 @@ const columns = computed<DataTableColumnDef<AdminCollectionOut>[]>(() => [
     cell: ({ row }) => {
       const item = row.original
       if (isDeleted(item)) {
-        return h(
-          Button,
-          { size: 'xs', onClick: () => void onRestore(item) },
-          () => t('common.action.restore'),
+        return h(Button, { size: 'xs', onClick: () => void onRestore(item) }, () =>
+          t('common.action.restore'),
         )
       }
       if (canSoftDelete(item)) {
@@ -170,11 +153,6 @@ function rowActions(row: AdminCollectionOut): DataTableRowAction[] {
         toasts.success(t('admin.action.copied'))
       },
     },
-    {
-      id: 'reindex',
-      label: t('admin.action.reindex'),
-      onSelect: () => void onReindex(row),
-    },
   ]
   if (canMutate(row)) {
     actions.push({
@@ -184,40 +162,6 @@ function rowActions(row: AdminCollectionOut): DataTableRowAction[] {
     })
   }
   return actions
-}
-
-async function onReindex(row: AdminCollectionOut): Promise<void> {
-  const ok = await confirm({
-    title: t('admin.jobs.reindexOneTitle', { name: row.name }),
-    description: t('admin.jobs.reindexOneBody'),
-    confirmLabel: t('admin.action.reindex'),
-  })
-  if (!ok) return
-  try {
-    await enqueueAdminJob({
-      name: 'system.reindex',
-      payload: { collection_id: row.id },
-      dedupe_key: `system.reindex:${row.id}`,
-    })
-    toasts.success(t('admin.jobs.queued'))
-  } catch (error) {
-    toasts.error(apiErrorMessage(error, t('common.error.generic')))
-  }
-}
-
-async function onReindexAll(): Promise<void> {
-  const ok = await confirm({
-    title: t('admin.jobs.reindexTitle'),
-    description: t('admin.jobs.reindexBody'),
-    confirmLabel: t('admin.action.reindexAll'),
-  })
-  if (!ok) return
-  try {
-    await enqueueAdminJob({ name: 'system.reindex', dedupe_key: 'system.reindex' })
-    toasts.success(t('admin.jobs.queued'))
-  } catch (error) {
-    toasts.error(apiErrorMessage(error, t('common.error.generic')))
-  }
 }
 
 function openCreate(): void {
@@ -269,8 +213,8 @@ async function onDelete(row: AdminCollectionOut): Promise<void> {
   })
   if (!ok) return
   try {
-    if (generated) await deleteAdminCollection(row.id, { force: true })
-    else await deleteAdminCollection(row.id)
+    if (generated) await deleteOwnedCollection(row.id, { force: true })
+    else await deleteOwnedCollection(row.id)
     toasts.success(t('admin.dav.deleted'))
     invalidate()
   } catch (error) {
@@ -286,7 +230,7 @@ async function onRestore(row: AdminCollectionOut): Promise<void> {
   })
   if (!ok) return
   try {
-    await restoreAdminCollection(row.id)
+    await restoreOwnedCollection(row.id)
     toasts.success(t('admin.dav.restored'))
     invalidate()
   } catch (error) {
@@ -299,14 +243,16 @@ async function onRestore(row: AdminCollectionOut): Promise<void> {
   <div>
     <div class="mb-3 flex flex-wrap items-center justify-between gap-3">
       <label class="inline-flex items-center gap-2 text-sm">
-        <Checkbox :model-value="includeDeleted" @update:model-value="includeDeleted = $event === true" />
+        <Checkbox
+          :model-value="includeDeleted"
+          @update:model-value="includeDeleted = $event === true"
+        />
         {{ t('admin.dav.includeDeleted') }}
       </label>
       <div class="flex gap-2">
-        <Button type="button" size="sm" variant="outline" @click="onReindexAll">
-          {{ t('admin.action.reindexAll') }}
-        </Button>
-        <Button type="button" size="sm" @click="openCreate">{{ t('admin.action.createCalendar') }}</Button>
+        <Button type="button" size="sm" @click="openCreate">{{
+          t('admin.dav.createTitle')
+        }}</Button>
       </div>
     </div>
     <ErrorState
@@ -324,7 +270,7 @@ async function onRestore(row: AdminCollectionOut): Promise<void> {
         :loading-more="listLoadingMore"
         :loading="listPending"
         :empty-description="t('admin.dav.empty')"
-        :empty-action-label="t('admin.action.createCalendar')"
+        :empty-action-label="t('admin.dav.createTitle')"
         @load-more="listQuery.fetchNextPage()"
         @empty-action="openCreate"
       />
@@ -333,14 +279,21 @@ async function onRestore(row: AdminCollectionOut): Promise<void> {
       <DialogContent class="z-overlay sm:max-w-xl">
         <DialogHeader>
           <DialogTitle>
-            {{ editing ? t('admin.dav.editTitle', { name: editing.name }) : t('admin.dav.createTitle') }}
+            {{
+              editing
+                ? t('admin.dav.editTitle', { name: editing.name })
+                : t('admin.dav.createTitle')
+            }}
           </DialogTitle>
           <DialogDescription>{{ t('admin.dav.title') }}</DialogDescription>
         </DialogHeader>
         <div class="flex flex-col gap-3">
           <div v-if="!editing" class="flex flex-col gap-1">
             <Label>{{ t('admin.dav.kind') }}</Label>
-            <Select :model-value="form.type" @update:model-value="form.type = String($event ?? 'calendar')">
+            <Select
+              :model-value="form.type"
+              @update:model-value="form.type = String($event ?? 'calendar')"
+            >
               <SelectTrigger class="w-full">
                 <SelectValue />
               </SelectTrigger>
@@ -360,7 +313,9 @@ async function onRestore(row: AdminCollectionOut): Promise<void> {
           </div>
         </div>
         <DialogFooter>
-          <Button type="button" variant="outline" @click="editorOpen = false">{{ t('common.action.cancel') }}</Button>
+          <Button type="button" variant="outline" @click="editorOpen = false">{{
+            t('common.action.cancel')
+          }}</Button>
           <Button type="button" :disabled="saving" @click="saveMutation.mutate()">
             {{ t('common.action.save') }}
           </Button>

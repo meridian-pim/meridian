@@ -5,9 +5,9 @@ import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import {
-  deleteAdminCollection,
-  fetchAdminCollections,
-  restoreAdminCollection,
+  deleteOwnedCollection,
+  fetchOwnedCollections,
+  restoreOwnedCollection,
   type AdminCollectionOut,
 } from '@/api/admin'
 import { ApiError } from '@/api/client'
@@ -24,9 +24,9 @@ vi.mock('@/api/admin', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/api/admin')>()
   return {
     ...actual,
-    fetchAdminCollections: vi.fn(),
-    deleteAdminCollection: vi.fn(),
-    restoreAdminCollection: vi.fn(),
+    fetchOwnedCollections: vi.fn(),
+    deleteOwnedCollection: vi.fn(),
+    restoreOwnedCollection: vi.fn(),
   }
 })
 
@@ -46,9 +46,9 @@ vi.mock('@/composables/useToast', () => ({
   }),
 }))
 
-const fetchList = vi.mocked(fetchAdminCollections)
-const deleteCollection = vi.mocked(deleteAdminCollection)
-const restoreCollection = vi.mocked(restoreAdminCollection)
+const fetchList = vi.mocked(fetchOwnedCollections)
+const deleteCollection = vi.mocked(deleteOwnedCollection)
+const restoreCollection = vi.mocked(restoreOwnedCollection)
 const confirmMock = vi.mocked(confirm)
 
 function collection(over: Partial<AdminCollectionOut> = {}): AdminCollectionOut {
@@ -130,7 +130,7 @@ describe('CollectionsPanel delete/restore', { timeout: 15_000 }, () => {
     wrapper.unmount()
   })
 
-  it('删除走确认框并调用 DELETE /admin/collections/{id}', async () => {
+  it('删除走确认框并调用 DELETE /me/collections/{id}', async () => {
     const wrapper = await mountPanel()
     await vi.waitFor(() => expect(wrapper.text()).toContain('Personal'))
     const deleteBtn = wrapper.findAll('button').find((btn) => btn.text() === '删除')

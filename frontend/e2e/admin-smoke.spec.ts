@@ -16,7 +16,7 @@ test.describe('管理端冒烟', () => {
     await expect(page.getByRole('tab', { name: '用户' })).toBeVisible()
 
     await page.goto('/admin/dav')
-    await expect(page.getByRole('heading', { name: 'DAV 集合' })).toBeVisible({ timeout: 15_000 })
+    await expect(page.getByRole('heading', { name: 'DAV 访问' })).toBeVisible({ timeout: 15_000 })
     await expect(page.getByRole('heading', { name: 'DAV 客户端访问' })).toBeVisible()
     // 新数据库没有 DAV 客户端访问记录时显示空状态。
     await expect(
@@ -27,6 +27,9 @@ test.describe('管理端冒烟', () => {
         .first(),
     ).toBeVisible({ timeout: 15_000 })
 
+    await expect(page.locator('#admin-resource-id')).toHaveCount(0)
+    await expect(page.getByText('Highlights')).toHaveCount(0)
+    await page.goto('/app/settings/data')
     const highlights = page.getByRole('row').filter({ hasText: 'Highlights' }).first()
     await expect(highlights).toBeVisible()
     await expect(highlights.getByRole('button', { name: '删除' })).toHaveCount(0)

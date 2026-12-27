@@ -131,7 +131,7 @@ const descriptorColumns = computed<DataTableColumnDef<AdminJobDescriptorOut>[]>(
   {
     id: 'run',
     cell: ({ row }) =>
-      row.original.name === 'system.restart'
+      ['system.restart', 'external_sync'].includes(row.original.name)
         ? null
         : h(
             Button,
@@ -342,7 +342,7 @@ function queueActions(item: AdminJobQueueItemOut): DataTableRowAction[] {
       onSelect: () => void onCancel(item),
     })
   }
-  if (item.state === 'done' || item.state === 'failed' || item.state === 'cancelled') {
+  if (item.job_name !== 'external_sync' && ['done', 'failed', 'cancelled'].includes(item.state)) {
     actions.push({
       id: 'retry',
       label: t('admin.action.retry'),

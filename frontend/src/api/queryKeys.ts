@@ -5,6 +5,8 @@
  * `invalidateQueries({ queryKey: queryKeys.events.all })`。
  */
 
+import type { QueryClient } from '@tanstack/vue-query'
+
 export const queryKeys = {
   system: {
     health: ['system', 'health'] as const,
@@ -100,6 +102,21 @@ export const queryKeys = {
     running: ['time', 'running'] as const,
     summary: (params: { start: string; end: string }) => ['time', 'summary', params] as const,
   },
+  personal: {
+    history: {
+      all: ['me', 'history'] as const,
+      list: (params: Record<string, unknown>) => ['me', 'history', params] as const,
+    },
+    collections: {
+      all: ['me', 'collections'] as const,
+      list: (params: Record<string, unknown>) => ['me', 'collections', params] as const,
+    },
+    resources: {
+      all: ['me', 'resources'] as const,
+      /** 只放 id。原文绝不能进 key。 */
+      detail: (id: number) => ['me', 'resources', id] as const,
+    },
+  },
   admin: {
     all: ['admin'] as const,
     settings: ['admin', 'settings'] as const,
@@ -135,19 +152,6 @@ export const queryKeys = {
       all: ['admin', 'audit'] as const,
       list: (params: Record<string, unknown>) => ['admin', 'audit', params] as const,
     },
-    history: {
-      all: ['admin', 'history'] as const,
-      list: (params: Record<string, unknown>) => ['admin', 'history', params] as const,
-    },
-    collections: {
-      all: ['admin', 'collections'] as const,
-      list: (params: Record<string, unknown>) => ['admin', 'collections', params] as const,
-    },
-    resources: {
-      all: ['admin', 'resources'] as const,
-      /** 只放 id。原文绝不能进 key。 */
-      detail: (id: number) => ['admin', 'resources', id] as const,
-    },
     plugins: {
       all: ['admin', 'plugins'] as const,
       settings: (id: string) => ['admin', 'plugins', id, 'settings'] as const,
@@ -176,6 +180,8 @@ export const queryKeys = {
   },
   externalSources: {
     all: ['external-sources'] as const,
+    runs: (sourceId: number, params: Record<string, unknown>) =>
+      ['external-sources', sourceId, 'runs', params] as const,
     collections: (sourceId: number) => ['external-sources', sourceId, 'collections'] as const,
   },
   icsSubscriptions: {
@@ -188,3 +194,25 @@ export const queryKeys = {
     pluginApiPermissions: ['me', 'plugin-api-permissions'] as const,
   },
 } as const
+
+/** 集合及版本恢复会同时改变多个资源列表和回收站。 */
+export function invalidatePersonalData(client: QueryClient): void {
+  for (const key of [
+    queryKeys.personal.collections.all,
+    queryKeys.personal.history.all,
+    queryKeys.personal.resources.all,
+    queryKeys.collections.all,
+    // 编辑器使用单数详情键，与列表分开缓存。
+    ['event'],
+    ['task'],
+    ['contact'],
+    queryKeys.events.all,
+    queryKeys.tasks.all,
+    queryKeys.contacts.all,
+    queryKeys.history.all,
+    queryKeys.search.all,
+    queryKeys.trash.all,
+  ]) {
+    void client.invalidateQueries({ queryKey: key })
+  }
+}

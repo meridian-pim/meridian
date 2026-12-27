@@ -3,7 +3,7 @@ import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useQuery } from '@tanstack/vue-query'
 
-import { fetchAdminResource, type AdminResourceOut } from '@/api/admin'
+import { fetchOwnedResource, type AdminResourceOut } from '@/api/admin'
 import { queryKeys } from '@/api/queryKeys'
 import CopyButton from '@/components/admin/CopyButton.vue'
 import { apiErrorMessage } from '@/components/admin/errors'
@@ -34,10 +34,10 @@ const queryEnabled = computed(() => props.open && props.resourceId != null)
 const resourceQuery = useQuery({
   queryKey: computed(() =>
     props.resourceId == null
-      ? queryKeys.admin.resources.detail(0)
-      : queryKeys.admin.resources.detail(props.resourceId),
+      ? queryKeys.personal.resources.detail(0)
+      : queryKeys.personal.resources.detail(props.resourceId),
   ),
-  queryFn: ({ signal }) => fetchAdminResource(props.resourceId as number, signal),
+  queryFn: ({ signal }) => fetchOwnedResource(props.resourceId as number, signal),
   enabled: queryEnabled,
   staleTime: Infinity,
   gcTime: 0,

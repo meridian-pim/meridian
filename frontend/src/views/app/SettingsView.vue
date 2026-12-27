@@ -18,6 +18,9 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
+import SettingsLayout from '@/components/settings/SettingsLayout.vue'
+import ExternalSyncPanel from '@/components/settings/ExternalSyncPanel.vue'
+import PersonalDataPanel from '@/components/settings/PersonalDataPanel.vue'
 import SettingsPasswordForm from '@/components/settings/SettingsPasswordForm.vue'
 import MyCredentialManagement from '@/components/settings/MyCredentialManagement.vue'
 import HighlightsSettingsPanel from '@/components/settings/HighlightsSettingsPanel.vue'
@@ -88,21 +91,6 @@ const selectedOverlapMode = computed<CalendarOverlapMode>(() => {
 const selectedLocalePreference = computed<LocalePreference>(
   () => auth.user?.locale_preference ?? 'auto',
 )
-
-const sections = [
-  'appearance',
-  'today',
-  'highlights',
-  'account',
-  'security',
-  'reminders',
-  'sync',
-  'plugins',
-] as const
-
-function sectionRoute(sectionName: (typeof sections)[number]): string {
-  return sectionName === 'plugins' ? 'app-plugin-settings' : `app-settings-${sectionName}`
-}
 
 async function saveOverlapMode(value: unknown): Promise<void> {
   const mode = overlapModes.find((item) => item.value === value)?.value
@@ -186,25 +174,10 @@ function resetCalendarSnapMinutesDraft(): void {
 </script>
 
 <template>
-  <section class="mx-auto flex w-full max-w-2xl flex-col gap-8 px-6 py-8">
-    <h1 class="text-content text-xl font-semibold">{{ t('app.settings.title') }}</h1>
-
-    <nav class="border-border-subtle flex flex-wrap gap-2 border-b pb-3" aria-label="Settings">
-      <RouterLink
-        v-for="item in sections"
-        :key="item"
-        :to="{ name: sectionRoute(item) }"
-        class="rounded-md px-3 py-1.5 text-sm"
-        :class="section === item ? 'bg-brand text-brand-contrast' : 'text-content-muted'"
-        >{{
-          t(item === 'sync' ? 'app.settings.section.sync.title' : `app.settings.section.${item}`)
-        }}</RouterLink
-      >
-    </nav>
-
+  <SettingsLayout :section="section">
     <div v-if="section === 'appearance'">
       <h2 class="text-content text-base font-medium">{{ t('app.settings.appearance') }}</h2>
-      <div class="mt-3 flex gap-2">
+      <div class="mt-3 flex flex-wrap gap-2">
         <button
           v-for="item in themes"
           :key="item.value"
@@ -457,20 +430,13 @@ function resetCalendarSnapMinutesDraft(): void {
       </div>
     </div>
 
-    <div v-if="section === 'plugins'">
-      <h2 class="text-content text-base font-medium">{{ t('app.settings.plugins.title') }}</h2>
-      <p class="text-content-muted mt-2 text-xs">{{ t('app.settings.plugins.hint') }}</p>
-      <div class="mt-3 flex flex-wrap gap-2">
-        <RouterLink :to="{ name: 'app-plugin-settings' }">{{
-          t('app.settings.plugins.manage')
-        }}</RouterLink>
-      </div>
-    </div>
+    <ExternalSyncPanel v-if="section === 'external-sync'" />
+    <PersonalDataPanel v-if="section === 'data'" />
 
     <SettingsProfileForm v-if="section === 'account'" />
     <div v-if="section === 'security'" class="flex flex-col gap-8">
       <SettingsPasswordForm />
       <MyCredentialManagement />
     </div>
-  </section>
+  </SettingsLayout>
 </template>

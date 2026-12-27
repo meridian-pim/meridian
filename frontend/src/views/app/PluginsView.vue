@@ -11,6 +11,7 @@ import PluginSummaryList from '@/components/plugins/PluginSummaryList.vue'
 import UserPluginSyncButton from '@/components/plugins/UserPluginSyncButton.vue'
 import { useUserPluginActions } from '@/components/plugins/usePluginSettings'
 import ErrorState from '@/components/common/ErrorState.vue'
+import SettingsLayout from '@/components/settings/SettingsLayout.vue'
 
 const { t } = useI18n()
 const { onToggle, onSync, canSync, pendingIds, syncingIds } = useUserPluginActions()
@@ -23,36 +24,12 @@ const listQuery = useQuery({
 const items = computed(() => listQuery.data.value?.items ?? [])
 const pending = computed(() => listQuery.isPending.value)
 const listError = computed(() => listQuery.isError.value)
-function sectionRoute(section: string): string {
-  return section === 'plugins' ? 'app-plugin-settings' : `app-settings-${section}`
-}
 </script>
 
 <template>
-  <section class="mx-auto flex w-full max-w-2xl flex-col gap-6 px-6 py-8">
-    <nav class="border-border-subtle flex flex-wrap gap-2 border-b pb-3" aria-label="Settings">
-      <RouterLink
-        v-for="item in [
-          'appearance',
-          'today',
-          'highlights',
-          'account',
-          'reminders',
-          'sync',
-          'plugins',
-        ]"
-        :key="item"
-        :to="{ name: sectionRoute(item) }"
-        class="rounded-md px-3 py-1.5 text-sm"
-        :class="item === 'plugins' ? 'bg-brand text-brand-contrast' : 'text-content-muted'"
-      >
-        {{
-          t(item === 'sync' ? 'app.settings.section.sync.title' : `app.settings.section.${item}`)
-        }}
-      </RouterLink>
-    </nav>
+  <SettingsLayout section="plugins">
     <div class="flex flex-wrap items-start justify-between gap-3">
-      <h1 class="text-content text-xl font-semibold">{{ t('app.settings.plugins.title') }}</h1>
+      <h2 class="text-content text-xl font-semibold">{{ t('app.settings.plugins.title') }}</h2>
       <RouterLink
         class="text-content-muted text-sm hover:text-content"
         :to="{ name: 'app-settings-appearance' }"
@@ -89,5 +66,5 @@ function sectionRoute(section: string): string {
         />
       </template>
     </PluginSummaryList>
-  </section>
+  </SettingsLayout>
 </template>

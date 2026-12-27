@@ -6,10 +6,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createMemoryHistory, createRouter } from 'vue-router'
 
 import {
-  fetchAdminCollections,
+  fetchOwnedCollections,
   fetchAdminDavClients,
-  fetchAdminHistory,
-  fetchAdminResource,
+  fetchOwnedHistory,
+  fetchOwnedResource,
   type AdminHistoryEntryOut,
   type AdminResourceOut,
 } from '@/api/admin'
@@ -24,16 +24,16 @@ vi.mock('@/api/admin', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/api/admin')>()
   return {
     ...actual,
-    fetchAdminHistory: vi.fn(),
-    fetchAdminResource: vi.fn(),
-    fetchAdminCollections: vi.fn(),
+    fetchOwnedHistory: vi.fn(),
+    fetchOwnedResource: vi.fn(),
+    fetchOwnedCollections: vi.fn(),
     fetchAdminDavClients: vi.fn(),
   }
 })
 
-const fetchHistory = vi.mocked(fetchAdminHistory)
-const fetchResource = vi.mocked(fetchAdminResource)
-const fetchCollections = vi.mocked(fetchAdminCollections)
+const fetchHistory = vi.mocked(fetchOwnedHistory)
+const fetchResource = vi.mocked(fetchOwnedResource)
+const fetchCollections = vi.mocked(fetchOwnedCollections)
 const fetchClients = vi.mocked(fetchAdminDavClients)
 
 const RAW_ICAL = 'BEGIN:VCALENDAR\nBEGIN:VEVENT\nSUMMARY:Lunch\nEND:VEVENT\nEND:VCALENDAR'
@@ -154,7 +154,7 @@ describe('HistoryPanel resource viewer', { timeout: 15_000 }, () => {
   })
 })
 
-describe('DavView resource id opener', { timeout: 15_000 }, () => {
+describe('DavView diagnostics', { timeout: 15_000 }, () => {
   beforeEach(() => {
     fetchCollections.mockReset()
     fetchClients.mockReset()
@@ -164,7 +164,7 @@ describe('DavView resource id opener', { timeout: 15_000 }, () => {
     fetchResource.mockResolvedValue(resource())
   })
 
-  it('用资源 id 打开查看器', async () => {
+  it('管理端仅请求客户端统计，不再加载个人集合与原文', async () => {
     setActivePinia(createPinia())
     const router = createRouter({
       history: createMemoryHistory(),
@@ -182,14 +182,9 @@ describe('DavView resource id opener', { timeout: 15_000 }, () => {
     })
     await nextTick()
     expect(fetchResource).not.toHaveBeenCalled()
-    const input = wrapper.get('#admin-resource-id')
-    await input.setValue('41')
-    const openBtn = wrapper.findAll('button').find((btn) => btn.text().includes('查看原文'))
-    await openBtn?.trigger('click')
-    await vi.waitFor(() => {
-      expect(fetchResource).toHaveBeenCalledWith(41, expect.anything())
-      expect(document.body.textContent).toContain(RAW_ICAL)
-    })
+    expect(wrapper.find('#admin-resource-id').exists()).toBe(false)
+    expect(fetchCollections).not.toHaveBeenCalled()
+    expect(fetchClients).toHaveBeenCalled()
     wrapper.unmount()
   })
 })

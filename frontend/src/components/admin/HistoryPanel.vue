@@ -4,8 +4,8 @@ import { useI18n } from 'vue-i18n'
 import { useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/vue-query'
 
 import {
-  fetchAdminHistory,
-  restoreAdminHistory,
+  fetchOwnedHistory,
+  restoreOwnedHistory,
   type AdminHistoryChangeType,
   type AdminHistoryEntryOut,
   type AdminHistoryQuery,
@@ -13,7 +13,7 @@ import {
   type AdminResourceKind,
 } from '@/api/admin'
 import { cursorPagination, flattenPages } from '@/api/client'
-import { queryKeys } from '@/api/queryKeys'
+import { invalidatePersonalData, queryKeys } from '@/api/queryKeys'
 import { apiErrorMessage } from '@/components/admin/errors'
 import { formatDateTime } from '@/components/admin/format'
 import ResourceViewerDialog from '@/components/admin/ResourceViewerDialog.vue'
@@ -52,13 +52,17 @@ const filters = computed<AdminHistoryQuery>(() => {
   if (source.value !== 'all') query.source = source.value as AdminHistorySource
   if (kind.value !== 'all') query.kind = kind.value as AdminResourceKind
   if (props.deletedOnly) query.change_type = 'delete'
-  else if (changeType.value !== 'all') query.change_type = changeType.value as AdminHistoryChangeType
+  else if (changeType.value !== 'all')
+    query.change_type = changeType.value as AdminHistoryChangeType
   return query
 })
 
 const historyQuery = useInfiniteQuery({
-  queryKey: computed(() => queryKeys.admin.history.list({ ...filters.value, deletedOnly: props.deletedOnly })),
-  queryFn: ({ pageParam, signal }) => fetchAdminHistory({ ...filters.value, cursor: pageParam }, signal),
+  queryKey: computed(() =>
+    queryKeys.personal.history.list({ ...filters.value, deletedOnly: props.deletedOnly }),
+  ),
+  queryFn: ({ pageParam, signal }) =>
+    fetchOwnedHistory({ ...filters.value, cursor: pageParam }, signal),
   ...cursorPagination<AdminHistoryEntryOut>(),
 })
 
@@ -71,10 +75,10 @@ const historyLoadingMore = computed(() => historyQuery.isFetchingNextPage.value)
 
 const restoreMutation = useMutation({
   mutationFn: ({ resourceId, versionNo }: { resourceId: number; versionNo: number }) =>
-    restoreAdminHistory(resourceId, versionNo),
+    restoreOwnedHistory(resourceId, versionNo),
   onSuccess: () => {
     toasts.success(t('admin.history.restored'))
-    void queryClient.invalidateQueries({ queryKey: queryKeys.admin.history.all })
+    invalidatePersonalData(queryClient)
   },
   onError: (error) => toasts.error(apiErrorMessage(error, t('common.error.generic'))),
 })
@@ -105,17 +109,29 @@ const columns = computed<DataTableColumnDef<AdminHistoryEntryOut>[]>(() => [
   {
     accessorKey: 'title',
     header: t('admin.history.resource'),
-    cell: ({ row }) => row.original.title || row.original.href,
+    cell: ({ row }) => {
+      const title = row.original.title || row.original.href
+      return h('span', { class: 'block max-w-56 truncate', title }, title)
+    },
   },
-  { accessorKey: 'kind', header: t('admin.history.kind') },
-  { accessorKey: 'change_type', header: t('admin.history.change') },
-  { accessorKey: 'source', header: t('admin.common.source') },
   {
-    accessorKey: 'owner_username',
-    header: t('admin.history.actor'),
-    cell: ({ row }) => `${row.original.actor_type}${row.original.actor_id != null ? ` #${row.original.actor_id}` : ''}`,
+    accessorKey: 'kind',
+    header: t('admin.history.kind'),
+    cell: ({ row }) =>
+      row.original.kind
+        ? t(`admin.history.kindLabels.${row.original.kind}`)
+        : row.original.component_type,
   },
-  { accessorKey: 'client_info', header: t('admin.history.client') },
+  {
+    accessorKey: 'change_type',
+    header: t('admin.history.change'),
+    cell: ({ row }) => t(`admin.history.changeLabels.${row.original.change_type}`),
+  },
+  {
+    accessorKey: 'source',
+    header: t('admin.common.source'),
+    cell: ({ row }) => t(`admin.history.sourceLabels.${row.original.source}`),
+  },
   { accessorKey: 'collection_name', header: t('admin.history.collection') },
   {
     accessorKey: 'version_no',
@@ -125,19 +141,15 @@ const columns = computed<DataTableColumnDef<AdminHistoryEntryOut>[]>(() => [
   {
     id: 'view-raw',
     cell: ({ row }) =>
-      h(
-        Button,
-        { size: 'xs', variant: 'outline', onClick: () => openResource(row.original) },
-        () => t('admin.action.viewResource'),
+      h(Button, { size: 'xs', variant: 'outline', onClick: () => openResource(row.original) }, () =>
+        t('admin.action.viewResource'),
       ),
   },
   {
     id: 'restore',
     cell: ({ row }) =>
-      h(
-        Button,
-        { size: 'xs', onClick: () => void onRestore(row.original) },
-        () => t('common.action.restore'),
+      h(Button, { size: 'xs', onClick: () => void onRestore(row.original) }, () =>
+        t('common.action.restore'),
       ),
   },
 ])
@@ -153,7 +165,13 @@ const sources: Array<'all' | AdminHistorySource> = [
   'import',
 ]
 const kinds: Array<'all' | AdminResourceKind> = ['all', 'event', 'task', 'contact']
-const changes: Array<'all' | AdminHistoryChangeType> = ['all', 'create', 'update', 'delete', 'restore']
+const changes: Array<'all' | AdminHistoryChangeType> = [
+  'all',
+  'create',
+  'update',
+  'delete',
+  'restore',
+]
 </script>
 
 <template>
@@ -166,7 +184,9 @@ const changes: Array<'all' | AdminHistoryChangeType> = ['all', 'create', 'update
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem v-for="item in sources" :key="item" :value="item">{{ item }}</SelectItem>
+            <SelectItem v-for="item in sources" :key="item" :value="item">{{
+              item === 'all' ? t('admin.history.all') : t(`admin.history.sourceLabels.${item}`)
+            }}</SelectItem>
           </SelectContent>
         </Select>
       </div>
@@ -177,18 +197,25 @@ const changes: Array<'all' | AdminHistoryChangeType> = ['all', 'create', 'update
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem v-for="item in kinds" :key="item" :value="item">{{ item }}</SelectItem>
+            <SelectItem v-for="item in kinds" :key="item" :value="item">{{
+              item === 'all' ? t('admin.history.all') : t(`admin.history.kindLabels.${item}`)
+            }}</SelectItem>
           </SelectContent>
         </Select>
       </div>
       <div class="flex flex-col gap-1">
         <Label>{{ t('admin.history.changeType') }}</Label>
-        <Select :model-value="changeType" @update:model-value="changeType = String($event ?? 'all')">
+        <Select
+          :model-value="changeType"
+          @update:model-value="changeType = String($event ?? 'all')"
+        >
           <SelectTrigger>
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem v-for="item in changes" :key="item" :value="item">{{ item }}</SelectItem>
+            <SelectItem v-for="item in changes" :key="item" :value="item">{{
+              item === 'all' ? t('admin.history.all') : t(`admin.history.changeLabels.${item}`)
+            }}</SelectItem>
           </SelectContent>
         </Select>
       </div>
@@ -206,7 +233,9 @@ const changes: Array<'all' | AdminHistoryChangeType> = ['all', 'create', 'update
         :has-more="historyHasMore"
         :loading-more="historyLoadingMore"
         :loading="historyPending"
-        :empty-description="deletedOnly ? t('admin.history.deletedEmpty') : t('admin.history.empty')"
+        :empty-description="
+          deletedOnly ? t('admin.history.deletedEmpty') : t('admin.history.empty')
+        "
         :empty-action-label="t('admin.common.emptyRefresh')"
         @load-more="historyQuery.fetchNextPage()"
         @empty-action="historyQuery.refetch()"

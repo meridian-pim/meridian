@@ -10,6 +10,7 @@ import SettingsPasswordForm from '@/components/settings/SettingsPasswordForm.vue
 import SettingsProfileForm from '@/components/settings/SettingsProfileForm.vue'
 import { weekPreviewOrder } from '@/components/settings/weekStart'
 import { createQueryClient } from '@/lib/query'
+import { appRoutes } from '@/router/app.routes'
 import { useAuthStore } from '@/stores/auth'
 import SettingsView from '@/views/app/SettingsView.vue'
 
@@ -143,62 +144,7 @@ describe('settings profile chrome', () => {
     auth.applySession({ user, csrf_token: 'csrf' })
     const router = createRouter({
       history: createMemoryHistory(),
-      routes: [
-        {
-          path: '/app/settings/appearance',
-          name: 'app-settings-appearance',
-          component: SettingsView,
-          meta: { settingsSection: 'appearance' },
-        },
-        {
-          path: '/app/settings/reminders',
-          name: 'app-settings-reminders',
-          component: SettingsView,
-          meta: { settingsSection: 'reminders' },
-        },
-        {
-          path: '/app/settings/today',
-          name: 'app-settings-today',
-          component: SettingsView,
-          meta: { settingsSection: 'today' },
-        },
-        {
-          path: '/app/settings/highlights',
-          name: 'app-settings-highlights',
-          component: SettingsView,
-          meta: { settingsSection: 'highlights' },
-        },
-        {
-          path: '/app/settings/sync',
-          name: 'app-settings-sync',
-          component: SettingsView,
-          meta: { settingsSection: 'sync' },
-        },
-        {
-          path: '/app/settings/account',
-          name: 'app-settings-account',
-          component: SettingsView,
-          meta: { settingsSection: 'account' },
-        },
-        {
-          path: '/app/settings/security',
-          name: 'app-settings-security',
-          component: SettingsView,
-          meta: { settingsSection: 'security' },
-        },
-        { path: '/app/tags', name: 'app-tags', component: { template: '<div />' } },
-        { path: '/app/calendars', name: 'app-calendars', component: { template: '<div />' } },
-        {
-          path: '/app/settings/plugins',
-          name: 'app-plugin-settings',
-          component: { template: '<div />' },
-        },
-        {
-          path: '/app/settings/plugins/:id',
-          name: 'app-plugin-settings-detail',
-          component: { template: '<div />' },
-        },
-      ],
+      routes: [appRoutes],
     })
     await router.push({ name: 'app-settings-account' })
     await router.isReady()
@@ -209,8 +155,11 @@ describe('settings profile chrome', () => {
       },
     })
     expect(wrapper.text()).toContain('登录名不可改')
+    expect(wrapper.get('a[href="/app/settings/data"]').text()).toBe('我的数据')
+    expect(wrapper.get('a[href="/app/settings/external-sync"]').text()).toBe('外部同步')
+    expect(wrapper.get('a[href="/app/settings/security"]').text()).toBe('密码与凭证')
     expect(wrapper.text()).not.toContain('立即生效')
-    await router.push({ name: 'app-settings-appearance' })
+    await wrapper.get('select[aria-label="设置"]').setValue('app-settings-appearance')
     await flushPromises()
     expect(wrapper.text()).toContain('立即生效')
 

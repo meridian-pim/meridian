@@ -3,12 +3,13 @@ import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useInfiniteQuery } from '@tanstack/vue-query'
 
+import { fetchAdminSyncRuns } from '@/api/admin'
 import {
-  fetchAdminSyncRuns,
-  type AdminSyncRunOutcome,
-  type AdminSyncRunOut,
-  type AdminSyncRunsQuery,
-} from '@/api/admin'
+  fetchSourceRuns,
+  type SyncRunOutcome,
+  type SyncRunOut,
+  type SourceRunsQuery,
+} from '@/api/externalSources'
 import { cursorPagination, flattenPages } from '@/api/client'
 import { queryKeys } from '@/api/queryKeys'
 import { apiErrorMessage } from '@/components/admin/errors'
@@ -27,24 +28,29 @@ import {
 } from '@/components/ui/select'
 
 const props = defineProps<{
-  sourceId?: number | null
-  sourceName?: string | null
+  source?: { id: number; name: string }
 }>()
 
 const { t, locale } = useI18n()
 const outcome = ref<string>('all')
 
-const filters = computed<AdminSyncRunsQuery>(() => {
-  const query: AdminSyncRunsQuery = {}
-  if (props.sourceId != null) query.source_id = props.sourceId
-  if (outcome.value !== 'all') query.outcome = outcome.value as AdminSyncRunOutcome
-  return query
-})
+const filters = computed<SourceRunsQuery>(() =>
+  outcome.value === 'all' ? {} : { outcome: outcome.value as SyncRunOutcome },
+)
 
 const listQuery = useInfiniteQuery({
-  queryKey: computed(() => queryKeys.admin.syncRuns.list({ ...filters.value })),
-  queryFn: ({ pageParam, signal }) => fetchAdminSyncRuns({ ...filters.value, cursor: pageParam }, signal),
-  ...cursorPagination<AdminSyncRunOut>(),
+  queryKey: computed(() =>
+    props.source
+      ? queryKeys.externalSources.runs(props.source.id, { ...filters.value })
+      : queryKeys.admin.syncRuns.list({ ...filters.value }),
+  ),
+  queryFn: ({ pageParam, signal }) => {
+    const query = { ...filters.value, cursor: pageParam }
+    return props.source
+      ? fetchSourceRuns(props.source.id, query, signal)
+      : fetchAdminSyncRuns(query, signal)
+  },
+  ...cursorPagination<SyncRunOut>(),
 })
 
 const rows = computed(() => flattenPages(listQuery.data.value?.pages))
@@ -55,58 +61,63 @@ const listHasMore = computed(() => Boolean(listQuery.hasNextPage.value))
 const listLoadingMore = computed(() => listQuery.isFetchingNextPage.value)
 
 const heading = computed(() =>
-  props.sourceName ? t('admin.sync.runsFor', { name: props.sourceName }) : t('admin.sync.runs'),
+  props.source ? t('admin.sync.runsFor', { name: props.source.name }) : t('admin.sync.runs'),
 )
 
-const columns = computed<DataTableColumnDef<AdminSyncRunOut>[]>(() => [
-  {
-    accessorKey: 'started_at',
-    header: t('admin.sync.started'),
-    meta: { tabular: true },
-    cell: ({ row }) => formatDateTime(row.original.started_at, locale.value),
-  },
-  {
-    accessorKey: 'finished_at',
-    header: t('admin.sync.finished'),
-    meta: { tabular: true },
-    cell: ({ row }) => formatDateTime(row.original.finished_at, locale.value),
-  },
-  {
-    accessorKey: 'source_id',
-    header: t('admin.sync.sourceId'),
-    meta: { tabular: true },
-  },
-  {
-    accessorKey: 'outcome',
-    header: t('admin.sync.outcome'),
-    cell: ({ row }) => t(`admin.sync.outcomeValue.${row.original.outcome}`),
-  },
-  {
-    accessorKey: 'created_count',
-    header: t('admin.sync.createdCount'),
-    meta: { tabular: true },
-    cell: ({ row }) => formatInteger(row.original.created_count, locale.value),
-  },
-  {
-    accessorKey: 'updated_count',
-    header: t('admin.sync.updatedCount'),
-    meta: { tabular: true },
-    cell: ({ row }) => formatInteger(row.original.updated_count, locale.value),
-  },
-  {
-    accessorKey: 'deleted_count',
-    header: t('admin.sync.deletedCount'),
-    meta: { tabular: true },
-    cell: ({ row }) => formatInteger(row.original.deleted_count, locale.value),
-  },
-  {
-    accessorKey: 'error',
-    header: t('admin.sync.lastError'),
-    cell: ({ row }) => row.original.error ?? '—',
-  },
-])
+const columns = computed<DataTableColumnDef<SyncRunOut>[]>(() => {
+  const fields: DataTableColumnDef<SyncRunOut>[] = [
+    {
+      accessorKey: 'started_at',
+      header: t('admin.sync.started'),
+      meta: { tabular: true },
+      cell: ({ row }) => formatDateTime(row.original.started_at, locale.value),
+    },
+    {
+      accessorKey: 'finished_at',
+      header: t('admin.sync.finished'),
+      meta: { tabular: true },
+      cell: ({ row }) => formatDateTime(row.original.finished_at, locale.value),
+    },
+    {
+      accessorKey: 'source_id',
+      header: t('admin.sync.sourceId'),
+      meta: { tabular: true },
+    },
+    {
+      accessorKey: 'outcome',
+      header: t('admin.sync.outcome'),
+      cell: ({ row }) => t(`admin.sync.outcomeValue.${row.original.outcome}`),
+    },
+    {
+      accessorKey: 'created_count',
+      header: t('admin.sync.createdCount'),
+      meta: { tabular: true },
+      cell: ({ row }) => formatInteger(row.original.created_count, locale.value),
+    },
+    {
+      accessorKey: 'updated_count',
+      header: t('admin.sync.updatedCount'),
+      meta: { tabular: true },
+      cell: ({ row }) => formatInteger(row.original.updated_count, locale.value),
+    },
+    {
+      accessorKey: 'deleted_count',
+      header: t('admin.sync.deletedCount'),
+      meta: { tabular: true },
+      cell: ({ row }) => formatInteger(row.original.deleted_count, locale.value),
+    },
+  ]
+  if (props.source) {
+    fields.push({
+      accessorKey: 'error',
+      header: t('app.settings.externalSync.lastError'),
+      cell: ({ row }) => row.original.error ?? '—',
+    })
+  }
+  return fields
+})
 
-const outcomes: Array<'all' | AdminSyncRunOutcome> = ['all', 'success', 'failure', 'incomplete']
+const outcomes: Array<'all' | SyncRunOutcome> = ['all', 'success', 'failure', 'incomplete']
 </script>
 
 <template>
