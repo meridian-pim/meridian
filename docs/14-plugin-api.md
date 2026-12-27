@@ -46,7 +46,9 @@ Token 绑定单一用户。插件路由的用户身份来自 Token，不接受�
 
 ## 权限登记与路由保护
 
-插件在 `register(ctx)` 中登记权限，并在每条 FastAPI 路由上声明所需权限：
+SDK v2 通过 `[[routes]]` 声明查询入口。例如 [agenda 示例](../sdk/examples/agenda/meridian.toml) 登记了 `status`。用户启用并亲自授权后，为设备签发带 `agenda.status` 的 PAT，用该令牌向 `POST /api/v1/plugins/agenda/query/status` 提交 `{}`，即可查询自己的同步结果。宿主向查询入口提供只读的 `QueryContext`，回调可以读取该插件为当前用户保存的状态。请只把适合设备查询的字段放进响应，凭据使用秘密设置。
+
+旧版插件在 `register(ctx)` 中登记权限，并在每条 FastAPI 路由上声明所需权限：
 
 ```python
 from fastapi import APIRouter, Depends
@@ -76,7 +78,9 @@ def register(ctx: PluginContext) -> None:
 
 ## 用户与 SDK 数据
 
-路由通过 `ApiPluginPrincipal` 获得 Token 绑定的 `user_id`、`token_id`、`scopes`、
+SDK v2 的 `sync(ctx)` 使用宿主绑定的单用户上下文，用户在个人设置中授权并选择日历。事件和待办读取权限及实例字段见 [SDK v2 数据契约](plugin-sdk-v2.md#事务和数据)。
+
+旧版插件的路由通过 `ApiPluginPrincipal` 获得 Token 绑定的 `user_id`、`token_id`、`scopes`、
 `default_tzid` 和语言偏好。查询插件数据时仍需走宿主 SDK，并传入当前用户 ID；集合归属
 会由宿主确认。长连接可每次心跳调用 `principal.is_active()`，让 Token 吊销、过期和用户停用
 在连接期间生效；该方法用独立短 session 检查，不会占住原请求的数据库连接。
@@ -89,7 +93,7 @@ def register(ctx: PluginContext) -> None:
 
 ## 插件信任边界
 
-插件由 Meridian 通过 `importlib` 加载，并在宿主 Python 进程中执行。API Token 的 scope 约束插件路由可调用的宿主 API；它不限制插件代码直接使用 Python、进程内对象或操作系统权限，也不构成沙箱。实例管理员应在安装或升级插件前信任其代码来源。当前插件运行时不支持执行不可信的第三方插件。
+旧版插件由 Meridian 通过 `importlib` 加载，可直接访问宿主进程内的 Python 对象。SDK v2 为每个插件使用独立虚拟环境，每次调用启动一个子进程，宿主保留数据库会话并复验权限。PAT 的 scope 限定设备可调用的接口。两种运行方式都沿用服务的操作系统权限，管理员应在安装或升级前审查来源和依赖。详见[插件权限与运行边界](plugin-permissions-and-rpc.md)。
 
 ClassIsland 示例路由为 `/api/v1/plugins/classisland/sync/snapshot`，使用 `sync.read`
 读取自身协议快照；其 SSE 提醒流和 ACK 分别使用 `reminders.read` 与 `reminders.ack`。
@@ -98,7 +102,7 @@ ClassIsland 示例路由为 `/api/v1/plugins/classisland/sync/snapshot`，使用
 
 原有 `mra_` 插件令牌可继续使用，保留原插件权限和期限，不会自动获得任何宿主权限。原凭据管理 API 路径仍使用 `plugin-api-tokens`，管理操作需要 Web 登录会话。DAV、MCP 和 Widget 各自使用独立凭据。
 
-## 为当前用户提供同步操作
+## 旧版插件的个人同步回调
 
 在插件入口声明 `PLUGIN_API_VERSION = 1`。现有插件未声明版本时仍按 v1 加载。新插件若需要用户先授权，在注册时调用 `ctx.set_user_enabled_default(False)`。现有插件默认沿用实例启用状态，用户可在插件页单独关闭。更改默认值会影响从未保存过个人开关的用户。
 
