@@ -6,7 +6,15 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from meridian_sdk import Connection, Context, QueryContext, UserContext
+from meridian_sdk import (
+    Connection,
+    Context,
+    DeviceContext,
+    QueryContext,
+    Reminder,
+    SyncItemInfo,
+    UserContext,
+)
 
 _output = sys.stdout
 
@@ -29,7 +37,14 @@ def _main() -> None:
     sys.modules["plugin"] = module
     spec.loader.exec_module(module)
     callback = getattr(module, request["entry"])
-    if "payload" in request:
+    if "device" in request:
+        data = request["device"]
+        data["items"] = tuple(
+            SyncItemInfo(**{**item, "live_kinds": tuple(item["live_kinds"])})
+            for item in data.get("items", [])
+        )
+        result = callback(DeviceContext(**data))
+    elif "payload" in request:
         result = callback(QueryContext(_call), request["payload"])
     else:
         context = UserContext if request["scope"] == "user" else Context
@@ -38,7 +53,11 @@ def _main() -> None:
             request["settings"],
             {k: Connection(**v) for k, v in request["connections"].items()},
         )
-        result = callback(ctx)
+        if "reminder" in request:
+            callback(ctx, Reminder(**request["reminder"]))
+            result = {}
+        else:
+            result = callback(ctx)
     _output.write(json.dumps({"result": result}, allow_nan=False, ensure_ascii=False) + "\n")
 
 
