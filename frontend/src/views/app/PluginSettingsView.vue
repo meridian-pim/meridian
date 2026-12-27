@@ -111,10 +111,12 @@ function syncSavedSettings(): void {
         <label class="flex items-center gap-2 text-sm">
           <Switch
             :model-value="plugin.enabled"
-            :disabled="busy"
+            :disabled="busy || plugin.forced"
             @update:model-value="onToggle(plugin, $event === true)"
           />
-          {{ t('app.settings.plugins.enabledForMe') }}
+          {{
+            t(plugin.forced ? 'app.settings.plugins.forced' : 'app.settings.plugins.enabledForMe')
+          }}
         </label>
         <UserPluginSyncButton
           v-if="plugin.can_sync"
@@ -127,6 +129,9 @@ function syncSavedSettings(): void {
           @sync="syncSavedSettings"
         />
       </div>
+      <p v-if="plugin.enabled && plugin.requires_authorization" class="text-content-muted text-sm">
+        {{ t('app.settings.plugins.grantHint') }}
+      </p>
       <p
         v-if="plugin.can_sync && plugin.enabled && settingsSyncBlocked"
         id="plugin-sync-save-hint"

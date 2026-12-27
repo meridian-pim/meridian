@@ -74,7 +74,7 @@ const columns = computed<DataTableColumnDef<PluginSummaryOut>[]>(() => {
       cell: ({ row }) =>
         h(Switch, {
           modelValue: row.original.enabled,
-          disabled: props.togglingId === row.original.id,
+          disabled: row.original.forced || props.togglingId === row.original.id,
           'aria-label': t('admin.plugins.enabled'),
           'onUpdate:modelValue': (enabled: unknown) =>
             emit('toggleEnabled', row.original, enabled === true),
@@ -122,6 +122,12 @@ function settingsTo(plugin: PluginSummaryOut): RouteLocationRaw {
       <RouterLink :to="settingsTo(plugin)" class="min-w-0 flex-1">
         <div class="text-content flex flex-wrap items-center gap-2 text-sm font-medium">
           <span>{{ plugin.name }}</span>
+          <Badge v-if="plugin.forced" variant="secondary">{{
+            t('app.settings.plugins.forced')
+          }}</Badge>
+          <Badge v-if="plugin.enabled && plugin.requires_authorization" variant="outline">{{
+            t('app.settings.plugins.needsGrant')
+          }}</Badge>
           <Badge v-if="plugin.has_user_settings" variant="secondary">
             {{ t('admin.plugins.userSettings') }}
           </Badge>
@@ -138,7 +144,7 @@ function settingsTo(plugin: PluginSummaryOut): RouteLocationRaw {
       >
         <Switch
           :model-value="plugin.enabled"
-          :disabled="togglingId === plugin.id || pendingIds?.includes(plugin.id)"
+          :disabled="plugin.forced || togglingId === plugin.id || pendingIds?.includes(plugin.id)"
           :aria-label="enabledLabel ? `${plugin.name} · ${enabledLabel}` : undefined"
           @update:model-value="emit('toggleEnabled', plugin, $event === true)"
         />

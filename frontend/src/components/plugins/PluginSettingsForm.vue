@@ -109,6 +109,7 @@ function onCollectionDraft(key: string, value: number[]): void {
 
 function settingWithDraft(setting: PluginSettingOut): PluginSettingOut {
   if (pendingUnsets.has(setting.key)) return { ...setting, value: setting.default }
+  if (setting.secret) return setting
   const draft = draftValues[setting.key]
   if (draft !== undefined) return { ...setting, value: draft }
   return setting
@@ -171,6 +172,12 @@ async function save(): Promise<boolean> {
   if (changes.length === 0) return true
   const success = await props.saveChanges?.(changes)
   if (!success) return false
+  // 密文只返回脱敏占位，无法靠服务器值变化区分已保存的凭据和未保存草稿。
+  for (const change of changes) {
+    if (props.items.some((item) => item.key === change.key && item.secret)) {
+      delete draftValues[change.key]
+    }
+  }
   pendingUnsets.clear()
   resetDrafts()
   return true
@@ -204,6 +211,7 @@ defineExpose({ isDirty, save, discard })
       v-for="setting in scalarItems"
       :key="setting.key"
       :setting="pluginSettingToRow(settingWithDraft(setting))"
+      :secret-draft="setting.secret ? String(draftValues[setting.key] ?? '') : undefined"
       :collection-kind="setting.collection_kind ?? null"
       :collection-writable-only="setting.collection_writable_only ?? false"
       :saving="saving"

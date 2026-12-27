@@ -83,3 +83,13 @@ cd frontend && npm run test:e2e:ui
 | `E2E_PASSWORD`           | `e2e-password`          | 测试账号密码                                                            |
 | `E2E_OFFLINE_PRODUCTION` | 未设置                  | 设为 `1` 时运行离线测试；后端须托管生产构建，并设置 `E2E_NO_SERVER=1`。 |
 | `E2E_ALL_BROWSERS`       | 未设置                  | 设为 `1` 时默认运行额外的 Firefox 和 WebKit 项目。                      |
+
+## SDK v2 示例
+
+`plugin-sdk.spec.ts` 默认跳过。只在独立测试库中启用，账号和服务均沿用上面的测试配置。按 [SDK 开发说明](../../sdk/README.md) 在目标路径安装 `agenda` 示例及其独立虚拟环境。将 `MERIDIAN_PLUGINS_DIR` 指向示例目录的父目录后启动后端，确保未设置示例的分发范围和个人启用策略。
+
+```sh
+E2E_SDK_AGENDA=1 npm run test:e2e -- e2e/plugin-sdk.spec.ts --project=chromium
+```
+
+用例临时把示例强制分发给新建普通用户，验证用户在自己的页面授权并选择日历、重复同步和撤权，最后清理策略和测试用户。请勿对使用中的实例运行。

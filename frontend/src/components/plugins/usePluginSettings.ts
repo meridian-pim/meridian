@@ -72,6 +72,9 @@ export function usePluginSettings(
       const queryKey = settingsKey(id)
       await queryClient.cancelQueries({ queryKey, exact: true })
       queryClient.setQueryData(queryKey, data)
+      if (variant === 'user' && items.some((field) => field.key.startsWith('sdk_grant_'))) {
+        await queryClient.invalidateQueries({ queryKey: queryKeys.plugins.all, exact: true })
+      }
       toasts.success(
         variant === 'admin'
           ? t('admin.settings.savedAll', { count: items.length })
@@ -115,6 +118,7 @@ export function useAdminPluginEnabled() {
         if (!old) return { items: [summary] }
         const exists = old.items.some((item) => item.id === summary.id)
         return {
+          ...old,
           items: exists
             ? old.items.map((item) => (item.id === summary.id ? summary : item))
             : [...old.items, summary],
@@ -203,6 +207,7 @@ export function useUserPluginActions() {
   function canSync(plugin: PluginSummaryOut): boolean {
     return (
       plugin.can_sync &&
+      !plugin.requires_authorization &&
       plugin.enabled &&
       !pendingIds.value.includes(plugin.id) &&
       !pendingSaves.value.includes(plugin.id)

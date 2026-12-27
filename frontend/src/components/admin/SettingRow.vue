@@ -38,6 +38,7 @@ import { useToast } from '@/composables/useToast'
 
 const props = defineProps<{
   setting: AdminSettingOut
+  secretDraft?: string
   collectionKind?: 'calendar' | 'addressbook' | null
   collectionWritableOnly?: boolean
   saving?: boolean
@@ -94,9 +95,15 @@ function maybeEmitDraft(): void {
 }
 
 watch(
-  () => [props.setting.key, props.setting.value, props.setting.default, props.setting.overridden],
+  () => [
+    props.setting.key,
+    props.setting.value,
+    props.setting.default,
+    props.setting.overridden,
+    props.secretDraft,
+  ],
   () => {
-    draft.value = draftFromSetting(props.setting)
+    draft.value = props.secretDraft ?? draftFromSetting(props.setting)
     selectedCollectionId.value = collectionValueFromSetting(props.setting)
     lastEmittedDraft.value = currentDraftScalar()
   },

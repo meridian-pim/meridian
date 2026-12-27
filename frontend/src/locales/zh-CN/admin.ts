@@ -550,6 +550,17 @@ export default {
     bodyEmpty: '（空）',
   },
   plugins: {
+    saveBeforeRun: '请先保存设置，再执行管理操作。',
+    noRemoved: '当前没有可清理配置的已移除插件。',
+    removed: '已移除插件',
+    unavailable: '插件 {id} 加载失败。{reason}',
+    clear: '清除配置',
+    cleared: '已清除插件配置',
+    clearTitle: '清除 {id} 的全部配置？',
+    clearBody:
+      '将永久删除全局设置及所有用户的设置、连接凭据和授权选择。保留插件私有数据、日历和待办。',
+    run: '执行管理操作',
+    ran: '管理操作已完成，返回计数 {counts}',
     title: '插件',
     empty: '还没有发现任何插件。内置插件和插件目录加载后会出现在这里。',
     id: '插件 ID',

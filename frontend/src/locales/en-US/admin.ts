@@ -562,6 +562,17 @@ export default {
     bodyEmpty: '(empty)',
   },
   plugins: {
+    saveBeforeRun: 'Save settings before running this action.',
+    noRemoved: 'No removed plugins have settings to clear.',
+    removed: 'Removed plugins',
+    unavailable: 'Could not load {id}. {reason}',
+    clear: 'Clear settings',
+    cleared: 'Plugin settings cleared',
+    clearTitle: 'Clear all settings for {id}?',
+    clearBody:
+      'Permanently delete global settings and all user settings, connection credentials and grants. Private plugin data, calendars and tasks are retained.',
+    run: 'Run admin action',
+    ran: 'Admin action completed with counts {counts}',
     title: 'Plugins',
     empty:
       'No plugins discovered yet. In-tree plugins and the plugins directory show up here after they load.',

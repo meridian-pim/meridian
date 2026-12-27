@@ -27,6 +27,14 @@ export function patchAdminPluginEnabled(
   return api.patch<PluginSummaryOut>(`/admin/plugins/${pluginSegment(pluginId)}`, body)
 }
 
+export function clearPluginConfiguration(id: string): Promise<void> {
+  return api.delete<void>(`/admin/plugins/${pluginSegment(id)}/configuration`)
+}
+
+export function runAdminPlugin(id: string): Promise<Record<string, number>> {
+  return api.post<Record<string, number>>(`/admin/plugins/${pluginSegment(id)}/run`)
+}
+
 export function fetchAdminPluginSettings(
   pluginId: string,
   signal?: AbortSignal,

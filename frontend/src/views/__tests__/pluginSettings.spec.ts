@@ -6,6 +6,7 @@ import { createMemoryHistory, createRouter, RouterView } from 'vue-router'
 
 import { fetchCalendars } from '@/api/collections'
 import {
+  clearPluginConfiguration,
   fetchAdminPluginSettings,
   fetchAdminPlugins,
   fetchPlugins,
@@ -33,6 +34,8 @@ import AppPluginsView from '@/views/app/PluginsView.vue'
 import AppPluginSettingsView from '@/views/app/PluginSettingsView.vue'
 
 vi.mock('@/api/plugins', () => ({
+  clearPluginConfiguration: vi.fn(),
+  runAdminPlugin: vi.fn(),
   fetchAdminPlugins: vi.fn(),
   patchAdminPluginEnabled: vi.fn(),
   fetchAdminPluginSettings: vi.fn(),
@@ -95,6 +98,9 @@ function summary(over: Partial<PluginSummaryOut> = {}): PluginSummaryOut {
     has_user_settings: true,
     has_admin_settings: true,
     can_sync: false,
+    forced: false,
+    requires_authorization: false,
+    can_run_admin: false,
     ...over,
   }
 }
@@ -182,6 +188,31 @@ describe('admin plugin settings', { timeout: 15_000 }, () => {
     wrapper.unmount()
   })
 
+  it('区分加载失败和移除，清除仅针对已移除插件', async () => {
+    fetchAdminPluginsMock.mockResolvedValue({
+      items: [],
+      removed: [{ id: 'old', name: 'Old', version: '1.0.0' }],
+      unavailable: { broken: '版本不兼容' },
+    })
+    const router = createRouter({ history: createMemoryHistory(), routes: [adminRoutes] })
+    await router.push({ name: 'admin-plugins' })
+    const wrapper = mount(PluginsView, {
+      global: {
+        plugins: [createPinia(), router, [VueQueryPlugin, { queryClient: createQueryClient() }]],
+      },
+    })
+    await vi.waitFor(() => expect(wrapper.text()).toContain('版本不兼容'))
+    const selector = '[data-testid="removed-plugins"] button'
+    expect(wrapper.find(selector).exists()).toBe(false)
+    await wrapper.get('a[href$="?view=removed"]').trigger('click')
+    await vi.waitFor(() => expect(wrapper.findAll(selector)).toHaveLength(1))
+    expect(wrapper.text()).not.toContain('版本不兼容')
+    await wrapper.get(selector).trigger('click')
+    await flushPromises()
+    expect(clearPluginConfiguration).toHaveBeenCalledWith('old')
+    wrapper.unmount()
+  })
+
   it('启用开关走 PATCH /admin/plugins/{id}', async () => {
     const plugin = summary({ enabled: true })
     fetchAdminPluginsMock.mockResolvedValue({ items: [plugin] })
@@ -205,7 +236,7 @@ describe('admin plugin settings', { timeout: 15_000 }, () => {
   })
 
   it('保存一项设置，不弹出立即应用，且不把 enabled 当成描述符行', async () => {
-    const plugin = summary()
+    const plugin = summary({ can_run_admin: true })
     fetchAdminPluginsMock.mockResolvedValue({ items: [plugin] })
     fetchAdminPluginSettingsMock.mockResolvedValue({
       items: [setting({ key: 'enabled', type: 'bool', value: true, default: true }), setting()],
@@ -230,7 +261,11 @@ describe('admin plugin settings', { timeout: 15_000 }, () => {
     expect(save).toBeTruthy()
     expect(save!.attributes('disabled')).toBeDefined()
     const input = wrapper.get('input[type="text"]')
+    const run = wrapper.findAll('button').find((button) => button.text() === '执行管理操作')!
+    expect(run.attributes('disabled')).toBeUndefined()
     await input.setValue('new-token')
+    expect(run.attributes('disabled')).toBeDefined()
+    expect(wrapper.text()).toContain('请先保存设置')
     expect(save!.attributes('disabled')).toBeUndefined()
     await save!.trigger('click')
     await flushPromises()
@@ -348,6 +383,27 @@ describe('user plugin settings entry', { timeout: 15_000 }, () => {
     return { wrapper, router }
   }
 
+  it('强制启用保留个人设置入口，列表和详情禁用开关', async () => {
+    const plugin = summary({
+      enabled: true,
+      forced: true,
+      requires_authorization: true,
+      can_sync: true,
+    })
+    const list = await mountUserList([plugin])
+    await vi.waitFor(() =>
+      expect(list.wrapper.get('[role="switch"]').attributes('disabled')).toBeDefined(),
+    )
+    expect(list.wrapper.text()).toContain('待本人授权')
+    expect(list.wrapper.get('a[href="/app/settings/plugins/demo"]').text()).toContain(plugin.name)
+    list.wrapper.unmount()
+    const detail = await mountUserDetail([plugin], plugin.id)
+    await vi.waitFor(() =>
+      expect(detail.wrapper.get('[role="switch"]').attributes('disabled')).toBeDefined(),
+    )
+    detail.wrapper.unmount()
+  })
+
   it('设置页提供插件入口，插件列表与详情深链保持可用', async () => {
     const plugin = summary({ id: 'kitchen', name: 'Kitchen Sink' })
     const settings = await mountSettings([plugin])
@@ -447,6 +503,33 @@ describe('user plugin settings entry', { timeout: 15_000 }, () => {
     })
     await vi.waitFor(() => expect(toastSuccess).toHaveBeenCalledWith('同步完成'))
     expect(syncPluginMock).toHaveBeenCalledExactlyOnceWith('demo')
+    wrapper.unmount()
+  })
+
+  it('成功保存后清空凭据草稿，后续只提交新地址', async () => {
+    const secret = setting({ key: 'sdk_home_credential', secret: true, value: null, default: null })
+    const endpoint = setting({ key: 'sdk_home_endpoint', value: 'old' })
+    patchPluginSettingsMock.mockResolvedValue({ items: [secret, endpoint] })
+    const { wrapper } = await mountUserDetail([summary()], 'demo', [secret, endpoint])
+    await vi.waitFor(() => expect(wrapper.find('input[type="password"]').exists()).toBe(true))
+    const input = wrapper.get<HTMLInputElement>('input[type="password"]')
+    const save = wrapper.findAll('button').find((button) => button.text() === '保存')!
+    await input.setValue('a')
+    expect(input.element.value).toBe('a')
+    await input.setValue('abc')
+    await save.trigger('click')
+    await flushPromises()
+    expect(patchPluginSettingsMock).toHaveBeenNthCalledWith(1, 'demo', {
+      items: [{ key: secret.key, value: 'abc', unset: false }],
+    })
+    expect(input.element.value).toBe('')
+    expect(save.attributes('disabled')).toBeDefined()
+    await wrapper.get('input[type="text"]').setValue('new')
+    await save.trigger('click')
+    await flushPromises()
+    expect(patchPluginSettingsMock).toHaveBeenNthCalledWith(2, 'demo', {
+      items: [{ key: endpoint.key, value: 'new', unset: false }],
+    })
     wrapper.unmount()
   })
 

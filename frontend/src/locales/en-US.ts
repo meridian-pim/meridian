@@ -636,6 +636,10 @@ const enUS: typeof zhCN = {
         backToList: 'Back to plugins',
         notFound: 'This plugin is unavailable. It may have been disabled by your administrator.',
         noSettings: 'This plugin has no user-facing options.',
+        forced: 'Required by administrator',
+        needsGrant: 'Authorization needed',
+        grantHint:
+          'Review and save your authorization below before syncing. You can revoke it at any time.',
         enabledForMe: 'Enable for me',
         enabledToast: 'Plugin enabled for your account',
         disabledToast: 'Plugin disabled for your account',

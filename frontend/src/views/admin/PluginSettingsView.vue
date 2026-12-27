@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { useQuery } from '@tanstack/vue-query'
+import { useMutation, useQuery } from '@tanstack/vue-query'
 import { onBeforeRouteUpdate, useRoute } from 'vue-router'
 
-import { fetchAdminPlugins } from '@/api/plugins'
+import { useToast } from '@/composables/useToast'
+import { runAdminPlugin, fetchAdminPlugins } from '@/api/plugins'
 import { queryKeys } from '@/api/queryKeys'
 import AdminPage from '@/components/admin/AdminPage.vue'
 import { apiErrorMessage } from '@/components/admin/errors'
@@ -17,6 +18,12 @@ import { Button } from '@/components/ui/button'
 import { Switch } from '@/components/ui/switch'
 
 const { t } = useI18n()
+const toast = useToast()
+const action = useMutation({
+  mutationFn: (id: string) => runAdminPlugin(id),
+  onSuccess: (counts) => toast.success(t('admin.plugins.ran', { counts: JSON.stringify(counts) })),
+  onError: (error) => toast.error(apiErrorMessage(error, t('common.error.generic'))),
+})
 const route = useRoute()
 const pluginId = computed(() => String(route.params.id ?? ''))
 const { onToggle, togglingId } = useAdminPluginEnabled()
@@ -31,6 +38,7 @@ const formRef = ref<{
   save: () => Promise<boolean>
   discard: () => void
 } | null>(null)
+const dirty = computed(() => formRef.value?.isDirty() ?? false)
 const { confirmLeave } = useUnsavedGuard({
   isDirty: () => formRef.value?.isDirty() ?? false,
   save: async () => formRef.value?.save() ?? false,
@@ -93,6 +101,25 @@ const originLabel = computed(() => {
           />
           <span>{{ t('admin.plugins.enabled') }}</span>
         </label>
+        <Button
+          v-if="plugin.can_run_admin"
+          class="self-start"
+          variant="outline"
+          :disabled="
+            !plugin.enabled ||
+            action.isPending.value ||
+            saving ||
+            dirty ||
+            settingsPending ||
+            settingsError
+          "
+          @click="action.mutate(plugin.id)"
+        >
+          {{ t('admin.plugins.run') }}
+        </Button>
+        <p v-if="plugin.can_run_admin && dirty" class="text-content-muted text-sm">
+          {{ t('admin.plugins.saveBeforeRun') }}
+        </p>
       </section>
 
       <ErrorState
