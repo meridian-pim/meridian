@@ -59,7 +59,9 @@ Meridian 支持多个用户的数据隔离，但不提供日历共享或 ACL。�
 
 ## 插件启动与恢复
 
-第三方插件通过 `MERIDIAN_PLUGINS_DIR` 指定，只读取目录下一层的 Python 包。插件作者可以在入口声明 `PLUGIN_API_VERSION = 1`。宿主在调用 `register(ctx)` 前检查声明，未声明的插件按 API v1 处理。声明中的整数与插件自己的 `PLUGIN_VERSION` 分开。
+第三方插件通过 `MERIDIAN_PLUGINS_DIR` 指定，只扫描下一级目录。带 `meridian.toml` 的 [SDK v2 插件](plugin-sdk-v2.md) 需要与实际运行环境匹配的独立 `.venv`。清单或版本检查失败会跳过该插件，管理员可在插件列表查看原因。变更代码和环境时停止旧进程，确认部署完整后重新启动。
+
+旧版 Python 包的插件作者可以在入口声明 `PLUGIN_API_VERSION = 1`。宿主在调用 `register(ctx)` 前检查声明，未声明的插件按 API v1 处理。声明中的整数与插件自己的 `PLUGIN_VERSION` 分开。
 
 - 正常运行使用默认的 `MERIDIAN_PLUGINS_FAILURE_MODE=strict`。插件启动失败时，日志会记录失败阶段、来源和已知的插件 ID。修复插件后重新启动。
 - 需要跳过单个坏插件时，可在应用环境中设置 `MERIDIAN_PLUGINS_FAILURE_MODE=skip`。可归属到单个第三方包的发现、兼容性、导入或 `register` 失败会写入 `meridian.plugins.skipped`。动态用户设置工厂、任务依赖和全局装配失败仍会中止启动。

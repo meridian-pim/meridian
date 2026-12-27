@@ -32,7 +32,7 @@ Meridian is a self-hosted, extensible, agent-friendly calendar server with a bui
 
 I wanted a free, open-source calendar I could host on its own, with CalDAV support and a web app I enjoyed using. I couldn’t find one that fit, so I built Meridian. [Full story in Chinese](docs/why-meridian.zh-CN.md)
 
-I later added overlays and plugins. For example, a plugin can sync classes and assignments from a school’s learning management system. An overlay lets you shorten a class name without missing room changes. [Write a Python plugin](docs/14-plugin-api.md)
+I later added overlays and plugins. For example, a plugin can sync classes and assignments from a school’s learning management system. An overlay lets you shorten a class name without missing room changes. [Write a Python plugin](sdk/README.md)
 
 ## Quick start
 

@@ -19,6 +19,7 @@
 | [03-data-model.md](03-data-model.md) | 数据表、索引和迁移约定。 |
 | [04-url-namespace.md](04-url-namespace.md) | DAV、REST、MCP 和 Web 路由。 |
 | [05-core-mechanisms.md](05-core-mechanisms.md) | ETag、sync-token、时间模型、重复日程和历史版本。 |
+| [插件 SDK v2](plugin-sdk-v2.md) | 目录安装、用户授权、独立进程与迁移限制，含离线示例。 |
 | [14-plugin-api.md](14-plugin-api.md) | 个人访问令牌（PAT）、插件 API 权限与 SDK 数据视图。 |
 | [插件快照对账](plugin-snapshot.md) | 来源范围、增量更新与删除保护。 |
 | [多账号与插件兼容性](multiuser-plugin-followup.md) | 内置同步和管理接口变化、待验证的插件与后续 SDK 讨论。 |
