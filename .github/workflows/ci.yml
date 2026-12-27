@@ -6,8 +6,8 @@ on:
   pull_request:
   workflow_dispatch:
   schedule:
-    # 00:17 Asia/Shanghai，检查刚结束的自然日。
-    - cron: '17 16 * * *'
+    # 03:25 Asia/Shanghai，检查前一个自然日。
+    - cron: '25 19 * * *'
 
 permissions:
   contents: read
