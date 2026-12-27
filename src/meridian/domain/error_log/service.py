@@ -74,7 +74,16 @@ class ErrorLogService:
     ) -> list[ErrorLog]:
         """错误日志，新的在前。``before`` 为上一页最后一项 ``(created_at, id)``（不含）。只查询。"""
         stmt = (
-            select(ErrorLog).order_by(ErrorLog.created_at.desc(), ErrorLog.id.desc()).limit(limit)
+            select(ErrorLog)
+            # 同步故障可能包含个人远端地址、正文或异常堆栈。管理员只读运行摘要。
+            # 在分页、关键词匹配前排除这些记录，兼容 worker 写入的 job 字段。
+            .where(
+                ErrorLog.job_name.is_distinct_from("external_sync"),
+                ErrorLog.fields["job"].astext.is_distinct_from("external_sync"),
+                ~ErrorLog.event.startswith("meridian.sync."),
+            )
+            .order_by(ErrorLog.created_at.desc(), ErrorLog.id.desc())
+            .limit(limit)
         )
         if level is not None:
             stmt = stmt.where(ErrorLog.level == level.strip().upper())

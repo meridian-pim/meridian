@@ -65,16 +65,18 @@ class ExternalSyncRunService:
         *,
         before: tuple[datetime, int] | None = None,
         limit: int = 50,
+        user_id: int | None = None,
         source_id: int | None = None,
         outcome: str | None = None,
     ) -> list[ExternalSyncRun]:
         """同步运行，新的在前。``before`` 为上一页最后一项 ``(started_at, id)``（不含）。只查询。
 
-        ``source_id`` 给出时，源必须存在（含已软删）；不存在则 not_found。
+        ``user_id`` 指定时只查本人的源，省略时供实例运维查询。
+        ``source_id`` 给出时，源必须存在（含已软删）；不存在或不归本人则 not_found。
         """
         if source_id is not None:
             source = await session.get(ExternalSource, source_id)
-            if source is None:
+            if source is None or (user_id is not None and source.user_id != user_id):
                 raise NotFoundError("外部源不存在", source_id=source_id)
         if outcome is not None and outcome not in _OUTCOMES:
             raise InvalidPayloadError("非法同步结果", outcome=outcome)
@@ -83,6 +85,8 @@ class ExternalSyncRunService:
             .order_by(ExternalSyncRun.started_at.desc(), ExternalSyncRun.id.desc())
             .limit(limit)
         )
+        if user_id is not None:
+            stmt = stmt.join(ExternalSource).where(ExternalSource.user_id == user_id)
         if source_id is not None:
             stmt = stmt.where(ExternalSyncRun.source_id == source_id)
         if outcome is not None:

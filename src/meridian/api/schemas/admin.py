@@ -241,8 +241,6 @@ class AdminUserPatchIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     display_name: str | None = Field(default=None, min_length=1, max_length=255)
     email: str | None = None
-    default_tzid: str | None = Field(default=None, max_length=64)
-    week_start: int | None = Field(default=None, ge=1, le=7)
     is_admin: bool | None = None
     is_active: bool | None = None
 

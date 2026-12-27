@@ -6,7 +6,8 @@
 
 from __future__ import annotations  # noqa: I001 - 遵循仓库 AGENTS 的 from 导入顺序
 
-from collections.abc import Sequence
+from collections.abc import AsyncIterator, Sequence
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import datetime
 import hashlib
@@ -144,6 +145,10 @@ class _FetchItem:
     body: bytes | None = None
 
 
+class _SyncUnavailable(Exception):
+    """远端请求期间源被删除或账号停用，终止同步并保留原有失败计数。"""
+
+
 class SyncEngine:
     """按源拉取远端日历并写入 ``source_type=external`` 的本地集合。"""
 
@@ -204,6 +209,10 @@ class SyncEngine:
                             remotes=remote_by_href,
                             state=state,
                         )
+        except _SyncUnavailable:
+            state.more_pending = False
+            state.error = "外部源不可用"
+            return self._finish(snap.id, state)
         except (DavClientError, DavTimeoutError) as exc:
             state.error = _format_remote_error(exc)
         except IcsFeedError as exc:
@@ -246,8 +255,8 @@ class SyncEngine:
         self, source_id: int, *, force: bool = False
     ) -> _SourceSnap | SyncRunResult:
         async with session_scope(self._factory) as session:
-            row = await self._source_rows.get(session, source_id)
-            if row is None or row.deleted_at is not None:
+            row = await self._source_rows.get_for_sync(session, source_id)
+            if row is None:
                 return SyncRunResult(
                     source_id=source_id,
                     more_pending=False,
@@ -292,6 +301,16 @@ class SyncEngine:
                 remote_etag=row.remote_etag,
                 remote_last_modified=row.remote_last_modified,
             )
+
+    @asynccontextmanager
+    async def _write_session(self, source_id: int | None) -> AsyncIterator[AsyncSession]:
+        # 网络请求期间不持有数据库事务，落库前须重新检查账号。
+        async with session_scope(self._factory) as session:
+            if source_id is None or not await self._source_rows.lock_active_owner(
+                session, source_id
+            ):
+                raise _SyncUnavailable
+            yield session
 
     async def _sync_ics_feed(
         self,
@@ -341,7 +360,7 @@ class SyncEngine:
     ) -> None:
         if snap.target_collection_id is None:
             raise InvalidPayloadError("ICS 订阅目标日历缺失")
-        async with session_scope(self._factory) as session:
+        async with self._write_session(snap.id) as session:
             source = await self._source_rows.get_for_update(session, snap.id)
             if (
                 source is None
@@ -388,7 +407,7 @@ class SyncEngine:
             raise InvalidPayloadError("ICS 订阅的 UID 冲突策略无效")
 
         created = updated = deleted = skipped = 0
-        async with session_scope(self._factory) as session:
+        async with self._write_session(snap.id) as session:
             source = await self._source_rows.get_for_update(session, snap.id)
             if (
                 source is None
@@ -539,7 +558,7 @@ class SyncEngine:
             )
             for cal in remotes
         ]
-        async with session_scope(self._factory) as session:
+        async with self._write_session(snap.id) as session:
             views = await self._sources.reconcile_collections(
                 session,
                 user_id=snap.user_id,
@@ -759,7 +778,7 @@ class SyncEngine:
                 return
             batch = pending[:take_n]
             pending = pending[take_n:]
-            async with session_scope(self._factory) as session:
+            async with self._write_session(meta.actor_id) as session:
                 resources = ResourceService(self._runtime)
                 for resource_id in batch:
                     if self._would_exceed_resources(state):
@@ -817,7 +836,7 @@ class SyncEngine:
                 ready.append((item, body, etag if etag is not None else item.etag))
             if not ready:
                 continue
-            async with session_scope(self._factory) as session:
+            async with self._write_session(meta.actor_id) as session:
                 resources = ResourceService(self._runtime)
                 for item, body, etag in ready:
                     if self._would_exceed_resources(state):
@@ -941,7 +960,7 @@ class SyncEngine:
             kwargs["remote_sync_token"] = sync_token
         if ctag is not None:
             kwargs["remote_ctag"] = ctag
-        async with session_scope(self._factory) as session:
+        async with self._write_session(snap.id) as session:
             await self._sources.record_collection_sync(
                 session,
                 user_id=snap.user_id,
@@ -952,21 +971,21 @@ class SyncEngine:
 
     async def _record_success(self, source_id: int) -> None:
         try:
-            async with session_scope(self._factory) as session:
+            async with self._write_session(source_id) as session:
                 await self._sources.record_success(session, source_id=source_id)
-        except NotFoundError:
+        except (NotFoundError, _SyncUnavailable):
             return
 
     async def _record_failure(self, source_id: int, error: str) -> None:
         try:
-            async with session_scope(self._factory) as session:
+            async with self._write_session(source_id) as session:
                 await self._sources.record_failure(
                     session,
                     source_id=source_id,
                     error=error,
                     runtime=self._runtime,
                 )
-        except NotFoundError:
+        except (NotFoundError, _SyncUnavailable):
             return
 
     async def _record_run(self, source_id: int, state: _RunState, started_at: datetime) -> None:
@@ -977,7 +996,7 @@ class SyncEngine:
         else:
             outcome = SyncRunOutcome.SUCCESS
         try:
-            async with session_scope(self._factory) as session:
+            async with self._write_session(source_id) as session:
                 await self._runs.record(
                     session,
                     source_id=source_id,
@@ -988,7 +1007,7 @@ class SyncEngine:
                     deleted_count=state.deleted,
                     error=state.error,
                 )
-        except (NotFoundError, IntegrityError):
+        except (NotFoundError, IntegrityError, _SyncUnavailable):
             return
 
     def _resource_slots(self, state: _RunState) -> int:

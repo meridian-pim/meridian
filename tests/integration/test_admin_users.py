@@ -155,6 +155,13 @@ def test_admin_users_crud_and_secret_isolation(
     assert "password_hash" not in blob
     assert _PASSWORD not in blob
 
+    # 创建时可提供初始值，此后时区和周起始日由账号本人维护。
+    for preferences in ({"default_tzid": "UTC"}, {"week_start": 7}):
+        rejected = api_client.patch(
+            f"/api/v1/admin/users/{user_id}", json=preferences, headers=headers
+        )
+        assert rejected.status_code == 422, rejected.text
+
     patched = api_client.patch(
         f"/api/v1/admin/users/{user_id}",
         json={"display_name": "Patched", "is_active": False},

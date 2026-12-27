@@ -1,15 +1,22 @@
-"""管理接口：系统状态、配置注册表、后台任务、用户与凭证、审计、全局历史、集合、资源原文、同步运行历史、DAV 调试日志、客户端访问聚合、限流锁定。"""
+"""管理接口：系统状态、配置注册表、后台任务、用户与凭证、审计、个人历史与集合兼容入口、同步运行历史、DAV 调试日志、客户端访问聚合、限流锁定。"""
 
 from __future__ import annotations
 
 from datetime import datetime
 from typing import Any, cast
 
-from fastapi import APIRouter, Query, Request, Response
+from fastapi import APIRouter, Depends, Query, Request, Response
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from meridian.api.deps import ApiAdmin, ApiSession, client_ip, rest_write_meta
-from meridian.api.pagination import clamp_limit, decode_cursor, encode_cursor
+from meridian.api.deps import (
+    ApiAdmin,
+    ApiSession,
+    ApiUser,
+    client_ip,
+    require_admin,
+    rest_write_meta,
+)
+from meridian.api.pagination import clamp_limit, decode_cursor, encode_cursor, time_id_cursor
 from meridian.api.schemas.admin import (
     AdminActorType,
     AdminAuditEntryOut,
@@ -109,6 +116,8 @@ from meridian.domain.widget_tokens.service import WidgetTokenService
 log = get_logger(__name__)
 
 router = APIRouter(prefix="/admin", tags=["admin"])
+# 个人数据路由共用一套所有权校验。旧 /admin 路径额外要求管理员身份。
+personal_router = APIRouter()
 
 _RESTART_JOB = "system.restart"
 
@@ -180,7 +189,7 @@ def _run_out(run: JobRun) -> AdminJobRunOut:
         progress=dict(run.progress),
         checkpoint=None if run.checkpoint is None else dict(run.checkpoint),
         stats=dict(run.stats),
-        error=run.error,
+        error=None if run.job_name == "external_sync" else run.error,
         actor_id=run.actor_id,
         worker_id=run.worker_id,
     )
@@ -202,7 +211,7 @@ def _queue_item_out(item: JobQueueItem) -> AdminJobQueueItemOut:
         locked_at=item.locked_at,
         cancel_requested_at=item.cancel_requested_at,
         waiting_reason=item.waiting_reason,
-        last_error=item.last_error,
+        last_error=None if item.job_name == "external_sync" else item.last_error,
         enqueued_by=item.enqueued_by,
         created_at=item.created_at,
         updated_at=item.updated_at,
@@ -504,6 +513,8 @@ async def admin_enqueue_job(
     user: ApiAdmin,
 ) -> AdminJobQueueItemOut:
     _ensure_jobs_registered()
+    if body.name == "external_sync":
+        raise PermissionDeniedError("请在个人同步设置中触发单个来源的同步")
     if body.name == _RESTART_JOB:
         raise InvalidJobError("重启进程请使用 POST /api/v1/admin/restart")
     payload: dict[str, object] | None = None if body.payload is None else dict(body.payload)
@@ -565,7 +576,11 @@ async def admin_retry_job(
     user: ApiAdmin,
 ) -> AdminJobQueueItemOut:
     _ensure_jobs_registered()
-    item = await JobService().retry(session, queue_id)
+    jobs = JobService()
+    original = await jobs.get_queue_item(session, queue_id)
+    if original.job_name == "external_sync":
+        raise PermissionDeniedError("请在个人同步设置中重试单个来源的同步")
+    item = await jobs.retry(session, queue_id)
     await _audit_job(
         request,
         session,
@@ -673,23 +688,6 @@ _COMPONENT_TO_KIND: dict[str, AdminResourceKind] = {
 }
 
 
-def _time_id_cursor(
-    cursor: str | None, *, time_key: str = "created_at"
-) -> tuple[datetime, int] | None:
-    payload = decode_cursor(cursor)
-    if payload is None:
-        return None
-    raw_created = payload.get(time_key)
-    raw_id = payload.get("id")
-    if not isinstance(raw_created, str) or not isinstance(raw_id, int) or isinstance(raw_id, bool):
-        raise InvalidPayloadError("非法 cursor")
-    try:
-        created_at = datetime.fromisoformat(raw_created)
-    except ValueError as exc:
-        raise InvalidPayloadError("非法 cursor") from exc
-    return created_at, raw_id
-
-
 def _dav_display_id(credential_id: int) -> str:
     """DAV 应用密码的短标识。
 
@@ -785,7 +783,7 @@ def _plugin_api_token_out(row: Any, username: str) -> AdminPluginApiTokenOut:
     )
 
 
-def _audit_out(row: Any) -> AdminAuditEntryOut:
+def _audit_out(row: Any, viewer_id: int) -> AdminAuditEntryOut:
     ip = row.ip
     return AdminAuditEntryOut(
         id=row.id,
@@ -797,12 +795,12 @@ def _audit_out(row: Any) -> AdminAuditEntryOut:
         source=row.source,
         ip=None if ip is None else str(ip),
         user_agent=row.user_agent,
-        detail=dict(row.detail or {}),
+        detail=dict(row.detail or {}) if row.user_id == viewer_id else {},
         created_at=row.created_at,
     )
 
 
-def _dav_request_out(row: Any) -> DavRequestLogOut:
+def _dav_request_out(row: Any, viewer_id: int) -> DavRequestLogOut:
     return DavRequestLogOut(
         id=row.id,
         user_id=row.user_id,
@@ -811,8 +809,8 @@ def _dav_request_out(row: Any) -> DavRequestLogOut:
         depth=row.depth,
         status_code=row.status_code,
         duration_ms=row.duration_ms,
-        request_body=row.request_body,
-        response_body=row.response_body,
+        request_body=row.request_body if row.user_id == viewer_id else "",
+        response_body=row.response_body if row.user_id == viewer_id else "",
         user_agent=row.user_agent,
         created_at=row.created_at,
     )
@@ -950,7 +948,8 @@ def _sync_run_out(row: Any) -> AdminSyncRunOut:
         created_count=row.created_count,
         updated_count=row.updated_count,
         deleted_count=row.deleted_count,
-        error=row.error,
+        # 全局只提供计数和结果，错误明细由来源所有者查看。
+        error=None,
     )
 
 
@@ -1065,8 +1064,6 @@ async def admin_patch_user(
         actor_id=user.id,
         display_name=body.display_name if "display_name" in fields else UNSET,
         email=body.email if "email" in fields else UNSET,
-        default_tzid=body.default_tzid if "default_tzid" in fields else UNSET,
-        week_start=body.week_start if "week_start" in fields else UNSET,
         is_admin=body.is_admin if "is_admin" in fields and body.is_admin is not None else UNSET,
         is_active=body.is_active if "is_active" in fields and body.is_active is not None else UNSET,
     )
@@ -1379,13 +1376,12 @@ async def admin_list_audit(
     since: datetime | None = Query(default=None),
     until: datetime | None = Query(default=None),
 ) -> PageOut[AdminAuditEntryOut]:
-    del user
     if since is not None and until is not None and until <= since:
         raise InvalidPayloadError("until 必须晚于 since")
     page_size = clamp_limit(limit)
     rows = await AuditService().list_page(
         session,
-        before=_time_id_cursor(cursor),
+        before=time_id_cursor(cursor),
         limit=page_size + 1,
         action=action,
         user_id=user_id,
@@ -1400,13 +1396,15 @@ async def admin_list_audit(
     if more and page:
         last = page[-1]
         next_cursor = encode_cursor({"created_at": last.created_at.isoformat(), "id": last.id})
-    return PageOut(items=[_audit_out(item) for item in page], next_cursor=next_cursor)
+    return PageOut(items=[_audit_out(item, user.id) for item in page], next_cursor=next_cursor)
 
 
-@router.get("/history", summary="全局历史", response_model=PageOut[AdminHistoryEntryOut])
+@personal_router.get(
+    "/history", summary="我的资源历史", response_model=PageOut[AdminHistoryEntryOut]
+)
 async def admin_list_history(
     session: ApiSession,
-    user: ApiAdmin,
+    user: ApiUser,
     limit: int | None = Query(default=None),
     cursor: str | None = Query(default=None),
     source: AdminHistorySource | None = Query(default=None),
@@ -1417,18 +1415,19 @@ async def admin_list_history(
     since: datetime | None = Query(default=None),
     until: datetime | None = Query(default=None),
 ) -> PageOut[AdminHistoryEntryOut]:
-    del user
+    if owner_user_id is not None and owner_user_id != user.id:
+        return PageOut(items=[], next_cursor=None)
     if since is not None and until is not None and until <= since:
         raise InvalidPayloadError("until 必须晚于 since")
     page_size = clamp_limit(limit)
     rows = await HistoryService().list_global_page(
         session,
-        before=_time_id_cursor(cursor),
+        before=time_id_cursor(cursor),
         limit=page_size + 1,
         source=source,
         change_type=change_type,
         actor_id=actor_id,
-        owner_user_id=owner_user_id,
+        owner_user_id=user.id,
         kind=kind,
         since=since,
         until=until,
@@ -1441,7 +1440,7 @@ async def admin_list_history(
     return PageOut(items=[_history_out(item) for item in page], next_cursor=next_cursor)
 
 
-@router.post(
+@personal_router.post(
     "/history/{resource_id}/{version_no}/restore",
     summary="回滚到指定版本",
     response_model=AdminHistoryRestoreOut,
@@ -1451,10 +1450,12 @@ async def admin_restore_history(
     version_no: int,
     request: Request,
     session: ApiSession,
-    user: ApiAdmin,
+    user: ApiUser,
 ) -> AdminHistoryRestoreOut:
     runtime: RuntimeSettings = request.state.runtime
-    result = await ResourceService(runtime).restore(
+    service = ResourceService(runtime)
+    await service.get_owned(session, user.id, resource_id, include_deleted=True)
+    result = await service.restore(
         session,
         resource_id=resource_id,
         version_no=version_no,
@@ -1477,15 +1478,15 @@ async def admin_restore_history(
     )
 
 
-@router.get(
+@personal_router.get(
     "/collections",
-    summary="全部集合一览",
+    summary="我的集合一览",
     response_model=PageOut[AdminCollectionOut],
 )
 async def admin_list_collections(
     request: Request,
     session: ApiSession,
-    user: ApiAdmin,
+    user: ApiUser,
     limit: int | None = Query(default=None),
     cursor: str | None = Query(default=None),
     user_id: int | None = Query(default=None),
@@ -1493,14 +1494,15 @@ async def admin_list_collections(
     source_type: AdminCollectionSource | None = Query(default=None),
     include_deleted: bool = Query(default=False),
 ) -> PageOut[AdminCollectionOut]:
-    del user
+    if user_id is not None and user_id != user.id:
+        return PageOut(items=[], next_cursor=None)
     runtime: RuntimeSettings = request.state.runtime
     page_size = clamp_limit(limit)
     rows = await CollectionService().list_all_page(
         session,
         before_id=_queue_cursor_id(cursor),
         limit=page_size + 1,
-        user_id=user_id,
+        user_id=user.id,
         collection_type=type,
         source_type=source_type,
         include_deleted=include_deleted,
@@ -1515,7 +1517,7 @@ async def admin_list_collections(
     )
 
 
-@router.delete(
+@personal_router.delete(
     "/collections/{collection_id}",
     summary="软删除集合及其存活资源",
     status_code=204,
@@ -1525,11 +1527,13 @@ async def admin_delete_collection(
     request: Request,
     response: Response,
     session: ApiSession,
-    user: ApiAdmin,
+    user: ApiUser,
     force: bool = Query(default=False, description="删除插件只读集合时需确认"),
 ) -> Response:
     runtime: RuntimeSettings = request.state.runtime
-    collection = await CollectionService().soft_delete(
+    service = CollectionService()
+    await service.get_owned(session, user.id, collection_id)
+    collection = await service.soft_delete(
         session,
         collection_id,
         runtime=runtime,
@@ -1549,7 +1553,7 @@ async def admin_delete_collection(
     return response
 
 
-@router.post(
+@personal_router.post(
     "/collections/{collection_id}/restore",
     summary="恢复已软删集合",
     response_model=AdminCollectionOut,
@@ -1558,10 +1562,12 @@ async def admin_restore_collection(
     collection_id: int,
     request: Request,
     session: ApiSession,
-    user: ApiAdmin,
+    user: ApiUser,
 ) -> AdminCollectionOut:
     runtime: RuntimeSettings = request.state.runtime
-    restored = await CollectionService().restore(
+    service = CollectionService()
+    await service.get_owned(session, user.id, collection_id, include_deleted=True)
+    restored = await service.restore(
         session,
         collection_id,
         runtime=runtime,
@@ -1576,11 +1582,11 @@ async def admin_restore_collection(
         target_id=restored.id,
         detail={"slug": restored.slug, "user_id": restored.user_id},
     )
-    overview = await CollectionService().get_overview(session, restored.id)
+    overview = await service.get_overview(session, restored.id)
     return _collection_out(overview, base_url=runtime.server.dav_base_url)
 
 
-@router.get(
+@personal_router.get(
     "/resources/{resource_id}",
     summary="查看单个资源原文、ETag 与版本数",
     response_model=AdminResourceOut,
@@ -1589,10 +1595,18 @@ async def admin_get_resource(
     resource_id: int,
     request: Request,
     session: ApiSession,
-    user: ApiAdmin,
+    user: ApiUser,
 ) -> AdminResourceOut:
     runtime: RuntimeSettings = request.state.runtime
+    # 历史列表包含已删集合。仅原文查看允许读取其中的墓碑，恢复仍要求存活集合。
     resource = await ResourceService(runtime).get(session, resource_id)
+    try:
+        await CollectionService().get_owned(
+            session, user.id, resource.collection_id, include_deleted=True
+        )
+    except NotFoundError as exc:
+        # 不能让错误详情暴露其他账号的集合编号。
+        raise NotFoundError("资源不存在", resource_id=resource_id) from exc
     version_count = await HistoryService().count_versions(session, resource.id)
     await _audit_admin(
         request,
@@ -1608,6 +1622,9 @@ async def admin_get_resource(
         },
     )
     return _resource_out(resource, version_count)
+
+
+router.include_router(personal_router, dependencies=[Depends(require_admin)])
 
 
 @router.get(
@@ -1627,7 +1644,7 @@ async def admin_list_sync_runs(
     page_size = clamp_limit(limit)
     rows = await ExternalSyncRunService().list_page(
         session,
-        before=_time_id_cursor(cursor, time_key="started_at"),
+        before=time_id_cursor(cursor, time_key="started_at"),
         limit=page_size + 1,
         source_id=source_id,
         outcome=outcome,
@@ -1660,7 +1677,6 @@ async def admin_list_dav_requests(
     since: datetime | None = Query(default=None),
     until: datetime | None = Query(default=None),
 ) -> PageOut[DavRequestLogOut]:
-    del user
     runtime: RuntimeSettings = request.state.runtime
     if not runtime.dav.debug_log:
         raise PermissionDeniedError("DAV 调试日志未开启")
@@ -1669,7 +1685,7 @@ async def admin_list_dav_requests(
     page_size = clamp_limit(limit)
     rows = await DavRequestLogService().list_page(
         session,
-        before=_time_id_cursor(cursor),
+        before=time_id_cursor(cursor),
         limit=page_size + 1,
         user_id=user_id,
         method=method,
@@ -1684,7 +1700,7 @@ async def admin_list_dav_requests(
         last = page[-1]
         next_cursor = encode_cursor({"created_at": last.created_at.isoformat(), "id": last.id})
     return PageOut[DavRequestLogOut](
-        items=[_dav_request_out(item) for item in page], next_cursor=next_cursor
+        items=[_dav_request_out(item, user.id) for item in page], next_cursor=next_cursor
     )
 
 

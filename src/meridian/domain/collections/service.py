@@ -110,11 +110,20 @@ class CollectionService:
         return collection
 
     async def get_owned(
-        self, session: AsyncSession, user_id: int, collection_id: int
+        self,
+        session: AsyncSession,
+        user_id: int,
+        collection_id: int,
+        *,
+        include_deleted: bool = False,
     ) -> DavCollection:
-        """按 id 读取当前用户的集合。跨用户返回 not_found。只查询。"""
-        collection = await self.get(session, collection_id)
-        if collection.user_id != user_id:
+        """按 id 读取本人集合。恢复与历史原文查看可包含已删集合，跨用户返回 not_found。"""
+        collection = await self._repo.get(session, collection_id)
+        if (
+            collection is None
+            or collection.user_id != user_id
+            or (collection.deleted_at is not None and not include_deleted)
+        ):
             raise NotFoundError("集合不存在", collection_id=collection_id)
         return collection
 

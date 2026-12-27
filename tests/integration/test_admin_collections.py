@@ -97,8 +97,8 @@ def test_admin_collections_include_owner_and_counts(
     )
     assert owned.status_code == 200
     owned_items = owned.json()["items"]
-    assert len(owned_items) >= 3
-    assert all(item["user_id"] == created.json()["id"] for item in owned_items)
+    assert owned_items == []
+    assert all(item["owner_username"] == admin_account[0] for item in items)
 
     calendars = api_client.get("/api/v1/admin/collections", params={"type": "calendar"})
     assert calendars.status_code == 200
@@ -109,13 +109,17 @@ def test_admin_collections_query_count_does_not_scale(
     api_client: TestClient, admin_account: tuple[str, str]
 ) -> None:
     headers = login(api_client, admin_account)
-    for _ in range(4):
-        created = api_client.post(
-            "/api/v1/admin/users",
-            json={"username": f"seed-{uuid.uuid4().hex[:10]}", "password": "password1"},
-            headers=headers,
-        )
-        assert created.status_code == 201, created.text
+
+    def add_calendars(count: int) -> None:
+        for _ in range(count):
+            created = api_client.post(
+                "/api/v1/calendars",
+                json={"name": f"list-{uuid.uuid4().hex[:10]}"},
+                headers=headers,
+            )
+            assert created.status_code == 201, created.text
+
+    add_calendars(7)
 
     def list_selects() -> int:
         statements, target, listener = _listen_selects(api_client)
@@ -128,13 +132,7 @@ def test_admin_collections_query_count_does_not_scale(
         return len(statements)
 
     small_n = list_selects()
-    for _ in range(3):
-        created = api_client.post(
-            "/api/v1/admin/users",
-            json={"username": f"n1-{uuid.uuid4().hex[:10]}", "password": "password1"},
-            headers=headers,
-        )
-        assert created.status_code == 201, created.text
+    add_calendars(3)
     large_n = list_selects()
     assert large_n == small_n
     assert small_n <= 6

@@ -201,7 +201,7 @@ def test_admin_sync_runs_paginate_and_filter(
     items = failed.json()["items"]
     assert items
     assert all(item["outcome"] == "failure" for item in items)
-    assert all(item["error"] for item in items)
+    assert all(item["error"] is None for item in items)
 
 
 def test_admin_sync_runs_gate(api_client: TestClient, api_account: tuple[str, str]) -> None:

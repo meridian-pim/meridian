@@ -16,7 +16,7 @@ from meridian.core.config import Settings
 from meridian.db.models.dav_request_log import DavRequestLog
 from meridian.db.session import create_engine, create_session_factory, session_scope
 from meridian.domain.app_settings.runtime import RuntimeSettings
-from meridian.domain.dav_debug.service import BODY_CAP_BYTES, TRUNCATION_MARKER
+from meridian.domain.dav_debug.service import BODY_CAP_BYTES
 from meridian.domain.maintenance.service import CleanupService
 from meridian.domain.users.service import UserService
 from tests.conftest import TEST_USER_TZID
@@ -172,7 +172,7 @@ async def test_admin_endpoint_paginates_and_hides_credentials(
         assert first["user_id"] == user_id
         assert first["status_code"] in {207, 401, 403}
         assert isinstance(first["duration_ms"], int)
-        assert first["request_body"].endswith(TRUNCATION_MARKER)
+        assert first["request_body"] == first["response_body"] == ""
         blob = str(body)
         basic = base64.b64encode(f"{username}:{dav_password}".encode()).decode("ascii")
         assert dav_password not in blob

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import json
+from datetime import datetime
 from typing import Any
 
 from meridian.core.errors import InvalidPayloadError
@@ -37,3 +38,21 @@ def decode_cursor(cursor: str | None) -> dict[str, Any] | None:
     if not isinstance(payload, dict):
         raise InvalidPayloadError("非法 cursor")
     return payload
+
+
+def time_id_cursor(
+    cursor: str | None, *, time_key: str = "created_at"
+) -> tuple[datetime, int] | None:
+    """解析按时间与 ID 倒序排列的分页游标。"""
+    payload = decode_cursor(cursor)
+    if payload is None:
+        return None
+    raw_created = payload.get(time_key)
+    raw_id = payload.get("id")
+    if not isinstance(raw_created, str) or not isinstance(raw_id, int) or isinstance(raw_id, bool):
+        raise InvalidPayloadError("非法 cursor")
+    try:
+        created_at = datetime.fromisoformat(raw_created)
+    except ValueError as exc:
+        raise InvalidPayloadError("非法 cursor") from exc
+    return created_at, raw_id

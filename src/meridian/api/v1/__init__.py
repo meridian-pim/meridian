@@ -6,6 +6,7 @@ from fastapi import APIRouter
 
 from meridian.api.schemas import COMMON_ERROR_RESPONSES
 from meridian.api.v1.addressbooks import router as addressbooks_router
+from meridian.api.v1.admin import personal_router
 from meridian.api.v1.admin import router as admin_router
 from meridian.api.v1.admin_error_logs import router as admin_error_logs_router
 from meridian.api.v1.admin_plugins import router as admin_plugins_router
@@ -61,3 +62,7 @@ _routers = (
 )
 for _router in _routers:
     api_v1_router.include_router(_router, responses=COMMON_ERROR_RESPONSES)
+
+api_v1_router.include_router(
+    personal_router, prefix="/me", tags=["me"], responses=COMMON_ERROR_RESPONSES
+)

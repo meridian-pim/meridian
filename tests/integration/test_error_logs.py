@@ -107,6 +107,18 @@ def test_admin_error_logs_lists_and_filters(
         try:
             async with session_scope(factory) as session:
                 svc = ErrorLogService()
+                for event, fields in (
+                    ("meridian.sync.remote_error", {"error": marker}),
+                    ("meridian.jobs.worker.failed", {"job": "external_sync"}),
+                ):
+                    await svc.record(
+                        session,
+                        level="ERROR",
+                        source="system",
+                        event=event,
+                        fields=fields,
+                        message=f"private {marker}",
+                    )
                 await svc.record(
                     session,
                     level="ERROR",

@@ -5,6 +5,7 @@ from __future__ import annotations
 from fastapi import APIRouter, Request, Response
 
 from meridian.api.deps import ApiSession, ApiUser
+from meridian.api.pagination import clamp_limit, encode_cursor, time_id_cursor
 from meridian.api.schemas import (
     ConnectionTestIn,
     ConnectionTestOut,
@@ -17,8 +18,10 @@ from meridian.api.schemas import (
     PageOut,
     SyncEnqueueOut,
 )
+from meridian.api.schemas.admin import AdminSyncRunOut, AdminSyncRunOutcome
 from meridian.core.errors import InvalidPayloadError
 from meridian.domain.app_settings.runtime import RuntimeSettings
+from meridian.domain.external_sources.runs import ExternalSyncRunService
 from meridian.domain.external_sources.schemas import ExternalCollectionView, ExternalSourceView
 from meridian.domain.external_sources.service import UNSET, ExternalSourceService
 from meridian.domain.jobs.service import JobService
@@ -221,6 +224,38 @@ async def patch_external_collection(
         enabled=body.enabled,
     )
     return _collection_out(view)
+
+
+@router.get(
+    "/{source_id}/runs", summary="查看自己的同步历史", response_model=PageOut[AdminSyncRunOut]
+)
+async def list_external_sync_runs(
+    source_id: int,
+    session: ApiSession,
+    user: ApiUser,
+    outcome: AdminSyncRunOutcome | None = None,
+    limit: int | None = None,
+    cursor: str | None = None,
+) -> PageOut[AdminSyncRunOut]:
+    """按源查看当前用户的 CalDAV 或 ICS 同步历史。"""
+    page_size = clamp_limit(limit)
+    rows = await ExternalSyncRunService().list_page(
+        session,
+        user_id=user.id,
+        source_id=source_id,
+        before=time_id_cursor(cursor, time_key="started_at"),
+        limit=page_size + 1,
+        outcome=outcome,
+    )
+    page = rows[:page_size]
+    next_cursor = None
+    if len(rows) > page_size:
+        last = page[-1]
+        next_cursor = encode_cursor({"started_at": last.started_at.isoformat(), "id": last.id})
+    return PageOut[AdminSyncRunOut](
+        items=[AdminSyncRunOut.model_validate(row, from_attributes=True) for row in page],
+        next_cursor=next_cursor,
+    )
 
 
 @router.post("/{source_id}/sync", summary="手动同步入队", response_model=SyncEnqueueOut)
