@@ -24,10 +24,27 @@ describe('calendar URL date is an anchor day, not a range start', () => {
     expect(parseCalendarView('nope')).toBe('week')
     expect(parseCalendarDate('2026-08-19')).toBe('2026-08-19')
     expect(parseCalendarDate('19/08/2026')).toBeNull()
-    expect(
-      parseCalendarQuery({ view: 'week', date: '2026-08-19' }, 'Asia/Shanghai'),
-    ).toEqual({ view: 'week', date: '2026-08-19', eventId: null })
+    expect(parseCalendarQuery({ view: 'week', date: '2026-08-19' }, 'Asia/Shanghai')).toEqual({
+      view: 'week',
+      date: '2026-08-19',
+      eventId: null,
+    })
     expect(calendarQuery('week', '2026-08-19')).toEqual({ view: 'week', date: '2026-08-19' })
+  })
+
+  it.each(['2026-02-29', '2026-02-30', '2026-04-31', '2026-13-01', '2026-01-00', '0000-01-01'])(
+    '不存在的日期 %s 回退到用户时区的今天，并保留视图和事件编号',
+    (date) => {
+      expect(parseCalendarDate(date)).toBeNull()
+      expect(
+        parseCalendarQuery({ view: 'day', date, id: '42' }, 'Asia/Shanghai', shanghaiMonday),
+      ).toEqual({ view: 'day', date: '2026-08-17', eventId: 42 })
+    },
+  )
+
+  it('多值路由以第一项为准，保留有效闰日', () => {
+    expect(parseCalendarDate(['2028-02-29', '2026-02-28'])).toBe('2028-02-29')
+    expect(parseCalendarDate(['2026-02-29', '2026-02-28'])).toBeNull()
   })
 
   it('keeps 2026-08-19 when switching week → day even if getDate() is Monday the 17th', () => {
@@ -115,7 +132,11 @@ describe('calendar URL event id', () => {
     expect(parseCalendarEventId(0)).toBeNull()
     expect(parseCalendarEventId(-1)).toBeNull()
     expect(parseCalendarEventId(1.5)).toBeNull()
-    expect(parseCalendarQuery({ view: 'day', date: '2026-08-19', id: 'nope' }, 'UTC').eventId).toBeNull()
-    expect(parseCalendarQuery({ view: 'day', date: '2026-08-19', id: ['12'] }, 'UTC').eventId).toBe(12)
+    expect(
+      parseCalendarQuery({ view: 'day', date: '2026-08-19', id: 'nope' }, 'UTC').eventId,
+    ).toBeNull()
+    expect(parseCalendarQuery({ view: 'day', date: '2026-08-19', id: ['12'] }, 'UTC').eventId).toBe(
+      12,
+    )
   })
 })

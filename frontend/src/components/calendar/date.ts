@@ -29,7 +29,12 @@ export function parseCalendarView(value: unknown): CalendarViewName {
 export function parseCalendarDate(value: unknown): string | null {
   const raw = Array.isArray(value) ? value[0] : value
   if (typeof raw !== 'string' || !YMD.test(raw)) return null
-  return raw
+  // URL 里的 2 月 30 日会被浏览器自动滚到 3 月，先校验实际日历日期。
+  try {
+    return parseDate(raw).toString() === raw ? raw : null
+  } catch {
+    return null
+  }
 }
 
 /**
