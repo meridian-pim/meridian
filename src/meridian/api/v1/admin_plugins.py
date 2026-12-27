@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Request
+from sqlalchemy import select
 
 from meridian.api.deps import ApiAdmin, ApiSession
 from meridian.api.schemas.admin import SettingScalar
@@ -15,8 +16,15 @@ from meridian.api.schemas.plugins import (
     PluginSettingValue,
     PluginSettingWriteIn,
     PluginSummaryOut,
+    RemovedPluginOut,
 )
+from meridian.core.errors import InvalidPayloadError, NotFoundError, PermissionDeniedError
+from meridian.db.models.user import User
 from meridian.domain.plugin_settings.service import PluginSettingEntry, PluginSettingsService
+from meridian.plugins.catalog import clear_removed, removed_plugins
+from meridian.plugins.execution import execute
+from meridian.plugins.loader import get_loaded_plugins
+from meridian.plugins.worker import WorkerError
 
 router = APIRouter(prefix="/admin/plugins", tags=["admin-plugins"])
 
@@ -70,10 +78,19 @@ def _setting_out(entry: PluginSettingEntry) -> PluginSettingOut:
 
 
 @router.get("", summary="已加载插件列表")
-async def admin_list_plugins(user: ApiAdmin) -> PluginListOut:
+async def admin_list_plugins(
+    request: Request, session: ApiSession, user: ApiAdmin
+) -> PluginListOut:
     del user
+    settings = request.app.state.settings
+    registry = get_loaded_plugins()
+    removed = await removed_plugins(
+        session, settings.meridian_plugins_dir, safe_mode=settings.meridian_plugins_safe_mode
+    )
     items = PluginSettingsService().summaries()
     return PluginListOut(
+        removed=[RemovedPluginOut.model_validate(row) for row in removed],
+        unavailable=registry.unavailable,
         items=[
             PluginSummaryOut(
                 id=item.id,
@@ -81,11 +98,12 @@ async def admin_list_plugins(user: ApiAdmin) -> PluginListOut:
                 version=item.version,
                 origin=item.origin,
                 enabled=item.enabled,
+                can_run_admin="admin" in registry.plugins[item.id].context.v2_scopes,
                 has_user_settings=item.has_user_settings,
                 has_admin_settings=item.has_admin_settings,
             )
             for item in items
-        ]
+        ],
     )
 
 
@@ -105,8 +123,6 @@ async def admin_patch_plugin(
     )
     match = next((item for item in service.summaries() if item.id == plugin_id), None)
     if match is None:
-        from meridian.core.errors import NotFoundError
-
         raise NotFoundError("插件不存在")
     return PluginSummaryOut(
         id=match.id,
@@ -114,6 +130,7 @@ async def admin_patch_plugin(
         version=match.version,
         origin=match.origin,
         enabled=match.enabled,
+        can_run_admin="admin" in get_loaded_plugins().plugins[plugin_id].context.v2_scopes,
         has_user_settings=match.has_user_settings,
         has_admin_settings=match.has_admin_settings,
     )
@@ -140,6 +157,51 @@ async def admin_patch_plugin_settings(
     items = _patch_tuples(body.items)
     entries = await PluginSettingsService().patch_admin(session, plugin_id, items, actor_id=user.id)
     return PluginSettingsOut(items=[_setting_out(entry) for entry in entries])
+
+
+@router.delete("/{plugin_id}/configuration", status_code=204, summary="清除已移除插件的全站配置")
+async def clear_plugin_configuration(
+    plugin_id: str, request: Request, session: ApiSession, user: ApiAdmin
+) -> None:
+    """重新核对目录后清理个人与全局配置。"""
+    settings = request.app.state.settings
+    await clear_removed(
+        session,
+        settings.meridian_plugins_dir,
+        plugin_id,
+        safe_mode=settings.meridian_plugins_safe_mode,
+    )
+
+
+@router.post("/{plugin_id}/run", summary="执行插件管理操作")
+async def run_admin_plugin(
+    plugin_id: str, request: Request, session: ApiSession, user: ApiAdmin
+) -> dict[str, int]:
+    """仅允许管理员执行已声明的管理入口。"""
+    plugin = get_loaded_plugins().get(plugin_id)
+    if not plugin or not plugin.context.is_enabled() or "admin" not in plugin.context.v2_scopes:
+        raise NotFoundError("插件管理操作不可用")
+    try:
+        result = await execute(
+            session,
+            request.state.runtime,
+            plugin.info,
+            plugin.module,
+            user=None,
+            scope="admin",
+            entry="run_admin",
+        )
+    except (WorkerError, TimeoutError, OSError, ValueError) as exc:
+        raise InvalidPayloadError("插件管理操作未完成") from exc
+    if not await session.scalar(
+        select(User.is_admin)
+        .where(User.id == user.id, User.is_active.is_(True), User.deleted_at.is_(None))
+        .with_for_update(read=True)
+    ):
+        raise PermissionDeniedError("管理员权限已失效")
+    if any(type(value) is not int for value in result.values()):
+        raise InvalidPayloadError("管理操作须返回计数")
+    return result
 
 
 def _patch_tuples(

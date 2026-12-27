@@ -149,6 +149,28 @@ def _load_source(
 
     for path in paths:
         plugin_id = path.name
+        if origin == "dir" and (
+            (path / "meridian.toml").exists()
+            or ((path / "plugin.py").is_file() and not (path / "__init__.py").exists())
+        ):
+            from meridian.plugins.declarations import SDKVersionError
+            from meridian.plugins.isolated import load_isolated
+
+            try:
+                registry.add(load_isolated(path))
+            except Exception as exc:
+                registry.recovering = True
+                registry.unavailable[plugin_id] = (
+                    str(exc)
+                    if isinstance(exc, SDKVersionError)
+                    else "请检查清单、SDK 版本和插件虚拟环境"
+                )
+                log.warning(
+                    "meridian.plugins.isolated_unavailable",
+                    plugin_id=plugin_id,
+                    error_type=type(exc).__name__,
+                )
+            continue
         module_name = _module_name(plugin_id, origin)
         try:
             _load_candidate(registry, path, origin, module_name, previous_modules)

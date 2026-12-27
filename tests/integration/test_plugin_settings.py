@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from meridian.core.clock import get_clock
@@ -673,7 +673,16 @@ async def test_secret_setting_descriptor_encrypts_and_redacts(
                 assert token_row["secret"] is True
                 assert token_row["value"] is None
         finally:
-            await engine.dispose()
+            # 后续凭据轮换测试会扫描全部密文，不能留下本例使用的另一把测试密钥的密文。
+            try:
+                async with session_scope(factory) as session:
+                    await session.execute(
+                        delete(AppSetting).where(
+                            AppSetting.key.in_(["plugin.probe.mailbox", "plugin.probe.api_token"])
+                        )
+                    )
+            finally:
+                await engine.dispose()
 
 
 def test_admin_schedule_setting_updates_scheduler_cache(

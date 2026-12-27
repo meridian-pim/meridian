@@ -418,7 +418,7 @@ class PluginApiTokenService:
         user_id: int,
     ) -> bool:
         """复查已认证凭据是否仍有效，不更新最后使用时间。"""
-        row = await session.get(PluginApiToken, token_id)
+        row = await session.get(PluginApiToken, token_id, populate_existing=True)
         if row is None or row.user_id != user_id or row.revoked_at is not None:
             return False
         now = self._clock.now()

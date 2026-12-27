@@ -84,6 +84,7 @@ class PluginContext:
 
     def __init__(self, info: PluginInfo) -> None:
         self.info = info
+        self.v2_scopes: frozenset[str] = frozenset()
         self.admin_settings: list[SettingDescriptor] = []
         self.user_settings: list[SettingDescriptor] = []
         self.user_settings_factories: list[UserSettingsFactory] = []
@@ -442,6 +443,7 @@ class LoadedPlugin:
 class PluginRegistry:
     plugins: dict[str, LoadedPlugin] = field(default_factory=dict)
     recovering: bool = False
+    unavailable: dict[str, str] = field(default_factory=dict)
 
     def add(self, loaded: LoadedPlugin) -> None:
         plugin_id = loaded.info.id

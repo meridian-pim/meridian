@@ -14,7 +14,7 @@ from meridian.api.schemas.plugins import (
     PluginSummaryOut,
 )
 from meridian.api.v1.admin_plugins import _patch_tuples, _setting_out
-from meridian.core.errors import NotFoundError
+from meridian.core.errors import NotFoundError, PermissionDeniedError
 from meridian.db.models.plugin_storage import UserPluginRunState
 from meridian.domain.plugin_settings.service import PluginSettingsService, PluginSummary
 from meridian.domain.plugin_settings.storage import PluginStorageService
@@ -71,10 +71,18 @@ async def sync_plugin(
     item = next((entry for entry in items if entry.id == plugin_id and entry.enabled), None)
     if item is None:
         raise NotFoundError("插件同步不可用")
+    if item.requires_authorization:
+        raise PermissionDeniedError("请在个人设置中授权插件")
     ctx = PluginUserContext(plugin_id=plugin_id, user_id=user.id)
     status = await PluginUserOperations(ctx).run_sync(
         session, request.state.runtime, loaded.context.user_sync
     )
+    if loaded.context.v2_scopes:
+        items = await PluginSettingsService().user_summaries(session, user.id)
+        current = next((entry for entry in items if entry.id == plugin_id), None)
+        if current is None:
+            raise NotFoundError("插件同步不可用")
+        item = current
     result = PluginSummaryOut.model_validate(item, from_attributes=True)
     result.can_sync = True
     result.run_state = PluginRunStateOut.model_validate(status, from_attributes=True)

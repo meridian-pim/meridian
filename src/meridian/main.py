@@ -123,6 +123,10 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
         async with session_scope(app.state.session_factory) as session:
             await PluginSettingsService().hydrate_enabled(session)
+        from meridian.plugins.catalog import remember_installations
+
+        async with session_scope(app.state.session_factory) as session:
+            await remember_installations(session)
     except Exception as exc:
         log.warning("meridian.startup.plugin_enabled_hydrate_failed", error=str(exc))
     log.info(

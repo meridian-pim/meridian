@@ -31,11 +31,24 @@ class PluginSummaryOut(BaseModel):
     has_user_settings: bool
     has_admin_settings: bool
     can_sync: bool = False
+    forced: bool = False
+    requires_authorization: bool = False
+    can_run_admin: bool = False
     run_state: PluginRunStateOut | None = None
+
+
+class RemovedPluginOut(BaseModel):
+    """已移除代码但保留配置的插件。"""
+
+    id: str
+    name: str
+    version: str
 
 
 class PluginListOut(BaseModel):
     items: list[PluginSummaryOut]
+    unavailable: dict[str, str] = Field(default_factory=dict)
+    removed: list[RemovedPluginOut] = Field(default_factory=list)
 
 
 class PluginEnabledPatchIn(BaseModel):

@@ -14,7 +14,7 @@ from typing import Literal
 from meridian.core.errors import UnknownJobError
 from meridian.core.settings_registry import OnChange, SettingDescriptor, SettingType
 
-_NAME_RE = re.compile(r"^[a-z][a-z0-9]*(?:[._][a-z][a-z0-9]*)*$")
+_NAME_RE = re.compile(r"^(?:plugin\.[a-z][a-z0-9_]*\.)?[a-z][a-z0-9]*(?:[._][a-z][a-z0-9]*)*$")
 _SETTINGS_PREFIX_RE = re.compile(r"^[a-z][a-z0-9_]*$")
 _PLUGIN_SETTING_NAME_RE = re.compile(r"^[a-z][a-z0-9_]*$")
 _RESERVED_PAYLOAD_KEYS = frozenset({"_trigger", "_actor_id", "_resume"})

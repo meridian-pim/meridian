@@ -6,7 +6,7 @@ from copy import deepcopy
 from dataclasses import dataclass
 from typing import Literal, cast
 
-from sqlalchemy import Select, and_, literal, or_, select
+from sqlalchemy import Select, and_, delete, literal, or_, select, text
 from sqlalchemy.dialects.postgresql import JSONB, insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -39,6 +39,7 @@ from meridian.plugins.context import (
     remember_plugin_enabled,
     remember_plugin_schedule,
 )
+from meridian.plugins.declarations import grant_key
 from meridian.plugins.loader import get_loaded_plugins
 from meridian.plugins.manifest import PluginOrigin
 from meridian.sync.credentials import decrypt_plugin_setting, encrypt_plugin_setting
@@ -96,6 +97,63 @@ class PluginSummary:
     enabled: bool
     has_user_settings: bool
     has_admin_settings: bool
+    forced: bool = False
+    requires_authorization: bool = False
+
+
+@dataclass(frozen=True)
+class _Policy:
+    audience: frozenset[int] | None = None
+    mode: str = "默认关闭"
+
+    def allows(self, user_id: int) -> bool:
+        return self.audience is None or user_id in self.audience
+
+
+async def _policy(session: AsyncSession, loaded: LoadedPlugin) -> _Policy:
+    if not loaded.context.v2_scopes:
+        return _Policy(mode="默认开启" if loaded.context.user_enabled_by_default else "默认关闭")
+    if "user" not in loaded.context.v2_scopes:
+        return _Policy(frozenset())
+    prefix = f"plugin.{loaded.info.id}."
+    rows = dict(
+        (
+            await session.execute(
+                select(AppSetting.key, AppSetting.value).where(
+                    AppSetting.key.in_(
+                        [prefix + "sdk_audience", prefix + "sdk_policy", prefix + "enabled"]
+                    )
+                )
+            )
+        )
+        .tuples()
+        .all()
+    )
+    if rows.get(prefix + "enabled", True) is not True:
+        return _Policy(frozenset())
+    audience = rows.get(prefix + "sdk_audience", "*")
+    mode = rows.get(prefix + "sdk_policy", "默认关闭")
+    if not isinstance(audience, str) or not isinstance(mode, str):
+        return _Policy(frozenset())
+    ids = (
+        None
+        if audience == "*"
+        else frozenset(int(v) for v in audience.split(",") if v.isdecimal() and len(v) <= 18)
+    )
+    return _Policy(ids, mode)
+
+
+async def lock_plugin_settings(session: AsyncSession, plugin_id: str, *, writing: bool) -> None:
+    """将设置修改与插件提交前的最后复验串行化，含首次插入和删除。"""
+    loaded = get_loaded_plugins().get(plugin_id)
+    if loaded is None or not loaded.context.v2_scopes:
+        return
+    stmt = (
+        text("SELECT pg_advisory_xact_lock(hashtextextended(:key,0))")
+        if writing
+        else text("SELECT pg_advisory_xact_lock_shared(hashtextextended(:key,0))")
+    )
+    await session.execute(stmt, {"key": "meridian.plugin_settings." + plugin_id})
 
 
 class PluginSettingsService:
@@ -112,17 +170,52 @@ class PluginSettingsService:
             self._summary(item, item.context.is_enabled()) for _, item in sorted(loaded.items())
         ]
 
+    @staticmethod
+    async def _granted_plugins(session: AsyncSession, user_id: int) -> set[str]:
+        expected = {
+            pid: grant_key(plugin.module)
+            for pid, plugin in get_loaded_plugins().plugins.items()
+            if "user" in plugin.context.v2_scopes
+        }
+        if not expected:
+            return set()
+        entries = await session.execute(
+            select(UserPluginSetting.plugin_id, UserPluginSetting.key).where(
+                UserPluginSetting.user_id == user_id,
+                UserPluginSetting.plugin_id.in_(expected.keys()),
+                UserPluginSetting.key.in_(expected.values()),
+                UserPluginSetting.value == literal(True, type_=JSONB),
+            )
+        )
+        return {pid for pid, key in entries if expected[pid] == key}
+
     async def user_summaries(self, session: AsyncSession, user_id: int) -> list[PluginSummary]:
         """列出用户可操作的插件，包括用户已禁用的插件。"""
         enabled_ids = await self.enabled_plugin_ids_for_user(session, user_id)
-        return [
-            self._summary(item, item.info.id in enabled_ids)
-            for _, item in sorted(get_loaded_plugins().plugins.items())
-            if item.context.is_enabled()
-        ]
+        grants = await self._granted_plugins(session, user_id)
+        result = []
+        for plugin_id, item in sorted(get_loaded_plugins().plugins.items()):
+            policy = await _policy(session, item)
+            if item.context.is_enabled() and policy.allows(user_id):
+                result.append(
+                    self._summary(
+                        item,
+                        plugin_id in enabled_ids,
+                        forced=policy.mode == "强制开启",
+                        requires_authorization=bool(item.context.v2_scopes)
+                        and plugin_id not in grants,
+                    )
+                )
+        return result
 
     @staticmethod
-    def _summary(loaded: LoadedPlugin, enabled: bool) -> PluginSummary:
+    def _summary(
+        loaded: LoadedPlugin,
+        enabled: bool,
+        *,
+        forced: bool = False,
+        requires_authorization: bool = False,
+    ) -> PluginSummary:
         return PluginSummary(
             id=loaded.info.id,
             name=loaded.info.name,
@@ -130,6 +223,8 @@ class PluginSettingsService:
             origin=loaded.info.origin,
             enabled=enabled,
             has_user_settings=bool(loaded.context.user_settings),
+            forced=forced,
+            requires_authorization=requires_authorization,
             has_admin_settings=True,  # 宿主至少有 enabled
         )
 
@@ -138,8 +233,12 @@ class PluginSettingsService:
     ) -> PluginSummary:
         """登记当前用户选择，保留已保存的插件设置。"""
         loaded = self._loaded(plugin_id)
-        if not loaded.context.is_enabled():
+        await lock_plugin_settings(session, plugin_id, writing=True)
+        policy = await _policy(session, loaded)
+        if not loaded.context.is_enabled() or not policy.allows(user_id):
             raise NotFoundError("插件不存在")
+        if policy.mode == "强制开启":
+            raise InvalidSettingError("该插件由管理员强制启用")
         await UserService().get_active(session, user_id)
         stmt = insert(UserPluginSetting).values(
             user_id=user_id,
@@ -154,7 +253,12 @@ class PluginSettingsService:
                 set_={"value": stmt.excluded.value, "updated_at": stmt.excluded.updated_at},
             )
         )
-        return self._summary(loaded, enabled)
+        return self._summary(
+            loaded,
+            enabled,
+            requires_authorization=bool(loaded.context.v2_scopes)
+            and plugin_id not in await self._granted_plugins(session, user_id),
+        )
 
     async def enabled_plugin_ids_for_user(
         self, session: AsyncSession, user_id: int
@@ -185,18 +289,22 @@ class PluginSettingsService:
         if not rows:
             return frozenset()
         overrides = dict(rows)
-        return frozenset(
-            plugin_id
-            for plugin_id, item in loaded.items()
-            if overrides.get(plugin_id, item.context.user_enabled_by_default) is True
-        )
+        result = set()
+        for plugin_id, item in loaded.items():
+            policy = await _policy(session, item)
+            if policy.allows(user_id) and (
+                policy.mode == "强制开启"
+                or overrides.get(plugin_id, policy.mode == "默认开启") is True
+            ):
+                result.add(plugin_id)
+        return frozenset(result)
 
     async def is_user_enabled(self, session: AsyncSession, plugin_id: str, user_id: int) -> bool:
         """检查插件与账户当前是否有效，并应用用户覆盖。"""
         loaded = get_loaded_plugins().get(plugin_id)
         if loaded is None or not loaded.context.is_enabled():
             return False
-        stmt = self._enabled_users(loaded).where(User.id == user_id)
+        stmt = self._enabled_users(loaded, await _policy(session, loaded)).where(User.id == user_id)
         return await session.scalar(stmt) is not None
 
     async def list_enabled_user_ids(
@@ -213,18 +321,18 @@ class PluginSettingsService:
         loaded = get_loaded_plugins().get(plugin_id)
         if loaded is None or not loaded.context.is_enabled():
             return []
-        stmt = self._enabled_users(loaded)
+        stmt = self._enabled_users(loaded, await _policy(session, loaded))
         if before_id is not None:
             stmt = stmt.where(User.id < before_id)
         return list(await session.scalars(stmt.order_by(User.id.desc()).limit(limit)))
 
     @staticmethod
-    def _enabled_users(loaded: LoadedPlugin) -> Select[tuple[int]]:
+    def _enabled_users(loaded: LoadedPlugin, policy: _Policy) -> Select[tuple[int]]:
         setting = UserPluginSetting
         explicitly_enabled = setting.value == literal(True, type_=JSONB)
         enabled = (
             or_(explicitly_enabled, setting.id.is_(None))
-            if loaded.context.user_enabled_by_default
+            if policy.mode == "默认开启"
             else explicitly_enabled
         )
         return (
@@ -237,7 +345,12 @@ class PluginSettingsService:
                     setting.key == _USER_ENABLED_KEY,
                 ),
             )
-            .where(User.is_active.is_(True), User.deleted_at.is_(None), enabled)
+            .where(
+                User.is_active.is_(True),
+                User.deleted_at.is_(None),
+                literal(True) if policy.mode == "强制开启" else enabled,
+                literal(True) if policy.audience is None else User.id.in_(policy.audience),
+            )
         )
 
     async def get_user_values(
@@ -334,6 +447,46 @@ class PluginSettingsService:
         stored = await self._load_admin_stored(session, plugin_id)
         return [self._entry(descriptor, stored.get(descriptor.key)) for descriptor in descriptors]
 
+    async def _connection_changes(
+        self,
+        session: AsyncSession,
+        plugin_id: str,
+        items: list[tuple[str, object | None, bool]],
+        *,
+        user_id: int | None,
+    ) -> list[tuple[str, object | None, bool]]:
+        """连接身份改变时清除原凭据，除非同一次保存提供了新凭据。"""
+        plugin = self._loaded(plugin_id)
+        if not plugin.context.v2_scopes:
+            return items
+        patch = {key: (value, unset) for key, value, unset in items}
+        if len(patch) != len(items):
+            raise InvalidSettingError("不能重复提交同一个设置")
+        prefixes = [
+            f"sdk_{connection.name}_"
+            for connection in plugin.module.connections
+            if connection.shared == (user_id is None)
+        ]
+        if not prefixes:
+            return items
+        stored = (
+            await self._load_admin_stored(session, plugin_id)
+            if user_id is None
+            else await self._load_user_stored(session, plugin_id, user_id)
+        )
+        for prefix in prefixes:
+            for key in (prefix + "endpoint", prefix + "account"):
+                if key not in patch:
+                    continue
+                value, unset = patch[key]
+                if ("" if unset else value) == stored.get(key, ""):
+                    continue
+                secret = prefix + "credential"
+                if patch.get(secret, (None, False))[0] in (None, ""):
+                    patch[secret] = (None, True)
+                break
+        return [(key, value, unset) for key, (value, unset) in patch.items()]
+
     async def patch_admin(
         self,
         session: AsyncSession,
@@ -342,7 +495,9 @@ class PluginSettingsService:
         *,
         actor_id: int | None,
     ) -> list[PluginSettingEntry]:
+        await lock_plugin_settings(session, plugin_id, writing=True)
         descriptors = self._descriptor_map(self.admin_descriptors(plugin_id))
+        items = await self._connection_changes(session, plugin_id, items, user_id=None)
         schedule_keys = plugin_schedule_admin_keys(plugin_id)
         now = get_clock().now()
         patched_on_changes: set[OnChange] = set()
@@ -413,7 +568,11 @@ class PluginSettingsService:
         user_id: int,
     ) -> list[PluginSettingEntry]:
         loaded = self._loaded(plugin_id)
-        if not loaded.context.is_enabled() or not loaded.context.user_settings:
+        if (
+            not loaded.context.is_enabled()
+            or not loaded.context.user_settings
+            or not (await _policy(session, loaded)).allows(user_id)
+        ):
             raise NotFoundError("插件不存在")
         stored = await self._load_user_stored(session, plugin_id, user_id)
         return [
@@ -430,9 +589,25 @@ class PluginSettingsService:
         user_id: int,
     ) -> list[PluginSettingEntry]:
         loaded = self._loaded(plugin_id)
-        if not loaded.context.is_enabled() or not loaded.context.user_settings:
+        await lock_plugin_settings(session, plugin_id, writing=True)
+        if (
+            not loaded.context.is_enabled()
+            or not loaded.context.user_settings
+            or not (await _policy(session, loaded)).allows(user_id)
+        ):
             raise NotFoundError("插件不存在")
         descriptors = self._descriptor_map(loaded.context.user_settings)
+        items = await self._connection_changes(session, plugin_id, items, user_id=user_id)
+        # 变更授权时一并移除历史权限集的授权，防止降级后恢复已撤回的访问。
+        if loaded.context.v2_scopes and any(key.startswith("sdk_grant_") for key, _, _ in items):
+            await session.execute(
+                delete(UserPluginSetting).where(
+                    UserPluginSetting.user_id == user_id,
+                    UserPluginSetting.plugin_id == plugin_id,
+                    UserPluginSetting.key.startswith("sdk_grant_", autoescape=True),
+                    UserPluginSetting.key.not_in(descriptors.keys()),
+                )
+            )
         now = get_clock().now()
         for key, value, unset in items:
             descriptor = descriptors.get(key)
@@ -464,11 +639,18 @@ class PluginSettingsService:
             else:
                 row.value = stored_value
                 row.updated_at = now
+        await session.flush()
         return await self.list_user(session, plugin_id, user_id=user_id)
 
     async def _load_admin_stored(self, session: AsyncSession, plugin_id: str) -> dict[str, object]:
         prefix = f"plugin.{plugin_id}."
-        rows = list(await session.scalars(select(AppSetting)))
+        rows = list(
+            await session.scalars(
+                select(AppSetting)
+                .where(AppSetting.key.startswith(prefix, autoescape=True))
+                .execution_options(populate_existing=True)
+            )
+        )
         stored: dict[str, object] = {}
         for row in rows:
             if not str(row.key).startswith(prefix):
@@ -482,7 +664,9 @@ class PluginSettingsService:
     ) -> dict[str, object]:
         rows = list(
             await session.scalars(
-                select(UserPluginSetting).where(
+                select(UserPluginSetting)
+                .execution_options(populate_existing=True)
+                .where(
                     UserPluginSetting.user_id == user_id,
                     UserPluginSetting.plugin_id == plugin_id,
                 )
@@ -500,7 +684,9 @@ class PluginSettingsService:
         return cast(
             UserPluginSetting | None,
             await session.scalar(
-                select(UserPluginSetting).where(
+                select(UserPluginSetting)
+                .execution_options(populate_existing=True)
+                .where(
                     UserPluginSetting.user_id == user_id,
                     UserPluginSetting.plugin_id == plugin_id,
                     UserPluginSetting.key == key,
