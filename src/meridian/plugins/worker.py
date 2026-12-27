@@ -27,6 +27,8 @@ async def invoke(
 ) -> dict[str, Any]:
     """在插件自身环境执行一个请求，退出成功后才返回最终结果。"""
     root = directory if directory.is_absolute() else await asyncio.to_thread(directory.resolve)
+    # 设备快照可能包含一整年的待办实例。仅宿主构造的只读投影使用较大上限。
+    limit = 4 * 1024 * 1024 if "device" in request else _MAX_FRAME
     async with asyncio.timeout(deadline_seconds):
         process = await asyncio.create_subprocess_exec(
             str(root / ".venv/bin/python"),
@@ -41,7 +43,7 @@ async def invoke(
             stdin=asyncio.subprocess.PIPE,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.DEVNULL,
-            limit=_MAX_FRAME,
+            limit=limit,
         )
         try:
             reader, writer = process.stdout, process.stdin
@@ -50,7 +52,7 @@ async def invoke(
             reply: object = request
             for _ in range(1024):
                 data = json.dumps(reply, allow_nan=False, ensure_ascii=False).encode()
-                if len(data) > _MAX_FRAME:
+                if len(data) > limit:
                     raise WorkerError("宿主响应过大")
                 writer.write(data + b"\n")
                 await writer.drain()

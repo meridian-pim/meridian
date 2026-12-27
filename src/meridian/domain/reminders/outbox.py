@@ -263,7 +263,7 @@ async def _delivery_is_enabled(
 ) -> bool:
     """发送前重查当前用户的插件开关、提供商开关和类型路由。"""
     plugins = PluginSettingsService()
-    if provider.owner_plugin_id is not None and not await plugins.is_user_enabled(
+    if provider.owner_plugin_id is not None and not await plugins.is_user_authorized(
         session, provider.owner_plugin_id, notification.user_id
     ):
         return False

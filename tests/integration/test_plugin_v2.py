@@ -409,7 +409,7 @@ def test_incomplete_directory(agenda: Path) -> None:
     cfg.write_text(original)
     metadata = next(agenda.glob(".venv/lib/python*/site-packages/*.dist-info/METADATA"))
     metadata.write_text("Name: meridian-sdk\nVersion: 2.0.1\n")
-    assert "meridian-sdk 2.0.0" in load_plugins(extra_dir=agenda.parent).unavailable[agenda.name]
+    assert "meridian-sdk 2.1.0" in load_plugins(extra_dir=agenda.parent).unavailable[agenda.name]
     (agenda / "meridian.toml").unlink()
     assert agenda.name in load_plugins(extra_dir=agenda.parent).unavailable
 
@@ -593,3 +593,70 @@ def sync(ctx):
             assert (await service.get_user_values(session, agenda.name, uid))[grant] is False
     finally:
         await engine.dispose()
+
+
+def test_new_entry_requires_updated_wheel_and_valid_form(agenda: Path) -> None:
+    """拒绝旧 worker 与新入口混装。错误表单仅影响本插件。"""
+    manifest = agenda / "meridian.toml"
+    original = manifest.read_text()
+    manifest.write_text(
+        original + '\n[reminder]\nname="delivery"\ntitle="测试"\ndescription="发送提醒"\n'
+    )
+    assert "2.1.0" in load_plugins(extra_dir=agenda.parent).unavailable[agenda.name]
+    manifest.write_text(
+        original
+        + '\n[[settings]]\nkey="toggle"\ndescription="无效引用"\nvisible_when_key="missing"\nvisible_when_equals=true\n'
+    )
+    assert agenda.name in load_plugins(extra_dir=agenda.parent).unavailable
+    manifest.write_text(original)
+    assert agenda.name in load_plugins(extra_dir=agenda.parent).ids()
+
+
+def test_long_connection_and_secret_binding(agenda: Path) -> None:
+    """连接槽复合键可超过 48 字符。凭据只能绑定到无内置值的字段。"""
+    manifest = agenda / "meridian.toml"
+    original = manifest.read_text()
+    manifest.write_text(
+        original + '\n[[connections]]\nname="' + "a" * 48 + '"\ndescription="长连接名"\n'
+    )
+    assert agenda.name in load_plugins(extra_dir=agenda.parent).ids()
+    manifest.write_text(
+        original
+        + """
+[[settings]]
+key="server"
+description="服务地址"
+default="https://example.invalid"
+[[settings]]
+key="credential"
+description="凭据"
+secret=true
+bound_to=["server"]
+"""
+    )
+    assert agenda.name in load_plugins(extra_dir=agenda.parent).unavailable
+
+
+async def test_revoked_stream_cannot_steal_reminder() -> None:
+    """已撤权流不会提前确认或占用队首，有效设备仍可收取。"""
+    from meridian.plugins.device import _reminder_stream
+    from meridian.plugins.device_broker import ReminderBroker
+
+    broker = ReminderBroker()
+    task = asyncio.create_task(
+        broker.deliver(
+            user_id=7, notification_id="n", type_id="test", title="提醒", body="摘要", tag=None
+        )
+    )
+    expired = _reminder_stream(7, broker, AsyncMock(return_value=False))
+    active = _reminder_stream(7, broker, AsyncMock(return_value=True))
+    try:
+        with pytest.raises(StopAsyncIteration):
+            await asyncio.wait_for(anext(expired), 2)
+        assert not await broker.acknowledge(7, "n")
+        assert "id: n" in await asyncio.wait_for(anext(active), 2)
+        assert await broker.acknowledge(7, "n")
+        await asyncio.wait_for(task, 2)
+    finally:
+        await active.aclose()
+        task.cancel()

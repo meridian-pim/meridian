@@ -8,16 +8,17 @@ import tomllib
 from importlib.metadata import distributions
 from pathlib import Path
 from typing import Literal
+from urllib.parse import urlsplit
 
 from pydantic import BaseModel, ConfigDict, Field
 
 from meridian.core.errors import InvalidSettingError
-from meridian.core.settings_registry import SettingDescriptor, SettingType, SettingValue
+from meridian.core.settings_registry import OnChange, SettingDescriptor, SettingType, SettingValue
 from meridian.domain.app_settings.redact import is_secret_setting_key
 from meridian.plugins.context import PluginContext
 from meridian.plugins.manifest import PLUGIN_ID_RE
 
-SDK_VERSION = "2.0.0"
+SDK_VERSION = "2.1.0"
 _VERSION = r"(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)"
 _KEY = r"^[a-z][a-z0-9_]{0,47}$"
 
@@ -30,12 +31,40 @@ class _Item(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
 
 
-class _Setting(_Item):
+class _Options(_Item):
+    minimum: int | None = None
+    maximum: int | None = None
+    choices: list[str] | None = None
+    notes: str = ""
+    visible_when_key: str | None = None
+    visible_when_equals: bool | None = None
+    calendar: Literal["writable", "list"] | None = None
+    http_url: bool = False
+    bound_to: list[str] = []
+
+
+class _Setting(_Options):
     key: str = Field(pattern=_KEY)
     description: str = Field(min_length=1)
-    default: str | bool | int = ""
+    default: str | bool | int | list[int] = ""
     secret: bool = False
     scope: Literal["user", "admin", "global"] = "user"
+
+
+class _Reminder(_Item):
+    name: str = Field(pattern=_KEY)
+    title: str = Field(min_length=1)
+    description: str = Field(min_length=1)
+    transport: Literal["worker", "sse"] = "worker"
+    priorities: bool = False
+
+
+class Snapshot(_Item):
+    """声明完整同步流和历史 UID 命名空间。"""
+
+    stream: str = Field(pattern=_KEY)
+    prefix: str = Field(min_length=1, max_length=80)
+    kind: Literal["tasks", "events"]
 
 
 class _Connection(_Item):
@@ -66,6 +95,11 @@ class Declaration(_Item):
             "events.delete",
         ]
     ] = []
+    sync: bool = True
+    reminder: _Reminder | None = None
+    snapshots: list[Snapshot] = []
+    device_sync: bool = False
+    configurable_interval: bool = False
     settings: list[_Setting] = []
     connections: list[_Connection] = []
     routes: list[_Route] = []
@@ -100,7 +134,13 @@ def read_declaration(root: Path) -> Declaration:
         raise SDKVersionError("请使用不继承系统包的独立虚拟环境")
     paths = [str(p) for p in (root / ".venv/lib").glob("python*/site-packages")]
     installed = [d.version for d in distributions(path=paths, name="meridian-sdk")]
-    if installed != [SDK_VERSION]:
+    # 2.0 候选版仅适用于旧协议。新增入口须重建独立环境。
+    legacy = (
+        installed == ["2.0.0"]
+        and low <= (2, 0, 0) < high
+        and not (item.device_sync or item.reminder or item.snapshots)
+    )
+    if installed != [SDK_VERSION] and not legacy:
         raise SDKVersionError(f"请在插件独立环境安装 meridian-sdk {SDK_VERSION}")
     if len(set(item.scopes)) != len(item.scopes) or len(set(item.permissions)) != len(
         item.permissions
@@ -112,6 +152,61 @@ def read_declaration(root: Path) -> Declaration:
         raise ValueError("全局任务需要执行间隔")
     if len({c.name for c in item.connections}) != len(item.connections):
         raise ValueError("连接标识重复")
+    if (item.reminder or item.device_sync or item.snapshots) and "user" not in item.scopes:
+        raise ValueError("需要用户作用域")
+    if item.device_sync and (item.permissions or item.connections or item.snapshots):
+        raise ValueError("设备读取协议不能组合写入或连接")
+    if item.device_sync:
+
+        def valid_days(setting: _Setting) -> bool:
+            low, default, high = setting.minimum, setting.default, setting.maximum
+            return (
+                low is not None
+                and high is not None
+                and type(default) is int
+                and 1 <= low <= default <= high <= 365
+            )
+
+        fields = {s.key: s for s in item.settings if s.scope == "user" and not s.secret}
+        if (
+            fields["agenda_calendar_ids"].calendar != "list"
+            or any(
+                type(fields[k].default) is not bool
+                for k in ("sync_agenda", "sync_tasks", "sync_important_dates", "sync_live_status")
+            )
+            or not isinstance(fields["agenda_conflict_mode"].default, str)
+            or any(not valid_days(fields[k]) for k in ("agenda_days", "important_dates_days"))
+        ):
+            raise ValueError("设备同步设置无效")
+    if any(
+        (item.device_sync and s.key.startswith("sync_item_"))
+        or (item.reminder and item.reminder.priorities and s.key.startswith("priority_"))
+        for s in item.settings
+    ):
+        raise ValueError("使用了动态设置的保留名称")
+    if item.configurable_interval and (
+        not item.sync or not item.interval or "user" not in item.scopes
+    ):
+        raise ValueError("需要用户同步间隔")
+    if item.snapshots:
+        if not item.sync or len({v.stream for v in item.snapshots}) != len(item.snapshots):
+            raise ValueError("快照流声明无效")
+        required = {f"{v.kind}.{action}" for v in item.snapshots for action in ("write", "delete")}
+        settings = {s.key: s for s in item.settings if s.scope == "user"}
+        if "writable_calendars" not in settings or not isinstance(
+            settings["writable_calendars"].default, bool
+        ):
+            raise ValueError("缺少快照目标模式")
+        for spec in item.snapshots:
+            key = "calendar_" + spec.stream
+            if (
+                settings[key].calendar != "writable"
+                or settings[key + "_name"].secret
+                or not isinstance(settings[key + "_name"].default, str)
+            ):
+                raise ValueError("快照目标声明无效")
+        if set(item.permissions) != required or item.connections:
+            raise ValueError("快照须单独声明对应写入和删除权限")
     return item
 
 
@@ -125,6 +220,8 @@ def grant_key(item: Declaration) -> str:
             sorted((c.name, c.shared) for c in item.connections),
         )
     )
+    if item.reminder or item.snapshots or item.device_sync:
+        data += repr((item.reminder, item.snapshots, item.device_sync))
     return "sdk_grant_" + hashlib.sha256(data.encode()).hexdigest()[:20]
 
 
@@ -133,6 +230,28 @@ def _audience(value: SettingValue) -> None:
         r"\*|[1-9][0-9]{0,17}(?:,[1-9][0-9]{0,17})*", value
     ):
         raise InvalidSettingError("使用 * 或逗号分隔的用户编号")
+
+
+def _validate_url(value: SettingValue) -> None:
+    if value == "":
+        return
+    try:
+        if not isinstance(value, str) or any(ord(char) < 32 for char in value):
+            raise ValueError
+        url = urlsplit(value.strip())
+        if (
+            url.scheme not in ("http", "https")
+            or not url.hostname
+            or "%" in url.hostname
+            or url.port == 0
+            or url.username is not None
+            or url.query
+            or url.fragment
+            or not url.hostname.encode("idna").rstrip(b".")
+        ):
+            raise ValueError
+    except ValueError as exc:
+        raise InvalidSettingError("请填写不含凭据、查询或片段的 HTTP(S) 根地址") from exc
 
 
 def register_settings(ctx: PluginContext, item: Declaration) -> None:
@@ -144,8 +263,9 @@ def register_settings(ctx: PluginContext, item: Declaration) -> None:
     def add(
         key: str,
         label: str,
-        default: str | bool | int,
+        default: str | bool | int | list[int],
         *,
+        field: _Setting | None = None,
         admin: bool = False,
         secret: bool = False,
     ) -> None:
@@ -154,10 +274,46 @@ def register_settings(ctx: PluginContext, item: Declaration) -> None:
         seen.add(key)
         if secret and default != "":
             raise ValueError("秘密默认值必须为空")
-        kind = {str: SettingType.STR, int: SettingType.INT, bool: SettingType.BOOL}[type(default)]
+        spec = field or _Options()
+        if spec.calendar == "writable" and default == 0:
+            kind = SettingType.COLLECTION
+        elif spec.calendar == "list" and default == []:
+            kind = SettingType.COLLECTION_LIST
+        elif spec.calendar or isinstance(default, list):
+            raise ValueError("日历默认值无效")
+        else:
+            kind = {str: SettingType.STR, int: SettingType.INT, bool: SettingType.BOOL}[
+                type(default)
+            ]
+        if spec.bound_to and (
+            not secret
+            or admin
+            or not set(spec.bound_to)
+            <= {
+                s.key
+                for s in item.settings
+                if s.scope == "user" and not s.secret and s.default == ""
+            }
+        ):
+            raise ValueError("凭据绑定字段无效")
         register = ctx.register_admin_setting if admin else ctx.register_user_setting
         register(
-            SettingDescriptor(key=key, description=label, type=kind, default=default, secret=secret)
+            SettingDescriptor(
+                key=key,
+                description=label,
+                type=kind,
+                default=default,
+                secret=secret,
+                minimum=spec.minimum,
+                maximum=spec.maximum,
+                choices=tuple(spec.choices) if spec.choices else None,
+                notes=spec.notes,
+                visible_when_key=spec.visible_when_key,
+                visible_when_equals=spec.visible_when_equals,
+                collection_kind="calendar" if spec.calendar else None,
+                collection_writable_only=spec.calendar == "writable",
+                validator=_validate_url if spec.http_url else None,
+            )
         )
 
     if "user" in item.scopes:
@@ -186,6 +342,19 @@ def register_settings(ctx: PluginContext, item: Declaration) -> None:
                 ", ".join(
                     [
                         *item.permissions,
+                        *([item.reminder.description] if item.reminder else []),
+                        *(
+                            [
+                                "向设备提供已选日程、本人待办、重要日期、运行工时及已选同步项，按下方开关生效，并发送变更信号"
+                            ]
+                            if item.device_sync
+                            else []
+                        ),
+                        *(
+                            ["按下方各路选择写入及删除本人日历中的插件资源，或创建只读日历"]
+                            if item.snapshots
+                            else []
+                        ),
                         *(r.description for r in item.routes),
                         *(c.description for c in item.connections),
                     ]
@@ -194,7 +363,7 @@ def register_settings(ctx: PluginContext, item: Declaration) -> None:
             ),
             False,
         )
-        if item.permissions:
+        if item.permissions and not item.snapshots:
             ctx.register_user_setting(
                 SettingDescriptor(
                     key="sdk_calendar",
@@ -208,6 +377,18 @@ def register_settings(ctx: PluginContext, item: Declaration) -> None:
                 )
             )
 
+    if item.configurable_interval:
+        ctx.register_admin_setting(
+            SettingDescriptor(
+                key="interval_seconds",
+                type=SettingType.INT,
+                default=item.interval or 3600,
+                minimum=300,
+                maximum=86400,
+                description="同步间隔秒数（最短 5 分钟）",
+                on_change=OnChange.RESCHEDULE_JOBS,
+            )
+        )
     for setting in item.settings:
         if setting.key.startswith("sdk_") or setting.scope not in item.scopes:
             raise ValueError("设置名称或作用域不合法")
@@ -216,6 +397,7 @@ def register_settings(ctx: PluginContext, item: Declaration) -> None:
             setting.description,
             setting.default,
             admin=setting.scope != "user",
+            field=setting,
             secret=setting.secret,
         )
     for conn in item.connections:

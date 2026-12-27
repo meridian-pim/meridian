@@ -18,16 +18,19 @@ from meridian.core.errors import (
 )
 from meridian.core.job_registry import JobDescriptor, JobRegistry
 from meridian.core.logging import get_logger
+from meridian.core.settings_registry import SettingDescriptor, SettingType
 from meridian.domain.app_settings.runtime import RuntimeSettings
 from meridian.domain.plugin_api_tokens.service import PluginApiTokenService
+from meridian.domain.reminders.registry import ReminderProviderContext, registered_reminder_types
 from meridian.jobs.context import JobContext
-from meridian.plugins.context import LoadedPlugin, PluginContext
+from meridian.plugins.context import LoadedPlugin, PluginContext, validate_visible_when_references
 from meridian.plugins.declarations import (
     Declaration,
     grant_key,
     read_declaration,
     register_settings,
 )
+from meridian.plugins.device import register_devices
 from meridian.plugins.execution import execute
 from meridian.plugins.manifest import PluginInfo
 from meridian.plugins.operations import PluginInstanceStorage, PluginUserOperations
@@ -66,7 +69,12 @@ async def _scheduled_user(job: JobContext, plugin: LoadedPlugin, user: PluginUse
 def _schedule(plugin: LoadedPlugin, item: Declaration, scope: str) -> None:
     info = plugin.info
     descriptor = JobDescriptor(
-        name=f"plugin.{info.id}.{scope}",
+        name=f"plugin.{info.id}.sync"
+        if item.configurable_interval and scope == "user"
+        else f"plugin.{info.id}.{scope}",
+        schedule_interval_key="interval_seconds"
+        if item.configurable_interval and scope == "user"
+        else None,
         title=info.name + " · " + scope,
         description="独立插件定时任务",
         default_interval_seconds=item.interval,
@@ -149,6 +157,47 @@ def _route(ctx: PluginContext, item: Declaration, name: str, description: str) -
     ctx.register_router(router)
 
 
+def _register_provider(ctx: PluginContext, item: Declaration) -> None:
+    provider = item.reminder
+    if provider is None or provider.transport != "worker":
+        return
+
+    async def send(context: ReminderProviderContext) -> None:
+        user = PluginUserContext(plugin_id=ctx.info.id, user_id=context.user_id)
+        await execute(
+            context.session,
+            context.runtime,
+            ctx.info,
+            item,
+            user=user,
+            scope="user",
+            entry="send_reminder",
+            reminder=context.message,
+        )
+
+    ctx.register_reminder_provider(
+        provider.name, title=provider.title, description=provider.description, sender=send
+    )
+    if provider.priorities:
+
+        def priorities() -> tuple[SettingDescriptor, ...]:
+            types = {k: v.name for k, v in registered_reminder_types().items()}
+            types.setdefault("plugin_direct", "插件直接发送")
+            return tuple(
+                SettingDescriptor(
+                    key=f"priority_{key}",
+                    type=SettingType.INT,
+                    default=5,
+                    minimum=0,
+                    maximum=10,
+                    description=f"{provider.title} 优先级：{label}（{key}）",
+                )
+                for key, label in sorted(types.items())
+            )
+
+        ctx.register_user_settings_factory(priorities)
+
+
 def load_isolated(root: Path) -> LoadedPlugin:
     """读取清单并准备回调，整个装配过程无需在宿主中导入插件。"""
     item = read_declaration(root)
@@ -157,8 +206,13 @@ def load_isolated(root: Path) -> LoadedPlugin:
     )
     ctx = PluginContext(info)
     register_settings(ctx, item)
+    validate_visible_when_references(ctx.user_settings, info.id)
+    validate_visible_when_references(ctx.admin_settings, info.id)
+    _register_provider(ctx, item)
+    if item.device_sync or (item.reminder and item.reminder.transport == "sse"):
+        register_devices(ctx, item)
     plugin = LoadedPlugin(info=info, context=ctx, module=item)
-    if "user" in item.scopes:
+    if "user" in item.scopes and item.sync:
 
         async def sync(
             session: AsyncSession, user: PluginUserContext, runtime: RuntimeSettings
@@ -169,7 +223,7 @@ def load_isolated(root: Path) -> LoadedPlugin:
 
         ctx.register_user_sync(sync)
     for scope in ("user", "global"):
-        if scope in item.scopes and item.interval:
+        if scope in item.scopes and item.interval and (scope == "global" or item.sync):
             _schedule(plugin, item, scope)
     for route in item.routes:
         _route(ctx, item, route.name, route.description)

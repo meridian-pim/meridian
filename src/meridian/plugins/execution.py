@@ -12,17 +12,23 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from meridian.core.errors import InvalidPayloadError, PermissionDeniedError
+from meridian.core.logging import get_logger
 from meridian.db.models.resource import DavResource
 from meridian.db.models.user import User
 from meridian.domain.app_settings.runtime import RuntimeSettings
 from meridian.domain.events.schemas import EventFields
 from meridian.domain.plugin_settings.service import PluginSettingsService, lock_plugin_settings
+from meridian.domain.reminders.registry import ReminderMessage
 from meridian.domain.tasks.schemas import PartialFields, TaskFields
 from meridian.plugins.declarations import Declaration, grant_key
+from meridian.plugins.device import project
 from meridian.plugins.manifest import PluginInfo
-from meridian.plugins.operations import PluginInstanceStorage, PluginUserStorage
+from meridian.plugins.operations import PluginInstanceStorage, PluginUserStorage, plugin_session
 from meridian.plugins.sdk import PluginHost, PluginUserContext
+from meridian.plugins.snapshot_apply import apply_snapshot
 from meridian.plugins.worker import invoke
+
+log = get_logger(__name__)
 
 
 @dataclass
@@ -55,7 +61,11 @@ async def _access(
         raise PermissionDeniedError("插件已停用")
     source = values if user else admin
     result = _Access({s.key: source[s.key] for s in item.settings if s.scope == scope}, {})
-    if user and item.permissions:
+    if user and (item.device_sync or (item.reminder and item.reminder.priorities)):
+        result.settings.update(
+            {k: v for k, v in values.items() if k.startswith(("priority_", "sync_item_"))}
+        )
+    if user and item.permissions and not item.snapshots:
         target = values["sdk_calendar"]
         if type(target) is not int or target <= 0:
             raise PermissionDeniedError("请选择授权日历")
@@ -188,19 +198,26 @@ async def execute(
     scope: str,
     entry: str,
     payload: dict[str, Any] | None = None,
+    reminder: ReminderMessage | None = None,
+    device: tuple[str, str, list[str]] | None = None,
 ) -> dict[str, Any]:
-    """使用同一事务执行插件调用，配置或授权中途变化时放弃全部写入。"""
+    """默认与调用共用事务。完整快照逐路提交，授权变化时放弃尚未提交的写入。"""
     access = await _access(session, info, item, user, scope)
     store = PluginUserStorage(user) if user else PluginInstanceStorage(info.id)
     host = PluginHost(info.id, runtime)
 
-    async def check() -> None:
-        if access != await _access(session, info, item, user, scope):
+    pending: dict[str, list[dict[str, Any]]] = {}
+    failed = False
+
+    async def check(db: AsyncSession = session) -> None:
+        if access != await _access(db, info, item, user, scope):
             raise PermissionDeniedError("插件配置已改变")
 
     async def dispatch(frame: dict[str, Any]) -> object:
         await check()
         op = frame["op"]
+        if reminder or device:
+            raise PermissionDeniedError("此回调只能使用宿主提供的数据")
         if op in ("get", "set", "delete"):
             key = frame["key"]
             if not isinstance(key, str) or not key:
@@ -217,6 +234,74 @@ async def execute(
             return None
         if user is None or payload is not None:
             raise PermissionDeniedError("此入口没有原生资源权限")
+        if item.snapshots:
+            nonlocal failed
+            if op == "snapshot_failure":
+                stage = frame.get("stream")
+                code = frame.get("code")
+                if stage not in {"login", *(s.stream for s in item.snapshots)} or code not in {
+                    "captcha_required",
+                    "identity_changed",
+                    "authentication",
+                    "timeout",
+                    "remote",
+                    "invalid_data",
+                    "failed",
+                }:
+                    raise InvalidPayloadError("未声明的故障类别")
+                log.warning(
+                    "meridian.plugins.source_failed",
+                    plugin_id=info.id,
+                    stream=stage,
+                    error_code=code,
+                )
+                failed = True
+                return None
+            spec = next((v for v in item.snapshots if v.stream == frame.get("stream")), None)
+            if spec is None or op not in ("snapshot_begin", "snapshot_part", "snapshot_apply"):
+                raise PermissionDeniedError("未授权的快照流")
+            if op == "snapshot_begin":
+                pending[spec.stream] = []
+                return None
+            if spec.stream not in pending:
+                raise InvalidPayloadError("快照流尚未开始")
+            rows = pending[spec.stream]
+            rows.extend(frame["rows"])
+            if len(rows) > 20000:
+                raise InvalidPayloadError("快照记录过多")
+            if op == "snapshot_part":
+                return None
+            pending.pop(spec.stream)
+            try:
+                async with plugin_session(session) as phase:
+                    await check(phase)
+                    # 领域服务缓存 ORM 对象，回滚后的对象不可复用于下一路。
+                    conflicts = await apply_snapshot(
+                        phase,
+                        PluginHost(info.id, runtime),
+                        user,
+                        access.settings,
+                        spec,
+                        frame["source"],
+                        rows,
+                    )
+                    await phase.execute(
+                        select(User.id).where(User.id == user.user_id).with_for_update(read=True)
+                    )
+                    await lock_plugin_settings(phase, info.id, writing=False)
+                    await check(phase)
+                return conflicts
+            except PermissionDeniedError:
+                raise
+            except Exception as exc:
+                failed = True
+                log.warning(
+                    "meridian.plugins.snapshot_failed",
+                    plugin_id=info.id,
+                    stream=spec.stream,
+                    error_type=type(exc).__name__,
+                )
+                return None
         return await _native(session, host, user, access, item, frame)
 
     request: dict[str, Any] = {
@@ -228,7 +313,19 @@ async def execute(
     if payload is not None:
         # 客户端回调只能看插件为本人保存的非敏感数据。
         request.update(payload=payload, connections={}, settings={})
+    if device is not None:
+        if user is None or not item.device_sync:
+            raise PermissionDeniedError("未声明设备能力")
+        request.update(
+            device=await project(session, runtime, host, user, access.settings, *device),
+            settings={},
+            connections={},
+        )
+    if reminder is not None:
+        request.update(reminder=asdict(reminder))
     result = await invoke(info.path, request, dispatch, deadline_seconds=item.timeout)
+    if failed or pending:
+        raise InvalidPayloadError("有快照流未完成")
     if user:
         await session.execute(
             select(User.id).where(User.id == user.user_id).with_for_update(read=True)

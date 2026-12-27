@@ -189,6 +189,15 @@ class PluginSettingsService:
         )
         return {pid for pid, key in entries if expected[pid] == key}
 
+    async def is_user_authorized(self, session: AsyncSession, plugin_id: str, user_id: int) -> bool:
+        """投递及长连接每次复验启用策略和用户当前授权，不读取明文密钥。"""
+        if not await self.is_user_enabled(session, plugin_id, user_id):
+            return False
+        loaded = self._loaded(plugin_id)
+        return not loaded.context.v2_scopes or plugin_id in await self._granted_plugins(
+            session, user_id
+        )
+
     async def user_summaries(self, session: AsyncSession, user_id: int) -> list[PluginSummary]:
         """列出用户可操作的插件，包括用户已禁用的插件。"""
         enabled_ids = await self.enabled_plugin_ids_for_user(session, user_id)
@@ -467,21 +476,25 @@ class PluginSettingsService:
             for connection in plugin.module.connections
             if connection.shared == (user_id is None)
         ]
-        if not prefixes:
+        bindings = {
+            prefix + "credential": [prefix + "endpoint", prefix + "account"] for prefix in prefixes
+        }
+        if user_id is not None:
+            bindings.update({s.key: s.bound_to for s in plugin.module.settings if s.bound_to})
+        if not bindings:
             return items
         stored = (
             await self._load_admin_stored(session, plugin_id)
             if user_id is None
             else await self._load_user_stored(session, plugin_id, user_id)
         )
-        for prefix in prefixes:
-            for key in (prefix + "endpoint", prefix + "account"):
+        for secret, keys in bindings.items():
+            for key in keys:
                 if key not in patch:
                     continue
                 value, unset = patch[key]
                 if ("" if unset else value) == stored.get(key, ""):
                     continue
-                secret = prefix + "credential"
                 if patch.get(secret, (None, False))[0] in (None, ""):
                     patch[secret] = (None, True)
                 break
