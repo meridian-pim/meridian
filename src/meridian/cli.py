@@ -24,6 +24,7 @@ from __future__ import annotations  # noqa: I001 - 遵循仓库 AGENTS 的 from 
 
 from collections.abc import Awaitable, Callable, Sequence
 from datetime import datetime
+from pathlib import Path
 from typing import TYPE_CHECKING
 import argparse
 import asyncio
@@ -37,6 +38,8 @@ from meridian import __version__
 from meridian.core.config import Settings
 
 if TYPE_CHECKING:
+    from fastapi import FastAPI
+
     from meridian.db.models.jobs import JobQueueItem, JobRun
     from meridian.domain.app_settings.service import SettingEntry
 
@@ -67,6 +70,8 @@ def build_parser() -> argparse.ArgumentParser:
     serve.add_argument("--host", default="127.0.0.1")
     serve.add_argument("--port", type=int, default=8000)
     serve.add_argument("--reload", action="store_true")
+    serve.add_argument("--forwarded-allow-ips")
+    serve.add_argument("--crash-dir", type=Path, default=Path(".meridian-crashes"))
 
     sub.add_parser("migrate", help="应用数据库迁移到最新版本")
 
@@ -238,13 +243,43 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.command == "serve":
         import uvicorn
 
-        uvicorn.run(
-            "meridian.main:create_app",
-            factory=True,
-            host=args.host,
-            port=args.port,
-            reload=args.reload,
-        )
+        if args.reload:
+            # 开发重载器会生成额外的监控进程，不参与生产进程的退出判断。
+            uvicorn.run(
+                "meridian.main:create_app",
+                factory=True,
+                host=args.host,
+                port=args.port,
+                reload=True,
+                forwarded_allow_ips=args.forwarded_allow_ips,
+            )
+            return 0
+
+        from meridian.domain.error_log.crashes import CrashJournal
+
+        with CrashJournal(args.crash_dir).monitor() as journal:
+            # 保持工厂在 Uvicorn 信号处理范围内执行，启动期间的 SIGTERM 也可优雅退出。
+            def server_app() -> FastAPI:
+                from meridian.main import create_app
+
+                app = create_app()
+                app.state.crash_journal = journal
+                return app
+
+            config = uvicorn.Config(
+                server_app,
+                factory=True,
+                host=args.host,
+                port=args.port,
+                workers=1,
+                forwarded_allow_ips=args.forwarded_allow_ips,
+                callback_notify=journal.confirm_running,
+                timeout_notify=60,
+            )
+            try:
+                uvicorn.Server(config).run()
+            except KeyboardInterrupt:
+                return 0
         return 0
 
     if args.command == "migrate":

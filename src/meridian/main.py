@@ -3,7 +3,7 @@
 from __future__ import annotations  # noqa: I001
 
 from collections.abc import AsyncIterator, Awaitable, Callable
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, nullcontext
 from datetime import UTC, datetime
 from pathlib import Path
 import platform
@@ -66,6 +66,14 @@ class VersionInfoOut(BaseModel):
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+    """仅在正式服务进程中监测生命周期，嵌入式调用和普通请求不产生报告。"""
+    journal = getattr(app.state, "crash_journal", None)
+    async with journal.lifespan() if journal else nullcontext(), _app_lifespan(app):
+        yield
+
+
+@asynccontextmanager
+async def _app_lifespan(app: FastAPI) -> AsyncIterator[None]:
     app.state.started_at = datetime.now(UTC)
     settings: Settings = app.state.settings
     from meridian.domain.app_settings.runtime import RuntimeSettings
