@@ -73,6 +73,8 @@ export type DavRequestLogOut = components['schemas']['DavRequestLogOut']
 export type AdminDavRequestsQuery = NonNullable<
   operations['admin_list_dav_requests_api_v1_admin_dav_requests_get']['parameters']['query']
 >
+export type CrashReport = components['schemas']['CrashReport']
+export type CrashListOut = components['schemas']['CrashListOut']
 export type ErrorLogOut = components['schemas']['ErrorLogOut']
 export type ErrorLogLevel = components['schemas']['ErrorLogLevel']
 export type ErrorLogSource = components['schemas']['ErrorLogSource']
@@ -352,6 +354,14 @@ export function fetchAdminDavRequests(
       skipForbiddenHandler: true,
     })
     .then(asPage)
+}
+
+export function fetchAdminCrashReports(signal?: AbortSignal): Promise<CrashListOut> {
+  return api.get<CrashListOut>('/admin/crash-reports', { signal })
+}
+
+export function fetchAdminCrashReport(id: string, signal?: AbortSignal): Promise<CrashReport> {
+  return api.get<CrashReport>(`/admin/crash-reports/${encodeURIComponent(id)}`, { signal })
 }
 
 export function fetchAdminErrorLogs(

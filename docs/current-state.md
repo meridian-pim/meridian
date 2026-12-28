@@ -16,6 +16,7 @@ Meridian 是自托管的个人信息管理服务器，核心数据为日历、�
 | 状态 | 范围 | 依据与边界 |
 |---|---|---|
 | 已实现 | CalDAV / CardDAV、REST API、MCP、`/app` 用户界面、`/admin` 管理界面、`/widget` 看板 | 入口由 FastAPI 提供；测试分布在 `tests/` 与前端 Vitest / Playwright 配置中。客户端兼容性不等同于完整真机验收。 |
+| 已实现 | [服务端崩溃记录](deployment-operations.md#服务端崩溃记录) | 正式服务入口在本机独立卷保留脱敏报告，重启后管理员可在日志页查看。 |
 | 已实现 | PostgreSQL 持久化、Alembic 迁移、原始 iCalendar / vCard 数据及可重建投影 | `raw_data` 是 DAV 数据权威来源；投影服务 Web、REST、MCP 与搜索。最新迁移以源码为准。 |
 | 已实现 | 用户数据写入管线、历史记录、回收/恢复、只读源覆盖层、资源评论和 Markdown 详情 | 产品边界和数据约束见 [架构文档](01-architecture.md)、[核心机制](05-core-mechanisms.md) 与 [ADR](adr/README.md)。 |
 | 已实现 | 外部 CalDAV 日历单向同步、ICS 订阅、Highlights 派生日历及后台任务队列 | 当前代码提供同步任务和调度；不要描述为双向外部同步。 |
