@@ -173,6 +173,10 @@ export const queryKeys = {
       /** 只放筛选字段。请求/响应体绝不能进 key。 */
       list: (params: Record<string, unknown>) => ['admin', 'dav-requests', params] as const,
     },
+    crashReports: {
+      list: ['admin', 'crash-reports'] as const,
+      detail: (id: string) => ['admin', 'crash-reports', id] as const,
+    },
     errorLogs: {
       all: ['admin', 'error-logs'] as const,
       list: (params: Record<string, unknown>) => ['admin', 'error-logs', params] as const,

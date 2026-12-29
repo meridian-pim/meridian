@@ -5,8 +5,10 @@ from __future__ import annotations
 import asyncio
 import uuid
 from datetime import timedelta
+from pathlib import Path
 
 import pytest
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -22,6 +24,7 @@ from meridian.core.logging import (
 from meridian.db.models.error_log import ErrorLog
 from meridian.db.session import create_engine, create_session_factory, session_scope
 from meridian.domain.app_settings.runtime import RuntimeSettings
+from meridian.domain.error_log.crashes import CrashJournal
 from meridian.domain.error_log.service import ErrorLogService
 from meridian.domain.maintenance.service import CleanupService
 from meridian.domain.users.service import UserService
@@ -236,3 +239,53 @@ async def test_cleanup_deletes_old_error_log(
     assert await db_session.get(ErrorLog, old_id) is None
     kept = await db_session.get(ErrorLog, fresh_id)
     assert kept is not None
+
+
+def test_crash_report_access_and_request_failure(
+    api_app: FastAPI, api_account: tuple[str, str], admin_account: tuple[str, str], tmp_path: Path
+) -> None:
+    with pytest.raises(RuntimeError), CrashJournal(tmp_path).monitor():
+        raise RuntimeError("do-not-copy-private-message")
+
+    @api_app.get("/test-request-error")
+    def request_error() -> None:
+        raise RuntimeError("ordinary 500")
+
+    url = "/api/v1/admin/crash-reports"
+    with CrashJournal(tmp_path).monitor() as journal:
+        api_app.state.crash_journal = journal
+        (record,) = journal.reports()
+        detail_url = f"{url}/{record.id}"
+        with TestClient(api_app, raise_server_exceptions=False) as client:
+            assert client.get("/test-request-error").status_code == 500
+            for endpoint in (url, detail_url):
+                assert client.get(endpoint).status_code == 401
+            login(client, api_account)
+            for endpoint in (url, detail_url):
+                assert client.get(endpoint).status_code == 403
+            client.cookies.clear()
+            login(client, admin_account)
+            result = client.get(url)
+            assert result.headers["cache-control"] == "no-store"
+            assert result.json()["available"] is True
+            (summary,) = result.json()["items"]
+            assert summary["id"] == str(record.id) and "stack" not in summary
+            detail = client.get(detail_url)
+            assert detail.headers["cache-control"] == "no-store"
+            assert detail.json()["exception_type"] == "RuntimeError"
+            assert "do-not-copy" not in detail.text
+            assert client.get(f"{url}/{uuid.uuid4()}").status_code == 404
+            assert client.get(f"{url}/bad-id").status_code == 422
+            assert client.get(url, params={"cursor": "bad"}).status_code == 400
+            assert (
+                client.get(url, headers={"Authorization": "Bearer mra_synthetic"}).status_code
+                == 401
+            )
+            assert journal.reports() == [record]
+            with pytest.raises(ValueError), CrashJournal(tmp_path).monitor():
+                raise ValueError
+            first = client.get(url, params={"limit": 1}).json()
+            assert len(first["items"]) == 1 and first["next_cursor"]
+            last = client.get(url, params={"cursor": first["next_cursor"]}).json()
+            assert last["items"] == [summary] and last["next_cursor"] is None
+    assert len(journal.reports()) == 2

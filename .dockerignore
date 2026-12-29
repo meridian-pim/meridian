@@ -60,3 +60,6 @@ docs/release/*
 !docs/release/python-dependency-licenses.json
 e2e
 frontend/e2e
+
+# 服务端本地崩溃记录
+.meridian-crashes/

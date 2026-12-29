@@ -63,3 +63,6 @@ src/meridian/.reload
 .codex/config.toml
 .codex/config.toml.backup.*
 /.serena/
+
+# 服务端本地崩溃记录
+.meridian-crashes/

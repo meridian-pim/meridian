@@ -9,7 +9,7 @@ export default {
     externalSync: 'Sync history',
     history: 'Audit log',
     jobs: 'Jobs',
-    logs: 'View logs',
+    logs: 'Logs',
     plugins: 'Plugins',
     debug: 'DAV debug',
   },
@@ -381,7 +381,29 @@ export default {
     payload: 'Payload',
   },
   logs: {
-    title: 'View logs',
+    title: 'Logs',
+    errors: 'Error logs',
+    crashes: 'Crash reports',
+    crash: {
+      kind: {
+        startup: 'Startup failure',
+        runtime: 'Runtime crash',
+        unknown: 'Unexpected exit, cause unknown',
+      },
+      empty:
+        'No crash reports yet. Check here after the service restarts following an unexpected exit.',
+      unavailable:
+        'Crash reporting is unavailable. Check how the server was started and whether it can write to the report directory.',
+      retention: 'The latest 50 reports are kept locally. Times use your browser’s time zone.',
+      occurred: 'Occurred',
+      detected: 'Detected',
+      confirmed: 'Last confirmed running',
+      exception: 'Exception type',
+      stack: 'Redacted stack summary',
+      noStack: 'No stack available. Only approved module names and line numbers are kept.',
+      unexplained:
+        'The previous run left no clean shutdown record. The next startup detected the interruption. The exact exit time, cause and stack are unknown.',
+    },
     empty: 'No error log entries yet. Events at or above logging.error_log_level appear here.',
     level: 'Level',
     allLevels: 'All levels',

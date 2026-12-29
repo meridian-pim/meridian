@@ -198,6 +198,8 @@ URL 布局必须在 Phase 0 一次定好。DAV 客户端会把发现到的 URL �
 /api/v1/admin/jobs/{queue_id}/retry  POST
 /api/v1/admin/jobs/runs/{run_id}     GET            单次运行详情（个人外部同步隐藏 error）；?include_hidden=
 /api/v1/admin/jobs/queue/{queue_id}  GET            队列项详情（个人外部同步隐藏 last_error）；?include_hidden=
+/api/v1/admin/crash-reports     GET                 本机崩溃记录摘要及记录功能状态，?limit=&cursor=
+/api/v1/admin/crash-reports/{report_id} GET        单次运行的脱敏详情，report_id 为 UUID
 /api/v1/admin/error-logs        GET                 进程错误日志；?level=&source=&plugin_id=&since=&until=&q=&limit=&cursor=
 /api/v1/admin/history           GET                 兼容入口，限本人
 /api/v1/admin/collections       GET                 兼容入口，限本人
@@ -230,6 +232,8 @@ URL 布局必须在 Phase 0 一次定好。DAV 客户端会把发现到的 URL �
   参数校验失败（422）也套同一层：`code` 为 `validation_error`，
   `detail.fields` 是压平后的字段路径（`body.summary` → `summary`），供表单定位。
 - 版本前缀 `/api/v1` 固定；不兼容变更走 `/api/v2`，不在 v1 里悄悄改语义。
+
+崩溃记录只接受管理员 Web 会话。列表的 `available` 表示当前服务是否已启用本机记录，详情才返回 `stack`。对于 `startup` 和 `runtime`，`recorded_at` 是捕获时间。对于 `unknown`，它是下次启动的发现时间，`last_confirmed_at` 是上次确认运行的时间，`exception_type` 为空且 `stack` 为空数组。见[崩溃记录的部署要求](deployment-operations.md#服务端崩溃记录)。
 
 管理后台任务与错误日志路由（`/api/v1/admin/jobs*`、`/api/v1/admin/error-logs`、
 `/admin/jobs`、`/admin/logs`）见上文；契约见 [10-jobs.md](10-jobs.md) 与
@@ -290,7 +294,7 @@ URL 布局必须在 Phase 0 一次定好。DAV 客户端会把发现到的 URL �
 /admin/external-sync      实例同步运行摘要
 /admin/history            审计日志
 /admin/jobs
-/admin/logs
+/admin/logs               错误日志与崩溃记录
 /admin/plugins
 /admin/plugins/{id}
 /admin/debug

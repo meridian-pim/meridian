@@ -4,17 +4,25 @@ from __future__ import annotations
 
 from datetime import datetime
 from typing import Any, cast
+from uuid import UUID
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, Query, Request, Response
 
 from meridian.api.deps import ApiAdmin, ApiSession
 from meridian.api.pagination import clamp_limit, decode_cursor, encode_cursor
 from meridian.api.schemas.common import PageOut
-from meridian.api.schemas.error_logs import ErrorLogLevel, ErrorLogOut, ErrorLogSource
-from meridian.core.errors import InvalidPayloadError
+from meridian.api.schemas.error_logs import (
+    CrashListOut,
+    CrashSummaryOut,
+    ErrorLogLevel,
+    ErrorLogOut,
+    ErrorLogSource,
+)
+from meridian.core.errors import InvalidPayloadError, NotFoundError
+from meridian.domain.error_log.crashes import CrashJournal, CrashReport
 from meridian.domain.error_log.service import ErrorLogService
 
-router = APIRouter(prefix="/admin/error-logs", tags=["admin-error-logs"])
+router = APIRouter(prefix="/admin", tags=["admin-error-logs"])
 
 
 def _time_id_cursor(cursor: str | None) -> tuple[datetime, int] | None:
@@ -55,7 +63,7 @@ def _error_log_out(row: Any) -> ErrorLogOut:
     )
 
 
-@router.get("", summary="进程错误日志", response_model=PageOut[ErrorLogOut])
+@router.get("/error-logs", summary="进程错误日志", response_model=PageOut[ErrorLogOut])
 async def admin_list_error_logs(
     session: ApiSession,
     user: ApiAdmin,
@@ -89,3 +97,53 @@ async def admin_list_error_logs(
         last = page[-1]
         next_cursor = encode_cursor({"created_at": last.created_at.isoformat(), "id": last.id})
     return PageOut(items=[_error_log_out(item) for item in page], next_cursor=next_cursor)
+
+
+@router.get("/crash-reports", summary="服务端崩溃记录")
+def admin_list_crash_reports(
+    request: Request,
+    response: Response,
+    user: ApiAdmin,
+    limit: int | None = None,
+    cursor: str | None = None,
+) -> CrashListOut:
+    """在工作线程读取本机记录，不占用事件循环。"""
+    response.headers["Cache-Control"] = "no-store"
+    journal: CrashJournal | None = getattr(request.app.state, "crash_journal", None)
+    if journal is None:
+        return CrashListOut(available=False, items=[])
+    try:
+        records = journal.reports()
+    except OSError:
+        return CrashListOut(available=False, items=[])
+    payload = decode_cursor(cursor)
+    if payload is not None:
+        try:
+            after = UUID(str(payload["id"]))
+        except (KeyError, ValueError) as exc:
+            raise InvalidPayloadError("非法 cursor") from exc
+        # 历史只从最旧处淘汰，游标已淘汰时也没有更早的一页。
+        offset = next((i + 1 for i, row in enumerate(records) if row.id == after), len(records))
+        records = records[offset:]
+    page, more = _split_page(records, clamp_limit(limit))
+    return CrashListOut(
+        available=journal.available,
+        items=[CrashSummaryOut.model_validate(record, from_attributes=True) for record in page],
+        next_cursor=encode_cursor({"id": str(page[-1].id)}) if more else None,
+    )
+
+
+@router.get("/crash-reports/{report_id}", summary="服务端崩溃详情")
+def admin_get_crash_report(
+    report_id: UUID,
+    request: Request,
+    response: Response,
+    user: ApiAdmin,
+) -> CrashReport:
+    """按运行 ID 查询，拒绝任意文件路径。"""
+    response.headers["Cache-Control"] = "no-store"
+    journal: CrashJournal | None = getattr(request.app.state, "crash_journal", None)
+    report = journal.get(report_id) if journal else None
+    if report is None:
+        raise NotFoundError("崩溃记录不存在或已清理")
+    return report
