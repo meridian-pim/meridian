@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch, nextTick } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { useElementSize, useNow, useScroll } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
 import type { TimeRecordOut } from '@/api/time'
@@ -7,7 +7,15 @@ import { useTimeDuration } from '@/composables/useTimeDuration'
 import { formatCivilDateLabel, formatYmdInZone, dayBoundsIso } from '@/lib/datetime'
 import { tagsFromDescription } from '@/lib/timeTags'
 import { useAuthStore } from '@/stores/auth'
-import { groupDays, hour, layoutLane, recordLink, scale, type TrackItem } from './timeTracks'
+import {
+  groupDays,
+  hour,
+  layoutLane,
+  recordLink,
+  scale,
+  trackGeometry,
+  type TrackItem,
+} from './timeTracks'
 
 const props = defineProps<{
   dayStarts: number[]
@@ -30,7 +38,9 @@ const zone = computed(() => auth.user?.default_tzid ?? 'UTC')
 const now = useNow({ interval: 10000 })
 const viewport = ref<HTMLElement>()
 const { y } = useScroll(viewport)
-const { height } = useElementSize(viewport)
+const { height, width } = useElementSize(viewport)
+const gutter = ref<HTMLElement>()
+const { width: gutterWidth } = useElementSize(gutter)
 const clock = computed(
   () =>
     new Intl.DateTimeFormat(locale.value, {
@@ -98,11 +108,25 @@ const total = computed(() => {
   const last = days.value.at(-1)
   return last ? last.offset + last.size : 0
 })
-const visible = computed(() =>
-  days.value.filter(
+// 滚动只改变可见日期集合时才重新计算路径，轨道宽度变化单独触发。
+const visibleDays = computed<typeof days.value>((previous) => {
+  const list = days.value.filter(
     (d) => d.offset + d.size >= y.value - 300 && d.offset <= y.value + height.value + 300,
-  ),
-)
+  )
+  return previous?.length === list.length && list.every((day, i) => day === previous[i])
+    ? previous
+    : list
+})
+const visible = computed(() => {
+  // 视口宽度已扣除滚动条，刻度列跟随用户字号。
+  const laneWidth = Math.max(0, (width.value - gutterWidth.value) / 2 - 1)
+  return visibleDays.value.map((day) => ({
+    ...day,
+    lanes: day.lanes.map((lane) =>
+      lane.blocks.map((b) => ({ ...b, ...trackGeometry(b, laneWidth) })),
+    ),
+  }))
+})
 function jump(item?: Pick<TrackItem, 'id'>) {
   const day = days.value.find((d) => d.lanes.some((l) => l.blocks.some((b) => b.id === item?.id)))
   const block = day?.lanes.flatMap((l) => l.blocks).find((b) => b.id === item?.id)
@@ -139,7 +163,7 @@ function label(item: TrackItem) {
     <div
       class="border-border-subtle grid grid-cols-[3rem_1fr_1fr] border-y text-center text-sm font-semibold"
     >
-      <span />
+      <span ref="gutter" />
       <div class="border-border-subtle border-l py-2">{{ t('app.time.planned') }}</div>
       <div class="text-brand border-border-subtle border-l py-2">{{ t('app.time.actual') }}</div>
     </div>
@@ -183,22 +207,43 @@ function label(item: TrackItem) {
               class="border-border-subtle relative border-l"
               :data-testid="index ? 'actual' : 'planned'"
             >
-              <template v-for="b in lane.blocks" :key="b.id">
-                <span
-                  class="pointer-events-none absolute rounded-sm"
-                  :class="highlighted(b) ? 'ring-brand ring-1' : ''"
+              <div
+                v-for="b in lane"
+                :key="b.id"
+                class="entry"
+                :class="{ 'is-active': highlighted(b), 'is-draft': b.draft }"
+                :style="{ '--tone': tone(b) }"
+                @click="b.record ? emit('select', b.record) : emit('plan', b.source)"
+                @contextmenu="
+                  b.record && ($event.preventDefault(), emit('context', b.record, $event))
+                "
+              >
+                <svg aria-hidden="true" class="band" :class="{ mirror: !index }">
+                  <path :d="b.path" />
+                </svg>
+                <svg
+                  aria-hidden="true"
+                  class="rail"
                   :style="{
                     top: b.top + 'px',
-                    height: Math.max(1, b.height) + 'px',
-                    backgroundColor: tone(b),
-                    width: 12 / b.columns + 'px',
-                    left: index ? (b.column * 12) / b.columns + 'px' : undefined,
-                    right: !index ? (b.column * 12) / b.columns + 'px' : undefined,
+                    height: (b.height || 1) + 'px',
+                    width: b.width + 'px',
+                    [index ? 'left' : 'right']: b.left + 'px',
                   }"
-                />
+                >
+                  <rect
+                    class="bar"
+                    :data-bar="b.id"
+                    width="100%"
+                    height="100%"
+                    :rx="Math.min(1, b.height / 4)"
+                  >
+                    <title>{{ label(b) }}</title>
+                  </rect>
+                </svg>
                 <button
                   type="button"
-                  class="text-content absolute flex flex-col justify-center overflow-hidden rounded-md px-2 text-left text-sm hover:underline focus-visible:ring-2 focus-visible:ring-brand"
+                  class="track-card text-content absolute flex flex-col justify-center overflow-hidden px-1.5 md:px-2 text-left text-sm"
                   :data-testid="b.draft ? 'time-draft' : b.record ? 'time-actual' : 'time-planned'"
                   :data-key="b.id"
                   :title="label(b) + ' · ' + clock.format(b.start) + ' – ' + clock.format(b.end)"
@@ -207,26 +252,19 @@ function label(item: TrackItem) {
                   :style="{
                     top: b.label + 'px',
                     height: b.size + 'px',
-                    left: index ? '16px' : '4px',
-                    right: index ? '4px' : '16px',
-                    '--tone': tone(b),
-                    background:
-                      'color-mix(in oklch,var(--tone) ' +
-                      (index ? 11 : 8) +
-                      '%,var(--color-surface))',
-                    boxShadow: highlighted(b) ? 'inset 0 0 0 2px var(--color-brand)' : undefined,
+                    [index ? 'left' : 'right']: b.card + 'px',
+                    [index ? 'right' : 'left']: '4px',
+                    borderRadius: index ? '0 6px 6px 0' : '6px 0 0 6px',
                   }"
-                  @click="b.record ? emit('select', b.record) : emit('plan', b.source)"
-                  @contextmenu="
-                    b.record && ($event.preventDefault(), emit('context', b.record, $event))
-                  "
                 >
                   <span class="w-full truncate font-medium"
                     ><span
                       v-if="b.record && !b.record.ended_at"
                       class="bg-brand mr-1 inline-block size-2 rounded-full"
                       data-testid="time-live"
-                    />{{ b.title || t('app.time.untitled') }}</span
+                    /><span v-if="b.columns > 6" class="mr-1 text-xs tabular-nums"
+                      >{{ b.column + 1 }}/{{ b.columns }}</span
+                    >{{ b.title || t('app.time.untitled') }}</span
                   >
                   <span class="text-content-muted w-full truncate text-xs tabular-nums"
                     >{{ clock.format(b.start) }} –
@@ -243,11 +281,11 @@ function label(item: TrackItem) {
                     {{ b.tags.map((tag) => '#' + tag).join(' ') }}</span
                   >
                 </button>
-              </template>
+              </div>
             </div>
             <div
               v-if="now.getTime() >= day.start && now.getTime() < day.end"
-              class="bg-danger pointer-events-none absolute inset-x-0 h-px"
+              class="bg-danger pointer-events-none absolute inset-x-0 z-[3] h-px"
               :style="{ top: (now.getTime() - day.start) * scale + 'px' }"
             />
           </div>
@@ -256,3 +294,60 @@ function label(item: TrackItem) {
     </div>
   </div>
 </template>
+
+<style scoped>
+.entry {
+  --ink: color-mix(in oklab, var(--tone) 65%, var(--color-content-muted));
+}
+.band {
+  position: absolute;
+  inset: 0;
+  height: 1px;
+  width: 100%;
+  overflow: visible;
+  pointer-events: none;
+  fill: color-mix(in oklab, var(--tone) 12%, var(--color-surface));
+  stroke: color-mix(in oklab, var(--ink) 45%, transparent);
+  stroke-width: 1;
+}
+.mirror {
+  transform: scaleX(-1);
+}
+.rail {
+  position: absolute;
+  overflow: visible;
+  pointer-events: none;
+  z-index: 2;
+}
+.bar {
+  pointer-events: fill;
+  cursor: pointer;
+  fill: var(--tone);
+  stroke: var(--color-surface);
+  stroke-width: 0.6px;
+  paint-order: stroke;
+}
+.track-card {
+  z-index: 2;
+  background: transparent;
+}
+.entry:is(:hover, :focus-within, .is-active) {
+  --ink: var(--color-brand);
+}
+.entry:is(:hover, :focus-within, .is-active) .band {
+  z-index: 1;
+  stroke: var(--ink);
+  fill: color-mix(in oklab, var(--tone) 23%, var(--color-surface));
+  stroke-width: 1.6;
+}
+.entry:is(:hover, :focus-within, .is-active) .bar {
+  fill: color-mix(in oklab, var(--color-brand) 40%, var(--color-content));
+}
+.entry:is(:hover, :focus-within) .bar {
+  fill: var(--color-content);
+}
+.is-draft .bar,
+.is-draft .track-card {
+  pointer-events: none;
+}
+</style>

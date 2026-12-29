@@ -6,7 +6,15 @@ import { describe, expect, it } from 'vitest'
 import type { EventOccurrenceOut } from '@/api/events'
 import type { TaskOccurrenceOut } from '@/api/tasks'
 import type { TimeRecordOut } from '@/api/time'
-import { plannedItems, layoutLane, hour, groupDays, overlapMs, recordLink } from '../timeTracks'
+import {
+  plannedItems,
+  layoutLane,
+  trackGeometry,
+  hour,
+  groupDays,
+  overlapMs,
+  recordLink,
+} from '../timeTracks'
 import TimeTimeline from '@/components/time/TimeTimeline.vue'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { createQueryClient } from '@/lib/query'
@@ -133,6 +141,76 @@ function mountTimeline(props: Record<string, unknown> = {}) {
 }
 
 describe('TimeTimeline', () => {
+  it('后一个起点仅晚一分钟时，前两条连接仍有各自的宽度', () => {
+    const items = [
+      [0, 60],
+      [0, 120],
+      [1, 30],
+    ].map(([start, end], i) => ({
+      id: String(i),
+      title: '',
+      tags: [],
+      start: (start! * hour) / 60,
+      end: (end! * hour) / 60,
+    }))
+    const { blocks } = layoutLane(items, 0, 24 * hour)
+    for (const [i, b] of blocks.entries()) {
+      expect(b.anchorStart).toBeGreaterThanOrEqual(b.top)
+      expect(b.anchorEnd).toBeGreaterThan(b.anchorStart)
+      expect(b.anchorEnd).toBeLessThanOrEqual(b.top + b.height)
+      if (i) expect(b.anchorStart).toBeGreaterThan(blocks[i - 1]!.anchorEnd)
+    }
+  })
+  it('同起点和嵌套条按卡片次序连接，实体条仍按真实时间独立分列', () => {
+    const items = [
+      [0, 180],
+      [0, 45],
+      [1, 30],
+      [2, 10],
+      [180, 183],
+    ].map(([start, end], i) => ({
+      id: String(i),
+      title: '',
+      tags: [],
+      start: (start! * hour) / 60,
+      end: (end! * hour) / 60,
+    }))
+    const { blocks } = layoutLane(items, 0, 24 * hour)
+    for (const [i, b] of blocks.entries()) {
+      expect(b.anchorStart).toBeGreaterThanOrEqual(b.top)
+      expect(b.anchorEnd).toBeGreaterThan(b.anchorStart)
+      expect(b.anchorEnd).toBeLessThanOrEqual(b.top + b.height)
+      if (i > 0) expect(b.anchorStart).toBeGreaterThan(blocks[i - 1]!.anchorEnd)
+    }
+    for (const lane of [162, 385]) {
+      const geom = blocks
+        .slice(0, 4)
+        .map((b) => trackGeometry(b, lane))
+        .sort((a, b) => a.left - b.left)
+      for (const [i, g] of geom.entries()) {
+        if (i) expect(g.left).toBeGreaterThan(geom[i - 1]!.left + geom[i - 1]!.width)
+        expect(g.left + g.width).toBeLessThan(g.card)
+        expect(g.card).toBeLessThan(lane / 3)
+      }
+    }
+    const short = blocks.at(-1)!
+    expect(short.column).toBe(0)
+    expect(short.columns).toBe(1)
+    expect(short.anchorEnd - short.anchorStart).toBeCloseTo(3.6)
+  })
+  it('时间条与文字卡共用选中和右键操作，过渡层不增加焦点', async () => {
+    const wrapper = mountTimeline()
+    await flushPromises()
+    const track = wrapper.get('[data-testid="actual"]')
+    await track.get('rect').trigger('click')
+    await track.get('button').trigger('click')
+    await track.get('rect').trigger('contextmenu')
+    const child = wrapper.getComponent(TimeTimeline)
+    expect(child.emitted('select')).toHaveLength(2)
+    expect(child.emitted('context')).toHaveLength(1)
+    expect(track.get('.band').attributes('aria-hidden')).toBe('true')
+    wrapper.unmount()
+  })
   it('短段按真实时间独立布局，标签不重叠，午夜裁剪不重计', () => {
     const items = [
       { id: 'a', title: 'a', tags: [], start: -hour, end: hour / 60 },
@@ -175,7 +253,7 @@ describe('TimeTimeline', () => {
     wrapper.unmount()
   })
 
-  it('选中记录带 inset 描边，进行中带 live 点', async () => {
+  it('选中记录联动整组，进行中带 live 点', async () => {
     const wrapper = mountTimeline({
       records: [record({ id: 7, ended_at: null })],
       selectedId: 7,
@@ -183,7 +261,10 @@ describe('TimeTimeline', () => {
     await flushPromises()
     const block = wrapper.find('[data-testid="time-actual"]')
     expect(block.attributes('aria-pressed')).toBe('true')
-    expect(block.attributes('style')).toContain('var(--color-brand)')
+    expect(wrapper.get('[data-bar="actual:7"]').element.closest('.entry')).toBe(
+      block.element.parentElement,
+    )
+    expect(block.element.parentElement?.classList.contains('is-active')).toBe(true)
     expect(wrapper.find('[data-testid="time-live"]').exists()).toBe(true)
     wrapper.unmount()
   })

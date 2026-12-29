@@ -90,7 +90,66 @@ export function layoutLane(items: TrackItem[], from: number, to: number) {
     const label = Math.max(next, top)
     const size = height >= 71 ? 68 : 44
     next = label + size + 3
-    return { ...item, top, height, label, size }
+    return { ...item, top, height, label, size, anchorStart: top, anchorEnd: top + height }
   })
+
+  // 重叠组从最后一张卡向前分配连接区间。按剩余条数预留空间，
+  // 即使多个起点相同或长条包住短条，锚段也按卡片顺序落在各自实体条上。
+  let groupStart = 0
+  while (groupStart < blocks.length) {
+    let stop = groupStart + 1
+    let until = blocks[groupStart]!.end
+    while (stop < blocks.length && blocks[stop]!.start < until) {
+      until = Math.max(until, blocks[stop]!.end)
+      stop++
+    }
+    let ceiling = Infinity
+    for (let index = stop - 1; index >= groupStart; index--) {
+      const block = blocks[index]!
+      const room = Math.max(0, Math.min(block.anchorEnd, ceiling) - block.top)
+      const share = room / (index - groupStart + 1)
+      block.anchorEnd = block.top + room
+      block.anchorStart = block.anchorEnd - share
+      if (index > groupStart) {
+        // 起点非常近时，间隙也只占前面可用空间的一份，不能吃掉实体条的锚段。
+        const remaining = block.anchorStart - blocks[index - 1]!.top
+        const gap = Math.min(2, share / 4, remaining / (index - groupStart + 1))
+        ceiling = block.anchorStart - gap
+      }
+    }
+    groupStart = stop
+  }
   return { blocks, height: Math.max(next, Math.round((to - from) * scale)) }
+}
+
+/** 横向坐标从两轨中线向外量，计划轨在渲染时镜像。 */
+export function trackGeometry(
+  block: ReturnType<typeof layoutLane>['blocks'][number],
+  laneWidth: number,
+) {
+  const { column, columns, label, size, anchorStart, anchorEnd } = block
+  const compact = laneWidth < 230
+  const slot = Math.min(
+    laneWidth * (columns > 6 ? 0.32 : 0.26),
+    Math.max(compact ? 22 : 44, columns * 5),
+  )
+  const transition = Math.min(compact ? 16 : 38, laneWidth * 0.12)
+  const cell = slot / columns
+  const width = Math.min(compact ? 8 : 14, Math.max(cell * 0.58, cell - 2))
+  const left = 2 + column * cell + (cell - width) * (columns === 1 ? 0.28 : 0.5)
+  const edge = left + width * 0.9
+  const card = 2 + slot + transition
+  // 卡片与带共用一条闭合轮廓，控制点与各自端点等高，避免短段反折。
+  const bend = 2 + slot + transition * 0.45
+  const outer = laneWidth - 4.5
+  const top = label + 0.5
+  const bottom = label + size - 0.5
+  const radius = 5
+  const path = [
+    `M ${edge} ${anchorStart} C ${card - transition} ${anchorStart} ${bend} ${top} ${card} ${top}`,
+    `H ${outer - radius} Q ${outer} ${top} ${outer} ${top + radius}`,
+    `V ${bottom - radius} Q ${outer} ${bottom} ${outer - radius} ${bottom}`,
+    `H ${card} C ${bend} ${bottom} ${card - transition} ${anchorEnd} ${edge} ${anchorEnd} Z`,
+  ].join(' ')
+  return { left, width, card, path }
 }
