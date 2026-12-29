@@ -291,7 +291,12 @@ def _coerce_value(descriptor: SettingDescriptor, raw: object) -> SettingValue:
 
 def coerce_descriptor(descriptor: SettingDescriptor, raw: object) -> SettingValue:
     """不经过主 ``REGISTRY`` 校验一条描述符（插件设置通道用）。"""
-    return _coerce_value(descriptor, raw)
+    try:
+        return _coerce_value(descriptor, raw)
+    except InvalidSettingError as exc:
+        # 批量保存只回传已登记字段键，表单无需解析错误文案或回显输入。
+        exc.detail["field"] = descriptor.key
+        raise
 
 
 @dataclass(frozen=True, slots=True)

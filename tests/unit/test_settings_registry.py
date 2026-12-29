@@ -15,6 +15,7 @@ from meridian.core.settings_registry import (
     SettingsRegistry,
     SettingsRegistryError,
     SettingType,
+    coerce_descriptor,
 )
 from meridian.domain.app_settings.runtime import RuntimeSettings
 from meridian.domain.app_settings.service import (
@@ -348,3 +349,21 @@ def test_secret_allowed_on_str_only() -> None:
                 secret=True,
             )
         )
+
+
+def test_plugin_validation_identifies_field_without_echoing_url() -> None:
+    """批量保存中，插件校验错误只附带出错字段键。"""
+
+    def reject_url(_raw: object) -> None:
+        raise InvalidSettingError("地址无效")
+
+    descriptor = SettingDescriptor(
+        key="server_url",
+        type=SettingType.STR,
+        default="",
+        description="根地址",
+        validator=reject_url,
+    )
+    with pytest.raises(InvalidSettingError, match="地址无效") as error:
+        coerce_descriptor(descriptor, "bad-path")
+    assert error.value.detail == {"field": "server_url"}

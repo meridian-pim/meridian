@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, reactive, watch } from 'vue'
+import { computed, nextTick, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import type {
@@ -11,6 +11,7 @@ import type {
 import SettingRow from '@/components/admin/SettingRow.vue'
 import OrderedCollectionSettingRow from '@/components/plugins/OrderedCollectionSettingRow.vue'
 import {
+  type PluginSaveError,
   isPluginSettingVisible,
   nextSettingDrafts,
   pluginSettingToRow,
@@ -25,7 +26,7 @@ const props = withDefaults(
     saving?: boolean
     emptyDescription: string
     variant?: 'admin' | 'user'
-    saveChanges?: (items: PluginSettingWriteIn[]) => Promise<boolean>
+    saveChanges?: (items: PluginSettingWriteIn[]) => Promise<boolean | PluginSaveError>
   }>(),
   { variant: 'user' },
 )
@@ -36,6 +37,8 @@ const draftValues = reactive<Record<string, SettingScalar | null>>({})
 const serverValues = reactive<Record<string, SettingScalar | null>>({})
 const collectionDrafts = reactive<Record<string, number[]>>({})
 const collectionServer = reactive<Record<string, number[]>>({})
+const saveError = ref<PluginSaveError | null>(null)
+const errorSummary = ref<HTMLElement | null>(null)
 const pendingUnsets = reactive(new Set<string>())
 
 function effectiveCollectionValue(item: PluginSettingOut): number[] {
@@ -87,7 +90,14 @@ function resetDrafts(): void {
   Object.assign(collectionServer, nextCollectionServer)
 }
 
-watch(() => props.items, resetDrafts, { immediate: true })
+watch(
+  () => props.items,
+  () => {
+    saveError.value = null
+    resetDrafts()
+  },
+  { immediate: true },
+)
 
 const visibleItems = computed(() =>
   props.items.filter((item) => isPluginSettingVisible(props.items, draftValues, item)),
@@ -100,10 +110,12 @@ const scalarItems = computed(() =>
 )
 
 function onDraft(key: string, value: SettingScalar | null): void {
+  if (saveError.value?.field === key) saveError.value = null
   draftValues[key] = value
 }
 
 function onCollectionDraft(key: string, value: number[]): void {
+  if (saveError.value?.field === key && !equal(value, collectionDrafts[key])) saveError.value = null
   collectionDrafts[key] = [...value]
 }
 
@@ -124,6 +136,7 @@ async function onRestore(setting: PluginSettingOut): Promise<void> {
     destructive: true,
   })
   if (!ok) return
+  if (saveError.value?.field === setting.key) saveError.value = null
   pendingUnsets.add(setting.key)
   if (setting.type === 'collection_list') {
     collectionDrafts[setting.key] = effectiveCollectionValue({ ...setting, value: setting.default })
@@ -170,8 +183,17 @@ function isDirty(): boolean {
 async function save(): Promise<boolean> {
   const changes = collectChanges()
   if (changes.length === 0) return true
-  const success = await props.saveChanges?.(changes)
-  if (!success) return false
+  saveError.value = null
+  const result = await props.saveChanges?.(changes)
+  if (result !== true) {
+    if (result && typeof result === 'object') {
+      saveError.value = result
+      await nextTick()
+      errorSummary.value?.focus({ preventScroll: true })
+      errorSummary.value?.scrollIntoView?.({ block: 'center' })
+    }
+    return false
+  }
   // 密文只返回脱敏占位，无法靠服务器值变化区分已保存的凭据和未保存草稿。
   for (const change of changes) {
     if (props.items.some((item) => item.key === change.key && item.secret)) {
@@ -184,6 +206,7 @@ async function save(): Promise<boolean> {
 }
 
 function discard(): void {
+  saveError.value = null
   pendingUnsets.clear()
   for (const key of Object.keys(draftValues)) delete draftValues[key]
   for (const key of Object.keys(collectionDrafts)) delete collectionDrafts[key]
@@ -211,6 +234,7 @@ defineExpose({ isDirty, save, discard })
       v-for="setting in scalarItems"
       :key="setting.key"
       :setting="pluginSettingToRow(settingWithDraft(setting))"
+      :field-error="saveError?.field === setting.key ? saveError.message : undefined"
       :secret-draft="setting.secret ? String(draftValues[setting.key] ?? '') : undefined"
       :collection-kind="setting.collection_kind ?? null"
       :collection-writable-only="setting.collection_writable_only ?? false"
@@ -220,6 +244,15 @@ defineExpose({ isDirty, save, discard })
       @restore="onRestore(setting)"
       @draft="(value) => onDraft(setting.key, value)"
     />
+    <p
+      v-if="saveError && !scalarItems.some((item) => item.key === saveError?.field)"
+      ref="errorSummary"
+      tabindex="-1"
+      role="alert"
+      class="text-danger text-sm [overflow-wrap:anywhere]"
+    >
+      {{ saveError.message }}
+    </p>
     <div class="flex justify-end border-t pt-4">
       <Button type="button" :disabled="saving || !isDirty()" @click="save">
         {{ saving ? t('common.saving') : t('common.action.save') }}

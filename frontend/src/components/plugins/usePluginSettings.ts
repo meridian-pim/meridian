@@ -15,9 +15,10 @@ import {
   type PluginSettingsOut,
   type PluginSummaryOut,
 } from '@/api/plugins'
+import { ApiError } from '@/api/client'
 import { queryKeys } from '@/api/queryKeys'
 import { apiErrorMessage } from '@/components/admin/errors'
-import { visiblePluginSettings } from '@/components/plugins/pluginSettings'
+import { visiblePluginSettings, type PluginSaveError } from '@/components/plugins/pluginSettings'
 import { useToast } from '@/composables/useToast'
 
 type PluginSettingsSave = { id: string; items: PluginSettingWriteIn[] }
@@ -81,19 +82,20 @@ export function usePluginSettings(
           : t('app.settings.plugins.savedAll', { count: items.length }),
       )
     },
-    onError: (error) => {
-      toasts.error(apiErrorMessage(error, t('common.error.generic')))
-    },
   })
 
-  async function onSave(items: PluginSettingWriteIn[]): Promise<boolean> {
+  async function onSave(items: PluginSettingWriteIn[]): Promise<boolean | PluginSaveError> {
     if (items.length === 0) return true
     if (saving.value) return false
     try {
       await mutation.mutateAsync({ id: id.value, items })
       return true
-    } catch {
-      return false
+    } catch (error) {
+      const message = apiErrorMessage(error, t('common.error.generic'))
+      if (!(error instanceof ApiError) || error.code !== 'invalid_setting') return { message }
+      // 兼容未携带字段名的宿主，只有单字段提交才能无歧义地定位。
+      const field = error.detail.field ?? (items.length === 1 ? items[0]?.key : undefined)
+      return { message, field: typeof field === 'string' ? field : undefined }
     }
   }
 

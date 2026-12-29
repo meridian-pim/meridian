@@ -110,6 +110,7 @@ function syncSavedSettings(): void {
       <div class="flex flex-wrap items-center justify-between gap-3">
         <label class="flex items-center gap-2 text-sm">
           <Switch
+            :aria-label="`${plugin.name} · ${t(plugin.forced ? 'app.settings.plugins.forced' : 'app.settings.plugins.enabledForMe')}`"
             :model-value="plugin.enabled"
             :disabled="busy || plugin.forced"
             @update:model-value="onToggle(plugin, $event === true)"

@@ -4,6 +4,11 @@ import type { PluginSettingOut, PluginSettingValue } from '@/api/plugins'
 /** 宿主启用旗标，走 PATCH /admin/plugins/{id}，不要当成描述符行。 */
 export const PLUGIN_ENABLED_KEY = 'enabled'
 
+export interface PluginSaveError {
+  field?: string
+  message: string
+}
+
 export function pluginSettingToRow(setting: PluginSettingOut): AdminSettingOut {
   return {
     key: setting.key,

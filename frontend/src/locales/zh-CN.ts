@@ -623,6 +623,7 @@ export default {
         noSettings: '这个插件没有用户可改的选项。',
         forced: '管理员已强制启用',
         needsGrant: '待本人授权',
+        personalGrant: '个人授权',
         grantHint: '请在下方确认个人授权并保存，然后再同步。你可以随时撤回授权。',
         enabledForMe: '为我启用',
         enabledToast: '已为你启用插件',

@@ -75,7 +75,7 @@ const columns = computed<DataTableColumnDef<PluginSummaryOut>[]>(() => {
         h(Switch, {
           modelValue: row.original.enabled,
           disabled: row.original.forced || props.togglingId === row.original.id,
-          'aria-label': t('admin.plugins.enabled'),
+          'aria-label': `${row.original.name} · ${t('admin.plugins.enabled')}`,
           'onUpdate:modelValue': (enabled: unknown) =>
             emit('toggleEnabled', row.original, enabled === true),
         }),
@@ -145,7 +145,7 @@ function settingsTo(plugin: PluginSummaryOut): RouteLocationRaw {
         <Switch
           :model-value="plugin.enabled"
           :disabled="plugin.forced || togglingId === plugin.id || pendingIds?.includes(plugin.id)"
-          :aria-label="enabledLabel ? `${plugin.name} · ${enabledLabel}` : undefined"
+          :aria-label="`${plugin.name} · ${enabledLabel ?? t('admin.plugins.enabled')}`"
           @update:model-value="emit('toggleEnabled', plugin, $event === true)"
         />
         <span class="text-content-muted">{{ enabledLabel ?? t('admin.plugins.enabled') }}</span>
