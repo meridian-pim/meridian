@@ -9,7 +9,7 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import type { CalendarToolbarController, CalendarToolbarLabels, CalendarViewName } from './types'
 import { DEFAULT_CALENDAR_TOOLBAR_LABELS } from './types'
-import { weekOfMonth } from './date'
+import { parseCalendarDate, weekOfMonth } from './date'
 import { fromFcView } from './views'
 
 const props = withDefaults(
@@ -71,8 +71,8 @@ watch(pickerOpen, (open) => {
 })
 
 function onPickerDate(): void {
-  const value = pickerDate.value
-  if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return
+  const value = parseCalendarDate(pickerDate.value)
+  if (!value) return
   emit('update:date', value)
   pickerOpen.value = false
 }
