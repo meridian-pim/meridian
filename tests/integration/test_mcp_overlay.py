@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+from collections.abc import AsyncIterator
 from dataclasses import replace
+from types import SimpleNamespace
 from typing import Any
 from uuid import uuid4
 
@@ -11,9 +13,11 @@ from fastapi.testclient import TestClient
 
 from meridian.core.config import Settings
 from meridian.core.ids import new_href
+from meridian.db.models.app_settings import AppSetting
 from meridian.db.models.external import ExternalSource
 from meridian.db.session import create_engine, create_session_factory, session_scope
 from meridian.db.types import ActorType, ChangeSource, CollectionType, SourceType
+from meridian.domain.app_settings import service as settings_service
 from meridian.domain.app_settings.runtime import RuntimeSettings
 from meridian.domain.app_settings.service import prime_snapshot_cache
 from meridian.domain.collections.service import CollectionService
@@ -176,21 +180,77 @@ def test_overlay_tools_disabled_hides_tools(api_client: TestClient, mcp_token: s
     )
 
 
-def test_write_disabled_rejects_overlay_mutate(api_client: TestClient, mcp_token: str) -> None:
-    _prime_mcp(write_enabled=False)
+@pytest.fixture
+async def mcp_write_disabled(integration_settings: Settings) -> AsyncIterator[None]:
+    """持久化禁写配置，让独立 MCP 请求在快照失效后仍读到同一约束。"""
+    engine = create_engine(integration_settings)
+    factory = create_session_factory(engine)
+    key = "mcp.write_enabled"
+    try:
+        async with session_scope(factory) as session:
+            row = await session.get(AppSetting, key)
+            previous = row.value if row else None
+            if row is None:
+                session.add(AppSetting(key=key, value=False))
+            else:
+                row.value = False
+        settings_service.invalidate_snapshot_cache()
+        try:
+            yield
+        finally:
+            async with session_scope(factory) as session:
+                row = await session.get(AppSetting, key)
+                assert row is not None
+                if previous is None:
+                    await session.delete(row)
+                else:
+                    row.value = previous
+    finally:
+        settings_service.invalidate_snapshot_cache()
+        await engine.dispose()
+
+
+@pytest.mark.usefixtures("mcp_write_disabled")
+async def test_write_disabled_rejects_overlay_mutate(
+    api_client: TestClient,
+    mcp_token: str,
+    api_account: tuple[str, str],
+    integration_settings: Settings,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """禁写在到期重读前后都优先于资源操作，不创建或清除覆盖。"""
+    login(api_client, api_account)
+    user_id = int(api_client.get("/api/v1/auth/me").json()["user"]["id"])
+    _, event_id, _ = await _seed_external_event(integration_settings, user_id)
+    target = str(event_id)
+
+    # 只推进设置模块的单调时钟，保留真实请求、鉴权和缓存过期逻辑。
+    tick = 0.0
+    monkeypatch.setattr(settings_service, "time", SimpleNamespace(monotonic=lambda: tick))
+    settings_service.invalidate_snapshot_cache()
+    assert _ok(api_client, mcp_token, "overlay_status", id=target)["items"] == []
+    initial = settings_service.cached_snapshot()
+    assert not initial.mcp.write_enabled
     text = _tool_error_text(
         api_client,
         mcp_token,
         "overlay_upsert",
         kind="patch",
-        id="1",
+        id=target,
         summary="nope",
     )
     assert "mcp_write_disabled" in text
-    clear_text = _tool_error_text(api_client, mcp_token, "overlay_clear", id="1")
+    tick += settings_service.SNAPSHOT_TTL_SECONDS
+    clear_text = _tool_error_text(api_client, mcp_token, "overlay_clear", id=target)
     assert "mcp_write_disabled" in clear_text
-    listed = mcp_call(api_client, mcp_token, "overlay_status", {"id": "1"})
-    assert listed.status_code == 200, listed.text
+    refreshed = settings_service.cached_snapshot()
+    assert refreshed is not initial
+    assert not refreshed.mcp.write_enabled
+    tick += settings_service.SNAPSHOT_TTL_SECONDS + 1
+    assert "mcp_write_disabled" in _tool_error_text(
+        api_client, mcp_token, "overlay_upsert", kind="patch", id=target, summary="nope"
+    )
+    assert _ok(api_client, mcp_token, "overlay_status", id=target)["items"] == []
 
 
 async def test_original_token_unknown_tool_not_http_404(
