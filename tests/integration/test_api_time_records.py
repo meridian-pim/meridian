@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from datetime import datetime
+from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
+from httpx2 import Response
 
 from meridian.core.clock import FrozenClock, set_clock
 from tests.integration.conftest import login
@@ -352,15 +355,19 @@ def test_segment_transitions(api_client: TestClient, api_account: tuple[str, str
     headers = login(api_client, api_account)
     path = "/api/v1/time-records"
 
-    def act(row: dict, action: str, **more: object):
+    def act(row: Mapping[str, object], action: str, **more: object) -> Response:
         return api_client.post(
             f"{path}/{row['id']}/actions",
             headers=headers,
             json={"action": action, "version": row["timer_version"], **more},
         )
 
-    def read(row: dict) -> dict:
-        return api_client.get(f"{path}/{row['id']}").json()
+    def read(row: Mapping[str, object]) -> dict[str, Any]:
+        response = api_client.get(f"{path}/{row['id']}")
+        assert response.status_code == 200, response.text
+        body = response.json()
+        assert isinstance(body, dict)
+        return body
 
     def now(hm: str) -> datetime:
         return _iso("2026-09-" + hm + ":00+08:00")
