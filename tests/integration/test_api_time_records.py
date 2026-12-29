@@ -8,7 +8,6 @@ import pytest
 from fastapi.testclient import TestClient
 
 from meridian.core.clock import FrozenClock, set_clock
-
 from tests.integration.conftest import login
 
 
