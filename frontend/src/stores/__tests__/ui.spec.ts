@@ -1,7 +1,12 @@
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { CALENDAR_TASKS_STORAGE_KEY, THEME_STORAGE_KEY, useUiStore } from '@/stores/ui'
+import {
+  CALENDAR_TIME_RECORDS_STORAGE_KEY,
+  CALENDAR_TASKS_STORAGE_KEY,
+  THEME_STORAGE_KEY,
+  useUiStore,
+} from '@/stores/ui'
 
 describe('ui theme store', () => {
   const listeners = new Set<(event: MediaQueryListEvent) => void>()
@@ -81,11 +86,14 @@ describe('ui calendarShowTasks', () => {
     setActivePinia(createPinia())
   })
 
-  it('默认关，只有 localStorage true 才开', () => {
-    expect(useUiStore().calendarShowTasks).toBe(false)
+  it('默认显示待办和工时，尊重已保存的隐藏偏好', () => {
+    expect(useUiStore().calendarShowTasks).toBe(true)
+    expect(useUiStore().calendarShowTimeRecords).toBe(true)
+    localStorage.setItem(CALENDAR_TIME_RECORDS_STORAGE_KEY, 'false')
     localStorage.setItem(CALENDAR_TASKS_STORAGE_KEY, 'true')
     setActivePinia(createPinia())
     expect(useUiStore().calendarShowTasks).toBe(true)
+    expect(useUiStore().calendarShowTimeRecords).toBe(false)
   })
 
   it('setCalendarShowTasks 写入 localStorage', () => {

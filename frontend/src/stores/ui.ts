@@ -96,11 +96,11 @@ function readSidebarCollapsed(): boolean {
 }
 
 function readCalendarShowTasks(): boolean {
-  return localStorage.getItem(accountPreferenceKey(CALENDAR_TASKS_STORAGE_KEY)) === 'true'
+  return localStorage.getItem(accountPreferenceKey(CALENDAR_TASKS_STORAGE_KEY)) !== 'false'
 }
 
 function readCalendarShowTimeRecords(): boolean {
-  return localStorage.getItem(accountPreferenceKey(CALENDAR_TIME_RECORDS_STORAGE_KEY)) === 'true'
+  return localStorage.getItem(accountPreferenceKey(CALENDAR_TIME_RECORDS_STORAGE_KEY)) !== 'false'
 }
 
 function readCalendarSnapMinutes(): number {

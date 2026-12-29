@@ -15,7 +15,8 @@ type HiddenItem = components['schemas']['HiddenOverlayOut']
 const { t } = useI18n()
 const toasts = useToast()
 const queryClient = useQueryClient()
-const open = ref(false)
+defineProps<{ externalTrigger?: boolean }>()
+const open = defineModel<boolean>('open', { default: false })
 const loading = ref(false)
 const error = ref(false)
 const items = ref<HiddenItem[]>([])
@@ -88,7 +89,7 @@ async function restore(item: HiddenItem): Promise<void> {
 </script>
 
 <template>
-  <Button variant="ghost" size="sm" @click="open = true">{{
+  <Button v-if="!externalTrigger" variant="ghost" size="sm" @click="open = true">{{
     t('app.calendar.overlayInfo.hiddenItems')
   }}</Button>
   <Sheet v-model:open="open">

@@ -6,7 +6,6 @@ import { useI18n } from 'vue-i18n'
 import NaturalDateInput from '@/components/form/NaturalDateInput.vue'
 import { Button } from '@/components/ui/button'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
-import { Switch } from '@/components/ui/switch'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import type { CalendarToolbarController, CalendarToolbarLabels, CalendarViewName } from './types'
 import { DEFAULT_CALENDAR_TOOLBAR_LABELS } from './types'
@@ -20,10 +19,6 @@ const props = withDefaults(
     date?: string
     weekStart?: number
     labels?: CalendarToolbarLabels
-    showTasks?: boolean
-    showTasksLabel?: string
-    showTimeRecords?: boolean
-    showTimeRecordsLabel?: string
     showZoom?: boolean
     canZoomIn?: boolean
     canZoomOut?: boolean
@@ -43,8 +38,6 @@ const emit = defineEmits<{
   today: []
   prev: []
   next: []
-  'update:showTasks': [show: boolean]
-  'update:showTimeRecords': [show: boolean]
   'zoom-in': []
   'zoom-out': []
 }>()
@@ -77,8 +70,9 @@ watch(pickerOpen, (open) => {
   if (open) pickerDate.value = props.date ?? null
 })
 
-function onPickerDate(value: string | null): void {
-  if (!value) return
+function onPickerDate(): void {
+  const value = pickerDate.value
+  if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return
   emit('update:date', value)
   pickerOpen.value = false
 }
@@ -93,7 +87,7 @@ function onViewChange(value: unknown): void {
 </script>
 
 <template>
-  <div class="flex min-w-0 flex-1 flex-wrap items-center gap-2" data-testid="calendar-toolbar">
+  <div class="flex min-w-0 flex-1 flex-wrap items-center gap-1.5" data-testid="calendar-toolbar">
     <div class="flex shrink-0 items-center gap-1">
       <Button
         type="button"
@@ -130,15 +124,20 @@ function onViewChange(value: unknown): void {
       <PopoverTrigger as-child>
         <button
           type="button"
-          class="text-content hover:text-accent-foreground min-w-0 flex-1 basis-full break-words text-left text-sm font-medium whitespace-normal hover:underline sm:basis-0"
+          class="text-content hover:text-accent-foreground min-h-8 min-w-0 flex-1 basis-24 wrap-anywhere text-left text-sm font-medium whitespace-normal hover:underline"
           data-testid="calendar-toolbar-title"
           :aria-label="t('app.calendar.jumpToDate')"
         >
           {{ title }}
         </button>
       </PopoverTrigger>
-      <PopoverContent class="w-auto p-3" align="start">
-        <NaturalDateInput v-model="pickerDate" @update:model-value="onPickerDate" />
+      <PopoverContent class="w-[min(20rem,calc(100vw-1rem))] p-3" align="start">
+        <form class="flex flex-col gap-2" @submit.prevent="onPickerDate">
+          <NaturalDateInput v-model="pickerDate" />
+          <Button type="submit" size="sm" :disabled="!pickerDate">{{
+            t('app.calendar.jumpToDate')
+          }}</Button>
+        </form>
       </PopoverContent>
     </Popover>
 
@@ -184,27 +183,5 @@ function onViewChange(value: unknown): void {
         <ZoomIn />
       </Button>
     </div>
-    <label
-      v-if="showTasksLabel"
-      class="flex shrink-0 items-center gap-2 text-sm"
-      data-testid="calendar-show-tasks"
-    >
-      <Switch
-        :model-value="showTasks"
-        @update:model-value="emit('update:showTasks', $event === true)"
-      />
-      {{ showTasksLabel }}
-    </label>
-    <label
-      v-if="showTimeRecordsLabel"
-      class="flex shrink-0 items-center gap-2 text-sm"
-      data-testid="calendar-show-time-records"
-    >
-      <Switch
-        :model-value="showTimeRecords"
-        @update:model-value="emit('update:showTimeRecords', $event === true)"
-      />
-      {{ showTimeRecordsLabel }}
-    </label>
   </div>
 </template>

@@ -7,6 +7,8 @@ import { ListFilter } from '@lucide/vue'
 import { fetchCalendars } from '@/api/collections'
 import { queryKeys } from '@/api/queryKeys'
 import { fetchTags } from '@/api/tags'
+import HiddenOverlays from '@/components/overlay/HiddenOverlays.vue'
+import { Switch } from '@/components/ui/switch'
 import FilterPopover from '@/components/common/FilterPopover.vue'
 import MultiSelectFilter, {
   type MultiSelectOption,
@@ -16,6 +18,8 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 
 const props = defineProps<{
+  showTasks: boolean
+  showTimeRecords: boolean
   calendarIds: number[]
   tags: string[]
   q: string
@@ -23,11 +27,23 @@ const props = defineProps<{
 }>()
 
 const emit = defineEmits<{
-  apply: [value: { calendarIds: number[]; tags: string[]; q: string; priorities: PriorityBand[] }]
+  apply: [
+    value: {
+      showTasks: boolean
+      showTimeRecords: boolean
+      calendarIds: number[]
+      tags: string[]
+      q: string
+      priorities: PriorityBand[]
+    },
+  ]
 }>()
 
 const { t } = useI18n()
 const open = ref(false)
+const hiddenOpen = ref(false)
+const hideTasks = ref(false)
+const hideRecords = ref(false)
 const draft = ref({
   calendarIds: [...props.calendarIds],
   tags: [...props.tags],
@@ -37,6 +53,8 @@ const draft = ref({
 
 watch(open, (value) => {
   if (value) {
+    hideTasks.value = !props.showTasks
+    hideRecords.value = !props.showTimeRecords
     draft.value = {
       calendarIds: [...props.calendarIds],
       tags: [...props.tags],
@@ -73,8 +91,15 @@ const hasFilters = computed(
     props.q.trim() !== '',
 )
 
+function showHidden(): void {
+  open.value = false
+  hiddenOpen.value = true
+}
+
 function apply(): void {
   emit('apply', {
+    showTasks: !hideTasks.value,
+    showTimeRecords: !hideRecords.value,
     calendarIds: [...draft.value.calendarIds].sort((a, b) => a - b),
     tags: [...draft.value.tags].sort((a, b) => a.localeCompare(b)),
     q: draft.value.q.trim(),
@@ -83,6 +108,8 @@ function apply(): void {
 }
 
 function clear(): void {
+  hideTasks.value = false
+  hideRecords.value = false
   draft.value = { calendarIds: [], tags: [], q: '', priorities: [] }
   apply()
 }
@@ -103,7 +130,7 @@ function cancel(): void {
     <FilterPopover
       v-model:open="open"
       :title="t('app.calendar.filter.button')"
-      :active="hasFilters"
+      :active="hasFilters || !showTasks || !showTimeRecords"
       can-clear
       @apply="apply"
       @cancel="cancel"
@@ -119,12 +146,28 @@ function cancel(): void {
         >
           <ListFilter class="size-4" />
           <span
-            v-if="hasFilters"
+            v-if="hasFilters || !showTasks || !showTimeRecords"
             class="bg-danger absolute -top-0.5 -right-0.5 size-1.5 rounded-full"
           />
         </Button>
       </template>
       <div class="grid gap-3 pb-3">
+        <div class="flex flex-wrap items-center gap-x-4 gap-y-1 border-b py-1">
+          <label class="flex min-h-10 items-center gap-2 text-sm" data-testid="calendar-show-tasks">
+            <Switch v-model="hideTasks" />
+            {{ t('app.calendar.hideTasks') }}
+          </label>
+          <label
+            class="flex min-h-10 items-center gap-2 text-sm"
+            data-testid="calendar-show-time-records"
+          >
+            <Switch v-model="hideRecords" />
+            {{ t('app.calendar.hideTimeRecords') }}
+          </label>
+          <Button type="button" variant="ghost" size="sm" @click="showHidden">
+            {{ t('app.calendar.overlayInfo.hiddenItems') }}
+          </Button>
+        </div>
         <label class="grid gap-1.5 text-sm">
           <span>{{ t('app.filters.text') }}</span>
           <Input v-model="draft.q" type="search" :placeholder="t('app.calendar.filter.search')" />
@@ -151,5 +194,6 @@ function cancel(): void {
         />
       </div>
     </FilterPopover>
+    <HiddenOverlays v-model:open="hiddenOpen" external-trigger />
   </div>
 </template>

@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import HiddenOverlays from '@/components/overlay/HiddenOverlays.vue'
 import { computed, defineAsyncComponent, nextTick, onMounted, ref, watch } from 'vue'
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/vue-query'
 import { useElementSize } from '@vueuse/core'
@@ -642,12 +641,22 @@ watch(
   },
 )
 
-function applyCalendarFilters(filters: {
+async function applyCalendarFilters(filters: {
+  showTasks: boolean
+  showTimeRecords: boolean
   calendarIds: number[]
   tags: string[]
   q: string
   priorities: typeof selectedPriorities.value
-}): void {
+}): Promise<void> {
+  if (!filters.showTasks && taskPanelOpen.value) {
+    if (!(await confirmLeave())) return
+    closeTaskPanel()
+  }
+  if (filters.showTasks !== ui.calendarShowTasks) ui.setCalendarShowTasks(filters.showTasks)
+  if (filters.showTimeRecords !== ui.calendarShowTimeRecords) {
+    ui.setCalendarShowTimeRecords(filters.showTimeRecords)
+  }
   selectedCalendars.value = filters.calendarIds
   selectedTags.value = filters.tags
   selectedQuery.value = filters.q
@@ -939,18 +948,6 @@ function onTaskCreated(payload: { id: number | string; due: string | null }): vo
   selectedTask.value = null
   createdTaskId.value = payload.id
   taskCreateDefaults.value = null
-}
-
-async function onShowTasksChange(show: boolean): Promise<void> {
-  if (!show && taskPanelOpen.value) {
-    if (!(await confirmLeave())) return
-    closeTaskPanel()
-  }
-  ui.setCalendarShowTasks(show)
-}
-
-function onShowTimeRecordsChange(show: boolean): void {
-  ui.setCalendarShowTimeRecords(show)
 }
 
 async function openTaskPanel(task: TaskOccurrenceOut): Promise<void> {
@@ -1496,12 +1493,14 @@ const showEmpty = computed(
 
 <template>
   <div ref="layoutRef" class="flex h-full min-h-0 flex-col">
-    <ContentToolbar class="px-2">
+    <ContentToolbar class="h-auto min-h-(--toolbar-height) overflow-visible px-2 py-2">
       <EventQuickFilters
         :calendar-ids="selectedCalendars"
         :tags="selectedTags"
         :q="selectedQuery"
         :priorities="selectedPriorities"
+        :show-tasks="ui.calendarShowTasks"
+        :show-time-records="ui.calendarShowTimeRecords"
         @apply="applyCalendarFilters"
       >
         <CalendarToolbar
@@ -1511,10 +1510,6 @@ const showEmpty = computed(
           :date="date"
           :week-start="weekStart"
           :labels="toolbarLabels"
-          :show-tasks="ui.calendarShowTasks"
-          :show-tasks-label="t('app.calendar.showTasks')"
-          :show-time-records="ui.calendarShowTimeRecords"
-          :show-time-records-label="t('app.calendar.showTimeRecords')"
           :show-zoom="timeGridZoom"
           :can-zoom-in="engineRef?.canZoomIn === true"
           :can-zoom-out="engineRef?.canZoomOut === true"
@@ -1523,13 +1518,10 @@ const showEmpty = computed(
           @today="onToday"
           @prev="onPrev"
           @next="onNext"
-          @update:show-tasks="onShowTasksChange"
-          @update:show-time-records="onShowTimeRecordsChange"
           @zoom-in="engineRef?.zoomIn()"
           @zoom-out="engineRef?.zoomOut()"
         />
       </EventQuickFilters>
-      <HiddenOverlays />
     </ContentToolbar>
     <div class="relative flex min-h-0 flex-1">
       <div class="relative min-h-0 min-w-0 flex-1">
