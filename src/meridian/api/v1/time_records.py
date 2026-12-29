@@ -26,6 +26,7 @@ from meridian.api.schemas.time_records import (
     TimeRecordPatchIn,
     TimeRecordSummaryOut,
 )
+from meridian.core.clock import get_clock
 from meridian.core.errors import (
     ConflictError,
     InvalidPayloadError,
@@ -235,6 +236,8 @@ async def _record_page(
     linked_resource_id: int | None,
     limit: int | None,
     cursor: str | None,
+    *,
+    running_until: datetime | None = None,
 ) -> tuple[list[TimeRecord], str | None]:
     page_size = clamp_limit(limit)
     mark = _cursor_mark(decode_cursor(cursor))
@@ -247,6 +250,7 @@ async def _record_page(
         before_started_at=mark[0] if mark else None,
         before_id=mark[1] if mark else None,
         limit=page_size + 1,
+        running_until=running_until,
     )
     extra = rows[: page_size + 1]
     page = extra[:page_size]
@@ -269,7 +273,9 @@ async def list_calendar_time_records(
     cursor: str | None = Query(default=None),
 ) -> PageOut[CalendarTimeRecordOut]:
     """按工时窗口分页，再批量核对关联源。计划可以在别的日期或日历。"""
-    page, next_cursor = await _record_page(session, user.id, start, end, None, limit, cursor)
+    page, next_cursor = await _record_page(
+        session, user.id, start, end, None, limit, cursor, running_until=get_clock().now()
+    )
     ids = {row.linked_resource_id for row in page if row.linked_resource_id is not None}
     # 隐藏行的键是账号、集合和 UID，订阅刷新后 resource_id 可能已经失效。
     # 工时只关联资源，没有实例键。某实例被隐藏时也不默认展开系列快照。

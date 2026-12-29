@@ -48,9 +48,17 @@ class TimeRecordRepository:
         before_started_at: datetime | None,
         before_id: int | None,
         limit: int,
+        running_until: datetime | None = None,
     ) -> list[TimeRecord]:
         stmt = select(TimeRecord).where(TimeRecord.user_id == user_id)
         stmt = _apply_filters(stmt, start=start, end=end, linked_resource_id=linked_resource_id)
+        if running_until is not None and start is not None:
+            # 日历只显示已经发生的工时。先过滤再取页，避免进行中记录占用未来窗口的游标。
+            finished = TimeRecord.ended_at.is_not(None)
+            if start >= running_until:
+                stmt = stmt.where(finished)
+            else:
+                stmt = stmt.where(or_(finished, TimeRecord.started_at < running_until))
         if before_started_at is not None and before_id is not None:
             stmt = stmt.where(
                 or_(

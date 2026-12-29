@@ -77,6 +77,7 @@ class TimeRecordService:
         before_started_at: datetime | None,
         before_id: int | None,
         limit: int,
+        running_until: datetime | None = None,
     ) -> list[TimeRecord]:
         """窗口重叠或按关联资源列出。多取 1 条供游标。只查询。"""
         _require_list_window(start, end, linked_resource_id)
@@ -93,6 +94,7 @@ class TimeRecordService:
             before_started_at=before_started_at,
             before_id=before_id,
             limit=limit,
+            running_until=running_until,
         )
 
     async def summarize(

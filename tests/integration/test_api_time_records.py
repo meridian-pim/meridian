@@ -7,6 +7,8 @@ from datetime import datetime
 import pytest
 from fastapi.testclient import TestClient
 
+from meridian.core.clock import FrozenClock, set_clock
+
 from tests.integration.conftest import login
 
 
@@ -182,6 +184,38 @@ def test_calendar_records_follow_actual_window_and_owned_source(
     assert [item["id"] for item in api_client.get(path, params=_WINDOW).json()["items"]] == [
         personal
     ]
+
+
+def test_calendar_running_record_only_overlaps_elapsed_window(
+    api_client: TestClient, api_account: tuple[str, str]
+) -> None:
+    headers = login(api_client, api_account)
+    path = "/api/v1/time-records"
+    created = api_client.post(
+        path, headers=headers, json={"started_at": "2026-09-06T23:00:00+08:00"}
+    )
+    assert created.status_code == 201, created.text
+    running_id = created.json()["id"]
+    future = api_client.post(
+        path, headers=headers, json={"started_at": "2026-09-07T00:02:00+08:00"}
+    )
+    assert future.status_code == 201, future.text
+    future_id = future.json()["id"]
+    previous = set_clock(FrozenClock(_iso(_WINDOW["start"])))
+    try:
+        calendar = api_client.get(f"{path}/calendar", params=_WINDOW)
+        assert calendar.status_code == 200, calendar.text
+        assert calendar.json()["items"] == []
+        ordinary = api_client.get(path, params=_WINDOW)
+        assert ordinary.status_code == 200, ordinary.text
+        assert [row["id"] for row in ordinary.json()["items"]] == [future_id, running_id]
+
+        set_clock(FrozenClock(_iso("2026-09-07T00:01:00+08:00")))
+        calendar = api_client.get(f"{path}/calendar", params=_WINDOW)
+        assert calendar.status_code == 200, calendar.text
+        assert [row["id"] for row in calendar.json()["items"]] == [running_id]
+    finally:
+        set_clock(previous)
 
 
 def test_ended_before_started_rejected(
