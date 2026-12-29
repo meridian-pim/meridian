@@ -1191,6 +1191,26 @@ export interface paths {
         patch: operations["patch_task_sort_preset_api_v1_task_sort_presets__preset_id__patch"];
         trace?: never;
     };
+    "/api/v1/time-records/calendar": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 日历总览的实际工时
+         * @description 按工时窗口分页，再批量核对关联源。计划可以在别的日期或日历。
+         */
+        get: operations["list_calendar_time_records_api_v1_time_records_calendar_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/time-records": {
         parameters: {
             query?: never;
@@ -3302,6 +3322,53 @@ export interface components {
          * @enum {string}
          */
         CalendarOverlapMode: "overlay" | "separate" | "readable";
+        /**
+         * CalendarTimeRecordOut
+         * @description 日历窗口专用投影，集合归属由当前资源决定，独立工时没有集合。
+         */
+        CalendarTimeRecordOut: {
+            /** Id */
+            id: number;
+            /** Description */
+            description: string;
+            /**
+             * Started At
+             * Format: date-time
+             */
+            started_at: string;
+            /** Ended At */
+            ended_at: string | null;
+            /** Linked Resource Id */
+            linked_resource_id: number | null;
+            /** Linked Component Type */
+            linked_component_type: ("VEVENT" | "VTODO") | null;
+            /** Linked Summary */
+            linked_summary: string | null;
+            /** Planned End At */
+            planned_end_at: string | null;
+            /** Goal Polarity */
+            goal_polarity: ("longer" | "shorter") | null;
+            /** Target Ended At */
+            target_ended_at: string | null;
+            /** Reminded At */
+            reminded_at: string | null;
+            /** Overrun Reminded At */
+            overrun_reminded_at: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /** Linked Collection Id */
+            linked_collection_id: number | null;
+            /** Linked Hidden */
+            linked_hidden: boolean;
+        };
         CalendarWriteOut: components["schemas"]["ResourceWriteOut"] | components["schemas"]["RecurrenceSplitOut"];
         /** ChangePasswordIn */
         ChangePasswordIn: {
@@ -5045,6 +5112,13 @@ export interface components {
         PageOut_AdminWidgetTokenOut_: {
             /** Items */
             items: components["schemas"]["AdminWidgetTokenOut"][];
+            /** Next Cursor */
+            next_cursor?: string | null;
+        };
+        /** PageOut[CalendarTimeRecordOut] */
+        PageOut_CalendarTimeRecordOut_: {
+            /** Items */
+            items: components["schemas"]["CalendarTimeRecordOut"][];
             /** Next Cursor */
             next_cursor?: string | null;
         };
@@ -13058,6 +13132,8 @@ export interface operations {
                 due_after?: string | null;
                 /** @description 截止日期筛选上界（含） */
                 due_before?: string | null;
+                /** @description 在 all 视图同时返回已完成的待办，供日历显示历史状态。 */
+                include_completed?: boolean;
                 /** @description 显式包含或排除无日期待办；省略时沿用 view 的默认规则。 */
                 include_undated?: boolean | null;
                 /** @description 按优先级档位过滤，可重复。取值 high / medium / low / none。对应 iCalendar PRIORITY：high=1–4，medium=5，low=6–9；none 匹配未写入（NULL）以及 0（RFC 5545 未定义）。多值为 OR。省略本参数表示不过滤优先级。 */
@@ -20519,6 +20595,161 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TaskSortPresetOut"];
+                };
+            };
+            /** @description 非法请求（invalid_payload / unknown_setting） */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": {
+                     *         "code": "invalid_payload",
+                     *         "message": "没有可更新的字段",
+                     *         "detail": {}
+                     *       }
+                     *     }
+                     */
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            detail: Record<string, never>;
+                        };
+                    };
+                };
+            };
+            /** @description 未登录或凭据无效 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": {
+                     *         "code": "authentication_failed",
+                     *         "message": "未登录",
+                     *         "detail": {}
+                     *       }
+                     *     }
+                     */
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            detail: Record<string, never>;
+                        };
+                    };
+                };
+            };
+            /** @description 资源不存在 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": {
+                     *         "code": "not_found",
+                     *         "message": "资源不存在",
+                     *         "detail": {}
+                     *       }
+                     *     }
+                     */
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            detail: Record<string, never>;
+                        };
+                    };
+                };
+            };
+            /** @description If-Match 不匹配 */
+            412: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": {
+                     *         "code": "precondition_failed",
+                     *         "message": "etag 不匹配",
+                     *         "detail": {}
+                     *       }
+                     *     }
+                     */
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            detail: Record<string, never>;
+                        };
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description 请求过频或登录锁定 */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": {
+                     *         "code": "rate_limited",
+                     *         "message": "请求过于频繁",
+                     *         "detail": {}
+                     *       }
+                     *     }
+                     */
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            detail: Record<string, never>;
+                        };
+                    };
+                };
+            };
+        };
+    };
+    list_calendar_time_records_api_v1_time_records_calendar_get: {
+        parameters: {
+            query: {
+                start: string;
+                end: string;
+                include_hidden?: boolean;
+                limit?: number | null;
+                cursor?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PageOut_CalendarTimeRecordOut_"];
                 };
             };
             /** @description 非法请求（invalid_payload / unknown_setting） */

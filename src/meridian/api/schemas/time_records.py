@@ -63,6 +63,13 @@ class TimeRecordOut(BaseModel):
     updated_at: datetime
 
 
+class CalendarTimeRecordOut(TimeRecordOut):
+    """日历窗口专用投影，集合归属由当前资源决定，独立工时没有集合。"""
+
+    linked_collection_id: int | None
+    linked_hidden: bool
+
+
 class TimeRecordTagSummaryOut(BaseModel):
     name: str | None
     seconds: int

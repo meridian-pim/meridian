@@ -44,8 +44,28 @@ def test_hidden_overlay_is_private(
     assert comparison["summary"] == source.json()["summary"]
     assert comparison["current_text"]["summary"] == "个人标题"
     assert comparison["available_scopes"] == ["all"]
+    actual = api_client.post(
+        "/api/v1/time-records",
+        headers=headers,
+        json={
+            "description": "private actual",
+            "started_at": "2026-09-08T01:00:00Z",
+            "ended_at": "2026-09-08T02:00:00Z",
+            "linked_resource_id": resource,
+        },
+    )
+    assert actual.status_code == 201, actual.text
+    window = {"start": "2026-09-08T00:00:00Z", "end": "2026-09-09T00:00:00Z"}
+    records = "/api/v1/time-records/calendar"
+    assert (
+        api_client.get(records, params=window).json()["items"][0]["linked_collection_id"]
+        == collection
+    )
     hidden = api_client.delete(path, headers=headers)
     assert hidden.is_success, hidden.text
+    assert api_client.get(records, params=window).json()["items"] == []
+    reveal = {**window, "include_hidden": "true"}
+    assert api_client.get(records, params=reveal).json()["items"][0]["linked_hidden"] is True
     listing = api_client.get(_HIDDEN)
     assert listing.status_code == 200, listing.text
     (item,) = listing.json()["items"]
@@ -56,6 +76,7 @@ def test_hidden_overlay_is_private(
     assert item["component_type"] == ("VEVENT" if kind == "events" else "VTODO")
     api_client.cookies.clear()
     login(api_client, other_api_account)
+    assert api_client.get(records, params=reveal).json()["items"] == []
     assert api_client.get(_HIDDEN).json()["items"] == []
     assert api_client.get(original).status_code == 404
     api_client.cookies.clear()
@@ -64,6 +85,7 @@ def test_hidden_overlay_is_private(
     assert result.status_code == 200, result.text
     assert api_client.get(_HIDDEN).json()["items"] == []
     assert api_client.get(path).json()["summary"] == "个人标题"
+    assert api_client.get(records, params=window).json()["items"][0]["linked_hidden"] is False
     undo = f"/api/v1/{kind}/overlay/undo"
     token = result.json()
     api_client.cookies.clear()

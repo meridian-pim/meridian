@@ -20,6 +20,7 @@ from meridian.api.deps import (
 from meridian.api.pagination import clamp_limit, decode_cursor, encode_cursor
 from meridian.api.schemas.common import PageOut
 from meridian.api.schemas.time_records import (
+    CalendarTimeRecordOut,
     TimeRecordCreateIn,
     TimeRecordOut,
     TimeRecordPatchIn,
@@ -31,6 +32,7 @@ from meridian.core.errors import (
     NotFoundError,
     PermissionDeniedError,
 )
+from meridian.db.models.calendar_overlay import CalendarOverlay
 from meridian.db.models.collection import DavCollection
 from meridian.db.models.resource import DavResource
 from meridian.db.models.time_record import TimeRecord
@@ -39,6 +41,9 @@ from meridian.domain.time_records.service import UNSET, TimeRecordService
 router = APIRouter(prefix="/time-records", tags=["time-records"])
 
 TimeReadUser = Annotated[User, Depends(require_rest_scopes("host:time.read"))]
+CalendarTimeUser = Annotated[
+    User, Depends(require_rest_scopes("host:time.read", "host:calendar.read", "host:tasks.read"))
+]
 TimeWriteUser = Annotated[User, Depends(require_rest_scopes("host:time.write"))]
 TimeEditUser = Annotated[User, Depends(require_rest_scopes("host:time.read", "host:time.write"))]
 TimeDeleteUser = Annotated[User, Depends(require_rest_scopes("host:time.delete"))]
@@ -222,23 +227,20 @@ def _cursor_mark(payload: dict[str, Any] | None) -> tuple[datetime, int] | None:
         raise InvalidPayloadError("非法 cursor") from exc
 
 
-@router.get("", summary="列出工时记录", response_model=PageOut[TimeRecordOut])
-async def list_time_records(
-    request: Request,
+async def _record_page(
     session: ApiSession,
-    user: TimeReadUser,
-    start: datetime | None = Query(default=None),
-    end: datetime | None = Query(default=None),
-    linked_resource_id: int | None = Query(default=None),
-    limit: int | None = Query(default=None),
-    cursor: str | None = Query(default=None),
-) -> PageOut[TimeRecordOut]:
-    await _require_link_access(request, session, user.id, linked_resource_id, include_deleted=True)
+    user_id: int,
+    start: datetime | None,
+    end: datetime | None,
+    linked_resource_id: int | None,
+    limit: int | None,
+    cursor: str | None,
+) -> tuple[list[TimeRecord], str | None]:
     page_size = clamp_limit(limit)
     mark = _cursor_mark(decode_cursor(cursor))
     rows = await TimeRecordService().list_page(
         session,
-        user.id,
+        user_id,
         start=start,
         end=end,
         linked_resource_id=linked_resource_id,
@@ -252,6 +254,99 @@ async def list_time_records(
     if len(extra) > page_size and page:
         last = page[-1]
         next_cursor = encode_cursor({"started_at": last.started_at.isoformat(), "id": last.id})
+    return page, next_cursor
+
+
+@router.get("/calendar", summary="日历总览的实际工时")
+async def list_calendar_time_records(
+    request: Request,
+    session: ApiSession,
+    user: CalendarTimeUser,
+    start: datetime,
+    end: datetime,
+    include_hidden: bool = Query(default=False),
+    limit: int | None = Query(default=None),
+    cursor: str | None = Query(default=None),
+) -> PageOut[CalendarTimeRecordOut]:
+    """按工时窗口分页，再批量核对关联源。计划可以在别的日期或日历。"""
+    page, next_cursor = await _record_page(session, user.id, start, end, None, limit, cursor)
+    ids = {row.linked_resource_id for row in page if row.linked_resource_id is not None}
+    # 隐藏行的键是账号、集合和 UID，订阅刷新后 resource_id 可能已经失效。
+    # 工时只关联资源，没有实例键。某实例被隐藏时也不默认展开系列快照。
+    hidden = (
+        select(CalendarOverlay.id)
+        .where(
+            CalendarOverlay.user_id == user.id,
+            CalendarOverlay.collection_id == DavResource.collection_id,
+            CalendarOverlay.uid == DavResource.uid,
+            CalendarOverlay.kind == "hide",
+        )
+        .exists()
+    )
+    stmt = (
+        select(DavResource.id, DavResource.component_type, DavResource.collection_id, hidden)
+        .join(DavCollection, DavCollection.id == DavResource.collection_id)
+        .where(
+            DavResource.id.in_(ids),
+            DavResource.deleted_at.is_(None),
+            DavCollection.user_id == user.id,
+            DavCollection.deleted_at.is_(None),
+            DavCollection.type == "calendar",
+        )
+    )
+    scopes = rest_token_scopes(request)
+    if scopes is not None and "host:contacts.read" not in scopes:
+        stmt = stmt.where(
+            DavResource.generated_kind.is_(None), DavResource.generated_from_id.is_(None)
+        )
+    sources = (
+        {
+            rid: (component, collection, is_hidden)
+            for rid, component, collection, is_hidden in (await session.execute(stmt)).all()
+        }
+        if ids
+        else {}
+    )
+    items: list[CalendarTimeRecordOut] = []
+    for row in page:
+        link = row.linked_resource_id
+        collection_id = None
+        source_hidden = False
+        if link is not None:
+            source = sources.get(link)
+            if source is None or source[0] != row.linked_component_type:
+                continue
+            _, collection_id, source_hidden = source
+            if source_hidden and not include_hidden:
+                continue
+        elif row.linked_component_type or row.linked_summary:
+            # 原计划硬删后只保留历史快照，不能据此断定工时属于个人独立记录。
+            continue
+        items.append(
+            CalendarTimeRecordOut(
+                **_out(row, show_link=True).model_dump(),
+                linked_collection_id=collection_id,
+                linked_hidden=source_hidden,
+            )
+        )
+    return PageOut(items=items, next_cursor=next_cursor)
+
+
+@router.get("", summary="列出工时记录", response_model=PageOut[TimeRecordOut])
+async def list_time_records(
+    request: Request,
+    session: ApiSession,
+    user: TimeReadUser,
+    start: datetime | None = Query(default=None),
+    end: datetime | None = Query(default=None),
+    linked_resource_id: int | None = Query(default=None),
+    limit: int | None = Query(default=None),
+    cursor: str | None = Query(default=None),
+) -> PageOut[TimeRecordOut]:
+    await _require_link_access(request, session, user.id, linked_resource_id, include_deleted=True)
+    page, next_cursor = await _record_page(
+        session, user.id, start, end, linked_resource_id, limit, cursor
+    )
     return PageOut(
         items=await _serialize_records(request, session, user.id, page), next_cursor=next_cursor
     )

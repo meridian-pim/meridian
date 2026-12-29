@@ -231,6 +231,7 @@ def test_pat_time_scopes_cover_cross_domain_record_links(
     assert record.status_code == 201, record.text
     path = f"{_TIME}/{record.json()['id']}"
     only_time = _issue(api_client, "host:time.read", "host:time.write")
+    calendar_read = _issue(api_client, "host:time.read", "host:calendar.read", "host:tasks.read")
     pure_write = _issue(api_client, "host:time.write")
     with_event_read = _issue(api_client, "host:time.read", "host:time.write", "host:calendar.read")
     api_client.cookies.clear()
@@ -243,6 +244,24 @@ def test_pat_time_scopes_cover_cross_domain_record_links(
     assert detail.status_code == 200, detail.text
     assert detail.json()["description"] == "Time spent"
     assert detail.json()["linked_resource_id"] is None
+    assert (
+        api_client.get(
+            f"{_TIME}/calendar",
+            headers=only_time,
+            params={
+                "start": body["started_at"],
+                "end": body["ended_at"],
+            },
+        ).status_code
+        == 403
+    )
+    projection = api_client.get(
+        f"{_TIME}/calendar",
+        headers=calendar_read,
+        params={"start": body["started_at"], "end": body["ended_at"]},
+    )
+    assert projection.status_code == 200, projection.text
+    assert projection.json()["items"][0]["linked_collection_id"] == calendar
     assert detail.json()["linked_summary"] is None
     assert detail.json()["planned_end_at"] is None
     summary = api_client.get(f"{_TIME}/summary", params=_WINDOW, headers=only_time)

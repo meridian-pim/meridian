@@ -132,6 +132,58 @@ def test_link_survives_event_delete(api_client: TestClient, api_account: tuple[s
     assert still.json()["id"] == body["id"]
 
 
+def test_calendar_records_follow_actual_window_and_owned_source(
+    api_client: TestClient, api_account: tuple[str, str]
+) -> None:
+    headers = login(api_client, api_account)
+    calendar_id = _calendar_id(api_client)
+    event = api_client.post(
+        "/api/v1/events",
+        headers=headers,
+        json={
+            "calendar_id": calendar_id,
+            "summary": "Earlier plan",
+            "dtstart": "2026-09-06T09:00:00+08:00",
+            "dtend": "2026-09-06T11:00:00+08:00",
+            "time_type": "zoned",
+            "tzid": "Asia/Shanghai",
+        },
+    )
+    assert event.status_code == 201
+    resource_id = event.json()["id"]
+
+    def record(start: str, end: str, link: int | None) -> int:
+        response = api_client.post(
+            "/api/v1/time-records",
+            headers=headers,
+            json={"started_at": start, "ended_at": end, "linked_resource_id": link},
+        )
+        assert response.status_code == 201, response.text
+        return int(response.json()["id"])
+
+    record("2026-09-06T21:00:00+08:00", _WINDOW["start"], resource_id)
+    overnight = record("2026-09-06T23:25:00+08:00", "2026-09-07T00:35:00+08:00", resource_id)
+    personal = record("2026-09-07T10:00:00+08:00", "2026-09-07T11:00:00+08:00", None)
+    record(_WINDOW["end"], "2026-09-08T01:00:00+08:00", None)
+    path = "/api/v1/time-records/calendar"
+    first = api_client.get(path, params={**_WINDOW, "limit": 1})
+    assert first.status_code == 200, first.text
+    body = first.json()
+    assert [(item["id"], item["linked_collection_id"]) for item in body["items"]] == [
+        (personal, None)
+    ]
+    assert body["next_cursor"]
+    second = api_client.get(path, params={**_WINDOW, "cursor": body["next_cursor"]}).json()
+    assert [(item["id"], item["linked_collection_id"]) for item in second["items"]] == [
+        (overnight, calendar_id)
+    ]
+    assert second["next_cursor"] is None
+    assert api_client.delete(f"/api/v1/events/{resource_id}", headers=headers).status_code == 204
+    assert [item["id"] for item in api_client.get(path, params=_WINDOW).json()["items"]] == [
+        personal
+    ]
+
+
 def test_ended_before_started_rejected(
     api_client: TestClient, api_account: tuple[str, str]
 ) -> None:

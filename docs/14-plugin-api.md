@@ -42,6 +42,10 @@ Token 绑定单一用户。插件路由的用户身份来自 Token，不接受�
 | `contacts` | `/api/v1/contacts` | 联系人及照片。读取通讯录目录也需要此组的读取权限。 |
 | `time` | `/api/v1/time-records` | 工时、计时和汇总。修改已有记录需要同时授予读取和写入权限。查看或指定关联数据时还会检查对应资源的读取权限。 |
 
+日历总览读取 `GET /api/v1/time-records/calendar` 时，同时需要 `host:time.read`、`host:calendar.read` 和 `host:tasks.read`。用 `start` 和 `end` 指定带时区的半开时间窗，游标按工时分页。关联工时的 `linked_collection_id` 来自当前账号有效的来源，独立工时返回空值。显式传 `include_hidden=true` 可查看已隐藏来源并按 `linked_hidden` 标注。工时没有重复实例键，系列存在局部隐藏时默认保守过滤对应关联。失效、无权限或无法核验的关联不进入总览。过滤后空页可能仍有下一页。原有工时列表与汇总沿用原契约。
+
+`GET /api/v1/tasks?view=all` 默认忽略已完成项。日历按时间窗指定 `include_completed=true&include_undated=false` 读取带日期的完整状态。
+
 日历目录可能同时包含日程和待办，读取 `/api/v1/calendars` 需要同时授予 `host:calendar.read` 和 `host:tasks.read`。访问联系人派生的日程还需要 `host:contacts.read`。PAT 只写入本地可写日历，不能用来删除整本日历或通讯录。账号管理、签发凭据、实例管理和未明确开放的宿主接口仍需 Web 会话。请求宿主 REST 接口时请单独发送 Bearer 令牌，不要附带 Web 会话或 Widget Cookie。
 
 ## 权限登记与路由保护
