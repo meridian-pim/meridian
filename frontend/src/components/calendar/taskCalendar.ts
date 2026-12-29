@@ -103,6 +103,8 @@ export function taskToCalendarEvent(
     hasReminder: task.has_alarms,
     tags: [...task.tags],
     kind: 'task',
+    location: task.location ?? undefined,
+    previewResourceId: task.is_recurring || task.recurrence_id ? undefined : task.id,
     taskTimeRole,
   }
 }
@@ -113,6 +115,7 @@ export async function fetchTaskOccurrencesInWindow(
   signal?: AbortSignal,
   options: {
     includeUndated?: boolean
+    includeCompleted?: boolean
     calendars?: number[]
     tags?: string[]
     q?: string
@@ -129,6 +132,7 @@ export async function fetchTaskOccurrencesInWindow(
         end: window.end,
         limit: 200,
         cursor,
+        ...(options.includeCompleted ? { include_completed: true } : {}),
         ...(options.includeUndated === undefined
           ? {}
           : { include_undated: options.includeUndated }),

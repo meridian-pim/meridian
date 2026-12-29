@@ -279,6 +279,9 @@ async def list_tasks(
     start_before: date | None = Query(default=None, description="开始日期筛选上界（含）"),
     due_after: date | None = Query(default=None, description="截止日期筛选下界（含）"),
     due_before: date | None = Query(default=None, description="截止日期筛选上界（含）"),
+    include_completed: bool = Query(
+        default=False, description="在 all 视图同时返回已完成的待办，供日历显示历史状态。"
+    ),
     include_undated: bool | None = Query(
         default=None,
         description="显式包含或排除无日期待办；省略时沿用 view 的默认规则。",
@@ -385,7 +388,7 @@ async def list_tasks(
         limit=limit,
         cursor=cursor,
         exclude_statuses=exclude,
-        exclude_completed=view == "all" and status is None,
+        exclude_completed=view == "all" and status is None and not include_completed,
         priority=priority,
         item_model=TaskOccurrenceOut,
         # 列表项没有完成时间字段，完成视图按开始时间倒序作为默认时间顺序。

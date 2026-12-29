@@ -78,6 +78,14 @@ def test_create_complete_and_list_completed(
     assert parsed["percent_complete"] == 100
     assert parsed["completed"]
 
+    # 日历总览需要已完成格，保留普通待办列表的默认约定。
+    default = api_client.get("/api/v1/tasks", params={"view": "all"})
+    assert resource_id not in {item["id"] for item in default.json()["items"]}
+    projection = api_client.get(
+        "/api/v1/tasks", params={"view": "all", "include_completed": True, "include_undated": False}
+    )
+    assert resource_id in {item["id"] for item in projection.json()["items"]}
+
     listed = api_client.get("/api/v1/tasks", params={"view": "completed"})
     assert listed.status_code == 200, listed.text
     items = listed.json()["items"]
