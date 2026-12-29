@@ -3,14 +3,16 @@
 from __future__ import annotations
 
 import asyncio
-from datetime import date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
 
 import pytest
 from fastapi.testclient import TestClient
 
+from meridian.core.clock import FrozenClock, set_clock
 from meridian.core.config import Settings
+from tests.integration import test_api_events
 from tests.integration.conftest import login
 from tests.integration.test_api_events import _WINDOW, _resource_etag_raw, _seed_external_event
 
@@ -677,3 +679,56 @@ def test_readonly_complete_writes_sidecar_only(
     match = next(item for item in listed.json()["items"] if item["id"] == todo_id)
     assert match["overlay"] == "patch"
     assert match["status"] == "COMPLETED"
+
+
+def test_task_deadlines_match_local_instances_and_overrides(
+    api_client: TestClient,
+    api_account: tuple[str, str],
+    integration_settings: Settings,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """列表、详情原值和看板对纽约换时周与单次 DUE 使用同一截止点。"""
+    login(api_client, api_account)
+    owner = int(api_client.get("/api/v1/auth/me").json()["user"]["id"])
+    raw = (
+        b"BEGIN:VCALENDAR\nVERSION:2.0\nBEGIN:VTODO\nUID:deadline@test.invalid\n"
+        b"DTSTART;TZID=America/New_York:20260228T090000\n"
+        b"DUE;TZID=America/New_York:20260301T090000\n"
+        b"SUMMARY:Deadline series\nRRULE:FREQ=WEEKLY;COUNT=3\nEND:VTODO\n"
+        b"BEGIN:VTODO\nUID:deadline@test.invalid\n"
+        b"RECURRENCE-ID;TZID=America/New_York:20260314T090000\n"
+        b"DTSTART;TZID=America/New_York:20260314T090000\n"
+        b"DUE;TZID=America/New_York:20260315T113000\n"
+        b"END:VTODO\nEND:VCALENDAR\n"
+    )
+    # 模拟只读源的入库数据，读取时不回写日历。
+    monkeypatch.setattr(test_api_events, "_EXT_TODO", raw)
+    _, _, task_id = _seed_external_event(integration_settings, owner)
+    previous = set_clock(FrozenClock(datetime(2026, 3, 16, 14, tzinfo=UTC)))
+    try:
+        for day, hour, minute in [(7, 13, 0), (14, 15, 30)]:
+            rid = f"202603{day:02}T090000"
+            expected = datetime(2026, 3, day + 1, hour, minute, tzinfo=UTC)
+            params = {
+                "view": "all",
+                "start": "2026-03-01T00:00:00Z",
+                "end": "2026-03-18T00:00:00Z",
+            }
+            res = api_client.get("/api/v1/tasks", params=params)
+            assert res.status_code == 200, res.text
+            details = api_client.get(
+                f"/api/v1/tasks/{task_id}/overlay/original", params={"recurrence_id": rid}
+            )
+            assert details.status_code == 200, details.text
+            assert datetime.fromisoformat(details.json()["due"]) == expected
+            widget = api_client.get("/api/v1/widget/today")
+            assert widget.status_code == 200, widget.text
+            today = api_client.get("/api/v1/tasks", params={"view": "today"})
+            assert today.status_code == 200, today.text
+            for rows in [res.json()["items"], widget.json()["tasks"], today.json()["items"]]:
+                item = next(
+                    row for row in rows if row["id"] == task_id and row["recurrence_id"] == rid
+                )
+                assert datetime.fromisoformat(item["due"]) == expected
+    finally:
+        set_clock(previous)

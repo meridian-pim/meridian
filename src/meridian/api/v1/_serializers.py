@@ -6,6 +6,7 @@ import asyncio
 import copy
 import json
 from collections.abc import Callable
+from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -40,7 +41,12 @@ from meridian.domain.overlay.apply import (
 )
 from meridian.domain.overlay.patch import event_fields_from_patch, task_fields_from_patch
 from meridian.domain.overlay.resolve import CalendarTarget
-from meridian.domain.overlay.schemas import OverlayKind, OverlayOccurrenceIn, OverlayRow
+from meridian.domain.overlay.schemas import (
+    OverlayKind,
+    OverlayOccurrenceIn,
+    OverlayOccurrenceOut,
+    OverlayRow,
+)
 from meridian.domain.overlay.service import OverlayService
 from meridian.domain.resources.schemas import PutResult
 from meridian.domain.tags.schemas import normalize_tag_name
@@ -48,13 +54,14 @@ from meridian.domain.tags.service import TagService
 from meridian.formats.ical.alarms import classify_alarms
 from meridian.formats.ical.from_fields import PartialFields, from_event_fields, from_task_fields
 from meridian.formats.ical.parse import parse as parse_ical
-from meridian.formats.ical.recurrence import expand
+from meridian.formats.ical.recurrence import expand, format_recurrence_id
 from meridian.formats.ical.serialize import serialize
 from meridian.formats.ical.structure import CalComponent, CalProp
 from meridian.formats.ical.timemodel import (
     TimePoint,
     classify_prop,
     format_time_value,
+    resolve_tzid,
     shift,
     vtimezone_map,
 )
@@ -277,6 +284,16 @@ def _optional_time_type(value: object | None) -> TimeTypeIn | None:
     return _as_time_type(value)
 
 
+def _shift_task_due(
+    due: TimePoint, delta: timedelta, tzid: str, tz_map: dict[str, CalComponent]
+) -> TimePoint:
+    """按截止字段自身的时区移动墙上时间，支持源文件内声明的时区。"""
+    zone = resolve_tzid(due.tzid or tzid, tz_map)
+    local = due.local + delta
+    utc = local.replace(tzinfo=zone).astimezone(UTC)
+    return replace(due, local=local, utc=utc)
+
+
 def original_overlay_fields(
     raw: str, tzid: str, recurrence_id: str | None, rows: list[OverlayRow] | None = None
 ) -> dict[str, Any]:
@@ -334,7 +351,7 @@ def original_overlay_fields(
             due = classify_prop(deadline, default_tzid=tzid, tz_map=tz_map)
         elif due is not None:
             # 按本地日历时间计算，避免跨夏令时时到期时间偏移一小时。
-            due = shift(due, start.local - parsed.span.start.local, default_tzid=tzid)
+            due = _shift_task_due(due, start.local - parsed.span.start.local, tzid, tz_map)
 
     def value(name: str) -> str | None:
         component = override if override and override.get(name) else parsed.master
@@ -946,31 +963,86 @@ async def list_occurrence_page[T: EventOccurrenceOut](
     return PageOut[T](items=items, next_cursor=next_cursor)
 
 
-def _task_instance_due(
-    row: Any, packed: dict[str, Any] | None, due: datetime | None, default_tzid: str | None
-) -> datetime | None:
-    """仅调整 VTODO 读投影，沿用母件开始到截止的间隔，显式覆盖优先。"""
-    if (
-        due is None
-        or getattr(row, "component_type", None) != "VTODO"
-        or row.recurrence_id is None
-        or packed is None
-        or "due" in (getattr(row, "patch", None) or {})
-    ):
-        return due
-    start = packed.get("dtstart_utc")
-    instance_start = row.instance_start
-    if not isinstance(start, datetime) or not isinstance(instance_start, datetime):
-        return due
-    if packed["is_all_day"]:
-        days = round((due - start).total_seconds() / 86_400)
-        # 按实例的墙上日期加天数，避免夏令时切换让全天截止错日。
-        local = getattr(row, "instance_start_local", None)
-        if isinstance(local, datetime):
-            zone = ZoneInfo(default_tzid or "UTC")
-            return (local + timedelta(days=days)).replace(tzinfo=zone).astimezone(UTC)
-        return instance_start + timedelta(days=days)
-    return instance_start + (due - start)
+def _task_deadlines(raw: str, starts: dict[str, datetime], tzid: str) -> dict[str, datetime]:
+    """同一待办仅解析一次，例外 DUE 优先，其余截止随实例的本地时间移动。"""
+    parsed = parse_ical(raw, default_tzid=tzid)
+    tz_map = vtimezone_map(parsed.tree)
+    deadlines: dict[str, datetime] = {}
+    for component in parsed.overrides:
+        rid = component.get("RECURRENCE-ID")
+        due = component.get("DUE")
+        if rid and due:
+            point = classify_prop(rid, default_tzid=tzid, tz_map=tz_map)
+            key = format_recurrence_id(point)
+            if key not in starts:
+                continue
+            # 旧索引允许导入未校验的例外 DUE。单项损坏时沿用母件间隔。
+            try:
+                deadlines[key] = classify_prop(due, default_tzid=tzid, tz_map=tz_map).utc
+            except (InvalidPayloadError, ValueError, OverflowError):
+                continue
+
+    if parsed.due is not None:
+        for recurrence_id, local in starts.items():
+            if recurrence_id in deadlines:
+                continue
+            if local.tzinfo is not None:
+                # 单次起点覆盖存成带偏移的瞬时，要在母件时区计算日历差。
+                zone = resolve_tzid(parsed.span.start.tzid or tzid, tz_map)
+                local = local.astimezone(zone).replace(tzinfo=None)
+            deadlines[recurrence_id] = _shift_task_due(
+                parsed.due, local - parsed.span.start.local, tzid, tz_map
+            ).utc
+    return deadlines
+
+
+async def project_task_deadlines(
+    session: AsyncSession, rows: list[Any], *, user_id: int, tzid: str
+) -> list[Any]:
+    """在今日筛选、分页和看板截断前校正源待办截止值，保留个人覆盖。"""
+    series: dict[int, dict[str, datetime]] = {}
+    result = rows.copy()
+    for index, row in enumerate(rows):
+        if not isinstance(row, OverlayOccurrenceOut) or row.component_type != "VTODO":
+            continue
+        if "due" in row.patch:
+            # 纯日期补丁以 UTC 零点承载民用日期，与源索引中的本地零点含义不同。
+            if row.is_all_day and row.due_utc is not None:
+                local = row.due_utc.replace(tzinfo=ZoneInfo(tzid))
+                result[index] = replace(row, due_utc=local.astimezone(UTC))
+            continue
+        if row.resource_id is not None and row.recurrence_id is not None:
+            start = (
+                row.instance_start
+                if "dtstart" in row.patch and not row.is_all_day
+                else _occurrence_local_start(row, tzid)
+            )
+            series.setdefault(row.resource_id, {})[row.recurrence_id] = start
+    if not series:
+        return result
+
+    # 索引只含母件 DUE。只对本次授权范围内命中的重复待办批量取原文。
+    stmt = (
+        select(DavResource.id, DavResource.raw_data)
+        .join(DavCollection, DavCollection.id == DavResource.collection_id)
+        .where(
+            DavResource.id.in_(series),
+            DavCollection.user_id == user_id,
+            DavResource.deleted_at.is_(None),
+        )
+    )
+    sources = (await session.execute(stmt)).all()
+    deadlines = await asyncio.to_thread(
+        lambda: {rid: _task_deadlines(raw, series[rid], tzid) for rid, raw in sources}
+    )
+
+    for index, row in enumerate(result):
+        if not isinstance(row, OverlayOccurrenceOut) or row.resource_id is None:
+            continue
+        by_instance = deadlines.get(row.resource_id)
+        if by_instance and row.recurrence_id in by_instance and "due" not in row.patch:
+            result[index] = replace(row, due_utc=by_instance[row.recurrence_id])
+    return result
 
 
 def _occurrence_item_dict(
@@ -1044,7 +1116,6 @@ def _occurrence_item_dict(
     instance_start = row.instance_start
     instance_end = row.instance_end
     due_value = row.due_utc if is_view else (None if packed is None else packed["due"])
-    due_value = _task_instance_due(row, packed, due_value, default_tzid)
     if all_day_as_date and is_all_day and not undated:
         local_start = _occurrence_local_start(row, default_tzid)
         duration_days = round((instance_end - instance_start).total_seconds() / 86_400)

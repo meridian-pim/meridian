@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import inspect
+from dataclasses import replace
 from datetime import datetime, timedelta
 from types import SimpleNamespace
 from typing import cast
+from unittest.mock import AsyncMock
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -13,6 +15,7 @@ from fastapi import Request
 
 from meridian.api.schemas.tasks import TaskOccurrenceOut
 from meridian.api.v1 import widget as widget_mod
+from meridian.api.v1._serializers import project_task_deadlines
 from meridian.api.v1.widget import (
     _list_widget_tasks,
     _select_task_rows,
@@ -284,3 +287,19 @@ async def test_event_and_task_listing_share_occurrences_and_honor_generated_sele
     assert hidden_task.overlay_hidden is True
     assert all("raw_data" not in item.model_dump() for item in tasks)
     assert all("raw_data" not in item.model_dump() for item in selected_events)
+
+
+async def test_overlay_civil_due_survives_an_account_west_of_utc() -> None:
+    """覆盖层以 UTC 零点保存纯日期，看板按当前账号时区展示同一民用日期。"""
+    due = datetime.fromisoformat("2026-03-08T00:00:00+00:00")
+    task = replace(
+        _view(
+            uid="personal", overlay="patch", summary="todo", component_type="VTODO", resource_id=1
+        ),
+        is_all_day=True,
+        patch={"due": due.isoformat()},
+        due_utc=due,
+    )
+    rows = await project_task_deadlines(AsyncMock(), [task], user_id=1, tzid="America/New_York")
+    assert rows[0].due_utc == datetime.fromisoformat("2026-03-08T05:00:00+00:00")
+    assert task.due_utc == due

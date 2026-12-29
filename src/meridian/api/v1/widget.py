@@ -21,6 +21,7 @@ from meridian.api.session import dump_widget_cookie, set_widget_cookie
 from meridian.api.v1._serializers import (
     list_occurrence_page,
     load_generated_kinds,
+    project_task_deadlines,
     resolve_calendar_ids,
 )
 from meridian.core.clock import get_clock
@@ -108,15 +109,23 @@ def _ident_sort_key(value: int | str) -> tuple[int, str]:
     return (1, str(value))
 
 
-def _task_marker(item: TaskOccurrenceOut) -> datetime | None:
-    due = _parse_iso(item.due)
-    start = _parse_iso(item.instance_start)
-    end = _parse_iso(item.instance_end)
-    if start is None and end is None:
+def _deadline(due: datetime, *, all_day: bool, today_start: datetime) -> datetime:
+    """纯日期按账号的次日零点截止，换时日也沿用民用日边界。"""
+    if not all_day:
         return due
-    if start is not None and end is not None and start == end:
-        return start
-    return end or start or due
+    local = due.astimezone(today_start.tzinfo)
+    return local.replace(hour=0, minute=0, second=0, microsecond=0) + timedelta(days=1)
+
+
+def _past_deadline(marker: datetime | None, now: datetime, all_day: bool) -> bool:
+    return marker is not None and (marker < now or (marker == now and all_day))
+
+
+def _task_marker(item: TaskOccurrenceOut, today_start: datetime) -> datetime | None:
+    due = _parse_iso(item.due)
+    if due is not None:
+        return _deadline(due, all_day=item.is_all_day, today_start=today_start)
+    return _parse_iso(item.instance_end) or _parse_iso(item.instance_start)
 
 
 def _task_overlaps_today(
@@ -138,17 +147,17 @@ def _row_dt(value: object) -> datetime | None:
     return value if isinstance(value, datetime) else None
 
 
-def _row_marker(row: Any) -> datetime | None:
-    start = _row_dt(row.instance_start)
-    end = _row_dt(row.instance_end)
-    if start is None and end is None:
-        return None
-    if start is not None and end is not None and start == end:
-        return start
-    return end or start
+def _row_marker(row: Any, today_start: datetime) -> datetime | None:
+    due = _row_dt(getattr(row, "due_utc", None))
+    if due is not None:
+        return _deadline(due, all_day=row.is_all_day, today_start=today_start)
+    return _row_dt(row.instance_end) or _row_dt(row.instance_start)
 
 
 def _row_overlaps_today(row: Any, today_start: datetime, today_end: datetime) -> bool:
+    due = _row_dt(getattr(row, "due_utc", None))
+    if due is not None and today_start <= due < today_end:
+        return True
     start = row.instance_start
     end = row.instance_end
     if start is None and end is None:
@@ -169,14 +178,14 @@ def _select_task_rows(
     """先筛逾期待办 + 今日重叠，再按逾期优先排序，避免分页截掉最近条目。"""
     kept: list[Any] = []
     for row in rows:
-        marker = _row_marker(row)
-        overdue = marker is not None and marker < now
+        marker = _row_marker(row, today_start)
+        overdue = _past_deadline(marker, now, row.is_all_day)
         if overdue or _row_overlaps_today(row, today_start, today_end):
             kept.append(row)
 
     def sort_key(row: Any) -> tuple[bool, datetime, int]:
-        marker = _row_marker(row)
-        overdue = marker is not None and marker < now
+        marker = _row_marker(row, today_start)
+        overdue = _past_deadline(marker, now, row.is_all_day)
         start = row.instance_start or marker or now
         rid = getattr(row, "resource_id", None)
         return (not overdue, start, 0 if rid is None else int(rid))
@@ -195,8 +204,8 @@ def _widget_tasks(
 ) -> list[TaskOccurrenceOut]:
     kept: list[TaskOccurrenceOut] = []
     for item in items:
-        marker = _task_marker(item)
-        overdue = marker is not None and marker < now
+        marker = _task_marker(item, today_start)
+        overdue = _past_deadline(marker, now, item.is_all_day)
         if overdue or _task_overlaps_today(item, today_start, today_end):
             kept.append(item)
 
@@ -205,8 +214,8 @@ def _widget_tasks(
     else:
 
         def sort_key(item: TaskOccurrenceOut) -> tuple[bool, datetime, tuple[int, str]]:
-            marker = _task_marker(item)
-            overdue = marker is not None and marker < now
+            marker = _task_marker(item, today_start)
+            overdue = _past_deadline(marker, now, item.is_all_day)
             start = _parse_iso(item.instance_start) or marker or now
             return (not overdue, start, _ident_sort_key(item.id))
 
@@ -300,8 +309,11 @@ async def _list_widget_tasks(
         user_id=int(user.id),
         apply_overlay=True,
     )
+    projected = await project_task_deadlines(
+        session, list(occurrences), user_id=user.id, tzid=user.default_tzid
+    )
     candidates = _select_task_rows(
-        list(occurrences),
+        projected,
         now=now,
         today_start=today_start,
         today_end=today_end,

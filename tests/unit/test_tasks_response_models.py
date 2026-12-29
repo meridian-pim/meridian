@@ -3,12 +3,11 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime
-from types import SimpleNamespace
 
 import pytest
 
 from meridian.api.schemas.tasks import TaskOccurrenceOut, TaskOut
-from meridian.api.v1._serializers import _task_instance_due
+from meridian.api.v1._serializers import _task_deadlines
 
 pytestmark = pytest.mark.unit
 
@@ -161,27 +160,70 @@ def _schema_types(schema: dict[str, object]) -> set[str]:
     return {str(raw)}
 
 
-def test_task_instance_due_respects_start_offset_and_explicit_override() -> None:
-    """重复待办分别保留母件起止间隔和本次单独指定的截止时间。"""
-    packed = {"dtstart_utc": datetime(2026, 8, 1, 9, tzinfo=UTC), "is_all_day": False}
-    row = SimpleNamespace(
-        component_type="VTODO",
-        recurrence_id="20260819",
-        instance_start=datetime(2026, 8, 19, 9, tzinfo=UTC),
-        patch={},
+@pytest.mark.parametrize(
+    ("due", "expected"),
+    [
+        ("DUE;VALUE=DATE:20260302", datetime(2026, 3, 9, 4, tzinfo=UTC)),
+        ("DUE;TZID=America/New_York:20260302T090000", datetime(2026, 3, 9, 13, tzinfo=UTC)),
+        ("DUE:20260302T140000Z", datetime(2026, 3, 9, 14, tzinfo=UTC)),
+    ],
+)
+def test_task_instance_due_in_deadline_zone(due: str, expected: datetime) -> None:
+    """日期按账号民用日，带时区和固定 UTC 截止各自按原始字段移动。"""
+    raw = (
+        "BEGIN:VCALENDAR\nVERSION:2.0\nBEGIN:VTODO\nUID:daily@test.invalid\n"
+        "DTSTART;VALUE=DATE:20260301\nRRULE:FREQ=WEEKLY;COUNT=2\n"
+        f"{due}\nEND:VTODO\nEND:VCALENDAR\n"
     )
-    due = datetime(2026, 8, 1, 17, tzinfo=UTC)
-    assert _task_instance_due(row, packed, due, "UTC") == datetime(2026, 8, 19, 17, tzinfo=UTC)
-    assert _task_instance_due(row, packed, None, "UTC") is None
-    row.patch = {"due": due.isoformat()}
-    assert _task_instance_due(row, packed, due, "UTC") == due
+    start = datetime(2026, 3, 8, tzinfo=UTC).replace(tzinfo=None)
+    deadlines = _task_deadlines(raw, {"20260308": start}, "America/New_York")
+    assert deadlines["20260308"] == expected
 
-    row.patch = {}
-    packed["is_all_day"] = True
-    row.instance_start_local = datetime(2026, 3, 8, tzinfo=UTC).replace(tzinfo=None)
-    assert _task_instance_due(
-        row, packed, datetime(2026, 8, 2, 9, tzinfo=UTC), "America/New_York"
-    ) == datetime(2026, 3, 9, 4, tzinfo=UTC)
 
-    row.instance_start = None
-    assert _task_instance_due(row, packed, due, "UTC") == due
+def test_custom_deadline_zone_and_bad_exception_are_isolated() -> None:
+    """导入时区使用内嵌定义；坏例外不能令同页其他待办不可读。"""
+    raw = """BEGIN:VCALENDAR
+VERSION:2.0
+BEGIN:VTIMEZONE
+TZID:Meridian/Custom
+BEGIN:STANDARD
+DTSTART:19700101T000000
+TZOFFSETFROM:+0800
+TZOFFSETTO:+0800
+TZNAME:CST
+END:STANDARD
+END:VTIMEZONE
+BEGIN:VTODO
+UID:books@test.invalid
+DTSTART:20260301T000000Z
+DUE;TZID=Meridian/Custom:20260301T090000
+RRULE:FREQ=DAILY;COUNT=4
+END:VTODO
+BEGIN:VTODO
+UID:books@test.invalid
+RECURRENCE-ID:20260302T000000Z
+DUE:20260231T090000Z
+END:VTODO
+END:VCALENDAR
+"""
+    starts = {
+        f"202603{day:02}T000000Z": datetime(2026, 3, day, tzinfo=UTC).replace(tzinfo=None)
+        for day in (1, 2, 3)
+    }
+    assert _task_deadlines(raw, starts, "UTC") == {
+        key: datetime(2026, 3, value.day, 1, tzinfo=UTC) for key, value in starts.items()
+    }
+
+
+def test_moved_instance_in_utc_retains_masters_local_interval() -> None:
+    """个人覆盖只移动开始时刻，先在母件时区换算本地钟点。"""
+    raw = (
+        "BEGIN:VCALENDAR\nVERSION:2.0\nBEGIN:VTODO\nUID:january@test.invalid\n"
+        "DTSTART;TZID=America/New_York:20260101T090000\n"
+        "DUE;TZID=America/New_York:20260101T100000\nRRULE:FREQ=DAILY;COUNT=4\n"
+        "END:VTODO\nEND:VCALENDAR\n"
+    )
+    starts = {"20260102T090000": datetime(2026, 1, 2, 15, tzinfo=UTC)}
+    assert _task_deadlines(raw, starts, "Asia/Shanghai") == {
+        "20260102T090000": datetime(2026, 1, 2, 16, tzinfo=UTC)
+    }

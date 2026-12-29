@@ -45,6 +45,7 @@ from meridian.api.v1._serializers import (
     parsed_overlay_add_body,
     parsed_resource_body,
     partial_from_dump,
+    project_task_deadlines,
     put_result_body,
     require_aware_dt,
     require_window,
@@ -132,10 +133,16 @@ def keep_today_occurrence(
     packed_pct = None if packed is None else packed.get("percent_complete")
     percent = overlay_pct if overlay_pct is not None else packed_pct
     completed = status == "COMPLETED" or percent == 100
+    due = getattr(row, "due_utc", None)
+    if due is not None:
+        if today_start <= due < today_end:
+            return True
+        if due < today_start:
+            return not completed
     start = row.instance_start
     end = row.instance_end
     if start is None and end is None:
-        return not completed
+        return due is None and not completed
     inst_start = start if start is not None else today_start
     inst_end = end if end is not None else inst_start
     if inst_start == inst_end:
@@ -145,7 +152,7 @@ def keep_today_occurrence(
     if in_today:
         return True
     marker = start if start is not None and end is not None and start == end else end or start
-    if marker is not None and marker < today_start:
+    if due is None and marker is not None and marker < today_start:
         return not completed
     return False
 
@@ -363,6 +370,9 @@ async def list_tasks(
         )
 
     occurrences = await filter_pat_resources(request, session, user.id, occurrences, "VTODO")
+    occurrences = await project_task_deadlines(
+        session, occurrences, user_id=user.id, tzid=user.default_tzid
+    )
     return await list_occurrence_page(
         session,
         user,

@@ -77,3 +77,12 @@ def test_cancelled_always_dropped() -> None:
     assert _keep(_row(TODAY_START, TODAY_START), packed) is False
     overdue = TODAY_START - timedelta(hours=5)
     assert _keep(_row(overdue, overdue), packed) is False
+
+
+def test_keep_today_includes_due_on_earlier_instance() -> None:
+    """起止在昨天但今天截止的完成项在今日视图中仍可见。"""
+    yesterday = TODAY_START - timedelta(days=1)
+    row = _row(yesterday, yesterday)
+    assert _keep(row, _packed(status="COMPLETED")) is False
+    row.due_utc = TODAY_START + timedelta(hours=9)
+    assert _keep(row, _packed(status="COMPLETED")) is True
