@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import multiprocessing
+import os
 import subprocess
 import sys
 from multiprocessing.connection import Connection
@@ -73,17 +74,25 @@ def test_killed_process_is_discovered_once_but_live_peer_is_ignored(tmp_path: Pa
 
 
 def test_config_startup_crash_redacted_before_storage(tmp_path: Path) -> None:
+    env = {
+        "APP_SECRET": "do-not-copy-secret",
+        "DATABASE_URL": "postgresql://user:do-not-copy-password@localhost/test",
+    }
+    if sys.platform == "win32":
+        # env 会替换整个子进程环境。仅保留 Windows 启动解释器所需的系统路径。
+        env["SYSTEMROOT"] = os.environ["SYSTEMROOT"]
+        if "SYSTEMDRIVE" in os.environ:
+            env["SYSTEMDRIVE"] = os.environ["SYSTEMDRIVE"]
     process = subprocess.run(  # noqa: S603 - 固定调用当前解释器，配置校验前不接触数据库。
         [sys.executable, "-m", "meridian", "serve", "--port", "0", "--crash-dir", str(tmp_path)],
         cwd=tmp_path,
-        env={
-            "APP_SECRET": "do-not-copy-secret",
-            "DATABASE_URL": "postgresql://user:do-not-copy-password@localhost/test",
-        },
+        env=env,
         capture_output=True,
         timeout=45,
     )
     assert process.returncode == 1
+    if b"APP_SECRET" not in process.stderr:
+        pytest.fail("子进程退出，但未报告预期的 APP_SECRET 配置校验错误")
     (report,) = CrashJournal(tmp_path).reports()
     assert report.kind == "startup" and report.exception_type == "ValidationError"
     assert any(frame.startswith("meridian.core.config:") for frame in report.stack)
