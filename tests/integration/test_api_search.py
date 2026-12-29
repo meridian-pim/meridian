@@ -240,5 +240,6 @@ def test_search_time_records(api_client: TestClient, api_account: tuple[str, str
     _hit_keys(hit)
     assert hit["kind"] == "time_record"
     assert hit["summary"] == "review pull requests"
+    assert hit["snippet"] == "review pull requests"
     assert hit["instance_start"] == "2026-09-07T01:00:00+00:00"
     assert hit["id"] in {item["id"] for item in body["items"]}

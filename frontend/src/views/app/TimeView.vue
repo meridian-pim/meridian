@@ -10,7 +10,13 @@ import { isApiError } from '@/api/client'
 import { fetchEventOccurrences } from '@/api/events'
 import { queryKeys } from '@/api/queryKeys'
 import { fetchTasks } from '@/api/tasks'
-import { deleteTimeRecord, fetchTimeRecords, patchTimeRecord, type TimeRecordOut } from '@/api/time'
+import {
+  deleteTimeRecord,
+  fetchTimeRecord,
+  fetchTimeRecords,
+  patchTimeRecord,
+  type TimeRecordOut,
+} from '@/api/time'
 import ItemContextMenu from '@/components/common/ItemContextMenu.vue'
 import { omitNewQuery } from '@/components/shell/createNav'
 import TimeRecordEditor from '@/components/time/TimeRecordEditor.vue'
@@ -82,7 +88,9 @@ const headerTitle = computed(() => {
 })
 
 function setDate(ymd: string): void {
-  void router.replace({ query: { ...route.query, date: ymd === today.value ? undefined : ymd } })
+  void router.replace({
+    query: { ...route.query, id: undefined, date: ymd === today.value ? undefined : ymd },
+  })
 }
 
 function setRangeMode(mode: 'day' | 'week'): void {
@@ -236,6 +244,43 @@ const patchTimes = useMutation({
 })
 
 const records = computed(() => recordsQuery.data.value ?? [])
+// 日列表可能仍是缓存或上一日的占位数据。按搜索命中的编号读取一次详情。
+watch(
+  () => route.query.id,
+  async (id, _, onCleanup) => {
+    if (
+      typeof id !== 'string' ||
+      !/^[1-9]\d*$/.test(id) ||
+      !Number.isSafeInteger(Number(id)) ||
+      route.query.new
+    )
+      return
+    const previousRecord = selected.value
+    const previousDraft = draft.value
+    const controller = new AbortController()
+    onCleanup(() => controller.abort())
+    try {
+      // 再次命中正在编辑的记录时，保留原对象和编辑器草稿。
+      if (String(previousRecord?.id) === id) return
+      const record = await fetchTimeRecord(Number(id), controller.signal)
+      if (
+        !controller.signal.aborted &&
+        selected.value === previousRecord &&
+        draft.value === previousDraft
+      )
+        await openRecord(record)
+    } catch (error) {
+      if (!controller.signal.aborted) {
+        toasts.error(isApiError(error) ? error.message : t('common.error.generic'))
+      }
+    } finally {
+      if (!controller.signal.aborted)
+        void router.replace({ query: { ...route.query, id: undefined } })
+    }
+  },
+  { immediate: true },
+)
+
 const dayStarts = computed(() =>
   Array.from({ length: rangeMode.value === 'week' ? 7 : 1 }, (_, index) => {
     const ymd = rangeMode.value === 'week' ? addDaysYmd(weekStartYmd.value, index) : date.value

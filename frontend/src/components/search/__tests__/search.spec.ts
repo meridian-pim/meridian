@@ -293,7 +293,7 @@ describe('hitTo', () => {
       ),
     ).toEqual({
       name: 'app-time',
-      query: { date: '2026-08-20' },
+      query: { date: '2026-08-20', id: '5' },
     })
   })
 

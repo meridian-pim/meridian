@@ -22,7 +22,7 @@ export function hitTo(hit: SearchHitOut, timeZone = 'UTC'): SearchHitLocation {
     const date = hit.instance_start
       ? formatYmdInZone(new Date(hit.instance_start), timeZone)
       : todayInZone(timeZone)
-    return { name: 'app-time', query: { date } }
+    return { name: 'app-time', query: { date, id: String(hit.id) } }
   }
   const eventId = parseCalendarEventId(hit.id)
   // ponytail: SearchHitOut has no is_all_day; DATE vs datetime via `T`. Use the field when the API adds it.

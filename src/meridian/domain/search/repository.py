@@ -533,7 +533,10 @@ def _contact_keyword(params: SearchQuery) -> ColumnElement[bool] | None:
 def _snippet(text_col: Any, query: str | None) -> Any:
     if query is None:
         return text_col.label("snippet")
-    return func.ts_headline(_SIMPLE, func.coalesce(text_col, ""), _tsquery(query)).label("snippet")
+    # 仅截取命中上下文。由调用端以纯文本展示，保留用户原文中的尖括号。
+    return func.ts_headline(
+        _SIMPLE, func.coalesce(text_col, ""), _tsquery(query), 'StartSel="", StopSel=""'
+    ).label("snippet")
 
 
 def _score_expression(

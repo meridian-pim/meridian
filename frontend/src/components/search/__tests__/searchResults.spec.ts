@@ -35,6 +35,35 @@ function formatWhen(iso: string, timeZone?: string): string {
 }
 
 describe('SearchResults timezone', () => {
+  it('keeps markup from resources and plugin snippets inert', () => {
+    const snippet = '<img src=x onerror="alert(1)">'
+    const wrapper = mount(SearchResults, {
+      props: {
+        events: [],
+        tasks: [],
+        contacts: [searchHit({ kind: 'contact', id: 7, snippet })],
+        pluginHits: [
+          {
+            plugin_id: 'demo',
+            kind: 'note',
+            id: '1',
+            title: 'Demo',
+            snippet,
+            href: null,
+            score: 1,
+          },
+        ],
+      },
+      global: {
+        plugins: [createPinia()],
+        stubs: { RouterLink: { template: '<a><slot /></a>' } },
+      },
+    })
+    expect(wrapper.find('img').exists()).toBe(false)
+    expect(wrapper.text().split(snippet)).toHaveLength(3)
+    wrapper.unmount()
+  })
+
   it('formats instance_start in the user default timezone', () => {
     const pinia = createPinia()
     setActivePinia(pinia)

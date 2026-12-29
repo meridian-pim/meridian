@@ -33,6 +33,10 @@ export function fetchRunningTimeRecords(signal?: AbortSignal): Promise<TimeRecor
   return api.get<TimeRecordOut[]>('/time-records/running', { signal })
 }
 
+export function fetchTimeRecord(id: number, signal?: AbortSignal): Promise<TimeRecordOut> {
+  return api.get<TimeRecordOut>(`/time-records/${id}`, { signal })
+}
+
 export function fetchTimeRecordSummary(
   query: { start: string; end: string },
   signal?: AbortSignal,
