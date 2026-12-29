@@ -25,6 +25,24 @@ def _wait_for_kill(directory: Path, conn: Connection) -> None:
         conn.recv()
 
 
+def test_busy_slot_is_untouched_and_reusable_after_close(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(crashes, "_SLOTS", 1)
+    marker = tmp_path / "meridian-0.running"
+    with CrashJournal(tmp_path).monitor() as owner:
+        assert owner.available
+        original = marker.read_bytes()
+        with CrashJournal(tmp_path).monitor() as peer:
+            assert not peer.available
+            assert not peer.reports()
+        assert marker.read_bytes() == original
+    assert not marker.exists()
+    with CrashJournal(tmp_path).monitor() as restarted:
+        assert restarted.available and not restarted.reports()
+        assert marker.read_bytes() != original
+
+
 def test_killed_process_is_discovered_once_but_live_peer_is_ignored(tmp_path: Path) -> None:
     ctx = multiprocessing.get_context("spawn")
     parent, child = ctx.Pipe()

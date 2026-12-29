@@ -10,8 +10,10 @@ from typing import BinaryIO, Literal, Self
 from uuid import UUID, uuid4
 import asyncio
 import builtins
+import errno
 import os
 import re
+import sys
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, ValidationError, field_validator
 
@@ -112,6 +114,29 @@ def _warn(exc: Exception) -> None:
         log.warning("meridian.crash_reports.unavailable", error_type=type(exc).__name__)
 
 
+def _try_lock(lock: BinaryIO) -> bool:
+    """非阻塞地独占槽位。句柄关闭或进程退出时由系统释放锁。"""
+    if sys.platform == "win32":
+        import msvcrt
+
+        # Windows 允许锁定 EOF 以外的区域。空锁文件也始终锁同一个字节。
+        lock.seek(0)
+        try:
+            msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
+        except OSError as exc:
+            if exc.errno == errno.EACCES:
+                return False
+            raise
+    else:
+        import fcntl
+
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return False
+    return True
+
+
 def _read(path: Path) -> bytes:
     if path.is_symlink() or not path.is_file():
         raise FileNotFoundError
@@ -130,7 +155,9 @@ def _write(path: Path, record: _Run, slot: Path) -> None:
     temp = slot.with_suffix(".tmp")
     temp.unlink(missing_ok=True)
     with temp.open("xb") as file:
-        os.fchmod(file.fileno(), 0o600)
+        # Windows 文件继承专用目录的 ACL。POSIX 另限制文件本身的权限。
+        if sys.platform != "win32":
+            os.fchmod(file.fileno(), 0o600)
         file.write(data)
         file.flush()
         os.fsync(file.fileno())
@@ -139,11 +166,13 @@ def _write(path: Path, record: _Run, slot: Path) -> None:
 
 
 def _sync_directory(directory: Path) -> None:
-    fd = os.open(directory, os.O_RDONLY)
-    try:
-        os.fsync(fd)
-    finally:
-        os.close(fd)
+    # Windows CRT 不能按普通文件打开目录。文件本身已在原子替换前同步。
+    if sys.platform != "win32":
+        fd = os.open(directory, os.O_RDONLY)
+        try:
+            os.fsync(fd)
+        finally:
+            os.close(fd)
 
 
 def _report_path(directory: Path, run_id: UUID) -> Path:
@@ -222,8 +251,6 @@ class CrashJournal:
         )
 
     def _start(self) -> None:
-        import fcntl
-
         version = build_info.VERSION or ""
         if len(version) > 48 or not re.fullmatch(_VERSION, version):
             version = __version__
@@ -237,9 +264,7 @@ class CrashJournal:
                 continue
             lock = marker.with_suffix(".lock").open("a+b")
             try:
-                try:
-                    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                except BlockingIOError:
+                if not _try_lock(lock):
                     continue
                 self._recover(marker)
                 if self._lock is None:
