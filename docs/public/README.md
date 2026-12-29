@@ -1,24 +1,22 @@
 # Meridian 用户文档
 
-Meridian 是一套自托管的个人信息管理服务，将日历、待办事项和联系人放在同一实例中，并提供 Web 界面、CalDAV、CardDAV、REST API 和 MCP 接口。
+简体中文 · [English](en/README.md)
 
-**GitHub：** [meridian-pim/meridian](https://github.com/meridian-pim/meridian)
-**开发者：** `He Xianglong (Loong)`
+已有账号？打开实例的 `/app`，新建一条日程，或在「工时」里记录刚做的事。还没有账号时，请联系管理员。
 
 ## 从这里开始
 
-- [产品功能与适用场景](product.md)
-- [快速部署](quick-start.md)
-- [日历与通讯录客户端配置](clients.md)
-- [常见问题](faq.md)
+- [了解能做什么](product.md) · [搭建自己的实例](quick-start.md)
+- [在手机或桌面连接日历和通讯录](clients.md)
+- [对照计划和实际工时](time.md) · [排查常见问题](faq.md)
 
 ## 版本与部署
 
-本文档随源码更新。使用发行版时，请查看对应版本标签下的文档。
+指南随源码更新。Compose 默认镜像 [v1.10.0-rc.1](https://github.com/meridian-pim/meridian/releases/tag/v1.10.0-rc.1) 已有基础工时记录；双轨、分段计时和顶栏菜单需要当前源码。使用其他版本时请查看对应标签的说明。
 
-- [当前功能和限制](../current-state.md) · [已知问题](../known-issues.md)
 - [从源码构建](../../README.zh-CN.md#快速部署) · [部署、升级和备份](../deployment-operations.md)
+- [当前状态](../current-state.md) · [已知问题](../known-issues.md)
 
 ## 许可
 
-项目主体使用 MIT License。第三方依赖和发行物许可材料见仓库根目录的 `THIRD-PARTY-NOTICES.md` 及[依赖许可审查记录](../release/dependency-license-audit.md)。
+项目主体使用 MIT License。第三方依赖和发行物许可材料见仓库根目录的 [第三方声明](../../THIRD-PARTY-NOTICES.md) 及[依赖许可审查记录](../release/dependency-license-audit.md)。

@@ -4,7 +4,7 @@ English · [简体中文](README.zh-CN.md)
 
 Meridian is a self-hosted, extensible, agent-friendly calendar server with a built-in web interface. Manage your events, tasks, contacts, and time logs, and sync calendars, tasks, and contacts across devices via CalDAV and CardDAV.
 
-[Quick start](#quick-start) · [Sync across devices](#sync-across-devices) · [Use an AI agent](#use-an-ai-agent) · [Docs in Chinese](docs/README.md)
+[User guide](docs/public/en/README.md) · [Quick start](#quick-start) · [Sync across devices](#sync-across-devices) · [Track time](docs/public/en/time.md) · [Use an AI agent](#use-an-ai-agent) · [Maintainer docs in Chinese](docs/README.md)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/en/week-dark.png">
@@ -36,14 +36,16 @@ I later added overlays and plugins. For example, a plugin can sync classes and a
 
 ## Quick start
 
-For a fresh install, use the published [v1.10.0-rc.1 release candidate](https://github.com/meridian-pim/meridian/releases/tag/v1.10.0-rc.1). Compose defaults to `ghcr.io/meridian-pim/meridian:v1.10.0-rc.1` for Linux AMD64 and ARM64. The `latest` tag is currently unavailable.
+RC.1 includes basic time tracking. [Side-by-side tracks, pause and the timer menu](docs/public/en/time.md) require the current source. Start with an empty database and complete setup privately on the Docker host.
+
+For an existing instance, keep its database and keys and follow the [upgrade steps](docs/deployment-operations.md#升级). For a fresh install in a new directory, use the published [v1.10.0-rc.1 release candidate](https://github.com/meridian-pim/meridian/releases/tag/v1.10.0-rc.1). Compose defaults to `ghcr.io/meridian-pim/meridian:v1.10.0-rc.1` for Linux AMD64 and ARM64. The `latest` tag is currently unavailable.
 
 Install Git, Docker, Docker Compose, and OpenSSL. The following commands get the deployment files. Compose starts PostgreSQL alongside Meridian.
 
 ```sh
 git clone https://github.com/meridian-pim/meridian.git
 cd meridian
-cp .env.example .env
+cp -n .env.example .env
 chmod 600 .env
 openssl rand -hex 32
 openssl rand -hex 32
@@ -77,11 +79,11 @@ For an existing source installation, keep your project directory, database confi
 
 ## Sync across devices
 
-Create a DAV app password for each device in your account security settings. Enter your server’s HTTPS URL, username, and app password in your CalDAV or CardDAV client. [Client setup](docs/public/clients.md)
+Create a DAV app password for each device under **Settings → Password & credentials** (**Account & security** in RC.1). Enter your server’s HTTPS URL, username, and app password in your CalDAV or CardDAV client. [Client setup](docs/public/en/clients.md)
 
 ## Use an AI agent
 
-Enable MCP and create an MCP token in your account security settings. Configure your agent to use Streamable HTTP at `https://your-domain.example/mcp` with the token as a Bearer credential. Try asking “What’s on my calendar next Thursday?” You can also manage tasks and update contacts.
+Enable MCP and create an MCP token on the same credentials page. Configure your agent to use Streamable HTTP at `https://your-domain.example/mcp` with the token as a Bearer credential. Try asking “What’s on my calendar next Thursday?” You can also manage tasks and update contacts.
 
 ## Project status and contributions
 

@@ -1,5 +1,7 @@
 # 日历与通讯录客户端配置
 
+简体中文 · [English](en/clients.md) · [用户指南](README.md)
+
 用 CalDAV 同步日历和待办，用 CardDAV 同步通讯录。不同客户端对重复事件、提醒、联系人头像和扩展字段的支持有所差异。
 
 ## 连接信息
@@ -19,12 +21,12 @@
 
 ## 创建 DAV 应用密码
 
-登录 Meridian Web，在“设置 → 密码与凭证”中创建并为设备命名 DAV 应用密码。密码通常只在创建时显示，请立刻复制到客户端的密码栏并保存在密码管理器中。可随时吊销不再使用的设备密码，不必更改 Web 登录密码。
+登录 Meridian Web，打开「设置 → 密码与凭证」（RC.1 为「设置 → 账户与安全」），为设备创建一个有名称的 DAV 应用密码。密码通常只在创建时显示，请立刻复制到客户端的密码栏并保存在密码管理器中。可随时吊销不再使用的设备密码，不必更改 Web 登录密码。
 
-若需要 CLI 管理方式，管理员可运行：
+管理员也可在已配置的 Meridian 环境里运行 CLI。先将 shell 变量 `DAV_USER` 设为目标账号名，并为每台设备改用不同标签。两个参数都必填：
 
 ```bash
-meridian create-dav-password --username <用户名>
+meridian create-dav-password --username "$DAV_USER" --label "calendar-client"
 ```
 
 命令会将新密码一次性写到标准输出。请在私密终端运行，避免录屏、日志采集和输出重定向。具体选项以所安装版本的 `meridian create-dav-password --help` 为准。

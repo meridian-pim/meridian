@@ -2,14 +2,24 @@
 
 本目录包含当前产品边界、工程架构、运行和开发说明、架构决策及历史记录。关于实现状态，请先读[当前状态](current-state.md)；状态结论按当前代码、测试和配置核对，不从旧计划的勾选项推断。
 
-## 面向公开用户
+## 使用与搭建
 
-| 文档 | 内容 |
-|---|---|
-| [用户文档入口](public/README.md) | 产品能力、差异化、限制、快速部署、客户端设置和常见问题 |
-| [最终发布验收清单](public/release-checklist.md) | 公开发布前必须完成或明确接受的验收项 |
+### 面向公开用户
 
-## 产品与架构
+[中文用户指南](public/README.md) · [English user guide](public/en/README.md)
+
+- [了解功能](public/product.md) · [搭建实例](public/quick-start.md) · [连接设备](public/clients.md)
+- [工时与计时](public/time.md) · [常见问题](public/faq.md)
+
+## 运维
+
+[部署、升级与恢复](deployment-operations.md) · [设置](09-settings.md) · [任务](10-jobs.md) · [插件安装与授权](plugin-sdk-v2.md) · [维护风险](known-issues.md)
+
+## 开发与贡献
+
+[贡献指南](../DEVELOPMENT.md) · [开发环境](07-development-setup.md) · [开发约定](06-conventions.md)
+
+### 产品与架构
 
 | 文档 | 内容 |
 |---|---|
@@ -23,24 +33,27 @@
 | [14-plugin-api.md](14-plugin-api.md) | 个人访问令牌（PAT）、插件 API 权限与 SDK 数据视图。 |
 | [插件快照对账](plugin-snapshot.md) | 来源范围、增量更新与删除保护。 |
 | [多账号与插件兼容性](multiuser-plugin-followup.md) | 内置同步和管理接口变化、待验证的插件与后续 SDK 讨论。 |
-| [插件权限与隔离设计](plugin-permissions-and-rpc.md) | 当前多账号边界、验证矩阵与未来 RPC 方案。 |
+| [插件权限与隔离设计](plugin-permissions-and-rpc.md) | 历史设计与验证矩阵，当前运行机制见 [SDK v2](plugin-sdk-v2.md)。 |
 | [adr/](adr) | 已采纳或已记录的架构决策；保留决策沿革。 |
 
-## 开发与运行
+### 开发与运行
 
 | 文档 | 内容 |
 |---|---|
 | [06-conventions.md](06-conventions.md) | 代码约定、测试层次和提交规范。 |
 | [07-development-setup.md](07-development-setup.md) | 本地环境与常用命令。 |
-| [deployment-operations.md](deployment-operations.md) | 生产 Compose、初始化、升级、备份恢复、安全边界及 CI / 发布职责。 |
 | [09-settings.md](09-settings.md) | 运行时设置注册表。 |
 | [10-jobs.md](10-jobs.md) | 后台任务、worker、CLI 和重启行为。 |
 | [11-ui-design.md](11-ui-design.md) | Web UI 设计 token 和交互约定。 |
 | [12-widget-ui.md](12-widget-ui.md) | `/widget` 今日看板契约。 |
 | [13-ui-foundation.md](13-ui-foundation.md) | 前端技术栈和通用 UI 基线。 |
-| [Phase 11 计划](plan/phase-11-compatibility.md) | 当前唯一尚未开始的阶段。 |
 
-## 状态、问题与历史
+## 计划、问题、决定与归档
+
+### 状态、问题与历史
+
+- [计划入口](plan/README.md) · [Phase 11 计划](plan/phase-11-compatibility.md) · [架构决定](adr/README.md)
+- [发布验收清单](public/release-checklist.md) · [候选版说明](release/v1.10.0-rc.1.md)
 
 - [当前状态](current-state.md)：产品边界、已实现、待验证、计划中和已废弃 / 待移除能力。
 - [后续代码与架构审查事项](known-issues.md)：源码审查发现的风险和核查方向。

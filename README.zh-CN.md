@@ -4,7 +4,7 @@
 
 Meridian 是一个自带 Web 界面、可扩展、对 Agent 友好的自托管日程管理服务。你可以用它管理日程、待办和通讯录，记录工时，还能通过 CalDAV 和 CardDAV 在不同设备上同步日历、待办和联系人。
 
-[快速部署](#快速部署) · [多端同步](#多端同步) · [使用 Agent 操作](#使用-agent-操作) · [文档](docs/README.md)
+[用户指南](docs/public/README.md) · [快速部署](#快速部署) · [多端同步](#多端同步) · [记录工时](docs/public/time.md) · [使用 Agent 操作](#使用-agent-操作) · [维护与开发](docs/README.md)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/zh/week-dark.png">
@@ -36,14 +36,16 @@ Meridian 是一个自带 Web 界面、可扩展、对 Agent 友好的自托管�
 
 ## 快速部署
 
-首次安装推荐从 GHCR 拉取已发布的[候选版 v1.10.0-rc.1](https://github.com/meridian-pim/meridian/releases/tag/v1.10.0-rc.1)。Compose 默认使用 `ghcr.io/meridian-pim/meridian:v1.10.0-rc.1`，提供 Linux AMD64 和 ARM64 镜像。当前 `latest` 标签不可用。
+候选版可记录工时；[双轨、暂停和顶栏菜单](docs/public/time.md)需要当前源码。首次部署请用空库，先在受信任的本机完成初始化。
+
+只在首次安装的空目录执行。已有实例请按[升级步骤](docs/deployment-operations.md#升级)操作，保留原数据库和密钥。首次安装推荐从 GHCR 拉取已发布的[候选版 v1.10.0-rc.1](https://github.com/meridian-pim/meridian/releases/tag/v1.10.0-rc.1)。Compose 默认使用 `ghcr.io/meridian-pim/meridian:v1.10.0-rc.1`，提供 Linux AMD64 和 ARM64 镜像。当前 `latest` 标签不可用。
 
 准备好 Git、Docker、Docker Compose 和 OpenSSL。以下命令获取部署配置，Compose 会一起启动 PostgreSQL。
 
 ```sh
 git clone https://github.com/meridian-pim/meridian.git
 cd meridian
-cp .env.example .env
+cp -n .env.example .env
 chmod 600 .env
 openssl rand -hex 32
 openssl rand -hex 32
@@ -77,11 +79,11 @@ docker compose -f docker-compose.yml -f docker-compose.dev.yml -f docker-compose
 
 ## 多端同步
 
-在「设置 → 密码与凭证」里为设备创建 DAV 应用密码，再把服务器的 HTTPS 地址、用户名和应用密码填入 CalDAV 或 CardDAV 客户端。[客户端配置](docs/public/clients.md)
+在「设置 → 密码与凭证」（RC.1 为「账户与安全」）里为设备创建 DAV 应用密码，再把服务器的 HTTPS 地址、用户名和应用密码填入 CalDAV 或 CardDAV 客户端。[客户端配置](docs/public/clients.md)
 
 ## 使用 Agent 操作
 
-启用 MCP 后，在「设置 → 密码与凭证」中创建 MCP 令牌。给 Agent 配置 Streamable HTTP 地址 `https://你的域名/mcp` 和 Bearer 令牌，就能让它查日程、记待办或更新联系人。比如「看看下周四有什么安排」。
+启用 MCP 后，在同一凭证页创建 MCP 令牌。给 Agent 配置 Streamable HTTP 地址 `https://你的域名/mcp` 和 Bearer 令牌，就能让它查日程、记待办或更新联系人。比如「看看下周四有什么安排」。
 
 ## 近况与贡献
 
