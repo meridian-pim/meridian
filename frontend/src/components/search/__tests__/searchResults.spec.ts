@@ -36,9 +36,11 @@ function formatWhen(iso: string, timeZone?: string): string {
 
 describe('SearchResults timezone', () => {
   it('keeps markup from resources and plugin snippets inert', () => {
-    const snippet = '<img src=x onerror="alert(1)">'
+    const query = '<img src=x onerror="alert(1)">'
+    const snippet = query + '甲' + query.toUpperCase()
     const wrapper = mount(SearchResults, {
       props: {
+        query,
         events: [],
         tasks: [],
         contacts: [searchHit({ kind: 'contact', id: 7, snippet })],
@@ -60,6 +62,12 @@ describe('SearchResults timezone', () => {
       },
     })
     expect(wrapper.find('img').exists()).toBe(false)
+    expect(wrapper.findAll('mark').map((mark) => mark.text())).toEqual([
+      query,
+      query.toUpperCase(),
+      query,
+      query.toUpperCase(),
+    ])
     expect(wrapper.text().split(snippet)).toHaveLength(3)
     wrapper.unmount()
   })

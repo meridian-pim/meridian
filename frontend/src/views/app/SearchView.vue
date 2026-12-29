@@ -265,6 +265,7 @@ useHotkeys({ commandSlash: () => focusInput() })
         <div v-else>
           <p class="sr-only" aria-live="polite">{{ appendMessage }}</p>
           <SearchResults
+            :query="urlState.q"
             :events="events"
             :tasks="tasks"
             :contacts="contacts"

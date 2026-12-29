@@ -4,12 +4,14 @@ import { useI18n } from 'vue-i18n'
 
 import type { PluginSearchHitOut, SearchHitOut, SearchKind } from '@/api/search'
 import { hitTo, pluginHitTo } from '@/components/search/hitTo'
+import SearchSnippet from '@/components/search/SearchSnippet.vue'
 import { Badge } from '@/components/ui/badge'
 import { formatDateTimeLabel } from '@/lib/datetime'
 import { useAuthStore } from '@/stores/auth'
 
 const props = withDefaults(
   defineProps<{
+    query?: string
     events: SearchHitOut[]
     tasks: SearchHitOut[]
     contacts: SearchHitOut[]
@@ -17,6 +19,7 @@ const props = withDefaults(
     pluginHits?: PluginSearchHitOut[]
   }>(),
   {
+    query: '',
     timeRecords: () => [],
     pluginHits: () => [],
   },
@@ -60,7 +63,11 @@ const groupTitleKey: Record<SearchKind, string> = {
 
 <template>
   <div class="flex flex-col">
-    <section v-for="group in groups" :key="group.key" class="border-border-subtle border-b last:border-b-0">
+    <section
+      v-for="group in groups"
+      :key="group.key"
+      class="border-border-subtle border-b last:border-b-0"
+    >
       <h2 class="text-content bg-surface-sunken px-4 py-2 text-xs font-medium">
         {{ t(groupTitleKey[group.key]) }}
       </h2>
@@ -73,9 +80,7 @@ const groupTitleKey: Record<SearchKind, string> = {
           >
             <Badge variant="outline">{{ t(`app.search.kind.${hit.kind}`) }}</Badge>
             <span class="text-content min-w-0 flex-1 truncate text-sm">{{ titleOf(hit) }}</span>
-            <span v-if="hit.snippet" class="text-content-muted hidden max-w-64 truncate text-xs md:block">
-              {{ hit.snippet }}
-            </span>
+            <SearchSnippet v-if="hit.snippet" :text="hit.snippet" :query="query" />
             <span v-if="whenOf(hit)" class="text-content-muted shrink-0 text-xs tabular-nums">
               {{ whenOf(hit) }}
             </span>
@@ -95,10 +100,10 @@ const groupTitleKey: Record<SearchKind, string> = {
             class="hover:bg-surface-sunken flex h-10 items-center gap-3 px-4"
           >
             <Badge variant="outline">{{ t('app.search.pluginKind', { kind: hit.kind }) }}</Badge>
-            <span class="text-content min-w-0 flex-1 truncate text-sm">{{ pluginTitleOf(hit) }}</span>
-            <span v-if="hit.snippet" class="text-content-muted hidden max-w-64 truncate text-xs md:block">
-              {{ hit.snippet }}
-            </span>
+            <span class="text-content min-w-0 flex-1 truncate text-sm">{{
+              pluginTitleOf(hit)
+            }}</span>
+            <SearchSnippet v-if="hit.snippet" :text="hit.snippet" :query="query" />
           </RouterLink>
         </li>
       </ul>
