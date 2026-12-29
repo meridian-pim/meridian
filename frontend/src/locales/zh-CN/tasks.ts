@@ -14,6 +14,7 @@ export default {
   complete: '标为完成',
   incomplete: '标为未完成',
   openTask: '打开待办',
+  lessThanMinute: '不足1分钟',
   dueNone: '没有截止日期',
   group: {
     overdue: '逾期',

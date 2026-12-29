@@ -36,7 +36,7 @@ function task(overrides: Partial<WidgetOccurrence> = {}): WidgetOccurrence {
 describe('TaskRow', () => {
   it('可写时勾选是按钮，只读时是纯展示', async () => {
     const writable = mount(TaskRow, {
-      props: { item: task(), today: '2026-08-17', tzid: 'Asia/Shanghai', writable: true },
+      props: { item: task(), tzid: 'Asia/Shanghai', writable: true },
     })
     const button = writable.get('button')
     expect(button.attributes('aria-pressed')).toBe('false')
@@ -45,7 +45,7 @@ describe('TaskRow', () => {
     writable.unmount()
 
     const readonly = mount(TaskRow, {
-      props: { item: task(), today: '2026-08-17', tzid: 'Asia/Shanghai', writable: false },
+      props: { item: task(), tzid: 'Asia/Shanghai', writable: false },
     })
     expect(readonly.find('button').exists()).toBe(false)
     expect(readonly.text()).toContain('□')
@@ -57,7 +57,6 @@ describe('TaskRow', () => {
     const wrapper = mount(TaskRow, {
       props: {
         item: task({ overlay_hidden: true, overlay: 'hide' }),
-        today: '2026-08-17',
         tzid: 'Asia/Shanghai',
         writable: true,
       },

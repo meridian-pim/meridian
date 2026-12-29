@@ -17,6 +17,13 @@ import { selectRecentTasks } from '@/components/overview/recentTasks'
 import { addDaysYmd, dayBoundsIso, eventDayKey, todayInZone } from '@/components/overview/window'
 import ContentToolbar from '@/components/shell/ContentToolbar.vue'
 import { overdueWindowStart, isCancelledStatus } from '@/components/tasks/dates'
+import {
+  useTaskClock,
+  useOverdueLabel,
+  overdueMs,
+  occurrenceDueIso,
+  occurrenceDueKey,
+} from '@/components/tasks/deadline'
 import { isTaskCompleted, isTaskOverdue } from '@/components/tasks/grouping'
 import { Button } from '@/components/ui/button'
 import { Spinner } from '@/components/ui/spinner'
@@ -36,7 +43,9 @@ const overviewPrefs = useOverviewPrefsStore()
 const { prefs, anySectionEnabled } = storeToRefs(overviewPrefs)
 
 const timeZone = computed(() => auth.user?.default_tzid || 'UTC')
-const todayYmd = computed(() => todayInZone(timeZone.value))
+const clock = useTaskClock()
+const formatLate = useOverdueLabel()
+const todayYmd = computed(() => todayInZone(timeZone.value, clock.value))
 
 const eventsDays = computed(() => rangeDayCount(prefs.value.events))
 const tasksDays = computed(() => rangeDayCount(prefs.value.tasks))
@@ -178,6 +187,7 @@ const filteredTasks = computed(() => {
 
 const recentTasks = computed(() =>
   selectRecentTasks(filteredTasks.value, todayYmd.value, tasksDayKeys.value, {
+    timeZone: timeZone.value,
     includeCompleted: sectionAllowsCompleted(prefs.value.tasks),
   }),
 )
@@ -240,8 +250,14 @@ function formatWhen(item: EventOccurrenceOut): string {
 }
 
 function formatTaskWhen(item: TaskOccurrenceOut): string {
-  if (item.undated || item.is_all_day) return ''
-  return formatHm(item.instance_start ?? item.due)
+  const iso = occurrenceDueIso(item)
+  if (!iso) return ''
+  const key = occurrenceDueKey(item, timeZone.value)
+  const label =
+    item.is_all_day || key !== todayYmd.value
+      ? formatDateTimeLabel(iso, locale.value, timeZone.value)
+      : formatHm(iso)
+  return [label, formatLate(overdueMs(item, clock.value, timeZone.value))].filter(Boolean).join(' ')
 }
 
 function formatHighlightWhen(item: HighlightOccurrenceOut): string {
@@ -346,7 +362,7 @@ function openHighlight(item: HighlightOccurrenceOut): void {
             :color="item.collection_color"
             :tags="item.tags"
             :completed="isTaskCompleted(item)"
-            :overdue="isTaskOverdue(item, todayYmd)"
+            :overdue="isTaskOverdue(item, clock, timeZone)"
             @click="openTask(item)"
           />
         </OverviewPanel>

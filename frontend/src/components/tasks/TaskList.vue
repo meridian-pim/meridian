@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, watch } from 'vue'
+import { computed, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { SquareCheckBig } from '@lucide/vue'
 
@@ -15,6 +15,9 @@ import TaskGroup from '@/components/tasks/TaskGroup.vue'
 import { groupTasks } from '@/components/tasks/grouping'
 import type { TaskSortKey } from '@/components/tasks/sort'
 import type { TaskView } from '@/components/tasks/urlState'
+import { dayBoundsIso, todayInZone } from '@/lib/datetime'
+import { deadlineMs, useTaskClock } from './deadline'
+import { useAuthStore } from '@/stores/auth'
 import { usePoliteAppend } from '@/composables/usePoliteAppend'
 
 const props = withDefaults(
@@ -60,14 +63,41 @@ const emit = defineEmits<{
 
 const { t } = useI18n()
 
+const auth = useAuthStore()
+const clock = useTaskClock()
+const zone = computed(() => auth.user?.default_tzid ?? 'UTC')
+const groupTime = shallowRef(clock.value)
+// 只在最近的截止边界和民用日切换时重新排序。负时长由行读取共享时钟。
+const nextBoundary = computed(() => {
+  const now = groupTime.value
+  let next = Date.parse(dayBoundsIso(todayInZone(zone.value, now), zone.value).end)
+  for (const item of props.items) {
+    const due = deadlineMs(item, zone.value)
+    if (due == null) continue
+    const boundary = item.is_all_day ? due : due + 1
+    if (boundary > now.getTime()) next = Math.min(next, boundary)
+  }
+  return next
+})
+watch([clock, zone, () => props.items], ([now, currentZone, items], [, oldZone, oldItems]) => {
+  if (currentZone !== oldZone || items !== oldItems) {
+    groupTime.value = now
+    return
+  }
+  if (now.getTime() >= nextBoundary.value || now < groupTime.value) groupTime.value = now
+})
 const groups = computed(() =>
-  withCompletedPlaceholder(groupTasks(props.items, {
-    view: props.view,
-    now: props.now,
-    overdueFilter: props.overdueFilter,
-    heldKeys: props.heldKeys,
-    sortKeys: props.sortKeys,
-  }), props.view),
+  withCompletedPlaceholder(
+    groupTasks(props.items, {
+      view: props.view,
+      now: props.now ?? groupTime.value,
+      timeZone: zone.value,
+      overdueFilter: props.overdueFilter,
+      heldKeys: props.heldKeys,
+      sortKeys: props.sortKeys,
+    }),
+    props.view,
+  ),
 )
 
 function withCompletedPlaceholder(
@@ -94,11 +124,7 @@ const appendMessage = usePoliteAppend(
 
 watch(
   () =>
-    !hasItems.value &&
-    props.hasMore &&
-    !props.loadingMore &&
-    !props.pending &&
-    !props.errorMessage,
+    !hasItems.value && props.hasMore && !props.loadingMore && !props.pending && !props.errorMessage,
   (shouldLoad) => {
     if (shouldLoad) emit('loadMore')
   },
@@ -108,7 +134,11 @@ watch(
 
 <template>
   <ListSkeleton v-if="pending && items.length === 0" />
-  <ErrorState v-else-if="errorMessage && items.length === 0" :message="errorMessage" @retry="emit('retry')" />
+  <ErrorState
+    v-else-if="errorMessage && items.length === 0"
+    :message="errorMessage"
+    @retry="emit('retry')"
+  />
   <RefreshingFrame v-else :refreshing="refreshing && items.length > 0">
     <ListSkeleton v-if="!hasItems && (hasMore || loadingMore)" :rows="4" />
     <EmptyState
@@ -136,7 +166,11 @@ watch(
       @history="emit('history', $event)"
       @completed-toggled="emit('completedToggled', $event)"
     />
-    <div v-if="completedExpanded && completedPending" class="text-content-muted px-4 py-2 text-sm" role="status">
+    <div
+      v-if="completedExpanded && completedPending"
+      class="text-content-muted px-4 py-2 text-sm"
+      role="status"
+    >
       {{ t('common.loading') }}
     </div>
     <ErrorState
@@ -156,7 +190,13 @@ watch(
       </Button>
     </div>
     <div v-if="hasMore" class="flex justify-center py-4">
-      <Button type="button" variant="outline" :disabled="loadingMore" :aria-busy="loadingMore" @click="emit('loadMore')">
+      <Button
+        type="button"
+        variant="outline"
+        :disabled="loadingMore"
+        :aria-busy="loadingMore"
+        @click="emit('loadMore')"
+      >
         <Spinner v-if="loadingMore" class="size-4" />
         {{ t('common.action.loadMore') }}
       </Button>

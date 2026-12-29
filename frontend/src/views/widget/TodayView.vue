@@ -319,7 +319,6 @@ onUnmounted(() => {
               v-for="item in data?.tasks ?? []"
               :key="`task:${item.id}:${item.recurrence_id ?? ''}`"
               :item="item"
-              :today="boardDate"
               :tzid="tzid"
               :writable="writable"
               @toggle="onToggleTask"

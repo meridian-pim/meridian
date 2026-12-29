@@ -40,9 +40,10 @@ const rowTags = computed(() =>
       />
       <span
         v-if="when"
-        class="shrink-0 text-xs tabular-nums"
+        class="max-w-[50%] text-xs tabular-nums"
         :class="overdue && !completed ? 'text-warning' : 'text-content-muted'"
-      >{{ when }}</span>
+        >{{ when }}</span
+      >
       <span
         class="text-content min-w-0 flex-1 truncate text-sm"
         :class="completed && 'text-content-muted line-through'"

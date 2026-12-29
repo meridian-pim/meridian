@@ -8,8 +8,8 @@ import ItemContextMenu from '@/components/common/ItemContextMenu.vue'
 import FollowCursorInfo from '@/components/common/FollowCursorInfo.vue'
 import { Badge } from '@/components/ui/badge'
 import { Checkbox } from '@/components/ui/checkbox'
-import { isTaskCompleted, isTaskOverdue, occurrenceDueIso, occurrenceDueKey } from '@/components/tasks/grouping'
-import { todayKey } from '@/components/tasks/dates'
+import { isTaskCompleted, occurrenceDueIso, occurrenceDueKey } from '@/components/tasks/grouping'
+import { overdueMs, useOverdueLabel, useTaskClock } from './deadline'
 import { priorityBand } from '@/components/tasks/priority'
 import { occurrenceRowKey } from '@/components/tasks/complete'
 import { useTagColors } from '@/composables/useTagColors'
@@ -50,7 +50,11 @@ const auth = useAuthStore()
 const timeZone = computed(() => auth.user?.default_tzid ?? 'UTC')
 
 const completed = computed(() => isTaskCompleted(props.item))
-const overdue = computed(() => isTaskOverdue(props.item, todayKey(props.now)))
+const clock = useTaskClock()
+const formatLate = useOverdueLabel()
+const overdue = computed(() =>
+  formatLate(overdueMs(props.item, props.now ?? clock.value, timeZone.value)),
+)
 const overlayHasCoverage = computed(
   () => props.item.overlay !== 'none' || props.item.overlay_hidden,
 )
@@ -61,7 +65,7 @@ const dueLabel = computed(() => {
   if (!props.item.is_all_day) {
     return formatDateTimeLabel(iso, locale.value, timeZone.value)
   }
-  const key = occurrenceDueKey(props.item)
+  const key = occurrenceDueKey(props.item, timeZone.value)
   if (!key) return ''
   return formatCivilDateLabel(key, locale.value, timeZone.value)
 })
@@ -136,16 +140,16 @@ function onChecked(value: boolean | 'indeterminate'): void {
     ]"
     :aria-current="selected ? 'true' : undefined"
   >
-  <ItemContextMenu
-    :can-edit="canOverlayEdit"
-    :can-delete="canOverlayEdit"
-    has-history
-    @details="emit('open')"
-    @edit="emit('edit')"
-    @delete="emit('delete')"
-    @history="emit('history')"
-  >
-    <FollowCursorInfo :disabled="contextMenuOpen">
+    <ItemContextMenu
+      :can-edit="canOverlayEdit"
+      :can-delete="canOverlayEdit"
+      has-history
+      @details="emit('open')"
+      @edit="emit('edit')"
+      @delete="emit('delete')"
+      @history="emit('history')"
+    >
+      <FollowCursorInfo :disabled="contextMenuOpen">
         <div
           class="flex min-h-10 items-center gap-3 px-4 transition-opacity duration-fast"
           @contextmenu="onContextMenu"
@@ -173,7 +177,9 @@ function onChecked(value: boolean | 'indeterminate'): void {
             :aria-label="completed ? t('app.tasks.incomplete') : t('app.tasks.complete')"
             class="duration-fast"
             :class="
-              overdue && !completed && 'border-warning bg-surface data-[state=checked]:border-primary'
+              overdue &&
+              !completed &&
+              'border-warning bg-surface data-[state=checked]:border-primary'
             "
             @update:model-value="onChecked"
             @click.stop
@@ -191,9 +197,7 @@ function onChecked(value: boolean | 'indeterminate'): void {
               {{ titleText }}
             </span>
             <span
-              :class="
-                rowTags.length > 2 ? 'flex min-w-0 max-w-[45%] flex-wrap gap-1' : 'contents'
-              "
+              :class="rowTags.length > 2 ? 'flex min-w-0 max-w-[45%] flex-wrap gap-1' : 'contents'"
             >
               <Badge
                 v-for="tag in rowTags"
@@ -219,24 +223,26 @@ function onChecked(value: boolean | 'indeterminate'): void {
               class="text-xs tabular-nums"
               :class="overdue && !completed ? 'text-warning' : 'text-content-muted'"
             >
-              {{ dueLabel }}
+              {{ dueLabel }} {{ overdue }}
             </span>
           </button>
         </div>
-      <template #content>
-        <div class="flex flex-col gap-0.5 text-left">
-          <p class="line-clamp-2 font-semibold">{{ titleText }}</p>
-          <p v-if="item.undated">{{ t('app.tasks.form.due') }}：{{ t('app.tasks.dueNone') }}</p>
-          <p v-else-if="dueLabel">{{ t('app.tasks.form.due') }}：{{ dueLabel }}</p>
-          <p v-if="item.collection_name" class="line-clamp-2">
-            {{ t('app.tasks.filter.calendar') }}：{{ item.collection_name }}
-          </p>
-          <p v-if="tooltipTagsLine" class="line-clamp-2">{{ t('app.tasks.filter.tag') }}：{{ tooltipTagsLine }}</p>
-          <p v-if="priorityLabel">{{ t('app.tasks.form.priority') }}：{{ priorityLabel }}</p>
-          <p v-if="statusLabel">{{ t('app.calendar.editor.status') }}：{{ statusLabel }}</p>
-        </div>
-      </template>
-    </FollowCursorInfo>
-  </ItemContextMenu>
+        <template #content>
+          <div class="flex flex-col gap-0.5 text-left">
+            <p class="line-clamp-2 font-semibold">{{ titleText }}</p>
+            <p v-if="item.undated">{{ t('app.tasks.form.due') }}：{{ t('app.tasks.dueNone') }}</p>
+            <p v-else-if="dueLabel">{{ t('app.tasks.form.due') }}：{{ dueLabel }} {{ overdue }}</p>
+            <p v-if="item.collection_name" class="line-clamp-2">
+              {{ t('app.tasks.filter.calendar') }}：{{ item.collection_name }}
+            </p>
+            <p v-if="tooltipTagsLine" class="line-clamp-2">
+              {{ t('app.tasks.filter.tag') }}：{{ tooltipTagsLine }}
+            </p>
+            <p v-if="priorityLabel">{{ t('app.tasks.form.priority') }}：{{ priorityLabel }}</p>
+            <p v-if="statusLabel">{{ t('app.calendar.editor.status') }}：{{ statusLabel }}</p>
+          </div>
+        </template>
+      </FollowCursorInfo>
+    </ItemContextMenu>
   </li>
 </template>

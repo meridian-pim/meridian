@@ -2,9 +2,13 @@
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
+from types import SimpleNamespace
+
 import pytest
 
 from meridian.api.schemas.tasks import TaskOccurrenceOut, TaskOut
+from meridian.api.v1._serializers import _task_instance_due
 
 pytestmark = pytest.mark.unit
 
@@ -155,3 +159,26 @@ def _schema_types(schema: dict[str, object]) -> set[str]:
     if raw is None:
         return set()
     return {str(raw)}
+
+
+def test_task_instance_due_respects_start_offset_and_explicit_override() -> None:
+    """重复待办分别保留母件起止间隔和本次单独指定的截止时间。"""
+    packed = {"dtstart_utc": datetime(2026, 8, 1, 9, tzinfo=UTC), "is_all_day": False}
+    row = SimpleNamespace(
+        component_type="VTODO",
+        recurrence_id="20260819",
+        instance_start=datetime(2026, 8, 19, 9, tzinfo=UTC),
+        patch={},
+    )
+    due = datetime(2026, 8, 1, 17, tzinfo=UTC)
+    assert _task_instance_due(row, packed, due, "UTC") == datetime(2026, 8, 19, 17, tzinfo=UTC)
+    assert _task_instance_due(row, packed, None, "UTC") is None
+    row.patch = {"due": due.isoformat()}
+    assert _task_instance_due(row, packed, due, "UTC") == due
+
+    row.patch = {}
+    packed["is_all_day"] = True
+    row.instance_start_local = datetime(2026, 3, 8, tzinfo=UTC).replace(tzinfo=None)
+    assert _task_instance_due(
+        row, packed, datetime(2026, 8, 2, 9, tzinfo=UTC), "America/New_York"
+    ) == datetime(2026, 3, 9, 4, tzinfo=UTC)

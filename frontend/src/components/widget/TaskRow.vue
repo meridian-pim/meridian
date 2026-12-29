@@ -3,12 +3,19 @@ import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import WidgetLinkedText from '@/components/widget/WidgetLinkedText.vue'
-import { isTaskCompleted, isTaskOverdue } from '@/components/widget/status'
+import {
+  useTaskClock,
+  occurrenceDueIso,
+  occurrenceDueKey,
+  overdueMs,
+  useOverdueLabel,
+} from '@/components/tasks/deadline'
+import { formatDateTimeLabel } from '@/lib/datetime'
+import { isTaskCompleted } from '@/components/widget/status'
 import type { WidgetOccurrence } from '@/components/widget/types'
 
 const props = defineProps<{
   item: WidgetOccurrence
-  today: string
   tzid: string
   writable: boolean
 }>()
@@ -17,11 +24,20 @@ const emit = defineEmits<{
   toggle: [item: WidgetOccurrence]
 }>()
 
-const { t } = useI18n()
+const { t, locale } = useI18n()
 
 const title = computed(() => (props.item.summary ?? '').trim() || t('widget.status.untitled'))
 const completed = computed(() => isTaskCompleted(props.item))
-const overdue = computed(() => isTaskOverdue(props.item, props.today, props.tzid))
+const clock = useTaskClock()
+const formatLate = useOverdueLabel()
+const overdue = computed(() => formatLate(overdueMs(props.item, clock.value, props.tzid)))
+const dueLabel = computed(() => {
+  const iso = occurrenceDueIso(props.item)
+  if (!iso) return ''
+  return props.item.is_all_day
+    ? occurrenceDueKey(props.item, props.tzid)
+    : formatDateTimeLabel(iso, locale.value, props.tzid)
+})
 const rowTags = computed(() => props.item.tags.slice(0, 2))
 
 function onActivate(): void {
@@ -67,8 +83,12 @@ function onActivate(): void {
           >#{{ tag }}</span
         >
       </div>
-      <p v-if="overdue && !completed" class="text-warning mt-0.5 text-xs">
-        {{ t('widget.status.overdue') }}
+      <p
+        v-if="dueLabel"
+        class="mt-0.5 text-xs"
+        :class="overdue ? 'text-warning' : 'text-content-muted'"
+      >
+        {{ dueLabel }} {{ overdue }}
       </p>
     </div>
   </div>

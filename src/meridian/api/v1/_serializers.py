@@ -725,6 +725,7 @@ async def _load_occurrence_projections(
             CalendarIndex.is_recurring,
             CalendarIndex.has_alarms,
             CalendarIndex.dtstart_local,
+            CalendarIndex.dtstart_utc,
             CalendarIndex.due_utc,
             CalendarIndex.priority,
             CalendarIndex.percent_complete,
@@ -757,6 +758,7 @@ async def _load_occurrence_projections(
             "is_recurring": bool(row.is_recurring),
             "has_alarms": bool(row.has_alarms),
             "dtstart_local": row.dtstart_local,
+            "dtstart_utc": row.dtstart_utc,
             "due": row.due_utc,
             "priority": row.priority,
             "percent_complete": row.percent_complete,
@@ -944,6 +946,32 @@ async def list_occurrence_page[T: EventOccurrenceOut](
     return PageOut[T](items=items, next_cursor=next_cursor)
 
 
+def _task_instance_due(
+    row: Any, packed: dict[str, Any] | None, due: datetime | None, default_tzid: str | None
+) -> datetime | None:
+    """仅调整 VTODO 读投影，沿用母件开始到截止的间隔，显式覆盖优先。"""
+    if (
+        due is None
+        or getattr(row, "component_type", None) != "VTODO"
+        or row.recurrence_id is None
+        or packed is None
+        or "due" in (getattr(row, "patch", None) or {})
+    ):
+        return due
+    start = packed.get("dtstart_utc")
+    if start is None:
+        return due
+    if packed["is_all_day"]:
+        days = round((due - start).total_seconds() / 86_400)
+        # 按实例的墙上日期加天数，避免夏令时切换让全天截止错日。
+        local = getattr(row, "instance_start_local", None)
+        if isinstance(local, datetime):
+            zone = ZoneInfo(default_tzid or "UTC")
+            return (local + timedelta(days=days)).replace(tzinfo=zone).astimezone(UTC)
+        return row.instance_start + timedelta(days=days)
+    return row.instance_start + (due - start)
+
+
 def _occurrence_item_dict(
     row: Any,
     projected: dict[int, dict[str, Any]],
@@ -1015,6 +1043,7 @@ def _occurrence_item_dict(
     instance_start = row.instance_start
     instance_end = row.instance_end
     due_value = row.due_utc if is_view else (None if packed is None else packed["due"])
+    due_value = _task_instance_due(row, packed, due_value, default_tzid)
     if all_day_as_date and is_all_day and not undated:
         local_start = _occurrence_local_start(row, default_tzid)
         duration_days = round((instance_end - instance_start).total_seconds() / 86_400)

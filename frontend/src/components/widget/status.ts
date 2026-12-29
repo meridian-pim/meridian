@@ -1,3 +1,5 @@
+import { overdueMs } from '@/components/tasks/deadline'
+import { formatYmdInZone } from '@/lib/datetime'
 import type { WidgetOccurrence } from '@/components/widget/types'
 import { parseLinkedText } from '@/lib/linkedText'
 import { normalizeTagName } from '@/lib/tags'
@@ -10,7 +12,9 @@ export function isCancelledStatus(status: string | null | undefined): boolean {
   return (status ?? '').toUpperCase() === 'CANCELLED'
 }
 
-export function isTaskCompleted(item: Pick<WidgetOccurrence, 'status' | 'percent_complete'>): boolean {
+export function isTaskCompleted(
+  item: Pick<WidgetOccurrence, 'status' | 'percent_complete'>,
+): boolean {
   return isCompletedStatus(item.status) || item.percent_complete === 100
 }
 
@@ -38,33 +42,13 @@ export function occurrenceDueKey(
   // nosemgrep: nodejs_scan.javascript-dos-rule-regex_dos
   const iso = item.due ?? item.instance_start
   if (!iso) return null
-  if (item.is_all_day) {
-    const match = /^(\d{4}-\d{2}-\d{2})/.exec(iso)
-    if (match?.[1]) return match[1]
-  }
+  if (iso.length === 10) return iso
   const date = new Date(iso)
-  if (Number.isNaN(date.getTime())) {
-    const fallback = /^(\d{4}-\d{2}-\d{2})/.exec(iso)
-    return fallback?.[1] ?? null
-  }
-  const parts = new Intl.DateTimeFormat('en-CA', {
-    timeZone,
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-  }).formatToParts(date)
-  const year = parts.find((part) => part.type === 'year')?.value
-  const month = parts.find((part) => part.type === 'month')?.value
-  const day = parts.find((part) => part.type === 'day')?.value
-  if (!year || !month || !day) return iso.slice(0, 10)
-  return `${year}-${month}-${day}`
+  return Number.isNaN(date.getTime()) ? null : formatYmdInZone(date, timeZone)
 }
 
-export function isTaskOverdue(item: WidgetOccurrence, today: string, timeZone: string): boolean {
-  if (item.undated) return false
-  if (isTaskCompleted(item) || isCancelledStatus(item.status)) return false
-  const due = occurrenceDueKey(item, timeZone)
-  return due != null && due < today
+export function isTaskOverdue(item: WidgetOccurrence, now: Date, timeZone: string): boolean {
+  return overdueMs(item, now, timeZone) != null
 }
 
 export function formatHm(iso: string | null | undefined, timeZone: string): string {

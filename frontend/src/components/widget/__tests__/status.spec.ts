@@ -39,11 +39,22 @@ describe('widget task status', () => {
     expect(isTaskCompleted(occ({ status: 'NEEDS-ACTION', percent_complete: 0 }))).toBe(false)
   })
 
-  it('用户时区里昨天到期算逾期', () => {
-    expect(isTaskOverdue(occ({}), '2026-08-17', 'Asia/Shanghai')).toBe(true)
-    expect(isTaskOverdue(occ({ due: '2026-08-17T16:00:00Z' }), '2026-08-17', 'Asia/Shanghai')).toBe(
-      false,
-    )
+  it('用户时区里纯日期过完当天才逾期', () => {
+    expect(
+      isTaskOverdue(
+        occ({ due: '2026-08-15T16:00:00Z' }),
+        new Date('2026-08-17T04:00:00Z'),
+        'Asia/Shanghai',
+      ),
+    ).toBe(true)
+    expect(isTaskOverdue(occ({}), new Date('2026-08-17T04:00:00Z'), 'Asia/Shanghai')).toBe(false)
+    expect(
+      isTaskOverdue(
+        occ({ due: '2026-08-17T16:00:00Z' }),
+        new Date('2026-08-17T04:00:00Z'),
+        'Asia/Shanghai',
+      ),
+    ).toBe(false)
   })
 
   it('把 CATEGORIES 补回标题里的 #tag', () => {

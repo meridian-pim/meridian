@@ -1,3 +1,4 @@
+import { overdueMs } from '@/components/tasks/deadline'
 import { describe, expect, it } from 'vitest'
 
 import type { TaskOccurrenceOut } from '@/api/tasks'
@@ -87,9 +88,9 @@ describe('task grouping / overdue', () => {
     expect(groups).toHaveLength(1)
     expect(groups[0]?.kind).toBe('overdue')
     expect(groups[0]?.items).toHaveLength(1)
-    expect(isTaskOverdue(overdue, '2026-08-19')).toBe(true)
-    expect(isTaskOverdue(today, '2026-08-19')).toBe(false)
-    expect(isTaskOverdue(done, '2026-08-19')).toBe(false)
+    expect(isTaskOverdue(overdue, now, 'UTC')).toBe(true)
+    expect(isTaskOverdue(today, now, 'UTC')).toBe(false)
+    expect(isTaskOverdue(done, now, 'UTC')).toBe(false)
   })
 
   it('分组不按优先级丢掉行：优先级由 GET /tasks?priority= 服务端过滤', () => {
@@ -111,7 +112,7 @@ describe('task grouping / overdue', () => {
     })
     const today = task({ id: 2, summary: 'Today', due: '2026-08-19T00:00:00+00:00' })
     const groups = groupTasks([inbox, today], { view: 'all', now })
-    expect(isTaskOverdue(inbox, '2026-08-19')).toBe(false)
+    expect(isTaskOverdue(inbox, now, 'UTC')).toBe(false)
     expect(groups.map((group) => group.kind)).toEqual(['dated', 'undated'])
     expect(groups[1]?.items.map((item) => item.id)).toEqual([9])
   })
@@ -263,17 +264,23 @@ describe('task grouping / overdue', () => {
     expect(groups[0]?.items).toHaveLength(1)
   })
 
-  it('重复实例用 instance_start 分组，不用母件 due', () => {
+  it('重复待办按实例截止分组，保留起止差', () => {
     const weekly = task({
       id: 11,
       is_recurring: true,
       recurrence_id: '20260819',
-      due: '2026-08-01T00:00:00+00:00',
+      due: '2026-08-19T17:00:00+00:00',
+      is_all_day: false,
       instance_start: '2026-08-19T00:00:00+00:00',
       instance_end: '2026-08-20T00:00:00+00:00',
     })
-    expect(occurrenceDueKey(weekly)).toBe('2026-08-19')
-    const groups = groupTasks([weekly], { view: 'today', now })
+    expect(isTaskOverdue(weekly, new Date('2026-08-19T09:01:00Z'), 'UTC')).toBe(false)
+    expect(occurrenceDueKey(weekly, 'UTC')).toBe('2026-08-19')
+    const groups = groupTasks([weekly], {
+      view: 'today',
+      timeZone: 'UTC',
+      now: new Date('2026-08-19T12:00:00Z'),
+    })
     expect(groups).toHaveLength(1)
     expect(groups[0]?.kind).toBe('dated')
     expect(groups[0]?.dateKey).toBe('2026-08-19')
@@ -322,7 +329,7 @@ describe('task grouping / overdue', () => {
       instance_end: '2026-08-18T00:00:00+00:00',
     })
     expect(occurrenceDueKey(spanned)).toBe('2026-08-21')
-    expect(isTaskOverdue(spanned, '2026-08-19')).toBe(false)
+    expect(isTaskOverdue(spanned, now, 'UTC')).toBe(false)
     const groups = groupTasks([spanned], { view: 'all', now })
     expect(groups[0]?.kind).toBe('dated')
     expect(groups[0]?.dateKey).toBe('2026-08-21')
@@ -339,5 +346,46 @@ describe('task grouping / overdue', () => {
     const groups = groupTasks([onlyDue], { view: 'today', now })
     expect(groups[0]?.kind).toBe('dated')
     expect(groups[0]?.dateKey).toBe('2026-08-19')
+  })
+})
+
+describe('账号时区截止边界', () => {
+  const zone = 'America/New_York'
+  const timed = task({ due: '2026-03-08T01:45:00-05:00', is_all_day: false })
+  it('按绝对时刻判断，跳过夏令时缺失的一小时', () => {
+    for (const instant of ['2026-03-08T06:44:59Z', '2026-03-08T06:45:00Z']) {
+      expect(isTaskOverdue(timed, new Date(instant), zone)).toBe(false)
+    }
+    expect(isTaskOverdue(timed, new Date('2026-03-08T06:45:01Z'), zone)).toBe(true)
+    expect(overdueMs(timed, new Date('2026-03-08T07:15:00Z'), zone)).toBe(30 * 60_000)
+  })
+
+  it.each([
+    ['2026-03-08', '2026-03-09T04:00:00Z'],
+    ['2026-11-01', '2026-11-02T05:00:00Z'],
+  ])('当地日期 %s 次日零点切换', (due, midnight) => {
+    const item = task({ due })
+    expect(isTaskOverdue(item, new Date(Date.parse(midnight) - 1), zone)).toBe(false)
+    expect(overdueMs(item, new Date(midnight), zone)).toBe(0)
+  })
+
+  it('只有开始的任务保留今日分组', () => {
+    const startOnly = task({ due: null, instance_start: '2026-08-19', status: 'COMPLETED' })
+    expect(groupTasks([startOnly], { view: 'today', now, timeZone: 'UTC' })[0]?.kind).toBe(
+      'completed',
+    )
+  })
+
+  it('排除完成、取消和仅开始的待办', () => {
+    for (const patch of [
+      { status: 'CANCELLED' },
+      { status: 'COMPLETED' },
+      { percent_complete: 100 },
+      { due: null },
+    ]) {
+      expect(isTaskOverdue({ ...timed, ...patch }, new Date('2026-03-09T07:00:00Z'), zone)).toBe(
+        false,
+      )
+    }
   })
 })

@@ -1,9 +1,16 @@
 import type { TaskOccurrenceOut } from '@/api/tasks'
 import { occurrenceRowKey } from '@/components/tasks/complete'
-import { calendarDateKey, isCancelledStatus, isCompletedStatus, todayKey } from '@/components/tasks/dates'
+import {
+  calendarDateKey,
+  isCancelledStatus,
+  isCompletedStatus,
+  todayKey,
+} from '@/components/tasks/dates'
 import { sortTaskItems, type TaskSortKey } from '@/components/tasks/sort'
 import type { TaskView } from '@/components/tasks/urlState'
-import { addDaysYmd } from '@/lib/datetime'
+import { deadlineMs, occurrenceDueKey, overdueMs } from './deadline'
+export { occurrenceDueIso, occurrenceDueKey } from './deadline'
+import { addDaysYmd, todayInZone } from '@/lib/datetime'
 
 export type TaskGroupKind = 'overdue' | 'dated' | 'undated' | 'completed'
 
@@ -18,6 +25,7 @@ export interface TaskGroup {
 export interface GroupTasksOptions {
   view: TaskView
   now?: Date
+  timeZone?: string
   overdueFilter?: boolean
   heldKeys?: ReadonlySet<string>
   sortKeys?: readonly TaskSortKey[]
@@ -30,48 +38,22 @@ export const ALL_PAST_DAYS = 30
 /** 「全部」相对今天的未来窗口（天）。 */
 export const ALL_FUTURE_DAYS = 730
 
-type OccurrenceDueFields = Pick<
-  TaskOccurrenceOut,
-  'due' | 'instance_start' | 'is_all_day' | 'undated' | 'recurrence_id'
->
-
-/** 截止语义：有 due 用 due；重复实例用实例时间，不用母件 due。 */
-export function occurrenceDueIso(item: OccurrenceDueFields): string | null {
-  if (item.undated) return null
-  if (item.recurrence_id) return item.instance_start ?? item.due
-  return item.due ?? item.instance_start
-}
-
-export function occurrenceDueKey(item: OccurrenceDueFields): string | null {
-  const iso = occurrenceDueIso(item)
-  if (!iso) return null
-  return calendarDateKey(iso, item.is_all_day)
-}
-
-export function isTaskCompleted(item: Pick<TaskOccurrenceOut, 'status' | 'percent_complete'>): boolean {
+export function isTaskCompleted(
+  item: Pick<TaskOccurrenceOut, 'status' | 'percent_complete'>,
+): boolean {
   return isCompletedStatus(item.status) || item.percent_complete === 100
 }
 
-export function isTaskOverdue(
-  item: Pick<
-    TaskOccurrenceOut,
-    'due' | 'instance_start' | 'is_all_day' | 'status' | 'percent_complete' | 'undated' | 'recurrence_id'
-  >,
-  today: string,
-): boolean {
-  if (item.undated) return false
-  if (isTaskCompleted(item) || isCancelledStatus(item.status)) return false
-  const due = occurrenceDueKey(item)
-  return due != null && due < today
+export function isTaskOverdue(item: TaskOccurrenceOut, now: Date, zone: string): boolean {
+  return overdueMs(item, now, zone) != null
 }
 
-export function inTodayWindow(
-  item: TaskOccurrenceOut,
-  today: string,
-): boolean {
-  if (isTaskOverdue(item, today)) return true
-  const due = occurrenceDueKey(item)
-  return due === today
+export function inTodayWindow(item: TaskOccurrenceOut, today: string, zone = 'UTC'): boolean {
+  const due = occurrenceDueKey(item, zone)
+  return (
+    due === today ||
+    (due != null && due < today && !isTaskCompleted(item) && !isCancelledStatus(item.status))
+  )
 }
 
 function createdDueDateKey(due: string | null): string | null {
@@ -105,7 +87,10 @@ export function viewForCreatedTask(current: TaskView, due: string | null, now: D
   return 'all'
 }
 
-function isHeld(item: Pick<TaskOccurrenceOut, 'id' | 'recurrence_id'>, heldKeys: ReadonlySet<string>): boolean {
+function isHeld(
+  item: Pick<TaskOccurrenceOut, 'id' | 'recurrence_id'>,
+  heldKeys: ReadonlySet<string>,
+): boolean {
   return heldKeys.has(occurrenceRowKey(item))
 }
 
@@ -113,15 +98,16 @@ function applyView(
   items: TaskOccurrenceOut[],
   view: TaskView,
   today: string,
+  zone: string,
   heldKeys: ReadonlySet<string>,
 ): TaskOccurrenceOut[] {
   if (view === 'completed') return items.filter((item) => isTaskCompleted(item))
   if (view === 'today') {
     return items.filter((item) => {
       if (isHeld(item, heldKeys)) return true
-      if (inTodayWindow(item, today)) return true
-      if (isTaskCompleted(item) && occurrenceDueKey(item) === today) return true
-      if (!isTaskCompleted(item) && occurrenceDueKey(item) == null) return true
+      if (inTodayWindow(item, today, zone)) return true
+      if (isTaskCompleted(item) && occurrenceDueKey(item, zone) === today) return true
+      if (!isTaskCompleted(item) && occurrenceDueKey(item, zone) == null) return true
       return false
     })
   }
@@ -131,10 +117,10 @@ function applyView(
   return items
 }
 
-function sortItems(items: TaskOccurrenceOut[]): TaskOccurrenceOut[] {
+function sortItems(items: TaskOccurrenceOut[], zone: string): TaskOccurrenceOut[] {
   return [...items].sort((a, b) => {
-    const dueA = occurrenceDueKey(a) ?? '9999-99-99'
-    const dueB = occurrenceDueKey(b) ?? '9999-99-99'
+    const dueA = occurrenceDueKey(a, zone) ?? '9999-99-99'
+    const dueB = occurrenceDueKey(b, zone) ?? '9999-99-99'
     if (dueA !== dueB) return dueA.localeCompare(dueB)
     return (a.summary ?? '').localeCompare(b.summary ?? '', 'zh')
   })
@@ -161,17 +147,6 @@ function sortCompletedItems(items: TaskOccurrenceOut[]): TaskOccurrenceOut[] {
   })
 }
 
-function isPastDue(
-  item: Pick<
-    TaskOccurrenceOut,
-    'due' | 'instance_start' | 'is_all_day' | 'undated' | 'recurrence_id'
-  >,
-  today: string,
-): boolean {
-  const due = occurrenceDueKey(item)
-  return due != null && due < today
-}
-
 /**
  * 逾期一组（默认展开）；按到期日分组；无日期一组；已完成默认折叠。
  * 已完成视图里按日期分组，不做逾期强调。
@@ -179,29 +154,35 @@ function isPastDue(
  */
 export function groupTasks(items: TaskOccurrenceOut[], options: GroupTasksOptions): TaskGroup[] {
   const now = options.now ?? new Date()
-  const today = todayKey(now)
+  const zone = options.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone
+  const today = todayInZone(zone, now)
+  function pastDue(item: TaskOccurrenceOut): boolean {
+    if (!isHeld(item, heldKeys) || isCancelledStatus(item.status))
+      return isTaskOverdue(item, now, zone)
+    const deadline = deadlineMs(item, zone)
+    return (
+      deadline != null && (item.is_all_day ? deadline <= now.getTime() : deadline < now.getTime())
+    )
+  }
   const overdueOnly = options.overdueFilter === true
   const heldKeys = options.heldKeys ?? new Set<string>()
 
-  let filtered = applyView(items, options.view, today, heldKeys)
+  let filtered = applyView(items, options.view, today, zone, heldKeys)
   if (overdueOnly) {
-    filtered = filtered.filter((item) => {
-      if (isTaskOverdue(item, today)) return true
-      return isHeld(item, heldKeys) && isPastDue(item, today)
-    })
+    filtered = filtered.filter(pastDue)
   }
 
   const sorted = options.sortKeys?.length
     ? sortTaskItems(filtered, options.sortKeys)
     : options.view === 'completed'
       ? sortCompletedItems(filtered)
-      : sortItems(filtered)
+      : sortItems(filtered, zone)
 
   if (options.view === 'completed') {
     const byDate = new Map<string, TaskOccurrenceOut[]>()
     const undated: TaskOccurrenceOut[] = []
     for (const item of sorted) {
-      const key = occurrenceDueKey(item)
+      const key = occurrenceDueKey(item, zone)
       if (!key) {
         undated.push(item)
         continue
@@ -211,9 +192,7 @@ export function groupTasks(items: TaskOccurrenceOut[], options: GroupTasksOption
       byDate.set(key, list)
     }
     const groups: TaskGroup[] = [...byDate.entries()]
-      .sort(([a], [b]) =>
-        options.sortKeys?.length ? a.localeCompare(b) : b.localeCompare(a),
-      )
+      .sort(([a], [b]) => (options.sortKeys?.length ? a.localeCompare(b) : b.localeCompare(a)))
       .map(([dateKey, groupItems]) => ({
         id: `dated:${dateKey}`,
         kind: 'dated' as const,
@@ -243,11 +222,11 @@ export function groupTasks(items: TaskOccurrenceOut[], options: GroupTasksOption
       completed.push(item)
       continue
     }
-    if (isTaskOverdue(item, today) || (isHeld(item, heldKeys) && isPastDue(item, today))) {
+    if (pastDue(item)) {
       overdue.push(item)
       continue
     }
-    const key = occurrenceDueKey(item)
+    const key = occurrenceDueKey(item, zone)
     if (!key) {
       undated.push(item)
       continue
@@ -267,7 +246,9 @@ export function groupTasks(items: TaskOccurrenceOut[], options: GroupTasksOption
       defaultCollapsed: false,
     })
   }
-  for (const [dateKey, groupItems] of [...byDate.entries()].sort(([a], [b]) => a.localeCompare(b))) {
+  for (const [dateKey, groupItems] of [...byDate.entries()].sort(([a], [b]) =>
+    a.localeCompare(b),
+  )) {
     groups.push({
       id: `dated:${dateKey}`,
       kind: 'dated',

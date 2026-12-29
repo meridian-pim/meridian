@@ -6,17 +6,11 @@ import { ChevronDown } from '@lucide/vue'
 import type { Collection } from '@/api/collections'
 import type { TaskOccurrenceOut } from '@/api/tasks'
 import { canOverlayEdit } from '@/components/calendar/occurrence'
-import {
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleTrigger,
-} from '@/components/ui/collapsible'
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import TaskRow from '@/components/tasks/TaskRow.vue'
 import type { TaskGroup } from '@/components/tasks/grouping'
 import { occurrenceRowKey } from '@/components/tasks/complete'
-import { todayKey } from '@/components/tasks/dates'
-import { toIsoDate } from '@/lib/naturalDate'
-import { formatCivilDateLabel } from '@/lib/datetime'
+import { addDaysYmd, todayInZone, formatCivilDateLabel } from '@/lib/datetime'
 import { useAuthStore } from '@/stores/auth'
 
 const props = withDefaults(
@@ -62,19 +56,12 @@ const label = computed(() => {
   if (props.group.kind === 'completed') return t('app.tasks.group.completed')
   const key = props.group.dateKey
   if (!key) return ''
-  const today = todayKey(props.now)
-  const tomorrow = toIsoDate(addOneDay(props.now ?? new Date()))
+  const today = todayInZone(timeZone.value, props.now)
+  const tomorrow = addDaysYmd(today, 1)
   if (key === today) return t('app.tasks.group.today')
   if (key === tomorrow) return t('app.tasks.group.tomorrow')
   return formatCivilDateLabel(key, locale.value, timeZone.value, { weekday: 'short' })
 })
-
-function addOneDay(now: Date): Date {
-  const next = new Date(now.getTime())
-  next.setDate(next.getDate() + 1)
-  next.setHours(0, 0, 0, 0)
-  return next
-}
 </script>
 
 <template>
@@ -84,7 +71,10 @@ function addOneDay(now: Date): Date {
         type="button"
         class="bg-surface-sunken text-content-muted sticky top-0 z-sticky flex h-8 w-full items-center gap-2 px-4 text-xs font-medium"
       >
-        <ChevronDown class="size-3 transition-transform duration-base" :class="!open && '-rotate-90'" />
+        <ChevronDown
+          class="size-3 transition-transform duration-base"
+          :class="!open && '-rotate-90'"
+        />
         <span>{{ label }}</span>
         <span class="tabular-nums">{{ group.items.length }}</span>
       </button>

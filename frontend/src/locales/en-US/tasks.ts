@@ -14,6 +14,7 @@ export default {
   complete: 'Mark complete',
   incomplete: 'Mark incomplete',
   openTask: 'Open task',
+  lessThanMinute: '<1 min',
   dueNone: 'No due date',
   group: {
     overdue: 'Overdue',

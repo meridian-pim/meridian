@@ -9,6 +9,7 @@ import { loadMarkdownBody } from '@/components/form/markdown'
 import StartTimerButton from '@/components/time/StartTimerButton.vue'
 import TrackedTimeSection from '@/components/time/TrackedTimeSection.vue'
 import { Badge } from '@/components/ui/badge'
+import { useTaskClock, overdueMs, useOverdueLabel } from './deadline'
 import { occurrenceDueIso, occurrenceDueKey } from '@/components/tasks/grouping'
 import { useTagColors } from '@/composables/useTagColors'
 import { tagBadgeStyle } from '@/lib/tags'
@@ -37,6 +38,19 @@ const STATUS_I18N = {
   CANCELLED: 'cancelled',
 } as const
 
+const clock = useTaskClock()
+const formatLate = useOverdueLabel()
+const overdue = computed(() => {
+  const zone = auth.user?.default_tzid ?? props.task.tzid ?? 'UTC'
+  if (
+    props.task.status === 'COMPLETED' ||
+    props.task.status === 'CANCELLED' ||
+    props.task.percent_complete === 100
+  )
+    return ''
+  const item = props.occurrence ?? { ...props.task, is_all_day: props.task.time_type === 'date' }
+  return formatLate(overdueMs(item, clock.value, zone))
+})
 const dueIso = computed(() => {
   const occ = props.occurrence
   if (occ && !occ.undated) return occurrenceDueIso(occ)
@@ -45,7 +59,7 @@ const dueIso = computed(() => {
 const dueText = computed(() => {
   const occ = props.occurrence
   if (occ && !occ.undated) {
-    const key = occurrenceDueKey(occ)
+    const key = occurrenceDueKey(occ, auth.user?.default_tzid ?? 'UTC')
     if (!key) return t('app.tasks.dueNone')
     if (occ.is_all_day || props.task.time_type === 'date') return key
   } else if (!dueIso.value) {
@@ -80,7 +94,9 @@ const statusText = computed(() => {
     </h3>
     <dl class="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-sm">
       <dt class="text-content-muted">{{ t('app.tasks.form.due') }}</dt>
-      <dd class="text-content tabular-nums">{{ dueText }}</dd>
+      <dd class="text-content tabular-nums">
+        {{ dueText }} <span class="text-warning">{{ overdue }}</span>
+      </dd>
       <template v-if="collectionName">
         <dt class="text-content-muted">{{ t('app.tasks.filter.calendar') }}</dt>
         <dd class="text-content">{{ collectionName }}</dd>
