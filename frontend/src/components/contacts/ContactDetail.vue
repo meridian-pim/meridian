@@ -175,7 +175,7 @@ async function openInCalendar(item: ContactDateIn): Promise<void> {
       </div>
     </div>
 
-    <div class="min-h-0 flex-1 overflow-y-auto px-4 pb-8">
+    <div class="min-h-0 flex-1 overflow-y-auto px-4 pb-8 [overflow-wrap:anywhere]">
       <div class="flex items-center gap-4 py-4">
         <Avatar class="size-16">
           <AvatarImage v-if="photoSrc" :src="photoSrc" :alt="contact.display_name ?? ''" />
@@ -259,7 +259,7 @@ async function openInCalendar(item: ContactDateIn): Promise<void> {
               <li
                 v-for="(item, index) in contact.dates"
                 :key="`d-${index}`"
-                class="flex items-center gap-2"
+                class="flex flex-wrap items-center gap-2"
               >
                 <span>{{ item.label || kindLabel(item.kind) }} · {{ formatDate(item) }}</span>
                 <button type="button" class="text-brand text-xs" @click="openInCalendar(item)">
@@ -282,7 +282,9 @@ async function openInCalendar(item: ContactDateIn): Promise<void> {
           type="button"
           @click="emit('filterTag', tag.replace(/^#/, ''))"
         >
-          <Badge variant="secondary">{{ tag.startsWith('#') ? tag : `#${tag}` }}</Badge>
+          <Badge variant="secondary" class="max-w-full whitespace-normal">{{
+            tag.startsWith('#') ? tag : `#${tag}`
+          }}</Badge>
         </button>
       </div>
 

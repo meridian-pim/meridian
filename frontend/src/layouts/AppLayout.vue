@@ -13,8 +13,7 @@ import { useLiveInvalidation } from '@/composables/useLiveInvalidation'
 const route = useRoute()
 useLiveInvalidation()
 const showCalendarCollections = computed(
-  () =>
-    route.name === 'app-calendar' || route.name === 'app-tasks' || route.name === 'app-time',
+  () => route.name === 'app-calendar' || route.name === 'app-tasks' || route.name === 'app-time',
 )
 const showAddressbookCollections = computed(() => route.name === 'app-contacts')
 const collectionsLabelKey = computed(() =>
@@ -42,7 +41,9 @@ watch(showCalendarCollections, (show) => {
     <template v-else-if="showAddressbookCollections" #collections>
       <AddressbookCollectionNav />
     </template>
-    <div :class="showCalendarCollections && 'relative h-full min-h-0'">
+    <div
+      :class="(showCalendarCollections || showAddressbookCollections) && 'relative h-full min-h-0'"
+    >
       <RouterView />
       <CollectionDetail
         v-if="showCalendarCollections"
