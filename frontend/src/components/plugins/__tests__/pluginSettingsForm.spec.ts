@@ -198,4 +198,25 @@ describe('插件字段名称和保存反馈', () => {
     expect((secret.element as HTMLInputElement).value).toBe('synthetic')
     wrapper.unmount()
   })
+
+  it.each(['discard', 'refresh'] as const)('草稿 %s 后忽略旧保存请求的错误', async (action) => {
+    const wrapper = mountForm([setting({ value: 'server' })])
+    let rejectDraft!: (error: { field: string; message: string }) => void
+    const result = new Promise<{ field: string; message: string }>((resolve) => {
+      rejectDraft = resolve
+    })
+    const saveChanges = vi.fn(() => result)
+    await wrapper.setProps({ saveChanges })
+    await wrapper.get('input[type="text"]').setValue('draft')
+    const saving = wrapper.vm.save()
+    expect(saveChanges).toHaveBeenCalledOnce()
+    if (action === 'discard') wrapper.vm.discard()
+    else await wrapper.setProps({ items: [setting({ value: 'refreshed' })] })
+    await flushPromises()
+    rejectDraft({ field: 'api_token', message: '旧草稿的错误' })
+    await expect(saving).resolves.toBe(false)
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+    expect(wrapper.get('input[type="text"]').attributes('aria-invalid')).toBeUndefined()
+    wrapper.unmount()
+  })
 })

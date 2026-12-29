@@ -40,6 +40,7 @@ const collectionServer = reactive<Record<string, number[]>>({})
 const saveError = ref<PluginSaveError | null>(null)
 const errorSummary = ref<HTMLElement | null>(null)
 const pendingUnsets = reactive(new Set<string>())
+let draftRevision = 0
 
 function effectiveCollectionValue(item: PluginSettingOut): number[] {
   const value = Array.isArray(item.value)
@@ -93,6 +94,7 @@ function resetDrafts(): void {
 watch(
   () => props.items,
   () => {
+    draftRevision += 1
     saveError.value = null
     resetDrafts()
   },
@@ -184,13 +186,16 @@ async function save(): Promise<boolean> {
   const changes = collectChanges()
   if (changes.length === 0) return true
   saveError.value = null
+  const revision = draftRevision
   const result = await props.saveChanges?.(changes)
   if (result !== true) {
-    if (result && typeof result === 'object') {
+    if (result && typeof result === 'object' && revision === draftRevision) {
       saveError.value = result
       await nextTick()
-      errorSummary.value?.focus({ preventScroll: true })
-      errorSummary.value?.scrollIntoView?.({ block: 'center' })
+      if (revision === draftRevision) {
+        errorSummary.value?.focus({ preventScroll: true })
+        errorSummary.value?.scrollIntoView?.({ block: 'center' })
+      }
     }
     return false
   }
@@ -206,6 +211,7 @@ async function save(): Promise<boolean> {
 }
 
 function discard(): void {
+  draftRevision += 1
   saveError.value = null
   pendingUnsets.clear()
   for (const key of Object.keys(draftValues)) delete draftValues[key]
