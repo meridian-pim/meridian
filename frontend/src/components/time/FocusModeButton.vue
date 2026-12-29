@@ -64,10 +64,12 @@ const primary = computed(
 )
 const { now, pause, resume } = useNow({ controls: true, interval: 1000 })
 watch(
-  primary,
-  (row) => {
-    if (row) resume()
-    else pause()
+  () => !!primary.value,
+  (active) => {
+    if (active) {
+      now.value = new Date()
+      resume()
+    } else pause()
   },
   { immediate: true },
 )
@@ -147,7 +149,12 @@ const status = computed(() =>
         <p v-else-if="!running.length && !paused.length" class="text-content-muted p-2 text-sm">
           {{ t('app.time.focus.empty') }}
         </p>
-        <TimerBar menu :primary-id="primary?.id" @open="visit" @primary="setSelectedRecordId" />
+        <TimerBar
+          :menu-now="now"
+          :primary-id="primary?.id"
+          @open="visit"
+          @primary="setSelectedRecordId"
+        />
       </div>
       <Separator />
       <Button variant="ghost" class="w-full justify-between rounded-none" @click="visit()"

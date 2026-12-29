@@ -138,7 +138,14 @@ const busy = mutation.isPending
 </script>
 <template>
   <div v-if="record.timer_version" class="min-w-0 space-y-2 text-sm">
-    <div class="flex flex-wrap gap-1">
+    <div
+      class="gap-1"
+      :class="
+        compact && live
+          ? 'grid grid-cols-6 [&>button]:col-span-2 [&>button:nth-child(n+4)]:col-span-3'
+          : 'flex flex-wrap'
+      "
+    >
       <Button v-if="live" size="sm" variant="outline" :disabled="busy" @click="act('pause')">{{
         t('app.time.segment.pause')
       }}</Button>
@@ -156,6 +163,14 @@ const busy = mutation.isPending
       <Button v-else size="sm" :disabled="busy" @click="act('restart')">{{
         t('app.time.segment.restart')
       }}</Button>
+      <Button
+        v-if="live || choices.length"
+        size="sm"
+        variant="ghost"
+        :disabled="busy"
+        @click="show('switch')"
+        >{{ t(live ? 'app.time.segment.switch' : 'app.time.segment.switchHere') }}</Button
+      >
       <Button v-if="live" size="sm" variant="ghost" :disabled="busy" @click="show('finish')">{{
         t('app.time.segment.earlier')
       }}</Button>
@@ -169,14 +184,6 @@ const busy = mutation.isPending
         :disabled="busy"
         @click="show('split')"
         >{{ t('app.time.segment.split') }}</Button
-      >
-      <Button
-        v-if="live || choices.length"
-        size="sm"
-        variant="ghost"
-        :disabled="busy"
-        @click="show('switch')"
-        >{{ t(live ? 'app.time.segment.switch' : 'app.time.segment.switchHere') }}</Button
       >
     </div>
     <form

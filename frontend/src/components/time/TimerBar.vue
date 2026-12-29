@@ -15,7 +15,7 @@ import { queryKeys } from '@/api/queryKeys'
 import { useTimeDuration } from '@/composables/useTimeDuration'
 import { recordDurationMs } from '@/lib/timeDuration'
 
-const props = defineProps<{ menu?: boolean; primaryId?: number }>()
+const props = defineProps<{ menuNow?: Date; primaryId?: number }>()
 const emit = defineEmits<{ open: [id: number]; primary: [id: number] }>()
 const { setSelectedRecordId } = useFocusMode()
 const auth = useAuthStore()
@@ -23,7 +23,10 @@ const zone = computed(() => auth.user?.default_tzid ?? 'UTC')
 const { t, locale } = useI18n()
 
 const { format } = useTimeDuration()
-const now = useNow({ interval: 1000 })
+// 菜单和普通工时页是两个固定挂载点。菜单直接消费顶栏的同一秒快照。
+const menu = computed(() => props.menuNow != null)
+const pageNow = useNow({ interval: 1000, immediate: !menu.value })
+const now = computed(() => props.menuNow ?? pageNow.value)
 
 const runningQuery = useQuery({
   queryKey: queryKeys.time.running,
@@ -41,7 +44,7 @@ const running = computed(() => {
   return [...live, ...(pausedQuery.data.value ?? []).filter((row) => !ids.has(row.id))]
 })
 function updated(row: { id: number; ended_at: string | null }) {
-  if (!row.ended_at && props.menu) setSelectedRecordId(row.id)
+  if (!row.ended_at && menu.value) setSelectedRecordId(row.id)
 }
 </script>
 
@@ -72,7 +75,7 @@ function updated(row: { id: number; ended_at: string | null }) {
           ><strong v-if="row.paused">{{ t('app.time.segment.paused') }} · </strong>
           {{ row.description || row.linked_summary || t('app.time.untitled') }}
         </span>
-        <span class="text-brand tabular-nums text-sm">
+        <span data-testid="record-elapsed" class="text-brand tabular-nums text-sm">
           <strong v-if="menu && row.paused" class="text-content-muted text-xs"
             >{{ t('app.time.segment.paused') }} · </strong
           >{{
