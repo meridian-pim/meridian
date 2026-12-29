@@ -49,6 +49,12 @@ export default {
   countdown: 'Enable countdown',
   targetMinutes: 'Target duration (minutes)',
   target: 'Target',
+  menu: {
+    active: 'Running · {n}',
+    primary: 'Primary',
+    choose: 'Make primary',
+    page: 'Open time tracking',
+  },
   segment: {
     pause: 'Pause',
     paused: 'Paused',

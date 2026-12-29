@@ -49,6 +49,7 @@ export default {
   countdown: '启用倒计时',
   targetMinutes: '目标时长（分钟）',
   target: '目标',
+  menu: { active: '计时中 · {n}', primary: '主计时', choose: '设为主计时', page: '打开工时页' },
   segment: {
     pause: '暂停',
     paused: '已暂停',
