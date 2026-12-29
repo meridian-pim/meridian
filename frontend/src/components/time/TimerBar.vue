@@ -1,62 +1,53 @@
 <script setup lang="ts">
+import TimerActions from './TimerActions.vue'
 import { computed } from 'vue'
 import { useNow } from '@vueuse/core'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query'
-import { Square } from '@lucide/vue'
+import { useQuery } from '@tanstack/vue-query'
 import { useI18n } from 'vue-i18n'
 
-import { isApiError } from '@/api/client'
-import { fetchRunningTimeRecords, patchTimeRecord, type TimeRecordOut } from '@/api/time'
+import { fetchPausedTimeRecords, fetchRunningTimeRecords } from '@/api/time'
 import { queryKeys } from '@/api/queryKeys'
-import { Button } from '@/components/ui/button'
 import { useTimeDuration } from '@/composables/useTimeDuration'
-import { useToast } from '@/composables/useToast'
 import { recordDurationMs } from '@/lib/timeDuration'
 
 const { t } = useI18n()
-const toasts = useToast()
+
 const { format } = useTimeDuration()
 const now = useNow({ interval: 1000 })
-const queryClient = useQueryClient()
 
 const runningQuery = useQuery({
   queryKey: queryKeys.time.running,
   queryFn: ({ signal }) => fetchRunningTimeRecords(signal),
 })
 
-const running = computed(() => runningQuery.data.value ?? [])
-
-function invalidate(): void {
-  void queryClient.invalidateQueries({ queryKey: queryKeys.time.all })
-}
-
-const stop = useMutation({
-  mutationFn: (row: TimeRecordOut) =>
-    patchTimeRecord(row.id, { ended_at: new Date().toISOString() }),
-  onSuccess: invalidate,
-  onError: (error) => {
-    toasts.error(isApiError(error) ? error.message : t('common.error.generic'))
-  },
+const pausedQuery = useQuery({
+  queryKey: queryKeys.time.paused,
+  queryFn: ({ signal }) => fetchPausedTimeRecords(signal),
+  retry: false,
 })
+const running = computed(() => [
+  ...(runningQuery.data.value ?? []),
+  ...(pausedQuery.data.value ?? []),
+])
 </script>
 
 <template>
-  <ul v-if="running.length" class="flex flex-col gap-1">
+  <ul v-if="running.length" class="flex flex-col gap-1" data-testid="timer-list">
     <li
       v-for="row in running"
       :key="row.id"
-      class="bg-surface-sunken flex items-center justify-between gap-2 rounded-md px-3 py-2"
+      :data-timer-id="row.id"
+      class="bg-surface-sunken flex flex-wrap items-center justify-between gap-2 rounded-md px-3 py-2"
     >
-      <span class="text-content min-w-0 truncate text-sm">
+      <span class="text-content min-w-0 flex-1 truncate text-sm"
+        ><strong v-if="row.paused">{{ t('app.time.segment.paused') }} · </strong>
         {{ row.description || row.linked_summary || t('app.time.untitled') }}
       </span>
       <span class="text-brand tabular-nums text-sm">
         {{ format(recordDurationMs(row.started_at, row.ended_at, now)) }}
       </span>
-      <Button type="button" size="sm" variant="outline" @click="stop.mutate(row)">
-        <Square class="size-4" />
-        {{ t('app.time.stop') }}
-      </Button>
+      <TimerActions v-if="row.timer_version" :record="row" compact />
+      <span v-else class="text-content-muted text-xs">{{ t('app.time.segment.stale') }}</span>
     </li>
   </ul>
 </template>

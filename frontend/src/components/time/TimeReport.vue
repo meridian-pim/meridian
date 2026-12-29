@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import TimerActions from './TimerActions.vue'
 import { computed, ref } from 'vue'
 import { useNow } from '@vueuse/core'
 import { useQuery } from '@tanstack/vue-query'
@@ -209,7 +210,7 @@ function polarityTone(
         <li
           v-for="row in overview ? visibleRecords.slice(0, overviewLimit) : visibleRecords"
           :key="row.id"
-          class="flex items-center justify-between gap-2"
+          class="flex flex-wrap items-center justify-between gap-2"
         >
           <button
             v-if="overview"
@@ -219,9 +220,14 @@ function polarityTone(
           >
             {{ row.description || row.linked_summary || t('app.time.untitled') }}
           </button>
-          <span v-else class="min-w-0 truncate">
+          <button
+            v-else
+            type="button"
+            class="min-w-0 flex-1 truncate text-left hover:underline"
+            @click="emit('locate', row)"
+          >
             {{ row.description || row.linked_summary || t('app.time.untitled') }}
-          </span>
+          </button>
           <span
             v-if="!overview && targetDurationMs(row) != null"
             :class="
@@ -245,6 +251,7 @@ function polarityTone(
           <span v-else class="text-content-muted shrink-0 tabular-nums">
             {{ format(elapsed(row)) }}
           </span>
+          <TimerActions v-if="!overview && row.ended_at && !row.paused" :record="row" compact />
         </li>
       </ul>
       <button

@@ -27,7 +27,23 @@ class TimeRecordCreateIn(BaseModel):
         return self
 
 
+class TimerActionIn(BaseModel):
+    """每次操作必须携带读到的版本；切换到已有记录时同时检查目标。"""
+
+    model_config = ConfigDict(extra="forbid")
+    action: Literal["pause", "resume", "finish", "restart", "split", "switch", "correct"]
+    version: int = Field(ge=1)
+    goal_polarity: GoalPolarity | None = None
+    target_duration_ms: int | None = Field(default=None, ge=1, le=604800000)
+    at: datetime | None = None
+    target_id: int | None = Field(default=None, gt=0)
+    target_version: int | None = Field(default=None, ge=1)
+    description: str | None = None
+    linked_resource_id: int | None = Field(default=None, gt=0)
+
+
 class TimeRecordPatchIn(BaseModel):
+    timer_version: int | None = Field(default=None, ge=1)
     model_config = ConfigDict(extra="forbid")
     description: str | None = None
     started_at: datetime | None = None
@@ -47,6 +63,8 @@ class TimeRecordPatchIn(BaseModel):
 
 
 class TimeRecordOut(BaseModel):
+    paused: bool = Field(default_factory=bool)
+    timer_version: int = Field(default_factory=lambda: 1)
     id: int
     description: str
     started_at: datetime

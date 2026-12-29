@@ -54,7 +54,7 @@ const actual = computed(() => {
   const rows: TrackItem[] = props.records.map((record) => ({
     id: 'actual:' + record.id,
     start: Date.parse(record.started_at),
-    end: record.ended_at ? Date.parse(record.ended_at) : now.value.getTime(),
+    end: record.ended_at ? Date.parse(record.ended_at) : Math.max(Date.parse(record.started_at),now.value.getTime()),
     record,
     title: record.description || record.linked_summary || '',
     tags: tagsFromDescription(record.description),

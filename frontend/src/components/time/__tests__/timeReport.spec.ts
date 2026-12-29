@@ -1,3 +1,4 @@
+import { createPinia } from 'pinia'
 import { nextTick } from 'vue'
 import { flushPromises, mount } from '@vue/test-utils'
 import { VueQueryPlugin } from '@tanstack/vue-query'
@@ -66,7 +67,7 @@ describe('TimeReport search', () => {
         events: [],
       },
       global: {
-        plugins: [[VueQueryPlugin, { queryClient: createQueryClient() }]],
+        plugins: [createPinia(), [VueQueryPlugin, { queryClient: createQueryClient() }]],
       },
     })
     await flushPromises()

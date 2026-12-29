@@ -21,6 +21,7 @@ from meridian.api.pagination import clamp_limit, decode_cursor, encode_cursor
 from meridian.api.schemas.common import PageOut
 from meridian.api.schemas.time_records import (
     CalendarTimeRecordOut,
+    TimerActionIn,
     TimeRecordCreateIn,
     TimeRecordOut,
     TimeRecordPatchIn,
@@ -204,6 +205,8 @@ def _out(row: TimeRecord, *, show_link: bool) -> TimeRecordOut:
     return TimeRecordOut(
         id=row.id,
         description=row.description,
+        paused=row.paused,
+        timer_version=row.timer_version,
         started_at=row.started_at,
         ended_at=row.ended_at,
         linked_resource_id=row.linked_resource_id if show_link else None,
@@ -413,6 +416,46 @@ async def create_time_record(
     return (await _serialize_records(request, session, user.id, [row]))[0]
 
 
+@router.get("/paused", summary="暂停中的计时")
+async def paused_time_records(
+    request: Request, session: ApiSession, user: TimeReadUser
+) -> list[TimeRecordOut]:
+    """暂停段仍参与各自窗口的工时统计。"""
+    rows = await TimeRecordService().paused(session, user.id)
+    return await _serialize_records(request, session, user.id, rows)
+
+
+@router.post("/{record_id}/actions", summary="原子操作工时段")
+async def transition_time_record(
+    record_id: int, body: TimerActionIn, request: Request, session: ApiSession, user: TimeEditUser
+) -> TimeRecordOut:
+    """版本冲突返回 409；需要同时读写及来源访问权。"""
+    if (body.target_id is None) != (body.target_version is None) or body.target_id == record_id:
+        raise InvalidPayloadError("目标及版本不匹配")
+    service = TimeRecordService()
+    ids = [record_id]
+    if body.target_id is not None:
+        ids.append(body.target_id)
+    await _require_link_access(request, session, user.id, body.linked_resource_id)
+    rows = await service.lock_records(session, user.id, ids)
+    for key in ids:
+        await _require_existing_link_access(request, session, user.id, key)
+    result = await service.transition(
+        session,
+        rows[record_id],
+        body.action,
+        body.version,
+        at=body.at,
+        goal_polarity=body.goal_polarity,
+        target_duration_ms=body.target_duration_ms,
+        target=rows.get(body.target_id) if body.target_id else None,
+        target_version=body.target_version,
+        description=body.description,
+        linked_resource_id=body.linked_resource_id,
+    )
+    return (await _serialize_records(request, session, user.id, [result]))[0]
+
+
 @router.get("/{record_id}", summary="工时记录详情", response_model=TimeRecordOut)
 async def get_time_record(
     record_id: int, request: Request, session: ApiSession, user: TimeReadUser
@@ -439,6 +482,7 @@ async def patch_time_record(
         session,
         user.id,
         record_id,
+        timer_version=body.timer_version,
         description=fields.get("description", UNSET),
         started_at=fields.get("started_at", UNSET),
         ended_at=fields.get("ended_at", UNSET),
@@ -453,5 +497,10 @@ async def patch_time_record(
 
 
 @router.delete("/{record_id}", status_code=204, summary="删除工时记录")
-async def delete_time_record(record_id: int, session: ApiSession, user: TimeDeleteUser) -> None:
-    await TimeRecordService().delete(session, user.id, record_id)
+async def delete_time_record(
+    record_id: int,
+    session: ApiSession,
+    user: TimeDeleteUser,
+    timer_version: int | None = Query(None, ge=1),
+) -> None:
+    await TimeRecordService().delete(session, user.id, record_id, timer_version=timer_version)

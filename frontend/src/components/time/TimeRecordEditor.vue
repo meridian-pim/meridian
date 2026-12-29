@@ -3,6 +3,7 @@ import { computed, ref, watch } from 'vue'
 import { useMutation, useQueryClient } from '@tanstack/vue-query'
 import { useI18n } from 'vue-i18n'
 
+import TimerActions from './TimerActions.vue'
 import { isApiError } from '@/api/client'
 import {
   createTimeRecord,
@@ -144,7 +145,40 @@ const save = useMutation({
       ended_at: running.value ? null : dateTimeLocalToIso(endLocal.value, timeZone.value),
       ...goalPayload(),
     }
-    if (props.record) return patchTimeRecord(props.record.id, body)
+    if (props.record) {
+      const row = props.record
+      if (startLocal.value === isoToDateTimeLocal(row.started_at, timeZone.value))
+        body.started_at = row.started_at
+      if (
+        row.ended_at &&
+        !running.value &&
+        endLocal.value === isoToDateTimeLocal(row.ended_at, timeZone.value)
+      )
+        body.ended_at = row.ended_at
+      if (
+        Date.parse(body.started_at) > Date.now() ||
+        (body.ended_at &&
+          (Date.parse(body.ended_at) < Date.parse(body.started_at) ||
+            Date.parse(body.ended_at) > Date.now()))
+      )
+        throw new RangeError(t('app.time.segment.invalid'))
+      const patch = { ...body, timer_version: row.timer_version }
+      // 仅改描述时保留原始秒、倒计时终点和提醒状态。
+      if (
+        body.started_at === row.started_at &&
+        countdownEnabled.value === Boolean(row.target_ended_at) &&
+        (!row.target_ended_at ||
+          targetMinutes.value ===
+            Math.max(
+              1,
+              Math.round((Date.parse(row.target_ended_at) - Date.parse(row.started_at)) / 60000),
+            ))
+      ) {
+        delete patch.target_duration_ms
+        delete patch.target_ended_at
+      }
+      return patchTimeRecord(row.id, patch)
+    }
     return createTimeRecord(body)
   },
   onSuccess: () => {
@@ -152,16 +186,14 @@ const save = useMutation({
     baseline.value = snapshot()
   },
   onError: (error) => {
-    toasts.error(isApiError(error) ? error.message : t('common.error.generic'))
+    toasts.error(
+      isApiError(error) || error instanceof RangeError ? error.message : t('common.error.generic'),
+    )
   },
 })
 
 const remove = useMutation({
-  mutationFn: () => {
-    const row = props.record
-    if (!row) throw new Error('missing')
-    return deleteTimeRecord(row.id)
-  },
+  mutationFn: (row: TimeRecordOut) => deleteTimeRecord(row.id, row.timer_version),
   onSuccess: () => {
     invalidate()
     emit('close')
@@ -190,13 +222,15 @@ const detailTargetMs = computed(() => {
 })
 
 async function onDelete(): Promise<void> {
+  const row = props.record
+  if (!row || removing.value) return
   const ok = await confirm({
     title: t('app.time.editor.deleteTitle'),
     description: t('app.time.editor.deleteBody'),
     confirmLabel: t('app.time.editor.delete'),
     destructive: true,
   })
-  if (ok) remove.mutate()
+  if (ok && props.record === row) remove.mutate(row)
 }
 
 function isDirty(): boolean {
@@ -256,6 +290,7 @@ defineExpose({ maybeClose, isDirty, save: persist })
       <div class="min-h-0 flex-1 overflow-y-auto px-4 pb-4">
         <div v-if="!showingForm" class="flex flex-col gap-3 text-sm">
           <slot name="linked" />
+          <TimerActions v-if="record" :record="record" @done="emit('close')" />
           <p class="text-content">{{ description || t('app.time.untitled') }}</p>
           <p v-if="record" class="text-content-muted tabular-nums">
             {{ t('app.time.editor.start') }} ·
@@ -290,8 +325,8 @@ defineExpose({ maybeClose, isDirty, save: persist })
             <Label for="time-start">{{ t('app.time.editor.start') }}</Label>
             <Input id="time-start" v-model="startLocal" type="datetime-local" />
           </div>
-          <label class="text-content flex items-center gap-2 text-sm">
-            <input v-model="running" type="checkbox" />
+          <label v-if="!record?.ended_at" class="text-content flex items-center gap-2 text-sm">
+            <input v-model="running" :disabled="!!record?.paused" type="checkbox" />
             {{ t('app.time.editor.running') }}
           </label>
           <div v-if="!running" class="flex flex-col gap-1">

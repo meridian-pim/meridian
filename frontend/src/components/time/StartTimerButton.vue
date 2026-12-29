@@ -7,8 +7,9 @@ import { useI18n } from 'vue-i18n'
 import { isApiError } from '@/api/client'
 import {
   createTimeRecord,
+  fetchPausedTimeRecords,
   fetchRunningTimeRecords,
-  patchTimeRecord,
+  applyTimerAction,
   type GoalPolarity,
   type TimeRecordOut,
 } from '@/api/time'
@@ -44,6 +45,7 @@ const goalPolarity = ref<PolarityChoice>('')
 const countdownEnabled = ref(false)
 const targetMinutes = ref(25)
 
+const switchingFrom = ref<TimeRecordOut>()
 const runningQuery = useQuery({
   queryKey: queryKeys.time.running,
   queryFn: ({ signal }) => fetchRunningTimeRecords(signal),
@@ -52,6 +54,28 @@ const runningQuery = useQuery({
 const linkedResourceId = computed(() =>
   typeof props.resourceId === 'number' ? props.resourceId : null,
 )
+
+const pausedQuery = useQuery({
+  queryKey: queryKeys.time.paused,
+  queryFn: ({ signal }) => fetchPausedTimeRecords(signal),
+  enabled: dialogOpen,
+  retry: false,
+})
+const resumable = computed(() =>
+  linkedResourceId.value == null
+    ? []
+    : (pausedQuery.data.value ?? []).filter(
+        (item) => item.linked_resource_id === linkedResourceId.value,
+      ),
+)
+const resume = useMutation({
+  mutationFn: (row: TimeRecordOut) => applyTimerAction(row, { action: 'resume' }),
+  onSuccess: () => {
+    dialogOpen.value = false
+  },
+  onError: (error) => toasts.error(isApiError(error) ? error.message : t('common.error.generic')),
+  onSettled: invalidate,
+})
 
 const linked = computed(
   () =>
@@ -65,36 +89,41 @@ function invalidate(): void {
 }
 
 const start = useMutation({
-  mutationFn: async (opts: {
-    goal_polarity: GoalPolarity | null
-    target_duration_ms?: number
-  }) => {
+  mutationFn: async (opts: { goal_polarity: GoalPolarity | null; target_duration_ms?: number }) => {
+    const source = switchingFrom.value
+    const resource = linkedResourceId.value
+    const description = props.description ?? ''
     await ensureNotificationPermission()
+    if (source)
+      return applyTimerAction(source, {
+        action: 'switch',
+        ...opts,
+        description,
+        linked_resource_id: resource,
+      })
     return createTimeRecord({
-      description: props.description ?? '',
-      linked_resource_id: linkedResourceId.value,
+      description,
+      linked_resource_id: resource,
       goal_polarity: opts.goal_polarity,
-      ...(opts.target_duration_ms != null
-        ? { target_duration_ms: opts.target_duration_ms }
-        : {}),
+      ...(opts.target_duration_ms != null ? { target_duration_ms: opts.target_duration_ms } : {}),
     })
   },
-  onSuccess: invalidate,
+  onSettled: invalidate,
   onError: (error) => {
     toasts.error(isApiError(error) ? error.message : t('common.error.generic'))
   },
 })
 
 const stop = useMutation({
-  mutationFn: (row: TimeRecordOut) =>
-    patchTimeRecord(row.id, { ended_at: new Date().toISOString() }),
-  onSuccess: invalidate,
+  mutationFn: (row: TimeRecordOut) => applyTimerAction(row, { action: 'finish' }),
+  onSettled: invalidate,
   onError: (error) => {
     toasts.error(isApiError(error) ? error.message : t('common.error.generic'))
   },
 })
 
 function openStartDialog(): void {
+  switchingFrom.value = undefined
   const planned = props.plannedDurationMs
   const hasPlanned = planned != null && planned > 0
   goalPolarity.value = hasPlanned ? 'shorter' : ''
@@ -113,6 +142,7 @@ function onClick(): void {
 }
 
 function confirmStart(): void {
+  if (busy.value || !dialogOpen.value) return
   const minutes = Math.max(1, Math.round(Number(targetMinutes.value) || 1))
   dialogOpen.value = false
   start.mutate({
@@ -121,16 +151,11 @@ function confirmStart(): void {
   })
 }
 
-const busy = computed(() => start.isPending.value || stop.isPending.value)
+const busy = computed(() => start.isPending.value || stop.isPending.value || resume.isPending.value)
 </script>
 
 <template>
-  <Button
-    type="button"
-    variant="outline"
-    :disabled="busy"
-    @click="onClick"
-  >
+  <Button type="button" variant="outline" :disabled="busy" @click="onClick">
     <Square v-if="linked" class="size-4" />
     <Timer v-else class="size-4" />
     {{ linked ? t('app.time.stop') : t('app.time.start') }}
@@ -144,6 +169,28 @@ const busy = computed(() => start.isPending.value || stop.isPending.value)
           {{ t('app.time.startDialog.title') }}
         </DialogDescription>
       </DialogHeader>
+      <Button
+        v-for="r in resumable"
+        :key="r.id"
+        type="button"
+        variant="outline"
+        :disabled="busy"
+        class="justify-start"
+        @click="resume.mutate(r)"
+        >{{ t('app.time.segment.resume') }} ·
+        <span class="truncate">{{
+          r.description || r.linked_summary || t('app.time.untitled')
+        }}</span></Button
+      >
+      <label v-if="runningQuery.data.value?.length" class="block text-sm"
+        >{{ t('app.time.segment.source')
+        }}<select v-model="switchingFrom" class="bg-surface block w-full rounded border p-1">
+          <option :value="undefined">{{ t('app.time.segment.parallel') }}</option>
+          <option v-for="item in runningQuery.data.value" :key="item.id" :value="item">
+            {{ item.description || item.linked_summary || t('app.time.untitled') }} · #{{ item.id }}
+          </option>
+        </select></label
+      >
       <div class="flex flex-col gap-3">
         <div class="flex flex-col gap-1">
           <Label for="start-timer-polarity">{{ t('app.time.startDialog.polarity') }}</Label>
@@ -176,7 +223,12 @@ const busy = computed(() => start.isPending.value || stop.isPending.value)
         <Button type="button" variant="ghost" @click="dialogOpen = false">
           {{ t('app.time.startDialog.cancel') }}
         </Button>
-        <Button type="button" data-testid="start-timer-confirm" @click="confirmStart">
+        <Button
+          type="button"
+          data-testid="start-timer-confirm"
+          :disabled="busy"
+          @click="confirmStart"
+        >
           {{ t('app.time.startDialog.confirm') }}
         </Button>
       </DialogFooter>

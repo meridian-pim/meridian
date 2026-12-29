@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from sqlalchemy import BigInteger, CheckConstraint, DateTime, ForeignKey, Index, Text, text
+from sqlalchemy import BigInteger, Boolean, CheckConstraint, DateTime, ForeignKey, Index, Text, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from meridian.db.base import Base, TimestampMixin
@@ -14,6 +14,7 @@ class TimeRecord(TimestampMixin, Base):
     __tablename__ = "time_records"
     __table_args__ = (
         CheckConstraint("ended_at IS NULL OR ended_at >= started_at", name="range"),
+        CheckConstraint("NOT paused OR ended_at IS NOT NULL", name="pause_end"),
         Index("ix_time_records_user_started", "user_id", "started_at", "id"),
         Index(
             "ix_time_records_running",
@@ -32,6 +33,8 @@ class TimeRecord(TimestampMixin, Base):
     description: Mapped[str] = mapped_column(Text, nullable=False, server_default=text("''"))
     started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    paused: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+    timer_version: Mapped[int] = mapped_column(BigInteger, server_default=text("1"))
     linked_resource_id: Mapped[int | None] = mapped_column(
         BigInteger, ForeignKey("dav_resources.id", ondelete="SET NULL")
     )

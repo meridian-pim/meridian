@@ -10,9 +10,10 @@ import re
 from datetime import datetime, timedelta
 
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm.attributes import flag_modified
 
 from meridian.core.clock import get_clock
-from meridian.core.errors import InvalidPayloadError, NotFoundError
+from meridian.core.errors import ConflictError, InvalidPayloadError, NotFoundError
 from meridian.db.models.calendar_index import CalendarIndex
 from meridian.db.models.resource import DavResource
 from meridian.db.models.time_record import TimeRecord
@@ -203,6 +204,7 @@ class TimeRecordService:
         user_id: int,
         record_id: int,
         *,
+        timer_version: int | None = None,
         description: str | _Unset = UNSET,
         started_at: datetime | _Unset | None = UNSET,
         ended_at: datetime | _Unset | None = UNSET,
@@ -214,7 +216,9 @@ class TimeRecordService:
         overrun_reminded_at: datetime | _Unset | None = UNSET,
     ) -> TimeRecord:
         """部分更新。``ended_at=None`` 恢复为 running。只 flush，不 commit。"""
-        row = await self.get(session, user_id, record_id)
+        row = (await self.lock_records(session, user_id, [record_id]))[record_id]
+        if timer_version is not None and row.timer_version != timer_version:
+            raise ConflictError("工时已变化，请刷新后重试")
         changed = False
         if not isinstance(description, _Unset):
             row.description = _normalize_description(description)
@@ -225,6 +229,8 @@ class TimeRecordService:
             row.started_at = _require_aware("started_at", started_at)
             changed = True
         if not isinstance(ended_at, _Unset):
+            if ended_at is None and row.paused:
+                raise ConflictError("请通过续计操作创建新段")
             row.ended_at = _require_aware("ended_at", ended_at) if ended_at is not None else None
             changed = True
         if not isinstance(linked_resource_id, _Unset):
@@ -275,14 +281,166 @@ class TimeRecordService:
         if not changed:
             raise InvalidPayloadError("没有可更新的字段")
         _require_range(row.started_at, row.ended_at)
+        row.timer_version += 1
         row.updated_at = get_clock().now()
+        flag_modified(row, "updated_at")
         await session.flush()
         _notify_live(session, user_id)
         return row
 
-    async def delete(self, session: AsyncSession, user_id: int, record_id: int) -> None:
+    async def lock_records(
+        self, session: AsyncSession, user_id: int, ids: list[int]
+    ) -> dict[int, TimeRecord]:
+        """在同一个事务内按编号锁定，拒绝跨账号和缺失的操作对象。"""
+        rows = await self._repo.lock(session, user_id, ids)
+        if len(rows) != len(ids):
+            raise NotFoundError("工时记录不存在")
+        return {r.id: r for r in rows}
+
+    async def paused(self, session: AsyncSession, user_id: int) -> list[TimeRecord]:
+        """读取暂停段，不改变旧 running 接口语义。"""
+        return await self._repo.list_paused(session, user_id)
+
+    async def transition(
+        self,
+        session: AsyncSession,
+        row: TimeRecord,
+        action: str,
+        version: int,
+        *,
+        at: datetime | None,
+        goal_polarity: str | None,
+        target_duration_ms: int | None,
+        target: TimeRecord | None,
+        target_version: int | None,
+        description: str | None,
+        linked_resource_id: int | None,
+    ) -> TimeRecord:
+        """调用方已锁定、授权。切段共用服务端时钟，事务只在请求边界提交。"""
+        now = get_clock().now()
+        if (target is None) != (target_version is None):
+            raise InvalidPayloadError("切换目标版本不完整")
+        if row.timer_version != version or (target and target.timer_version != target_version):
+            raise ConflictError("计时状态已变化，请刷新后重试")
+        if (target and action != "switch") or (
+            (
+                description is not None
+                or linked_resource_id is not None
+                or goal_polarity is not None
+                or target_duration_ms is not None
+            )
+            and (action != "switch" or target)
+        ):
+            raise InvalidPayloadError("切换目标不明确")
+        if at is not None and action not in ("correct", "split", "finish"):
+            raise InvalidPayloadError("该操作使用当前时间")
+        point = _require_aware("at", at) if at is not None else now
+        original_end = row.ended_at
+        resume_from = (
+            target.ended_at
+            if target and target.paused
+            else original_end
+            if action == "resume"
+            else None
+        )
+        if action == "split":
+            if (
+                row.paused
+                or not original_end
+                or not at
+                or not row.started_at < point < original_end
+                or original_end > now
+            ):
+                raise InvalidPayloadError("拆分点须在已完成工时内部")
+            row.ended_at = point
+        elif action in ("resume", "restart"):
+            if not original_end or row.paused != (action == "resume") or original_end > now:
+                raise ConflictError("只能续计已暂停的记录或重新开始历史记录")
+            row.paused = False
+        elif action == "finish" and row.paused:
+            if at is not None:
+                raise InvalidPayloadError("暂停段已截断")
+            row.paused = False
+        else:
+            if original_end is not None:
+                raise ConflictError("该记录已停止计时")
+            if (action == "correct" and not at) or point > now:
+                raise InvalidPayloadError("修正时间不能晚于当前时间")
+            if action == "correct":
+                row.started_at = point
+            else:
+                if point <= row.started_at:
+                    raise InvalidPayloadError("停止时间须晚于开始时间")
+                row.ended_at = point
+                row.paused = action == "pause"
+
+        # 重启只消费并发版本，原记录内容、时间及更新时间保持原样。
+        row.timer_version += 1
+        if action == "restart":
+            flag_modified(row, "updated_at")
+        else:
+            row.updated_at = now
+            flag_modified(row, "updated_at")
+        result = row
+        if action == "switch" and target:
+            if target.ended_at is None or target.ended_at > now:
+                raise ConflictError("切换目标必须是已停止的记录")
+            target.timer_version += 1
+            if target.paused:
+                target.paused = False
+                target.updated_at = now
+                flag_modified(target, "updated_at")
+            else:
+                flag_modified(target, "updated_at")
+            source = target
+        else:
+            source = row
+        if action == "switch" and not target:
+            if not linked_resource_id and not (description or "").strip():
+                raise InvalidPayloadError("需要明确的切换目标")
+            result = await self.create(
+                session,
+                row.user_id,
+                description=description or "",
+                started_at=now,
+                goal_polarity=goal_polarity,
+                target_duration_ms=target_duration_ms,
+                linked_resource_id=linked_resource_id,
+            )
+        elif action in ("resume", "restart", "split", "switch"):
+            goal = source.target_ended_at
+            if goal and action != "split":
+                remaining = goal - (resume_from or source.started_at)
+                goal = now + remaining if remaining > timedelta(0) else None
+            result = TimeRecord(
+                user_id=row.user_id,
+                description=source.description,
+                started_at=point,
+                ended_at=original_end if action == "split" else None,
+                linked_resource_id=source.linked_resource_id,
+                linked_component_type=source.linked_component_type,
+                linked_summary=source.linked_summary,
+                planned_end_at=source.planned_end_at,
+                goal_polarity=source.goal_polarity,
+                target_ended_at=goal,
+            )
+            session.add(result)
+        await session.flush()
+        _notify_live(session, row.user_id)
+        return result
+
+    async def delete(
+        self,
+        session: AsyncSession,
+        user_id: int,
+        record_id: int,
+        *,
+        timer_version: int | None = None,
+    ) -> None:
         """硬删一条记录。只 flush，不 commit。"""
-        row = await self.get(session, user_id, record_id)
+        row = (await self.lock_records(session, user_id, [record_id]))[record_id]
+        if timer_version is not None and row.timer_version != timer_version:
+            raise ConflictError("工时已变化，请刷新后再确认删除")
         await self._repo.delete(session, row)
         _notify_live(session, user_id)
 

@@ -128,6 +128,7 @@ export function refreshSync(queryClient: QueryClient, repeatIfRunning = false): 
       queryKeys.collections.calendar,
       queryKeys.collections.addressbook,
       queryKeys.time.running,
+      queryKeys.time.paused,
       queryKeys.taskSortPresets.all,
       queryKeys.icsSubscriptions.all,
     ].map((key) => JSON.stringify(key))

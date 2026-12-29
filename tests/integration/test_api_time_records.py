@@ -121,6 +121,35 @@ def test_link_survives_event_delete(api_client: TestClient, api_account: tuple[s
     assert body["linked_summary"] == "Homework"
     assert body["planned_end_at"]
 
+    # 已完成的关联工时可从历史重启，继承原快照和描述中的标签。
+    previous = set_clock(FrozenClock(_iso("2026-09-08T10:00:00+08:00")))
+    try:
+        restarted = api_client.post(
+            f"/api/v1/time-records/{body['id']}/actions",
+            headers=headers,
+            json={"action": "restart", "version": body["timer_version"]},
+        )
+        for key in (
+            "linked_resource_id",
+            "linked_component_type",
+            "linked_summary",
+            "description",
+            "planned_end_at",
+        ):
+            assert (
+                _iso(restarted.json()[key]) == _iso(body[key])
+                if key == "planned_end_at"
+                else restarted.json()[key] == body[key]
+            )
+        assert (
+            api_client.delete(
+                f"/api/v1/time-records/{restarted.json()['id']}", headers=headers
+            ).status_code
+            == 204
+        )
+    finally:
+        set_clock(previous)
+
     linked = api_client.get("/api/v1/time-records", params={"linked_resource_id": event_id})
     assert linked.status_code == 200, linked.text
     assert [item["id"] for item in linked.json()["items"]] == [body["id"]]
@@ -316,3 +345,77 @@ def test_patch_me_reminder_lead(api_client: TestClient, api_account: tuple[str, 
         json={"time_reminder_lead_minutes": 2000},
     )
     assert bad.status_code == 422
+
+
+def test_segment_transitions(api_client: TestClient, api_account: tuple[str, str]) -> None:
+    """暂停不计间隔，续计、切换及拆分原子执行，旧版本不能重放。"""
+    headers = login(api_client, api_account)
+    path = "/api/v1/time-records"
+
+    def act(row: dict, action: str, **more: object):
+        return api_client.post(
+            f"{path}/{row['id']}/actions",
+            headers=headers,
+            json={"action": action, "version": row["timer_version"], **more},
+        )
+
+    def read(row: dict) -> dict:
+        return api_client.get(f"{path}/{row['id']}").json()
+
+    def now(hm: str) -> datetime:
+        return _iso("2026-09-" + hm + ":00+08:00")
+
+    previous = set_clock(FrozenClock(now("07T23:45")))
+    try:
+        source = api_client.post(
+            path,
+            headers=headers,
+            json={
+                "description": "校对 #work",
+                "started_at": now("07T23:30").isoformat(),
+                "target_duration_ms": 1800000,
+            },
+        ).json()
+        parallel = api_client.post(path, headers=headers, json={"description": "并行"}).json()
+        paused = act(source, "pause").json()
+        assert paused["paused"] and _iso(paused["ended_at"]) == now("07T23:45")
+        assert act(source, "pause").status_code == 409
+        assert api_client.get(path + "/paused").json() == [paused]
+        set_clock(FrozenClock(now("08T00:05")))
+        resumed = act(paused, "resume").json()
+        assert resumed["description"] == source["description"]
+        assert _iso(resumed["target_ended_at"]) == now("08T00:20")
+        assert act(paused, "resume").status_code == 409
+        assert read(source)["ended_at"] == paused["ended_at"]
+        assert act(resumed, "finish", at=now("08T00:06").isoformat()).is_error
+        set_clock(FrozenClock(now("08T00:15")))
+        assert act(resumed, "switch", target_id=parallel["id"], target_version=1).status_code == 409
+        assert read(resumed) == resumed
+        set_clock(FrozenClock(now("08T00:15")))
+        switched = act(resumed, "switch", description="切换").json()
+        done = read(resumed)
+        assert done["ended_at"] == switched["started_at"]
+        assert act(done, "split", at=done["started_at"]).is_error
+        tail = act(done, "split", at=now("08T00:10").isoformat()).json()
+        assert (
+            _iso(read(done)["ended_at"]) == _iso(tail["started_at"])
+            and tail["ended_at"] == done["ended_at"]
+        )
+        assert act(done, "split", at=tail["started_at"]).status_code == 409
+        stale = api_client.delete(
+            f"{path}/{done['id']}", headers=headers, params={"timer_version": done["timer_version"]}
+        )
+        assert stale.status_code == 409
+        assert _iso(read(done)["ended_at"]) == _iso(tail["started_at"])
+        assert read(parallel) == parallel
+        set_clock(FrozenClock(now("08T00:25")))
+        paused_again = act(switched, "pause").json()
+        final = act(paused_again, "finish").json()
+        assert not final["paused"] and final["ended_at"] == paused_again["ended_at"]
+        assert api_client.get(path + "/paused").json() == []
+        restarted = act(tail, "restart").json()
+        assert restarted["ended_at"] is None
+        assert read(tail)["updated_at"] == tail["updated_at"]
+        assert act(tail, "restart").status_code == 409
+    finally:
+        set_clock(previous)

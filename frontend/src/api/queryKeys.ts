@@ -100,6 +100,7 @@ export const queryKeys = {
     list: (params: { start?: string; end?: string; linked_resource_id?: number }) =>
       ['time', params] as const,
     running: ['time', 'running'] as const,
+    paused: ['time', 'paused'] as const,
     summary: (params: { start: string; end: string }) => ['time', 'summary', params] as const,
   },
   personal: {

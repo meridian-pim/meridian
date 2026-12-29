@@ -323,7 +323,7 @@ async function onContextDelete(): Promise<void> {
   })
   if (!ok) return
   try {
-    await deleteTimeRecord(row.id)
+    await deleteTimeRecord(row.id, row.timer_version)
     invalidate()
     if (selected.value?.id === row.id) selected.value = null
   } catch (error) {
@@ -505,7 +505,7 @@ useHotkeys({
         </Button>
       </div>
     </header>
-    <div class="max-h-[18vh] overflow-auto px-4 py-1 md:py-3">
+    <div class="max-h-[32dvh] overflow-auto px-4 py-1 md:py-3">
       <TimerBar />
     </div>
     <div class="relative flex min-h-0 min-w-0 flex-1">
@@ -535,7 +535,13 @@ useHotkeys({
           @select="openRecord"
           @context="onContext"
         />
-        <TimeReport v-else :start="bounds.start" :end="bounds.end" :events="visibleEvents" />
+        <TimeReport
+          v-else
+          :start="bounds.start"
+          :end="bounds.end"
+          :events="visibleEvents"
+          @locate="openRecord"
+        />
       </div>
       <ResponsiveDetailPanel
         :open="tab === 'timeline' && !selected && !draft && (useSplitDetail || overview || !!plan)"

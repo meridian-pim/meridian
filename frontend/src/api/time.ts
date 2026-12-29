@@ -71,6 +71,20 @@ export function patchTimeRecord(id: number, body: TimeRecordPatchIn): Promise<Ti
   return api.patch<TimeRecordOut>(`/time-records/${id}`, body)
 }
 
-export function deleteTimeRecord(id: number): Promise<void> {
-  return api.delete<void>(`/time-records/${id}`)
+export function deleteTimeRecord(id: number, timer_version?: number): Promise<void> {
+  return api.delete<void>(`/time-records/${id}`, { query: { timer_version } })
+}
+
+export type TimerAction = components['schemas']['TimerActionIn']
+
+export function fetchPausedTimeRecords(signal?: AbortSignal) {
+  return api.get<TimeRecordOut[]>('/time-records/paused', { signal, networkOnly: true })
+}
+
+export function applyTimerAction(row: TimeRecordOut, body: Omit<TimerAction, 'version'>) {
+  if (!row.timer_version) throw new Error('Missing timer version')
+  return api.post<TimeRecordOut>(`/time-records/${row.id}/actions`, {
+    ...body,
+    version: row.timer_version,
+  })
 }
