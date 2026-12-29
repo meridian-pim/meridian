@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { Cake, CalendarHeart, Heart } from '@lucide/vue'
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/vue-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query'
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
@@ -72,18 +72,31 @@ const todayQuery = useQuery({
   queryKey: computed(() =>
     queryKeys.widget.today({ days: days.value, sections: fetchSections.value }),
   ),
-  queryFn: ({ signal }) =>
-    fetchWidgetToday({ days: days.value, sections: fetchSections.value, signal }),
+  queryFn: async ({ signal }) => {
+    try {
+      return await fetchWidgetToday({ days: days.value, sections: fetchSections.value, signal })
+    } catch (error) {
+      // 未授权是独立状态。用空快照替换旧查询值，后续网络错误也不能恢复旧账号内容。
+      if (isApiError(error) && (error.status === 401 || error.status === 403)) return null
+      throw error
+    }
+  },
   refetchInterval: POLL_MS,
   refetchIntervalInBackground: false,
-  placeholderData: keepPreviousData,
-  retry: (count, error) => {
-    if (isApiError(error) && error.status === 401) return false
-    return count < 2
-  },
+  retry: 2,
 })
 
-const data = computed(() => todayQuery.data.value as WidgetToday | undefined)
+const data = todayQuery.data
+const signedOut = computed(() => data.value === null && !todayQuery.isError.value)
+watch(
+  signedOut,
+  (denied) => {
+    if (denied) queryClient.removeQueries({ queryKey: queryKeys.widget.all, type: 'inactive' })
+  },
+  { immediate: true },
+)
+const offline = computed(() => todayQuery.isError.value || todayQuery.isPaused.value)
+const loading = todayQuery.isFetching
 watch(
   () => data.value?.locale_preference,
   (preference) => {
@@ -97,11 +110,6 @@ watch(
 const tzid = computed(() => data.value?.tzid || 'UTC')
 const boardDate = computed(() => data.value?.date ?? todayInZone(tzid.value, clock.value))
 const writable = computed(() => Boolean(data.value?.writable) && !forceReadonly.value)
-const signedOut = computed(
-  () => isApiError(todayQuery.error.value) && todayQuery.error.value.status === 401,
-)
-const offline = computed(() => todayQuery.isError.value && data.value != null && !signedOut.value)
-
 const allDayEvents = computed(() => (data.value?.events ?? []).filter((item) => item.is_all_day))
 const timedEvents = computed(() => (data.value?.events ?? []).filter((item) => !item.is_all_day))
 const nextEvent = computed(() => {
@@ -162,7 +170,9 @@ const completeMutation = useMutation({
     return { previous, key }
   },
   onError: (_error, _item, context) => {
-    if (context?.previous && context.key) queryClient.setQueryData(context.key, context.previous)
+    if (context?.previous && queryClient.getQueryData(context.key) != null) {
+      queryClient.setQueryData(context.key, context.previous)
+    }
   },
   onSettled: () => {
     void queryClient.invalidateQueries({ queryKey: queryKeys.widget.all })
@@ -197,7 +207,7 @@ function onVisibility(): void {
 watch(
   () => [boardDate.value, tzid.value, clock.value] as const,
   ([served, zone, now]) => {
-    if (shouldRefreshForNewDay(served, zone, now)) void todayQuery.refetch()
+    if (data.value && shouldRefreshForNewDay(served, zone, now)) void todayQuery.refetch()
   },
 )
 
@@ -223,11 +233,28 @@ onUnmounted(() => {
       @copy-link="onCopyLink"
     />
 
-    <p v-if="offline" class="text-warning absolute top-1 left-2 text-[10px]">
+    <div
+      v-if="!data"
+      class="flex flex-1 flex-col items-center justify-center gap-3 p-4 text-center text-sm"
+    >
+      <p v-if="signedOut" role="status">{{ t('widget.empty.signedOut') }}</p>
+      <p v-else-if="loading" role="status">{{ t('common.loading') }}</p>
+      <p v-else role="alert">{{ t('widget.status.loadFailed') }}</p>
+      <button
+        v-if="!signedOut && !loading"
+        type="button"
+        class="text-brand px-3 py-2 underline"
+        @click="todayQuery.refetch()"
+      >
+        {{ t('common.action.retry') }}
+      </button>
+    </div>
+    <p v-if="offline && data" role="status" class="text-warning shrink-0 px-2 py-1 text-xs">
       {{ t('widget.status.offline') }}
     </p>
 
     <div
+      v-if="data"
       class="grid min-h-0 flex-1 grid-cols-1 grid-rows-[auto_1fr] gap-0 @min-[480px]:grid-cols-2 @min-[900px]:grid-cols-[minmax(11rem,0.8fr)_1.4fr_1fr]"
     >
       <header
@@ -252,7 +279,7 @@ onUnmounted(() => {
             >{{ timeLabel }}</span
           >
         </div>
-        <div class="mt-2 hidden @min-[900px]:block">
+        <div v-if="nextEvent" class="mt-2 hidden @min-[900px]:block">
           <NextEventHero :item="nextEvent" :tzid="tzid" />
         </div>
         <div class="mt-1 @min-[900px]:hidden">
@@ -269,35 +296,30 @@ onUnmounted(() => {
           class="min-h-0 shrink-0 @min-[480px]:flex-1 @min-[480px]:shrink @min-[900px]:border-border-subtle @min-[900px]:border-r"
           :title="t('widget.sections.events')"
         >
-          <p v-if="signedOut" class="text-content-muted px-2 py-2 text-sm">
-            {{ t('widget.empty.signedOut') }}
+          <p
+            v-if="allDayEvents.length === 0 && timedEvents.length === 0"
+            class="text-content-muted px-2 py-2 text-sm"
+          >
+            {{ t('widget.empty.events') }}
           </p>
-          <template v-else>
-            <p
-              v-if="allDayEvents.length === 0 && timedEvents.length === 0"
-              class="text-content-muted px-2 py-2 text-sm"
-            >
-              {{ t('widget.empty.events') }}
-            </p>
-            <EventRow
-              v-for="item in allDayEvents"
-              :key="`allday:${item.id}:${item.recurrence_id ?? ''}`"
-              :item="item"
-              :tzid="tzid"
-              :next="false"
-              :current="false"
-              :past="false"
-            />
-            <EventRow
-              v-for="item in timedEvents"
-              :key="`timed:${item.id}:${item.recurrence_id ?? ''}`"
-              :item="item"
-              :tzid="tzid"
-              :next="item.id === data?.next_event_id"
-              :current="currentIds.has(item.id)"
-              :past="isPast(item)"
-            />
-          </template>
+          <EventRow
+            v-for="item in allDayEvents"
+            :key="`allday:${item.id}:${item.recurrence_id ?? ''}`"
+            :item="item"
+            :tzid="tzid"
+            :next="false"
+            :current="false"
+            :past="false"
+          />
+          <EventRow
+            v-for="item in timedEvents"
+            :key="`timed:${item.id}:${item.recurrence_id ?? ''}`"
+            :item="item"
+            :tzid="tzid"
+            :next="item.id === data.next_event_id"
+            :current="currentIds.has(item.id)"
+            :past="isPast(item)"
+          />
         </BoardColumn>
 
         <div class="flex min-h-0 min-w-0 shrink-0 flex-col @min-[480px]:flex-1 @min-[480px]:shrink">
@@ -306,17 +328,11 @@ onUnmounted(() => {
             class="min-h-0 shrink-0 @min-[480px]:flex-1 @min-[480px]:shrink"
             :title="t('widget.sections.tasks')"
           >
-            <p v-if="signedOut" class="text-content-muted px-2 py-2 text-sm">
-              {{ t('widget.empty.signedOut') }}
-            </p>
-            <p
-              v-else-if="(data?.tasks.length ?? 0) === 0"
-              class="text-content-muted px-2 py-2 text-sm"
-            >
+            <p v-if="data.tasks.length === 0" class="text-content-muted px-2 py-2 text-sm">
               {{ t('widget.empty.tasks') }}
             </p>
             <TaskRow
-              v-for="item in data?.tasks ?? []"
+              v-for="item in data.tasks"
               :key="`task:${item.id}:${item.recurrence_id ?? ''}`"
               :item="item"
               :tzid="tzid"
@@ -330,17 +346,11 @@ onUnmounted(() => {
             class="min-h-0 shrink-0 @min-[480px]:flex-1 @min-[480px]:shrink"
             :title="t('widget.sections.dates')"
           >
-            <p v-if="signedOut" class="text-content-muted px-2 py-2 text-sm">
-              {{ t('widget.empty.signedOut') }}
-            </p>
-            <p
-              v-else-if="(data?.dates.length ?? 0) === 0"
-              class="text-content-muted px-2 py-2 text-sm"
-            >
+            <p v-if="data.dates.length === 0" class="text-content-muted px-2 py-2 text-sm">
               {{ t('widget.empty.dates') }}
             </p>
             <DateRow
-              v-for="item in data?.dates ?? []"
+              v-for="item in data.dates"
               :key="`date:${item.id}:${item.recurrence_id ?? ''}`"
               :item="item"
               :today="boardDate"

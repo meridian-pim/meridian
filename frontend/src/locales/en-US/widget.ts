@@ -36,6 +36,7 @@ export default {
   status: {
     allDay: 'All day',
     overdue: 'Overdue',
+    loadFailed: 'Unable to load the board. Try again.',
     offline: 'Offline — showing last update',
     untitled: 'Untitled',
     tomorrow: 'Tomorrow',

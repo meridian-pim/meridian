@@ -44,6 +44,103 @@ test('未登录看板不跳登录页', async ({ page }) => {
   await expect(page.getByText('看板需要登录或令牌才能显示内容').first()).toBeVisible()
 })
 
+test('慢响应和首屏失败保留占位，重试成功后才按账号时区显示真实空态', async ({ page }) => {
+  await loginViaUi(page)
+  let release!: () => void
+  const gate = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  let fail = true
+  await page.route('**/widget/today*', async (route) => {
+    await gate
+    if (fail) {
+      await route.fulfill({ status: 503, json: {} })
+      return
+    }
+    await route.fulfill({
+      json: {
+        date: '2026-09-08',
+        tzid: 'Asia/Shanghai',
+        events: [],
+        tasks: [],
+        dates: [],
+        current_event_ids: [],
+        next_event_id: null,
+        writable: false,
+      },
+    })
+  })
+  await page.clock.setFixedTime(new Date('2026-09-07T17:08:00Z'))
+  await page.goto('/widget?chrome=0')
+  const board = page.getByTestId('widget-board')
+  await expect(board.getByRole('status')).toHaveText('加载中')
+  await expect(board.getByTestId('widget-clock')).toHaveCount(0)
+  await expect(board.getByTestId('widget-stream')).toHaveCount(0)
+  release()
+  await expect(board.getByRole('alert')).toBeVisible()
+  await expect(board.getByTestId('widget-clock')).toHaveCount(0)
+  fail = false
+  await board.getByRole('button', { name: '重试' }).click()
+  await expect(board.getByTestId('widget-clock')).toHaveText('01:08')
+  await expect(board.getByText('今天没有待办')).toBeVisible()
+})
+
+test('同一看板刷新期间保留日程，撤权后收起上次内容', async ({ page }) => {
+  await loginViaUi(page)
+  let release!: () => void
+  const gate = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  let mode = 'first'
+  await page.route('**/widget/today*', async (route) => {
+    if (mode === 'failed') return route.fulfill({ status: 503, json: {} })
+    if (mode === 'revoked') return route.fulfill({ status: 401, json: {} })
+    if (mode === 'refresh') await gate
+    await route.fulfill({
+      json: {
+        date: '2026-09-08',
+        tzid: 'Asia/Shanghai',
+        events: [],
+        dates: [],
+        tasks: [
+          { id: 71, summary: mode === 'first' ? '旧待办' : '新待办', tags: [], undated: true },
+        ],
+        current_event_ids: [],
+        next_event_id: null,
+        writable: false,
+      },
+    })
+  })
+  await page.goto('/widget')
+  const refresh = async () => {
+    await page.getByRole('button', { name: '看板选项' }).click()
+    await page.getByRole('menuitem', { name: '刷新' }).click()
+  }
+  await expect(page.getByText('旧待办')).toBeVisible()
+  mode = 'refresh'
+  const pending = page.waitForRequest('**/widget/today*')
+  await refresh()
+  await pending
+  await expect(page.getByText('旧待办')).toBeVisible()
+  await expect(page.getByTestId('widget-clock')).toBeVisible()
+  release()
+  await expect(page.getByText('新待办')).toBeVisible()
+  await expect(page.getByText('旧待办')).toHaveCount(0)
+  mode = 'failed'
+  await refresh()
+  await expect(page.getByText('离线，显示上次内容')).toBeVisible()
+  await expect(page.getByText('新待办')).toBeVisible()
+  mode = 'revoked'
+  await refresh()
+  await expect(page.getByText('看板需要登录或令牌才能显示内容')).toBeVisible()
+  await expect(page.getByText('新待办')).toHaveCount(0)
+  await expect(page.getByTestId('widget-clock')).toHaveCount(0)
+  mode = 'failed'
+  await refresh()
+  await expect(page.getByRole('alert')).toBeVisible()
+  await expect(page.getByText('新待办')).toHaveCount(0)
+})
+
 for (const viewport of VIEWPORTS) {
   test(`登录后看板在 ${viewport.name} 可读且无横滚`, async ({ page }) => {
     await page.setViewportSize({ width: viewport.width, height: viewport.height })

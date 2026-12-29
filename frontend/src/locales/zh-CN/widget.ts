@@ -36,6 +36,7 @@ export default {
   status: {
     allDay: '全天',
     overdue: '逾期',
+    loadFailed: '看板加载失败，请重试',
     offline: '离线，显示上次内容',
     untitled: '无标题',
     tomorrow: '明天',
