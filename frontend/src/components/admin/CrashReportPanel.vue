@@ -110,7 +110,7 @@ const time = computed(
         }
       "
     >
-      <DialogContent class="sm:max-w-xl">
+      <DialogContent class="grid-cols-1 sm:max-w-xl">
         <DialogHeader>
           <DialogTitle>{{
             report ? t(`admin.logs.crash.kind.${report.kind}`) : t('admin.logs.crashes')

@@ -17,8 +17,11 @@ const authAction = ref('login.failed')
 
 <template>
   <AdminPage :title="t('admin.nav.users')">
-    <Tabs default-value="users">
-      <TabsList>
+    <Tabs default-value="users" class="min-w-0">
+      <TabsList
+        :aria-label="t('admin.nav.users')"
+        class="max-w-full shrink-0 justify-start overflow-x-auto overscroll-x-contain"
+      >
         <TabsTrigger value="users">{{ t('admin.users.tabs.users') }}</TabsTrigger>
         <TabsTrigger value="dav">{{ t('admin.users.tabs.dav') }}</TabsTrigger>
         <TabsTrigger value="mcp">{{ t('admin.users.tabs.mcp') }}</TabsTrigger>

@@ -12,7 +12,10 @@ const { t } = useI18n()
 <template>
   <AdminPage :title="t('admin.logs.title')">
     <Tabs default-value="errors" class="min-w-0 gap-4">
-      <TabsList :aria-label="t('admin.logs.title')">
+      <TabsList
+        :aria-label="t('admin.logs.title')"
+        class="max-w-full shrink-0 justify-start overflow-x-auto overscroll-x-contain"
+      >
         <TabsTrigger value="errors">{{ t('admin.logs.errors') }}</TabsTrigger>
         <TabsTrigger value="crashes">{{ t('admin.logs.crashes') }}</TabsTrigger>
       </TabsList>
