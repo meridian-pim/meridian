@@ -1,5 +1,6 @@
 import { VueQueryPlugin } from '@tanstack/vue-query'
 import { mount } from '@vue/test-utils'
+import { createPinia } from 'pinia'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createI18n } from 'vue-i18n'
 
@@ -49,7 +50,7 @@ function mountCalendarEngine(overlapMode: 'overlay' | 'separate' | 'readable') {
   return mount(CalendarEngine, {
     props: { timeZone: 'UTC', overlapMode },
     global: {
-      plugins: [i18n, [VueQueryPlugin, { queryClient }]],
+      plugins: [createPinia(), i18n, [VueQueryPlugin, { queryClient }]],
     },
   })
 }

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, toRef } from 'vue'
+import { computed, ref, toRef, watch } from 'vue'
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
 import { useRoute, useRouter } from 'vue-router'
 import { ArrowLeft } from '@lucide/vue'
@@ -28,6 +28,7 @@ import { SidebarInset } from '@/components/ui/sidebar'
 import { useFocusMode } from '@/composables/useFocusMode'
 import { isOverlayLayerOpen, useHotkeys } from '@/composables/useHotkeys'
 import { refreshSync } from '@/composables/useLiveInvalidation'
+import { usePageMotion } from '@/composables/usePageMotion'
 import { todayInZone } from '@/lib/datetime'
 import { useAuthStore } from '@/stores/auth'
 import { useUiStore } from '@/stores/ui'
@@ -43,6 +44,15 @@ const route = useRoute()
 const router = useRouter()
 const queryClient = useQueryClient()
 const focusMode = useFocusMode()
+
+const mainContent = ref<HTMLElement | null>(null)
+const enterPage = usePageMotion()
+// 仅路由名称变化触发，筛选、日期和详情更新保留当前视口。
+watch(
+  () => route.name,
+  () => enterPage(mainContent.value),
+  { flush: 'post' },
+)
 
 const isAdmin = toRef(() => props.variant === 'admin')
 
@@ -167,6 +177,7 @@ useHotkeys(
             </div>
             <slot name="toolbar" />
             <main
+              ref="mainContent"
               id="main-content"
               tabindex="-1"
               class="min-h-0 flex-1 overflow-auto"

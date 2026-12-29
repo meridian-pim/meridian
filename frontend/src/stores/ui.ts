@@ -1,3 +1,4 @@
+import { usePreferredReducedMotion } from '@vueuse/core'
 import { defineStore } from 'pinia'
 import { computed, onScopeDispose, ref, watch } from 'vue'
 
@@ -125,6 +126,12 @@ export const useUiStore = defineStore('ui', () => {
   const theme = ref<Theme>(readStoredTheme())
   const brandColor = ref<BrandColor>(readStoredBrandColor())
   const motionLevel = ref<MotionLevel>(readStoredMotionLevel())
+  const reducedMotion = usePreferredReducedMotion()
+  // 系统偏好只覆盖实际效果，设置页仍显示用户存储的档位。
+  const effectiveMotionLevel = computed(() =>
+    reducedMotion.value === 'reduce' ? 'minimal' : motionLevel.value,
+  )
+  watch(effectiveMotionLevel, applyMotionLevel, { flush: 'sync' })
   /** 桌面侧栏是否收成 56px 图标栏。手机 Sheet 开合不走这里。 */
   const sidebarCollapsed = ref(readSidebarCollapsed())
   const calendarShowTasks = useAccountPreference(readCalendarShowTasks)
@@ -172,7 +179,7 @@ export const useUiStore = defineStore('ui', () => {
   }
 
   function applyMotionLevel(): void {
-    document.documentElement.dataset.motionLevel = motionLevel.value
+    document.documentElement.dataset.motionLevel = effectiveMotionLevel.value
   }
 
   function stopMediaListener(): void {
@@ -225,7 +232,6 @@ export const useUiStore = defineStore('ui', () => {
   function setMotionLevel(next: MotionLevel): void {
     if (!MOTION_LEVELS.includes(next)) throw new TypeError('不支持的动画程度。')
     motionLevel.value = next
-    applyMotionLevel()
     localStorage.setItem(MOTION_LEVEL_STORAGE_KEY, next)
   }
 
@@ -345,6 +351,7 @@ export const useUiStore = defineStore('ui', () => {
     theme,
     brandColor,
     motionLevel,
+    effectiveMotionLevel,
     sidebarCollapsed,
     calendarShowTasks,
     calendarShowTimeRecords,

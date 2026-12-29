@@ -427,10 +427,9 @@ export default {
         rose: '玫瑰色',
       },
       motionLevel: '界面动画',
-      motionLevelHint:
-        '调整界面动效的时长和幅度。立即生效并保存在本机；系统开启“减少动态效果”时优先遵循系统设置。',
+      motionLevelHint: '立即生效并保存在本机。系统开启“减少动态效果”时，界面会自动关闭动效。',
       motionLevelOption: {
-        minimal: '干脆（几乎没有）',
+        minimal: '无',
         balanced: '均衡',
         expressive: '华丽',
       },

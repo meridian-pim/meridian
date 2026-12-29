@@ -171,9 +171,9 @@
 }
 
 :root[data-motion-level='minimal'] {
-  --duration-fast: 60ms;
-  --duration-base: 90ms;
-  --duration-slow: 120ms;
+  --duration-fast: 0ms;
+  --duration-base: 0ms;
+  --duration-slow: 0ms;
   --motion-distance: 0px;
   --motion-scale: 1;
   --motion-panel-offset: 0%;
@@ -187,34 +187,52 @@
   --motion-scale: 0.96;
 }
 
-/* 让普通 transition 和 tw-animate-css 的入场动画都使用用户选择的时长。 */
-:root[data-motion-level] .animate-in,
-:root[data-motion-level] .animate-out,
-:root[data-motion-level] [class*='animate-in'],
-:root[data-motion-level] [class*='animate-out'],
-:root[data-motion-level] [class*='animate-collapsible'],
-:root[data-motion-level] [class*='animate-accordion'] {
+/* Reka 按动画名判断退出是否完成。无档直接卸载，避免等待不存在的结束事件。 */
+:root[data-motion-level]
+  :is(
+    [class*='animate-in'],
+    [class*='animate-out'],
+    [class*='animate-collapsible'],
+    [class*='animate-accordion']
+  ) {
   --tw-animation-duration: var(--duration-base);
-  --tw-enter-scale: var(--motion-scale);
-  --tw-exit-scale: var(--motion-scale);
+  &[class*='zoom-in'] {
+    --tw-enter-scale: var(--motion-scale);
+    --tw-exit-scale: var(--motion-scale);
+  }
+  animation-duration: var(--duration-base);
+  animation-timing-function: var(--ease-enter);
+
+  &:is(.duration-slow, [class*=':duration-slow']) {
+    animation-duration: var(--duration-slow);
+  }
+
+  &[data-state='closed'] {
+    animation-timing-function: var(--ease-exit);
+  }
+
+  &[data-slot='tooltip-content'] {
+    animation-duration: var(--duration-fast);
+  }
 }
 
-/* 干脆档保留显隐反馈，把弹层的位移和缩放收回到原位。 */
-:root[data-motion-level='minimal'] .animate-in,
-:root[data-motion-level='minimal'] .animate-out,
-:root[data-motion-level='minimal'] [class*='animate-in'],
-:root[data-motion-level='minimal'] [class*='animate-out'] {
-  --tw-enter-translate-x: 0px;
-  --tw-enter-translate-y: 0px;
-  --tw-enter-scale: 1;
-  --tw-exit-translate-x: 0px;
-  --tw-exit-translate-y: 0px;
-  --tw-exit-scale: 1;
+/* Sonner 自带固定时长，提示的可见时间仍由 Toaster 管理。 */
+:root[data-motion-level] :is([data-sonner-toaster], [data-sonner-toast], [data-sonner-toast] *) {
+  transition-duration: var(--duration-base);
 }
 
-:root[data-motion-level='minimal'] .animate-spin,
-:root[data-motion-level='minimal'] .animate-pulse,
-:root[data-motion-level='minimal'] .widget-next-breath {
+:root[data-motion-level='minimal']
+  :is(
+    [class*='animate-in'],
+    [class*='animate-out'],
+    [class*='animate-collapsible'],
+    [class*='animate-accordion'],
+    .animate-spin,
+    .animate-pulse,
+    .widget-next-breath,
+    [data-sonner-toast],
+    [data-sonner-toast] *
+  ) {
   animation: none;
 }
 
@@ -385,10 +403,6 @@
   }
 }
 
-/*
- * 减弱动效不是可选项。统一在这里关掉位移与缩放，只留透明度。
- * 组件里不要各写各的 motion-reduce: 变体。
- */
 @keyframes widget-next-breath {
   0%,
   100% {
@@ -401,15 +415,4 @@
 
 .widget-next-breath {
   animation: widget-next-breath 3s ease-in-out infinite;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
-    animation-duration: 0.01ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
-    scroll-behavior: auto !important;
-  }
 }

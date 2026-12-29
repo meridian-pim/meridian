@@ -20,16 +20,12 @@ import listPlugin from '@fullcalendar/vue3/list'
 import zhCnLocale from '@fullcalendar/vue3/locales/zh-cn'
 import classicTheme from '@fullcalendar/vue3/themes/classic'
 import timeGridPlugin from '@fullcalendar/vue3/timegrid'
-import {
-  useMutationObserver,
-  useMediaQuery,
-  usePreferredReducedMotion,
-  useResizeObserver,
-} from '@vueuse/core'
+import { useMutationObserver, useMediaQuery, useResizeObserver } from '@vueuse/core'
 import { computed, nextTick, onMounted, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import type { CalendarOverlapMode } from '@/api/types'
+import { usePageMotion } from '@/composables/usePageMotion'
 import { useTagColors } from '@/composables/useTagColors'
 import { weekStartToFirstDay } from '@/lib/datetime'
 import { normalizeTagName, visibleTagColors } from '@/lib/tags'
@@ -103,8 +99,9 @@ const emit = defineEmits<{
 
 const { t } = useI18n()
 const controller = useCalendarController()
-const reducedMotion = usePreferredReducedMotion()
+const enterPage = usePageMotion()
 const rootEl = ref<HTMLElement | null>(null)
+const calendarBody = ref<HTMLElement | null>(null)
 const fcRef = ref<InstanceType<typeof FullCalendar> | null>(null)
 const isDark = ref(document.documentElement.classList.contains('dark'))
 const isNarrow = useMediaQuery('(max-width: 767px)')
@@ -281,30 +278,7 @@ function onDatesSet(info: DatesSetInfo): void {
 }
 
 function animateCalendarPage(info: DatesSetInfo, previousStart: number): void {
-  if (
-    document.documentElement.dataset.motionLevel === 'minimal' ||
-    reducedMotion.value === 'reduce'
-  ) {
-    return
-  }
-  const viewHarness = rootEl.value?.querySelector<HTMLElement>('.fc-view-harness')
-  if (!viewHarness || typeof viewHarness.animate !== 'function') return
-
-  const styles = getComputedStyle(viewHarness)
-  const duration = Number.parseFloat(styles.getPropertyValue('--duration-base'))
-  const distance = Number.parseFloat(styles.getPropertyValue('--motion-distance'))
-  const direction = info.start.getTime() > previousStart ? 1 : -1
-  viewHarness.getAnimations().forEach((animation) => animation.cancel())
-  viewHarness.animate(
-    [
-      { opacity: 0.84, transform: `translateX(${direction * distance}px)` },
-      { opacity: 1, transform: 'translateX(0)' },
-    ],
-    {
-      duration: Number.isFinite(duration) ? duration : 180,
-      easing: 'cubic-bezier(0.2, 0, 0, 1)',
-    },
-  )
+  enterPage(calendarBody.value, info.start.getTime() > previousStart ? 1 : -1)
 }
 
 function eventClass(info: EventDisplayInfo): string {
@@ -831,7 +805,7 @@ defineExpose({
       :go-prev="goPrev"
       :go-next="goNext"
     />
-    <div class="min-h-0 flex-1">
+    <div ref="calendarBody" class="min-h-0 flex-1">
       <FullCalendar ref="fcRef" :options="calendarOptions">
         <template #eventContent="arg">
           <CalendarEventBar :arg="arg" :time-zone="timeZone" :tag-limit="tagLimit" />

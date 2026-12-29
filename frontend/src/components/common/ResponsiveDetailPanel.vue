@@ -147,13 +147,4 @@ function requestClose(): void {
 .detail-panel-leave-to[data-split='true'] {
   max-width: 0;
 }
-
-@media (prefers-reduced-motion: reduce) {
-  .detail-panel-enter-from,
-  .detail-panel-leave-to,
-  .detail-panel-enter-to,
-  .detail-panel-leave-from {
-    transform: none;
-  }
-}
 </style>

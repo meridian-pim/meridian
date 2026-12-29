@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { Bell, Lock, SquareCheck } from '@lucide/vue'
 import { computed } from 'vue'
-import { usePreferredReducedMotion } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
 import { Motion } from 'motion-v'
 
@@ -44,14 +43,13 @@ const emit = defineEmits<{
 
 const { t } = useI18n()
 const ui = useUiStore()
-const reduced = usePreferredReducedMotion()
-const motionOff = computed(() => reduced.value === 'reduce')
+const motionOff = computed(() => ui.effectiveMotionLevel === 'minimal')
 const blockMotionDuration = computed(() => {
-  if (motionOff.value || ui.motionLevel === 'minimal') return 0
+  if (motionOff.value) return 0
   return ui.motionLevel === 'expressive' ? 0.29 : 0.18
 })
 const blockLayoutTransition = computed(() => {
-  if (motionOff.value || blockMotionDuration.value === 0 || props.dragging) return undefined
+  if (motionOff.value || props.dragging) return undefined
   const duration = `${blockMotionDuration.value * 1000}ms`
   return `height ${duration} linear, top ${duration} linear`
 })

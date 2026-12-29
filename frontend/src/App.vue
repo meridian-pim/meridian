@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, watch } from 'vue'
+import { computed, onBeforeMount, onUnmounted, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { toast } from 'vue-sonner'
 
@@ -35,7 +35,7 @@ watch(
   },
 )
 
-onMounted(() => ui.startThemeSync())
+onBeforeMount(() => ui.startThemeSync())
 onUnmounted(() => ui.stopThemeSync())
 
 const toasterTheme = computed(() => {

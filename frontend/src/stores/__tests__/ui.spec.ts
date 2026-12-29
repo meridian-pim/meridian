@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   CALENDAR_TIME_RECORDS_STORAGE_KEY,
   CALENDAR_TASKS_STORAGE_KEY,
+  MOTION_LEVEL_STORAGE_KEY,
   THEME_STORAGE_KEY,
   useUiStore,
 } from '@/stores/ui'
@@ -24,7 +25,8 @@ describe('ui theme store', () => {
       media: query,
       onchange: null,
       addEventListener: (_event: string, cb: EventListenerOrEventListenerObject) => {
-        if (typeof cb === 'function') listeners.add(cb as (event: MediaQueryListEvent) => void)
+        if (query.includes('color-scheme') && typeof cb === 'function')
+          listeners.add(cb as (event: MediaQueryListEvent) => void)
       },
       removeEventListener: (_event: string, cb: EventListenerOrEventListenerObject) => {
         if (typeof cb === 'function') listeners.delete(cb as (event: MediaQueryListEvent) => void)
@@ -103,5 +105,36 @@ describe('ui calendarShowTasks', () => {
     store.setCalendarShowTasks(false)
     expect(localStorage.getItem(CALENDAR_TASKS_STORAGE_KEY)).toBe('false')
     expect(store.calendarShowTasks).toBe(false)
+  })
+})
+
+describe('ui motion', () => {
+  afterEach(() => {
+    localStorage.removeItem(MOTION_LEVEL_STORAGE_KEY)
+    delete document.documentElement.dataset.motionLevel
+    vi.unstubAllGlobals()
+  })
+
+  it('沿用旧 minimal，系统减少动效优先且不改写所选档位', () => {
+    const preference = new EventTarget()
+    const media = Object.assign(preference, { matches: false })
+    vi.stubGlobal('matchMedia', () => media)
+    localStorage.removeItem(MOTION_LEVEL_STORAGE_KEY)
+    setActivePinia(createPinia())
+    expect(useUiStore().motionLevel).toBe('balanced')
+    useUiStore().$dispose()
+    localStorage.setItem(MOTION_LEVEL_STORAGE_KEY, 'minimal')
+    setActivePinia(createPinia())
+    const store = useUiStore()
+    store.startThemeSync()
+    expect(document.documentElement.dataset.motionLevel).toBe('minimal')
+    store.setMotionLevel('expressive')
+    for (const matches of [true, false]) {
+      media.matches = matches
+      media.dispatchEvent(Object.assign(new Event('change'), { matches }))
+      expect(document.documentElement.dataset.motionLevel).toBe(matches ? 'minimal' : 'expressive')
+      expect(localStorage.getItem(MOTION_LEVEL_STORAGE_KEY)).toBe('expressive')
+    }
+    store.$dispose()
   })
 })

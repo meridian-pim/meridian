@@ -430,9 +430,9 @@ const enUS: typeof zhCN = {
       },
       motionLevel: 'Interface motion',
       motionLevelHint:
-        'Adjust motion duration and distance. Applies immediately and stays in this browser. System reduced-motion settings take precedence.',
+        'Applies immediately and stays in this browser. System reduced motion turns animations off.',
       motionLevelOption: {
-        minimal: 'Minimal',
+        minimal: 'None',
         balanced: 'Balanced',
         expressive: 'Expressive',
       },

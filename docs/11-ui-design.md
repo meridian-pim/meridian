@@ -232,7 +232,7 @@ shadcn 的 `SelectContent` / `PopoverContent` / `DropdownMenuContent` 默认已�
 `prefers-reduced-motion: reduce` 优先级最高，覆盖用户所选档位。基准值如下：
 
 ```
-干脆（几乎没有）：fast 60ms / base 90ms / slow 120ms，自定义菜单不位移、缩放 1
+无（minimal）：   fast / base / slow 均为 0ms，自定义菜单不位移、缩放 1
 均衡（默认）：    fast 120ms / base 180ms / slow 240ms，自定义菜单位移 4px、缩放 0.98
 华丽：            fast 160ms / base 230ms / slow 290ms，自定义菜单位移 8px、缩放 0.96
 
@@ -473,8 +473,7 @@ Popover 预览里只放**只读信息 + 三个动作**（查看详情、编辑�
 
 ### 8.1 时长与曲线
 
-使用 4.8 定义的用户档位与 token。下表的效果以「均衡」档为准；「干脆」收回位移和
-缩放，「华丽」只在本表允许的范围内增加幅度与时长。
+使用 4.8 定义的用户档位与 token。下表的效果以「均衡」档为准；「无」即时显示最终状态，「华丽」只在本表允许的范围内增加幅度与时长。
 
 | 元素                             | 时长         | 效果                                         |
 | -------------------------------- | ------------ | -------------------------------------------- |
@@ -501,7 +500,7 @@ shadcn-vue 生成的 Dialog 默认带 `slide-in-from-left-1/2` +
 
 - **列表项和日历数据变化不做逐项入场或重排动画**。列表加载状态只对骨架或内容容器整体淡入。
 - **日历翻页只对视图区整体淡入并沿翻页方向轻移**；切换日历视图不做翻页动画。
-- **路由切换不做页面过渡**。
+- **路由切换**：主界面和管理后台仅在路由名变化后对新内容短暂淡入，立即可操作，不保留旧页面。
 - **拖拽、调整大小和指针跟随不做动画**。直接反馈实际位置，不能增加操作滞后。
 - **数字不做滚动计数**。
 - **不做视差、不做骨架的 shimmer 扫光**（用 `animate-pulse` 的透明度呼吸即可）。
@@ -523,32 +522,16 @@ shadcn-vue 生成的 Dialog 默认带 `slide-in-from-left-1/2` +
 Vue / CSS / `tw-animate-css` 能力；FullCalendar 的日历分页通过 Web Animations API 动效，
 不扩展 `motion-v` 的使用范围。
 
-「干脆」档将加载旋转、骨架呼吸等装饰动效停在静态状态；信息与操作反馈仍然可见。
+「无」档将加载旋转、骨架呼吸等装饰动效停在静态状态；信息与操作反馈仍然可见。
 
 **不要**把 `motion-v` 加在 Reka UI 已经用 `data-state` 驱动的节点上，
 两套动画会打架。
 
 ### 8.5 减弱动效
 
-操作系统开启减少动态效果时，系统偏好覆盖用户选择的动效档位。所有动效都必须遵守
-以下全局规则；用户切换到「华丽」也不能绕过它：
-
-```css
-@media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
-    animation-duration: 0.01ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
-    scroll-behavior: auto !important;
-  }
-}
-```
-
-这不是可选项。CSS 动画与过渡由 `main.css` 统一覆盖；JavaScript 驱动的动画也必须
-读取减弱动效偏好，并关闭不必要的进场和持续变化。组件不要各自堆叠 `motion-reduce`
-类；`TimeRecordBlock` 是处理 JS 动画和持续提示的参考。
+系统启用减少动态效果时，实际档位为「无」，用户存储的选择保留。公共组件和自定义过渡
+统一读取 `main.css` 的时长与幅度。关闭装饰动画时保留静态状态和键盘焦点，避免影响手势
+与布局事件。JS 动效读取 `effectiveMotionLevel`，翻页与路由入场复用 `usePageMotion`。
 
 ---
 
