@@ -55,14 +55,15 @@ cd frontend && npm run test:e2e:ui
 | spec                         | 覆盖                                                                                                                                                                                                                 |
 | ---------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `auth.spec.ts`               | 未登录 `/app` → `/login`；e2e 账号登录进 `/app`                                                                                                                                                                      |
+| `time.spec.ts`               | 当天新建计时、顶栏与菜单逐帧同秒、暂停后刷新续计、专注进出与焦点返回、结束后核对停顿留白和两段工时。使用独立、无进行中计时的测试账号，按本例创建的编号清理。                                                         |
 | `offline.spec.ts`            | 生产构建中断网重开页面、读取已下载待办，并在重连后恢复；应使用专用测试账号。                                                                                                                                         |
 | `calendar.spec.ts`           | 周视图能打开并新建事件；重复事件编辑覆盖「仅此次」「此次及以后」「全部」，刷新后读回实例；「此次及以后」分别覆盖全天和定时事件。未写 FullCalendar 拖拽。                                                             |
 | `tasks.spec.ts`              | `/app/tasks?view=all` 无日期待办立刻可见；勾选后出现在「已完成」                                                                                                                                                     |
 | `contacts.spec.ts`           | 只填姓名可保存；自定义字段改姓名后仍在（UI 自定义字段，不是完整 `X-APPLE-*`）                                                                                                                                        |
 | `readonly.spec.ts`           | 独立新用户的侧栏 Highlights 只读标记；未测只读事件编辑和拖拽。                                                                                                                                                       |
 | `admin-dav-password.spec.ts` | 用户在 `/app/settings/security` 自助创建、查看一次性 DAV 密码并吊销。                                                                                                                                                |
-| `admin-forbidden.spec.ts`    | 非管理员使用个人数据与同步、访问后台被拒、同浏览器切号                                                                                                                                                                                 |
-| `admin-smoke.spec.ts`        | 管理员进 `/admin`、`/admin/users`、`/admin/dav`；客户端表与个人集合分离，Highlights 无删除                                                                                                                                         |
+| `admin-forbidden.spec.ts`    | 非管理员使用个人数据与同步、访问后台被拒、同浏览器切号                                                                                                                                                               |
+| `admin-smoke.spec.ts`        | 管理员进 `/admin`、`/admin/users`、`/admin/dav`；客户端表与个人集合分离，Highlights 无删除                                                                                                                           |
 | `widget.spec.ts`             | 未登录不跳登录；400×300 / 500×400 / 320×480 / 1280×720 / 1920×1080 无横滚；`theme=dark`+`chrome=0`；iframe；20 条日程区内滚动；空看板无新建；`#tag` chip 与 `interactive=0` 只读；`#token=` 无登录只读；`?sections=` |
 
 刻意不覆盖（真机 / 外部服务）：
