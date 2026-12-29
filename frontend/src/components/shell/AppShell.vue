@@ -177,7 +177,13 @@ useHotkeys(
           </div>
           <MobileTabBar v-if="variant === 'app'" />
         </SidebarInset>
-        <CreateFab v-if="variant === 'app'" />
+        <CreateFab
+          v-if="
+            variant === 'app' &&
+            route.name !== 'app-plugin-settings' &&
+            route.name !== 'app-plugin-settings-detail'
+          "
+        />
       </div>
     </ShellSidebarProvider>
     <CommandPalette />

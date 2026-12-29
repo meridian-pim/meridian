@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useMutation, useQueryClient } from '@tanstack/vue-query'
-import { computed, ref, watch } from 'vue'
+import { computed, ref, useId, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Lock, Plus } from '@lucide/vue'
 
@@ -38,6 +38,7 @@ import { useToast } from '@/composables/useToast'
 
 const props = defineProps<{
   setting: AdminSettingOut
+  fieldError?: string
   secretDraft?: string
   collectionKind?: 'calendar' | 'addressbook' | null
   collectionWritableOnly?: boolean
@@ -62,6 +63,38 @@ const selectedCollectionId = ref<number | null>(null)
 const createOpen = ref(false)
 const createName = ref('')
 const lastEmittedDraft = ref<SettingScalar | null>(null)
+
+const controls = ref<HTMLElement | null>(null)
+const rowId = useId()
+const controlId = rowId + '-control'
+const errorId = rowId + '-error'
+const descriptionId = rowId + '-description'
+const isGrant = computed(
+  () => props.setting.group === 'plugin' && /^sdk_grant_[0-9a-f]{20}$/.test(props.setting.key),
+)
+const label = computed(() =>
+  isGrant.value
+    ? t('app.settings.plugins.personalGrant')
+    : props.setting.description || props.setting.key,
+)
+const controlAttrs = computed(() => ({
+  id: controlId,
+  'aria-label': label.value,
+  'aria-invalid': props.fieldError ? ('true' as const) : undefined,
+  'aria-describedby':
+    [isGrant.value && descriptionId, props.fieldError && errorId].filter(Boolean).join(' ') ||
+    undefined,
+}))
+watch(
+  () => [props.fieldError, props.saving],
+  () => {
+    if (!props.fieldError || props.saving) return
+    const control = controls.value?.querySelector<HTMLElement>('[aria-invalid="true"]')
+    control?.focus({ preventScroll: true })
+    control?.scrollIntoView?.({ block: 'center' })
+  },
+  { flush: 'post' },
+)
 
 const isBool = computed(() => props.setting.type === 'bool' || props.setting.type === 'boolean')
 const isCollection = computed(() => props.setting.type === 'collection')
@@ -168,11 +201,14 @@ function submitCreate(): void {
 </script>
 
 <template>
-  <div class="border-border-subtle flex flex-col gap-3 border-b py-4 last:border-b-0">
+  <div
+    class="border-border-subtle @container flex min-w-0 flex-col gap-3 border-b py-4 last:border-b-0"
+  >
     <div class="flex flex-wrap items-start gap-3">
-      <div class="min-w-0 flex-1">
+      <div class="min-w-0 flex-1 [overflow-wrap:anywhere]">
         <div class="flex flex-wrap items-center gap-2">
-          <code class="text-xs">{{ setting.key }}</code>
+          <span v-if="isGrant" class="text-sm font-medium">{{ label }}</span>
+          <code v-else class="max-w-full text-xs [overflow-wrap:anywhere]">{{ setting.key }}</code>
           <Badge v-if="overridden" variant="secondary">{{ t('admin.settings.overridden') }}</Badge>
           <span
             v-if="setting.restart_required"
@@ -182,28 +218,34 @@ function submitCreate(): void {
             {{ t('admin.settings.restartRequired') }}
           </span>
         </div>
-        <p class="text-content-muted mt-1 text-xs">{{ setting.description }}</p>
+        <p :id="descriptionId" class="text-content-muted mt-1 text-xs">{{ setting.description }}</p>
         <p v-if="setting.notes" class="text-content-muted mt-1 text-xs">{{ setting.notes }}</p>
       </div>
-      <div class="flex w-full flex-col gap-2 sm:w-80">
+      <div
+        ref="controls"
+        class="flex w-full min-w-0 flex-col gap-2 [overflow-wrap:anywhere] @lg:w-80"
+      >
         <p class="text-content-muted text-xs">
           {{ t('admin.settings.default') }}:
           <span class="text-content font-mono">{{ displayDefault() }}</span>
         </p>
         <Switch
           v-if="isBool"
+          v-bind="controlAttrs"
           :model-value="boolValue"
           :disabled="setting.secret || saving"
           @update:model-value="boolValue = $event"
         />
         <div v-else-if="isCollection && collectionKind" class="flex items-end gap-2">
           <CollectionPicker
+            :invalid="Boolean(fieldError)"
+            :described-by="fieldError ? errorId : undefined"
             :kind="collectionKind"
             mode="filter"
             v-model="selectedCollectionId"
             :hide-non-writable="collectionWritableOnly"
             hide-label
-            class="min-w-0 flex-1"
+            class="min-w-0 flex-1 [overflow-wrap:anywhere]"
             :disabled="saving"
           />
           <Button
@@ -222,7 +264,7 @@ function submitCreate(): void {
           :model-value="draft"
           @update:model-value="draft = String($event ?? '')"
         >
-          <SelectTrigger class="w-full" :disabled="saving">
+          <SelectTrigger v-bind="controlAttrs" class="w-full" :disabled="saving">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
@@ -234,12 +276,16 @@ function submitCreate(): void {
         <Input
           v-else
           v-model="draft"
+          v-bind="controlAttrs"
           :type="setting.secret ? 'password' : 'text'"
           :placeholder="setting.secret ? t('admin.settings.secretPlaceholder') : ''"
           :min="setting.minimum ?? undefined"
           :max="setting.maximum ?? undefined"
           :disabled="saving"
         />
+        <p v-if="fieldError" :id="errorId" class="text-danger text-sm" role="alert">
+          {{ fieldError }}
+        </p>
         <div v-if="props.showSave !== false || overridden" class="flex gap-2">
           <Button
             v-if="props.showSave !== false"

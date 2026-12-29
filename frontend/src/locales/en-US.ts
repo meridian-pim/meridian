@@ -638,6 +638,7 @@ const enUS: typeof zhCN = {
         noSettings: 'This plugin has no user-facing options.',
         forced: 'Required by administrator',
         needsGrant: 'Authorization needed',
+        personalGrant: 'Personal authorization',
         grantHint:
           'Review and save your authorization below before syncing. You can revoke it at any time.',
         enabledForMe: 'Enable for me',

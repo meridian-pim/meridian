@@ -95,6 +95,7 @@ const originLabel = computed(() => {
         </p>
         <label class="flex items-center gap-2 text-sm" data-testid="plugin-enabled-detail">
           <Switch
+            :aria-label="`${plugin.name} · ${t('admin.plugins.enabled')}`"
             :model-value="plugin.enabled"
             :disabled="togglingId === plugin.id"
             @update:model-value="onToggle(plugin, $event === true)"

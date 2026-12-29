@@ -229,7 +229,7 @@ describe('admin plugin settings', { timeout: 15_000 }, () => {
     await vi.waitFor(() => {
       expect(wrapper.text()).toContain('Demo Plugin')
     })
-    await wrapper.get('[role="switch"][aria-label="启用"]').trigger('click')
+    await wrapper.get('[role="switch"][aria-label="Demo Plugin · 启用"]').trigger('click')
     await flushPromises()
     expect(patchAdminPluginEnabledMock).toHaveBeenCalledWith('demo', { enabled: false })
     wrapper.unmount()

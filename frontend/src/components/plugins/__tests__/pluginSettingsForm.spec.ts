@@ -121,3 +121,81 @@ describe('PluginSettingsForm visibility', () => {
     expect(wrapper.text()).not.toContain('name')
   })
 })
+
+describe('插件字段名称和保存反馈', () => {
+  it('授权开关有短名称和权限说明，提交仍使用权限集键', async () => {
+    const key = 'sdk_grant_0123456789abcdef0123'
+    const description = '授权后可读取已选数据'
+    const wrapper = mountForm([
+      setting({ key, description, type: 'bool', value: false, default: false }),
+    ])
+    const saveChanges = vi.fn().mockResolvedValue(true)
+    await wrapper.setProps({ saveChanges })
+    const grant = wrapper.get('[role="switch"]')
+    expect(grant.attributes('aria-label')).toBe('个人授权')
+    expect(wrapper.get('#' + grant.attributes('aria-describedby')).text()).toBe(description)
+    expect(wrapper.text()).not.toContain(key)
+    await wrapper.findComponent(Switch).vm.$emit('update:modelValue', true)
+    await flushPromises()
+    await wrapper.findAll('button').at(-1)!.trigger('click')
+    expect(saveChanges).toHaveBeenCalledWith([{ key, value: true, unset: false }])
+    wrapper.unmount()
+  })
+
+  it('未指定字段的错误显示在表单内，修正有序集合后清除相应错误', async () => {
+    const wrapper = mountForm([
+      setting({
+        key: 'sources',
+        type: 'collection_list',
+        collection_kind: 'calendar',
+        value: [],
+        default: [],
+      }),
+    ])
+    const saveChanges = vi
+      .fn()
+      .mockResolvedValueOnce({ message: '网络异常' })
+      .mockResolvedValueOnce({ field: 'sources', message: '选择无效' })
+    await wrapper.setProps({ saveChanges })
+    const row = wrapper.getComponent({ name: 'OrderedCollectionSettingRow' })
+    row.vm.$emit('draft', [8])
+    await flushPromises()
+    for (const message of ['网络异常', '选择无效']) {
+      await wrapper.findAll('button').at(-1)!.trigger('click')
+      await flushPromises()
+      expect(wrapper.get('[role="alert"]').text()).toBe(message)
+    }
+    row.vm.$emit('draft', [])
+    await flushPromises()
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('批量保存错误关联到被拒绝字段，编辑该字段后清除', async () => {
+    const wrapper = mountForm([
+      setting({ key: 'server_url', description: '根地址', value: '' }),
+      setting({ key: 'token', description: '密码', value: null, secret: true }),
+    ])
+    const saveChanges = vi
+      .fn()
+      .mockResolvedValue({ field: 'server_url', message: '请填写 HTTP(S) 根地址' })
+    await wrapper.setProps({ saveChanges })
+    const address = wrapper.get('input[type="text"]')
+    await address.setValue('bad-path')
+    const secret = wrapper.get('input[type="password"]')
+    await secret.setValue('synthetic')
+    await flushPromises()
+    await wrapper.findAll('button').at(-1)!.trigger('click')
+    await flushPromises()
+    expect(address.attributes('aria-invalid')).toBe('true')
+    expect(address.attributes('aria-describedby')).toBe(
+      wrapper.get('[role="alert"]').attributes('id'),
+    )
+    expect(secret.attributes('aria-invalid')).toBeUndefined()
+    await address.setValue('https://sample.invalid')
+    await flushPromises()
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+    expect((secret.element as HTMLInputElement).value).toBe('synthetic')
+    wrapper.unmount()
+  })
+})
