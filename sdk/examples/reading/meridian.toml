@@ -1,0 +1,30 @@
+name = "阅读清单示例"
+version = "1.0.0"
+sdk = ">=2.1.0,<3.0.0"
+scopes = ["user"]
+permissions = ["tasks.write", "tasks.delete"]
+
+[[snapshots]]
+stream = "books"
+kind = "tasks"
+prefix = "reading-book-"
+
+[[settings]]
+key = "writable_calendars"
+description = "使用已有可写日历"
+default = true
+
+[[settings]]
+key = "calendar_books"
+description = "阅读待办的目标日历"
+calendar = "writable"
+default = 0
+visible_when_key = "writable_calendars"
+visible_when_equals = true
+
+[[settings]]
+key = "calendar_books_name"
+description = "插件只读日历名称"
+default = ""
+visible_when_key = "writable_calendars"
+visible_when_equals = false

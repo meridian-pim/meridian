@@ -9,11 +9,15 @@
 ```sh
 uv build --offline --wheel sdk --out-dir tmp/sdk-dist
 mkdir -p tmp/sdk-example
-cp -R sdk/examples/agenda tmp/sdk-example/agenda
-uv venv --offline --python .venv/bin/python tmp/sdk-example/agenda/.venv
-uv pip install --offline --no-deps --python tmp/sdk-example/agenda/.venv/bin/python tmp/sdk-dist/meridian_sdk-2.1.0-py3-none-any.whl
-tmp/sdk-example/agenda/.venv/bin/python -m unittest discover -s tmp/sdk-example/agenda
-.venv/bin/mypy --strict --python-executable tmp/sdk-example/agenda/.venv/bin/python tmp/sdk-example/agenda/plugin.py
+for id in agenda reading; do
+    dest="tmp/sdk-example/$id"
+    test ! -e "$dest" || exit 1
+    cp -R "sdk/examples/$id" "$dest" || exit 1
+    uv venv --offline --python .venv/bin/python "$dest/.venv" || exit 1
+    uv pip install --offline --no-deps --python "$dest/.venv/bin/python" tmp/sdk-dist/meridian_sdk-2.1.0-py3-none-any.whl || exit 1
+    "$dest/.venv/bin/python" -m unittest discover -s "$dest" || exit 1
+    MYPYPATH="$dest" .venv/bin/mypy --strict --python-executable "$dest/.venv/bin/python" "$dest/plugin.py" "$dest"/test_*.py || exit 1
+done
 ```
 
 `meridian_sdk.testing.user_context` 提供按公开签名限定的测试替身。测试明确指定需要的调用和返回值。真实权限、事务和故障恢复由宿主集成测试验证。
@@ -75,7 +79,17 @@ description = "读取最近一次导入的待办编号"
 
 声明连接后通过 `ctx.connections.get("school")` 判断是否启用，导入时指定 `connection="school"`。每个槽提供地址、账号和凭据。协议通信由可信插件执行，宿主不会自动请求连接地址。设备查询入口签名为 `status(ctx: QueryContext, payload: dict[str, object]) -> dict[str, object]`，只能用 `ctx.get` 读取当前用户的非秘密插件数据。
 
-完整示例见 [agenda](examples/agenda)，宿主契约和限制见 [SDK v2 说明](../docs/plugin-sdk-v2.md)。
+单条导入与设备查询见 [agenda](examples/agenda)，宿主契约和限制见 [SDK v2 说明](../docs/plugin-sdk-v2.md)。
+
+## 从单条导入切换到完整清单
+
+[reading](examples/reading) 用 2.1.0 的待办快照同步一份离线阅读清单。需要借助远端编号找回同一条待办时用 `import_task`。如果上游对整个范围负责，并且缺失意味着删除，再考虑快照。请用独立测试账号和空日历演练。
+
+1. 在[清单](examples/reading/meridian.toml)中查找 `books`。它需要 `tasks.write` 和 `tasks.delete`，目标键按流名派生为 `calendar_books` 与 `calendar_books_name`。可写模式选本人日历，只读模式填写独立名称。示例留空时返回 `skipped`。
+2. [同步入口](examples/reading/plugin.py)使用固定合成数据。替换数据源时先取完所有分页并检查总数、终止游标、编号与必填字段，再调用 `publish`。用稳定的来源账号摘要替换演示摘要，冒号后标识范围。UID 由声明前缀和稳定外部编号组成。标题可改，编号须保留。
+3. 调用一次 `apply_snapshot` 就提交一路。返回值是冲突数，示例的 `processed` 是提交给宿主的条数。来源缺页、重复或异常为空时在提交前中止。已确认的空清单也可能删除上一次同范围内的自有资源，示例保守拒绝所有空集。冲突时保留用户改动，核对来源与归属后再同步。
+
+[离线测试](examples/reading/test_reading.py)显式替换 `apply_snapshot` 并检查参数、返回计数和零提交路径。两个示例都叫 `plugin.py`，要在独立解释器内分别运行。离线测试后可把复制好的 `reading` 目录放在本地测试宿主的插件根目录下，在最终目录重新建立独立环境并安装同一 wheel。按[安装与授权步骤](../docs/plugin-sdk-v2.md#安装与兼容性)重启测试宿主，启用、授权、选日历并手动同步两次。预期只有一条“阅读第一章”。随后手工更改标题再同步，核对本地编辑保留且宿主返回冲突。排查清单、授权和同步报错时参见[宿主检查表](../docs/plugin-sdk-v2.md#开发时排查)。
 
 ## 2.1.0 新入口
 
