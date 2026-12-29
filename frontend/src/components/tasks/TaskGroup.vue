@@ -16,13 +16,14 @@ import { useAuthStore } from '@/stores/auth'
 const props = withDefaults(
   defineProps<{
     group: TaskGroup
+    showCount?: boolean
     readonlyIds: Set<number>
     collectionsById: Map<number, Collection>
     now?: Date
     selectedKey?: string | null
     tagLimit?: number | null
   }>(),
-  { tagLimit: 2 },
+  { tagLimit: 2, showCount: true },
 )
 
 const emit = defineEmits<{
@@ -76,7 +77,7 @@ const label = computed(() => {
           :class="!open && '-rotate-90'"
         />
         <span>{{ label }}</span>
-        <span class="tabular-nums">{{ group.items.length }}</span>
+        <span v-if="showCount" class="tabular-nums">{{ group.items.length }}</span>
       </button>
     </CollapsibleTrigger>
     <CollapsibleContent>

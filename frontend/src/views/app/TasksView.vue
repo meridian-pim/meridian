@@ -537,6 +537,7 @@ watch(
           :has-active-filters="hasActiveFilters"
           :has-more="listHasMore"
           :loading-more="listLoadingMore"
+          :completed-loaded="completedQuery.isSuccess.value && !completedQuery.isFetching.value"
           :completed-pending="completedRequested && completedQuery.isPending.value"
           :completed-expanded="completedExpanded"
           :completed-error-message="completedError"

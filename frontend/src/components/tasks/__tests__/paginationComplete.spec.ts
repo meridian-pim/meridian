@@ -220,6 +220,35 @@ describe('task list pagination / complete', () => {
     wrapper.unmount()
   })
 
+  it('全部视图不把折叠占位、加载失败或未取完的完成项显示为总数', async () => {
+    const wrapper = mount(TaskList, {
+      props: { ...listProps, view: 'all', items: [task()] },
+      global: { plugins: [createPinia(), [VueQueryPlugin, { queryClient: createQueryClient() }]] },
+    })
+    const completed = () => wrapper.findAll('button').find((b) => b.text().startsWith('已完成'))
+    expect(completed()?.text()).toBe('已完成')
+    expect(wrapper.emitted('completedToggled')).toBeUndefined()
+    await completed()?.trigger('click')
+    await wrapper.setProps({ completedPending: true })
+    expect(completed()?.text()).toBe('已完成')
+    await wrapper.setProps({ completedPending: false, completedErrorMessage: '未加载' })
+    expect(completed()?.text()).toBe('已完成')
+    await wrapper.setProps({
+      completedErrorMessage: null,
+      items: [
+        task(),
+        task({ id: 2, summary: '检查回归', status: 'COMPLETED', percent_complete: 100 }),
+      ],
+      completedHasMore: true,
+    })
+    expect(completed()?.text()).toBe('已完成')
+    await wrapper.setProps({ completedHasMore: false, completedLoaded: true })
+    expect(completed()?.text()).toBe('已完成1')
+    await wrapper.setProps({ items: [task()] })
+    expect(completed()?.text()).toBe('已完成0')
+    wrapper.unmount()
+  })
+
   it('已完成分组保持折叠，展开时才请求完成项', async () => {
     const wrapper = mount(TaskList, {
       props: { ...listProps, items: [task({ status: 'COMPLETED', percent_complete: 100 })] },

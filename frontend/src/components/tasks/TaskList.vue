@@ -33,6 +33,7 @@ const props = withDefaults(
     hasActiveFilters: boolean
     hasMore: boolean
     loadingMore: boolean
+    completedLoaded?: boolean
     completedPending?: boolean
     completedExpanded?: boolean
     completedErrorMessage?: string | null
@@ -154,6 +155,9 @@ watch(
       v-for="group in groups"
       :key="group.id"
       :group="group"
+      :show-count="
+        group.kind !== 'completed' || view !== 'all' || (completedLoaded && !completedHasMore)
+      "
       :readonly-ids="readonlyIds"
       :collections-by-id="collectionsById"
       :now="now"
