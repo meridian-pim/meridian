@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from asyncio import wait_for
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable
 from dataclasses import asdict
 from datetime import timedelta
 from hashlib import sha256
@@ -230,7 +230,7 @@ async def _sync_stream(
 
 async def _reminder_stream(
     user_id: int, broker: ReminderBroker, is_active: Callable[[], Awaitable[bool]]
-) -> AsyncIterator[str]:
+) -> AsyncGenerator[str]:
     """持续输出当前用户的提醒事件；空闲时发送 SSE 注释心跳。"""
     while True:
         pending = await broker.next_for_user(

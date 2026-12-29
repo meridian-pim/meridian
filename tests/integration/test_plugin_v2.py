@@ -639,6 +639,8 @@ bound_to=["server"]
 
 async def test_revoked_stream_cannot_steal_reminder() -> None:
     """已撤权流不会提前确认或占用队首，有效设备仍可收取。"""
+    from contextlib import aclosing
+
     from meridian.plugins.device import _reminder_stream
     from meridian.plugins.device_broker import ReminderBroker
 
@@ -651,12 +653,13 @@ async def test_revoked_stream_cannot_steal_reminder() -> None:
     expired = _reminder_stream(7, broker, AsyncMock(return_value=False))
     active = _reminder_stream(7, broker, AsyncMock(return_value=True))
     try:
-        with pytest.raises(StopAsyncIteration):
-            await asyncio.wait_for(anext(expired), 2)
-        assert not await broker.acknowledge(7, "n")
-        assert "id: n" in await asyncio.wait_for(anext(active), 2)
-        assert await broker.acknowledge(7, "n")
-        await asyncio.wait_for(task, 2)
+        async with aclosing(expired), aclosing(active):
+            with pytest.raises(StopAsyncIteration):
+                await asyncio.wait_for(anext(expired), 2)
+            assert not await broker.acknowledge(7, "n")
+            assert "id: n" in await asyncio.wait_for(anext(active), 2)
+            assert await broker.acknowledge(7, "n")
+            await asyncio.wait_for(task, 2)
     finally:
-        await active.aclose()
         task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
