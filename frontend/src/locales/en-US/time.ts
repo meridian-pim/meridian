@@ -98,7 +98,7 @@ export default {
     settings: 'Display options',
     showName: 'Show name',
     showCalendar: 'Show current event',
-    showCountdown: 'Show countdown',
+    showCountdown: 'Show elapsed time or countdown',
     showClock: 'Show clock',
     empty: 'No running timers',
     runningList: 'Running timers',

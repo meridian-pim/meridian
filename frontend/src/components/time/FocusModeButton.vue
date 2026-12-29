@@ -7,10 +7,24 @@ import { useI18n } from 'vue-i18n'
 import { queryKeys } from '@/api/queryKeys'
 import { fetchRunningTimeRecords } from '@/api/time'
 import { Button } from '@/components/ui/button'
+import { useRoute, useRouter } from 'vue-router'
 import { useFocusMode } from '@/composables/useFocusMode'
+import { expectedSessionUser } from '@/lib/sessionGuard'
 
 const { t } = useI18n()
-const { openFocus } = useFocusMode()
+const { selectedRecordId, openFocus } = useFocusMode()
+const router = useRouter()
+const route = useRoute()
+
+function enterFocus(): void {
+  // 仅增加同 URL 的历史条目。路由导航会重新编码查询参数并重置页面滚动。
+  router.options.history.push(route.fullPath, {
+    focusOwner: expectedSessionUser(),
+    focusPath: route.fullPath,
+    focusRecord: selectedRecordId.value,
+  })
+  openFocus()
+}
 
 const runningQuery = useQuery({
   queryKey: queryKeys.time.running,
@@ -27,8 +41,9 @@ const count = computed(() => runningQuery.data.value?.length ?? 0)
     size="icon"
     class="relative size-8"
     :aria-label="t('app.time.focus.button')"
+    aria-haspopup="dialog"
     data-testid="focus-mode-button"
-    @click="openFocus()"
+    @click="enterFocus"
   >
     <Timer class="size-4" />
     <span
