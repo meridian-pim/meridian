@@ -153,11 +153,13 @@ const fcEvents = computed<EventInput[]>(() =>
   props.events.map((event) => {
     const color = event.color
       ? clampEventColor(event.color, scheme.value)
-      : fallbackEventColor(event.calendarId ?? event.id, scheme.value)
+      : event.kind === 'time'
+        ? 'var(--color-brand)'
+        : fallbackEventColor(event.calendarId ?? event.id, scheme.value)
     const readOnly = event.readOnly === true
     const isTask = event.kind === 'task'
     const isTime = event.kind === 'time'
-    const timeLocked = isTask || isTime
+    const timeLocked = isTask || isTime || event.overlayHidden === true
     const tags = event.tags ?? []
     const overlay = event.overlay ?? 'none'
     const overlayHidden = event.overlayHidden === true
@@ -173,6 +175,8 @@ const fcEvents = computed<EventInput[]>(() =>
       editable: props.editable && !timeLocked,
       extendedProps: {
         readOnly,
+        linkedTitle: event.linkedTitle,
+        previewResourceId: event.previewResourceId,
         kind: event.kind ?? 'event',
         taskTimeRole: event.taskTimeRole,
         overlay,
@@ -339,6 +343,7 @@ function eventClass(info: EventDisplayInfo): string {
 function onEventKeydown(event: KeyboardEvent): void {
   if (event.key !== 'Enter' && event.key !== ' ') return
   event.preventDefault()
+  event.stopPropagation()
   ;(event.currentTarget as HTMLElement).click()
 }
 
@@ -437,7 +442,16 @@ function hasVisibleTextOverlap(event: MountedOverlapEvent, group: MountedOverlap
 }
 
 function reflowReadableGroup(group: MountedOverlapEvent[]): void {
-  if (group.length < 2 || !group.some((event) => hasVisibleTextOverlap(event, group))) return
+  if (group.length < 2) return
+  // 计划与工时相交时，两边都要能点到。纯计划仍使用账号选定的重叠模式。
+  const hasActual = group.some(({ info }) => info.event.extendedProps.kind === 'time')
+  const mixed = hasActual && group.some(({ info }) => info.event.extendedProps.kind !== 'time')
+  if (
+    !mixed &&
+    (props.overlapMode !== 'readable' ||
+      !group.some((event) => hasVisibleTextOverlap(event, group)))
+  )
+    return
 
   const laneEnds: number[] = []
   const assignments: Array<{ event: MountedOverlapEvent; lane: number }> = []
@@ -465,7 +479,7 @@ function reflowReadableOverlapGroups(): void {
     const start = info.event.start
     const end = info.event.end
     if (
-      props.overlapMode !== 'readable' ||
+      props.overlapMode === 'separate' ||
       info.isMirror ||
       info.event.allDay ||
       !info.view.type.startsWith('timeGrid') ||
@@ -543,8 +557,11 @@ function eventDidMount(info: MountInfo<EventDisplayInfo>): void {
   if (info.event.extendedProps.highlighted === true) {
     info.el.setAttribute('aria-current', 'true')
   }
+  if (info.event.extendedProps.kind === 'time') {
+    info.el.setAttribute('aria-description', t('app.calendar.timeRecord'))
+  }
   const tag = info.el.tagName
-  if (tag !== 'A' && tag !== 'BUTTON') {
+  if (tag !== 'BUTTON') {
     info.el.addEventListener('keydown', onEventKeydown)
   }
   const onContext = (event: MouseEvent) => onEventContextMenu(info, event)
@@ -756,7 +773,7 @@ const calendarOptions = computed<CalendarOptions>(() => ({
   height: '100%',
   tableHeaderSticky: true,
   slotDuration: zoomLevel.value.slotDuration,
-  slotLabelInterval: zoomLevel.value.slotLabelInterval,
+  slotHeaderInterval: zoomLevel.value.slotLabelInterval,
   slotMinHeight: zoomLevel.value.slotMinHeight,
   snapDuration: `00:${String(props.snapMinutes).padStart(2, '0')}:00`,
   eventMinHeight: isNarrow.value ? 32 : 22,

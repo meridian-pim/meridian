@@ -62,9 +62,12 @@ async function restore(item: HiddenItem): Promise<void> {
       `/${kind}/overlay/${item.id}/restore`,
     )
     const invalidate = () =>
-      queryClient.invalidateQueries({
-        queryKey: kind === 'events' ? queryKeys.events.all : queryKeys.tasks.all,
-      })
+      Promise.all([
+        queryClient.invalidateQueries({
+          queryKey: kind === 'events' ? queryKeys.events.all : queryKeys.tasks.all,
+        }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.time.all }),
+      ])
     await Promise.all([invalidate(), load()])
     toasts.undo(t('app.calendar.overlayCleared'), {
       label: t('common.action.undo'),

@@ -34,11 +34,14 @@ export interface CalendarEvent {
   /** 归一化标签名。颜色从 `['tags']` 目录查，不进集合色。 */
   tags?: string[]
   location?: string
-  /** 待办条：不拖时间，虚线左条区分日程。工时条：只读参考，浅色。 */
+  /** 只在悬浮预览单项时读取已授权的详情。 */
+  previewResourceId?: number | string
+  linkedTitle?: string
+  /** 待办与工时禁止在日历上拖动，工时以独立只读区间展示。 */
   kind?: 'event' | 'task' | 'time'
-  /** 只有一个时间边界的待办：在开始或结束边界绘制横线标记。 */
+  /** 只有一个时间边界的待办：在实际边界定位，角色决定时间标签方向。 */
   taskTimeRole?: 'start' | 'end'
-  /** 工时仍在计时；end 用当前时刻占位，条长不会自动伸长。 */
+  /** 工时仍在计时；end 用当前时刻占位，由日历时钟更新。 */
   running?: boolean
 }
 

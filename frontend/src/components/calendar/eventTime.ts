@@ -173,7 +173,7 @@ export function formatEventWhen(
   return `${fmt.format(start)} – ${fmt.format(end)}`
 }
 
-const RANGE_SEP = ' – '
+const RANGE_SEP = ' - '
 
 /**
  * 日历悬停 / 条上区间：同日定时只写钟点，跨天带日期，全天单日只写开始日。

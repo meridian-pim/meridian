@@ -28,7 +28,7 @@ function arg(
     completed?: boolean
     overlay?: 'none' | 'patch' | 'hide' | 'add'
     overlayHidden?: boolean
-    kind?: 'event' | 'task'
+    kind?: 'event' | 'task' | 'time'
     taskTimeRole?: 'start' | 'end'
     readOnly?: boolean
     hasReminder?: boolean
@@ -103,7 +103,7 @@ describe('CalendarEventBar', () => {
 
   it('周/日非短条写下起止时间和两个标签芯片，月视图只留标题', () => {
     const week = mountBar()
-    expect(week.get('time').text()).toBe('09:00 – 10:00')
+    expect(week.get('time').text()).toBe('09:00 - 10:00')
     expect(week.text()).toContain('#work')
     expect(week.text()).toContain('#focus')
     expect(week.text()).not.toContain('#home')
@@ -138,11 +138,11 @@ describe('CalendarEventBar', () => {
       startStr: '2026-08-21',
       endStr: '2026-08-23',
     })
-    expect(multi.get('time').text()).toBe('8月21日 – 8月22日')
+    expect(multi.get('time').text()).toBe('8月21日 - 8月22日')
     multi.unmount()
   })
 
-  it('不再渲染右侧竖条，有色标签用芯片、没色用 outline', () => {
+  it('不再渲染右侧竖条，有色标签用芯片、没色用默认底色', () => {
     const withTags = mountBar()
     expect(withTags.findAll('.meridian-event-tag-bar')).toHaveLength(0)
     const badges = withTags.findAll('[data-slot="badge"]')
@@ -156,7 +156,7 @@ describe('CalendarEventBar', () => {
       tagColors: [],
     })
     const outline = colorless.get('[data-slot="badge"]')
-    expect(outline.classes().join(' ')).toMatch(/border/)
+    expect(outline.classes().join(' ')).toMatch(/secondary/)
     colorless.unmount()
   })
 
@@ -184,26 +184,22 @@ describe('CalendarEventBar', () => {
     done.unmount()
   })
 
-  it('待办左条用虚线类并显示方框勾选图标', () => {
-    const wrapper = mountBar({ kind: 'task' })
-    expect(wrapper.get('.meridian-event-bar').classes()).toContain('meridian-event-bar-task')
-    expect(wrapper.get('.meridian-event-bar').classes()).not.toContain(
-      'meridian-event-bar-readonly',
-    )
-    expect(wrapper.find('svg.lucide-square-check').exists()).toBe(true)
-    wrapper.unmount()
+  it('紧凑布局保留标题，计划、待办和工时均移除竖条', () => {
+    for (const kind of ['event', 'task', 'time'] as const) {
+      const wrapper = mountBar({ kind, isShort: true })
+      expect(wrapper.find('.meridian-event-bar').exists()).toBe(false)
+      expect(wrapper.get('[data-calendar-event-title]').text()).toBe('Standup')
+      wrapper.unmount()
+    }
   })
 
-  it('只有开始或截止时间的待办只显示单行标题和对应横线', () => {
+  it('单端待办使用真实时间和对应方向的横线', () => {
     for (const role of ['start', 'end'] as const) {
       const wrapper = mountBar({ kind: 'task', taskTimeRole: role })
 
-      expect(wrapper.find('time').exists()).toBe(false)
+      expect(wrapper.get('time').text()).toBe(role === 'start' ? '09:00 -' : '- 09:00')
       expect(wrapper.find('[data-slot="badge"]').exists()).toBe(false)
       expect(wrapper.get('[data-calendar-event-title]').classes()).toContain('line-clamp-1')
-      expect(wrapper.find(`[data-testid="task-time-edge-${role}"]`).exists()).toBe(true)
-      expect(wrapper.find('[data-testid="task-time-edge-start"]').exists()).toBe(role === 'start')
-      expect(wrapper.find('[data-testid="task-time-edge-end"]').exists()).toBe(role === 'end')
 
       wrapper.unmount()
     }
@@ -212,7 +208,7 @@ describe('CalendarEventBar', () => {
   it('标题加粗，已完成代办整行删除线', () => {
     const wrapper = mountBar()
     const titleSpan = wrapper.get('[data-calendar-event-title]')
-    expect(titleSpan.classes()).toContain('font-medium')
+    expect(titleSpan.classes()).toContain('font-semibold')
     wrapper.unmount()
 
     const done = mountBar({ completed: true, kind: 'task' })
@@ -253,27 +249,28 @@ describe('CalendarEventBar', () => {
     cancelled.unmount()
   })
 
-  it('只读锁在标题之前，不在时间/标签下方', () => {
+  it('只读锁在底部，紧凑月视图优先保留名称', () => {
     const week = mountBar({ readOnly: true })
-    const lock = week.get('[data-testid="event-readonly-lock"]')
-    const titleRow = week.get('[data-calendar-event-title]').element.parentElement
-    expect(titleRow).toBeTruthy()
-    expect(titleRow!.querySelector('[data-testid="event-readonly-lock"]')).not.toBeNull()
-    expect(lock.classes()).toContain('size-3')
+    expect(
+      week
+        .get('[data-testid="calendar-attributes"]')
+        .find('[data-testid="event-readonly-lock"]')
+        .exists(),
+    ).toBe(true)
     expect(week.find('svg.lucide-lock').exists()).toBe(true)
-    expect(week.find('svg.lucide-lock-open').exists()).toBe(false)
-    // 底部图标行不应再挂 Lock
-    const afterTags = week.findAll('span.flex.items-center.gap-1')
-    for (const row of afterTags) {
-      if (row.find('[data-testid="event-readonly-lock"]').exists()) {
-        expect(row.text()).toContain('Standup')
-      }
-    }
     week.unmount()
-
     const month = mountBar({ readOnly: true, viewType: 'dayGridMonth' })
     expect(month.find('[data-testid="event-readonly-lock"]').exists()).toBe(false)
     month.unmount()
+  })
+
+  it('区分待办完成状态', () => {
+    for (const completed of [true, false]) {
+      const wrapper = mountBar({ kind: 'task', completed })
+      expect(wrapper.find('svg.lucide-square-check').exists()).toBe(completed)
+      expect(wrapper.find('svg.lucide-square').exists()).toBe(!completed)
+      wrapper.unmount()
+    }
   })
 
   it('只读且有覆盖时用开锁', () => {

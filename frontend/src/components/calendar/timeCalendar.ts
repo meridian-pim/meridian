@@ -1,4 +1,4 @@
-import { fetchTimeRecords, type TimeRecordOut } from '@/api/time'
+import type { TimeRecordOut } from '@/api/time'
 import { tagsFromDescription } from '@/lib/timeTags'
 
 import type { CalendarEvent } from './types'
@@ -15,26 +15,19 @@ export function parseTimeCalendarEventId(eventId: string): { resourceId: number 
   return Number.isFinite(resourceId) ? { resourceId } : null
 }
 
-/** started_at → start；ended_at 为空则 end 取当前时刻（FC 需要终点，条长不会自动更新）。 */
-export function timeRecordToCalendarEvent(record: TimeRecordOut): CalendarEvent {
+// 工时以自身的编号和时间段定位，关联摘要仅供展示。
+export function timeRecordToCalendarEvent(record: TimeRecordOut, now = new Date()): CalendarEvent {
   const running = record.ended_at == null
   return {
     id: timeCalendarEventId(record),
     title: record.description || record.linked_summary || '',
     start: record.started_at,
-    end: record.ended_at ?? new Date().toISOString(),
+    end: record.ended_at ?? now.toISOString(),
     allDay: false,
-    calendarId: String(record.id),
+    linkedTitle: record.linked_summary ?? undefined,
     readOnly: true,
     kind: 'time',
     running,
     tags: tagsFromDescription(record.description),
   }
-}
-
-export async function fetchTimeRecordsInWindow(
-  window: { start: string; end: string },
-  signal?: AbortSignal,
-): Promise<TimeRecordOut[]> {
-  return fetchTimeRecords({ start: window.start, end: window.end }, signal)
 }

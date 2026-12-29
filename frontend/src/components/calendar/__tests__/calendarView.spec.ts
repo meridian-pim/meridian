@@ -16,6 +16,7 @@ import {
   type EventOccurrenceOut,
 } from '@/api/events'
 import { fetchTasks, type TaskOccurrenceOut } from '@/api/tasks'
+import { fetchCalendarRecords, type CalendarTimeRecordOut } from '@/api/time'
 import type { CalendarOverlapMode } from '@/api/types'
 import { recurrenceScopeState, resolveRecurrenceScope } from '@/components/calendar/recurrenceScope'
 import { resolveUnsaved, unsavedState } from '@/composables/useConfirm'
@@ -31,6 +32,11 @@ const { editorDirty, revertMock } = vi.hoisted(() => ({
   editorDirty: { value: false },
   revertMock: vi.fn(),
 }))
+
+vi.mock('@/api/time', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/api/time')>()
+  return { ...actual, fetchCalendarRecords: vi.fn().mockResolvedValue([]) }
+})
 
 vi.mock('@/api/collections', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/api/collections')>()
@@ -726,6 +732,95 @@ describe('CalendarView 重叠模式', () => {
 })
 
 describe('CalendarView 隐藏覆盖层', () => {
+  it('只在明确选中时显示已隐藏项目，关闭后重新过滤', async () => {
+    localStorage.removeItem(CALENDAR_FILTER_STORAGE_KEY)
+    fetchCalendarsMock.mockResolvedValue({ items: [calendar()], next_cursor: null })
+    fetchOccsMock.mockResolvedValue([occ(), occ({ id: 4, uid: 'hidden', overlay_hidden: true })])
+    fetchTasksMock.mockResolvedValue({
+      items: [taskOcc({ overlay_hidden: true })],
+      next_cursor: null,
+    })
+    const wrapper = await mountView()
+    useUiStore().setCalendarShowTasks(true)
+    await flushPromises()
+    const quick = wrapper.getComponent({ name: 'EventQuickFilters' })
+    const events = () =>
+      (wrapper.getComponent(CalendarEngineStub).props('events') as { id: string }[]).map(
+        (row) => row.id,
+      )
+    expect(events()).toEqual(['1'])
+    for (const showHidden of [true, false]) {
+      quick.vm.$emit('apply', { ...quick.props(), showHidden })
+      await flushPromises()
+      expect(events()).toEqual(showHidden ? ['1', '4', 'task:7'] : ['1'])
+    }
+    wrapper.unmount()
+  })
+
+  it('多段工时按自身区间出现，隐藏来源或关闭工时后同步移除', async () => {
+    const start = '2026-08-20T22:00:00.000Z'
+    const end = '2026-08-21T02:00:00.000Z'
+    const segment = (id: number, linked: number | null): CalendarTimeRecordOut => ({
+      id,
+      description: 'Segment',
+      started_at: start,
+      ended_at: end,
+      linked_collection_id: linked == null ? null : 1,
+      linked_hidden: linked === 2,
+      linked_resource_id: linked,
+      linked_component_type: linked ? 'VEVENT' : null,
+      linked_summary: null,
+      planned_end_at: null,
+      goal_polarity: null,
+      target_ended_at: null,
+      reminded_at: null,
+      overrun_reminded_at: null,
+      created_at: start,
+      updated_at: end,
+    })
+    vi.mocked(fetchCalendarRecords).mockResolvedValueOnce([
+      segment(1, 1),
+      segment(2, 1),
+      segment(3, 2),
+      segment(4, null),
+      segment(5, 999),
+    ])
+    localStorage.removeItem(CALENDAR_FILTER_STORAGE_KEY)
+    fetchCalendarsMock.mockResolvedValue({
+      items: [calendar(), calendar({ id: 2 })],
+      next_cursor: null,
+    })
+    fetchOccsMock.mockResolvedValue([occ(), occ({ id: 2, overlay_hidden: true })])
+    fetchTasksMock.mockResolvedValue({ items: [], next_cursor: null })
+    const wrapper = await mountView()
+    const ids = () =>
+      (wrapper.getComponent(CalendarEngineStub).props('events') as { id: string }[]).map(
+        (item) => item.id,
+      )
+    expect(ids()).toEqual(['1', 'time:1', 'time:2', 'time:4', 'time:5'])
+    expect(fetchTasksMock).toHaveBeenCalledWith(
+      expect.objectContaining({ include_completed: true, include_undated: false }),
+      expect.anything(),
+    )
+    useCalendarFilterStore().setVisible(2, false)
+    await flushPromises()
+    expect(ids()).toContain('time:5')
+    useCalendarFilterStore().setVisible(2, true)
+    useCalendarFilterStore().setVisible(1, false)
+    await flushPromises()
+    expect(ids()).toEqual(['time:4'])
+    useCalendarFilterStore().setVisible(2, false)
+    await flushPromises()
+    expect(ids()).toEqual(['time:4'])
+    useCalendarFilterStore().setVisible(2, true)
+    useUiStore().setCalendarShowTimeRecords(false)
+    await flushPromises()
+    expect(ids()).toEqual([])
+    useUiStore().setCalendarShowTimeRecords(true)
+    useCalendarFilterStore().setVisible(1, true)
+    wrapper.unmount()
+  })
+
   it('过滤事件和待办，并在查询失效后反映恢复及撤销', async () => {
     localStorage.removeItem(CALENDAR_FILTER_STORAGE_KEY)
     fetchCalendarsMock.mockResolvedValue({ items: [calendar()], next_cursor: null })

@@ -67,6 +67,7 @@ function appendTimedEvent(
     start: string
     end: string
     level: number
+    kind?: 'time' | 'event'
     titleWidth: number
     availableWidth: number
     titleRect: DOMRect
@@ -109,7 +110,7 @@ function appendTimedEvent(
       start: new Date(options.start),
       end: new Date(options.end),
       allDay: false,
-      extendedProps: {},
+      extendedProps: { kind: options.kind },
     },
     view: { type: 'timeGridWeek' },
     isMirror: false,
@@ -187,6 +188,13 @@ describe('formatYmdInZone', () => {
 })
 
 describe('CalendarEngine overlap mode options', () => {
+  it('缩放使用 FullCalendar 7 的时间轴表头间隔', () => {
+    const wrapper = mountCalendarEngine('overlay')
+    expect(fullCalendarOptions().slotHeaderInterval).toBeTruthy()
+    expect(fullCalendarOptions()).not.toHaveProperty('slotLabelInterval')
+    wrapper.unmount()
+  })
+
   it('overlay explicitly enables native event overlap', () => {
     const wrapper = mountCalendarEngine('overlay')
     const options = fullCalendarOptions() as {
@@ -211,6 +219,36 @@ describe('CalendarEngine overlap mode options', () => {
       slotEventOverlap?: boolean
     }
     expect(options.slotEventOverlap).toBe(true)
+    wrapper.unmount()
+  })
+
+  it('叠加模式只并排混有工时的组，相接的工时复用列', () => {
+    const frames = stubAnimationFrames()
+    const wrapper = mountCalendarEngine('overlay')
+    const { eventDidMount } = fullCalendarOptions() as { eventDidMount: (info: never) => void }
+    const calendar = wrapper.get('[data-testid="fullcalendar-stub"]').element as HTMLElement
+    function place(id: string, start: string, end: string, level: number) {
+      return appendTimedEvent(calendar, eventDidMount, {
+        id,
+        start: '2026-10-28T' + start + ':00Z',
+        end: '2026-10-28T' + end + ':00Z',
+        kind: id.startsWith('time:') ? 'time' : 'event',
+        level,
+        titleWidth: 20,
+        availableWidth: 40,
+        titleRect: rect(0, 0, 20, 10),
+        eventRect: rect(0, 0, 45, 30),
+      })
+    }
+    const plan = place('1', '09:00', '11:30', 0)
+    const first = place('time:1', '09:10', '10:00', 1)
+    const second = place('time:2', '10:30', '11:20', 1)
+    const next = place('time:3', '11:30', '12:00', 0)
+    frames.at(-1)?.(0)
+    expect(plan.style.insetInlineEnd).toBe('50%')
+    expect(first.style.insetInlineStart).toBe('50%')
+    expect(second.style.insetInlineStart).toBe('50%')
+    expect(next.style.marginInlineEnd).toBe('20px')
     wrapper.unmount()
   })
 

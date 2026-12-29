@@ -2,6 +2,7 @@ import { api, type Page } from '@/api/client'
 import type { components, operations } from '@/api/generated/schema'
 
 export type GoalPolarity = NonNullable<components['schemas']['TimeRecordOut']['goal_polarity']>
+export type CalendarTimeRecordOut = components['schemas']['CalendarTimeRecordOut']
 export type TimeRecordOut = components['schemas']['TimeRecordOut']
 export type TimeRecordCreateIn = components['schemas']['TimeRecordCreateIn']
 export type TimeRecordPatchIn = components['schemas']['TimeRecordPatchIn']
@@ -9,6 +10,24 @@ export type TimeRecordSummaryOut = components['schemas']['TimeRecordSummaryOut']
 export type TimeRecordListQuery = NonNullable<
   operations['list_time_records_api_v1_time_records_get']['parameters']['query']
 >
+
+export async function fetchCalendarRecords(
+  window: { start: string; end: string; include_hidden: boolean },
+  signal?: AbortSignal,
+): Promise<CalendarTimeRecordOut[]> {
+  const items: CalendarTimeRecordOut[] = []
+  let cursor: string | undefined
+  do {
+    const page = await api.get<Page<CalendarTimeRecordOut>>('/time-records/calendar', {
+      query: { ...window, cursor, limit: 200 },
+      signal,
+    })
+    items.push(...page.items)
+    // 先在服务端核对来源再返回，空页也可能还有下一页。
+    cursor = page.next_cursor ?? undefined
+  } while (cursor)
+  return items
+}
 
 export async function fetchTimeRecords(
   query: TimeRecordListQuery,

@@ -18,6 +18,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 
 const props = defineProps<{
+  showHidden: boolean
   showTasks: boolean
   showTimeRecords: boolean
   calendarIds: number[]
@@ -29,6 +30,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   apply: [
     value: {
+      showHidden: boolean
       showTasks: boolean
       showTimeRecords: boolean
       calendarIds: number[]
@@ -41,7 +43,8 @@ const emit = defineEmits<{
 
 const { t } = useI18n()
 const open = ref(false)
-const hiddenOpen = ref(false)
+const hiddenOpen = defineModel<boolean>('managementOpen', { default: false })
+const revealHidden = ref(false)
 const hideTasks = ref(false)
 const hideRecords = ref(false)
 const draft = ref({
@@ -53,6 +56,7 @@ const draft = ref({
 
 watch(open, (value) => {
   if (value) {
+    revealHidden.value = props.showHidden
     hideTasks.value = !props.showTasks
     hideRecords.value = !props.showTimeRecords
     draft.value = {
@@ -91,13 +95,14 @@ const hasFilters = computed(
     props.q.trim() !== '',
 )
 
-function showHidden(): void {
+function manageHidden(): void {
   open.value = false
   hiddenOpen.value = true
 }
 
 function apply(): void {
   emit('apply', {
+    showHidden: revealHidden.value,
     showTasks: !hideTasks.value,
     showTimeRecords: !hideRecords.value,
     calendarIds: [...draft.value.calendarIds].sort((a, b) => a - b),
@@ -108,6 +113,7 @@ function apply(): void {
 }
 
 function clear(): void {
+  revealHidden.value = false
   hideTasks.value = false
   hideRecords.value = false
   draft.value = { calendarIds: [], tags: [], q: '', priorities: [] }
@@ -130,7 +136,7 @@ function cancel(): void {
     <FilterPopover
       v-model:open="open"
       :title="t('app.calendar.filter.button')"
-      :active="hasFilters || !showTasks || !showTimeRecords"
+      :active="hasFilters || !showTasks || !showTimeRecords || showHidden"
       can-clear
       @apply="apply"
       @cancel="cancel"
@@ -146,7 +152,7 @@ function cancel(): void {
         >
           <ListFilter class="size-4" />
           <span
-            v-if="hasFilters || !showTasks || !showTimeRecords"
+            v-if="hasFilters || !showTasks || !showTimeRecords || showHidden"
             class="bg-danger absolute -top-0.5 -right-0.5 size-1.5 rounded-full"
           />
         </Button>
@@ -164,8 +170,15 @@ function cancel(): void {
             <Switch v-model="hideRecords" />
             {{ t('app.calendar.hideTimeRecords') }}
           </label>
-          <Button type="button" variant="ghost" size="sm" @click="showHidden">
-            {{ t('app.calendar.overlayInfo.hiddenItems') }}
+          <label
+            class="flex min-h-10 items-center gap-2 text-sm"
+            data-testid="calendar-reveal-hidden"
+          >
+            <Switch v-model="revealHidden" />
+            {{ t('app.calendar.revealHidden') }}
+          </label>
+          <Button type="button" variant="outline" size="sm" @click="manageHidden">
+            {{ t('app.calendar.manageHidden') }}
           </Button>
         </div>
         <label class="grid gap-1.5 text-sm">

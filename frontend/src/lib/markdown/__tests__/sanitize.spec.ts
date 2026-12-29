@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { scrubPreviewHtml } from '@/lib/markdown/sanitize'
+import { previewText, scrubPreviewHtml } from '@/lib/markdown/sanitize'
 
 describe('scrubPreviewHtml', () => {
   it('去掉 script 和事件属性', () => {
@@ -59,5 +59,22 @@ describe('scrubPreviewHtml', () => {
     expect(ext?.getAttribute('href')).toBe('https://example.com')
     expect(ext?.getAttribute('rel')).toMatch(/noopener/)
     expect(ext?.getAttribute('rel')).toMatch(/noreferrer/)
+  })
+})
+
+describe('previewText', () => {
+  it('保持普通文本和数学比较，将格式化片段转为可读换行', () => {
+    expect(previewText('a < b && c > d &amp; <user>')).toBe('a < b && c > d &amp; <user>')
+    expect(previewText('<p>计划<strong>用时</strong><br>第三项</p><p>实际 &amp; 路程</p>')).toBe(
+      '计划用时\n第三项\n实际 & 路程',
+    )
+  })
+  it('忽略脚本、样式和有事件属性的媒体，仅返回字面文本', () => {
+    expect(
+      previewText(
+        '<style>a{}</style><b>开会</b><script>alert(1)</script><img src=x onerror=alert(2)>',
+      ),
+    ).toBe('开会')
+    expect(previewText('<em>&lt;img onerror=alert(1)&gt;</em>')).toBe('<img onerror=alert(1)>')
   })
 })

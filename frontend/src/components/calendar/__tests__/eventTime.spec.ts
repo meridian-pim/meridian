@@ -151,7 +151,7 @@ describe('formatCalendarRange', () => {
 
   it('all-day multi-day uses inclusive ends', () => {
     expect(formatCalendarRange('2026-08-21', '2026-08-23', true, shanghai, 'zh-CN')).toBe(
-      '8月21日 – 8月22日',
+      '8月21日 - 8月22日',
     )
     expect(isAllDayMultiDay('2026-08-21', '2026-08-23', shanghai)).toBe(true)
   })
@@ -165,7 +165,7 @@ describe('formatCalendarRange', () => {
         shanghai,
         'zh-CN',
       ),
-    ).toBe('09:00 – 10:00')
+    ).toBe('09:00 - 10:00')
   })
 
   it('timed cross-day includes dates', () => {
@@ -177,7 +177,7 @@ describe('formatCalendarRange', () => {
         shanghai,
         'zh-CN',
       ),
-    ).toBe('8月21日 09:00 – 8月22日 10:00')
+    ).toBe('8月21日 09:00 - 8月22日 10:00')
   })
 
   it('missing end shows start side only; empty start is blank', () => {

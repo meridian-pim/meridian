@@ -198,6 +198,7 @@ export function occurrenceToCalendarEvent(
     highlighted: options?.highlighted === true,
     tags: [...occ.tags],
     location: occ.location ?? undefined,
+    previewResourceId: occ.is_recurring || occ.recurrence_id ? undefined : occ.id,
   }
 }
 

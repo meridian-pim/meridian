@@ -25,3 +25,21 @@ export function scrubPreviewHtml(root: ParentNode): void {
     }
   })
 }
+
+/** 预览只消费文本。片段在独立的惰性文档中解析，永不挂进当前页面。 */
+export function previewText(source: string): string {
+  if (
+    !/<\/?(?:p|div|br|b|strong|i|u|em|a|ol|ul|li|blockquote|span|img|script|style|h[1-6]|code|pre|table|tr|td|hr|s|del|mark|font|sup|sub|section|article|html|body|iframe|object|embed|svg|video|audio|button)(?:[\s/>]|$)/i.test(
+      source,
+    )
+  )
+    return source
+  const doc = document.implementation.createHTMLDocument('')
+  const root = doc.createRange().createContextualFragment(source)
+  scrubPreviewHtml(root)
+  root.querySelectorAll('style,noscript').forEach((node) => node.remove())
+  root
+    .querySelectorAll('br,p,div,li,h1,h2,h3,h4,h5,h6,blockquote,tr,pre')
+    .forEach((node) => node.after('\n'))
+  return (root.textContent ?? '').replace(/\n{3,}/g, '\n\n').trim()
+}

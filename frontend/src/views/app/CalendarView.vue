@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, nextTick, onMounted, ref, watch } from 'vue'
-import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/vue-query'
-import { useElementSize } from '@vueuse/core'
+import { useQuery, useQueryClient } from '@tanstack/vue-query'
+import { useElementSize, useNow } from '@vueuse/core'
 import { CalendarDays } from '@lucide/vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
@@ -20,6 +20,7 @@ import {
   type EventOccurrenceOut,
 } from '@/api/events'
 import { queryKeys } from '@/api/queryKeys'
+import { fetchCalendarRecords } from '@/api/time'
 import { completeTask, patchTask, type TaskOccurrenceOut } from '@/api/tasks'
 import CalendarToolbar from '@/components/calendar/CalendarToolbar.vue'
 import EventQuickFilters from '@/components/calendar/EventQuickFilters.vue'
@@ -35,7 +36,6 @@ import {
   taskToCalendarEvent,
 } from '@/components/calendar/taskCalendar'
 import {
-  fetchTimeRecordsInWindow,
   parseTimeCalendarEventId,
   timeRecordToCalendarEvent,
 } from '@/components/calendar/timeCalendar'
@@ -62,7 +62,11 @@ import {
   timeFieldsFromOccurrence,
   undoTargetFromWrite,
 } from '@/components/calendar/eventPatch'
-import { isoToDateInput, snappedCreateTimes } from '@/components/calendar/eventTime'
+import {
+  formatCalendarRange,
+  isoToDateInput,
+  snappedCreateTimes,
+} from '@/components/calendar/eventTime'
 import CreateKindMenu from '@/components/calendar/CreateKindMenu.vue'
 import {
   canOverlayEdit,
@@ -327,11 +331,22 @@ const eventsQuery = useQuery({
     return fetchEventOccurrences(params, signal)
   },
   enabled: computed(() => range.value !== null),
-  placeholderData: keepPreviousData,
 })
 
+const openedRecordId = ref<number | null>(null)
+// 显示隐藏项只对本次日历会话生效，切换身份立即恢复私密状态。
+const showHidden = ref(false)
+const hiddenManagerOpen = ref(false)
+watch(
+  () => auth.user?.id,
+  () => {
+    showHidden.value = false
+    hiddenManagerOpen.value = false
+    openedRecordId.value = null
+  },
+)
 const occurrences = computed(() =>
-  (eventsQuery.data.value ?? []).filter((item) => !item.overlay_hidden),
+  (eventsQuery.data.value ?? []).filter((item) => showHidden.value || !item.overlay_hidden),
 )
 
 const tasksQuery = useQuery({
@@ -343,6 +358,8 @@ const tasksQuery = useQuery({
       start: range.value?.start ?? date.value,
       end: range.value?.end ?? date.value,
       filters: {
+        includeCompleted: true,
+        includeUndated: false,
         calendars: selectedCalendars.value,
         tags: selectedTags.value,
         q: selectedQuery.value,
@@ -354,6 +371,8 @@ const tasksQuery = useQuery({
     const window = queryKey[1]
     if (!window.start || !window.end) return Promise.resolve([] as TaskOccurrenceOut[])
     const filters = window.filters as {
+      includeCompleted: boolean
+      includeUndated: boolean
       calendars: number[]
       tags: string[]
       q: string
@@ -362,7 +381,6 @@ const tasksQuery = useQuery({
     return fetchTaskOccurrencesInWindow({ start: window.start, end: window.end }, signal, filters)
   },
   enabled: computed(() => ui.calendarShowTasks && range.value !== null),
-  placeholderData: keepPreviousData,
 })
 
 const relatedWindow = computed(() => {
@@ -444,29 +462,67 @@ const overlappingRelatedItems = computed(() => {
 const relatedCalendarItems = computed(() => overlappingRelatedItems.value)
 
 const taskOccurrences = computed(() =>
-  ui.calendarShowTasks ? (tasksQuery.data.value ?? []).filter((item) => !item.overlay_hidden) : [],
+  ui.calendarShowTasks
+    ? (tasksQuery.data.value ?? []).filter((item) => showHidden.value || !item.overlay_hidden)
+    : [],
+)
+
+const collectionsAllHidden = computed(
+  () =>
+    collections.value.length > 0 && collections.value.every((item) => !filter.isVisible(item.id)),
 )
 
 const recordsQuery = useQuery({
   meta: { syncReplaySafe: true },
-  queryKey: computed(() =>
-    queryKeys.time.list({
-      start: range.value?.start ?? date.value,
-      end: range.value?.end ?? date.value,
-    }),
+  queryKey: computed(
+    () =>
+      [
+        ...queryKeys.time.all,
+        'calendar',
+        { ...range.value, account: auth.user?.id, include_hidden: showHidden.value },
+      ] as const,
   ),
   queryFn: ({ queryKey, signal }) => {
-    const window = queryKey[1]
-    if (!window.start || !window.end) return Promise.resolve([])
-    return fetchTimeRecordsInWindow({ start: window.start, end: window.end }, signal)
+    const { start, end, include_hidden } = queryKey[2]
+    if (!start || !end) return Promise.resolve([])
+    return fetchCalendarRecords({ start, end, include_hidden }, signal)
   },
   enabled: computed(() => ui.calendarShowTimeRecords && range.value !== null),
-  placeholderData: keepPreviousData,
+  refetchInterval: (query) => (query.state.data?.some((item) => !item.ended_at) ? 60_000 : false),
 })
 
-const timeRecords = computed(() =>
-  ui.calendarShowTimeRecords ? (recordsQuery.data.value ?? []) : [],
+// 关联归属会在覆盖、移动和恢复时变化，来源校验不能复用旧筛选的占位数据。
+const clock = useNow({ interval: 30_000 })
+const timeRecords = computed(() => {
+  if (!ui.calendarShowTimeRecords || !range.value) return []
+  const records = recordsQuery.data.value ?? []
+  if (!records.length) return []
+  return records.filter((record) => {
+    const calendarId = record.linked_collection_id
+    // 归属来自宿主核验的关联源，与计划是否出现在本页、待办图层是否打开无关。
+    if (record.linked_hidden && !showHidden.value) return false
+    if (record.linked_resource_id != null && calendarId == null) return false
+    if (calendarId != null && !filter.isVisible(calendarId)) return false
+    if (
+      selectedCalendars.value.length &&
+      (calendarId == null || !selectedCalendars.value.includes(calendarId))
+    )
+      return false
+    const start = Date.parse(record.started_at)
+    const end = record.ended_at ? Date.parse(record.ended_at) : clock.value.getTime()
+    return Number.isFinite(start) && Number.isFinite(end) && start < end
+  })
+})
+
+watch([view, date, timeZone, showHidden], () => {
+  openedRecordId.value = null
+})
+const openedRecord = computed(() =>
+  timeRecords.value.find((record) => record.id === openedRecordId.value),
 )
+watch(openedRecord, (record) => {
+  if (!record) openedRecordId.value = null
+})
 
 const selectedTaskWritable = computed(() => {
   const task = selectedTask.value
@@ -513,7 +569,16 @@ const calendarEvents = computed(() => {
       return { ...mapped, selected: activeId === mapped.id }
     })
     .filter((item): item is NonNullable<typeof item> => item != null)
-  const records = timeRecords.value.map((record) => timeRecordToCalendarEvent(record))
+  const records = timeRecords.value.map((record) => {
+    const source = record.linked_collection_id
+    const collection = source == null ? undefined : collectionsById.value.get(source)
+    return {
+      ...timeRecordToCalendarEvent(record, record.ended_at == null ? clock.value : undefined),
+      overlayHidden: record.linked_hidden,
+      calendarName: collection?.name,
+      color: collection?.color ?? undefined,
+    }
+  })
   return [...events, ...tasks, ...records]
 })
 
@@ -644,6 +709,7 @@ watch(
 async function applyCalendarFilters(filters: {
   showTasks: boolean
   showTimeRecords: boolean
+  showHidden: boolean
   calendarIds: number[]
   tags: string[]
   q: string
@@ -657,6 +723,7 @@ async function applyCalendarFilters(filters: {
   if (filters.showTimeRecords !== ui.calendarShowTimeRecords) {
     ui.setCalendarShowTimeRecords(filters.showTimeRecords)
   }
+  showHidden.value = filters.showHidden
   selectedCalendars.value = filters.calendarIds
   selectedTags.value = filters.tags
   selectedQuery.value = filters.q
@@ -728,6 +795,8 @@ onMounted(() => {
 })
 
 function onDatesSet(info: CalendarDatesSet): void {
+  // FC 重新收到事件数据时也可能重复派发相同窗口，避免触发无穷重排。
+  if (range.value?.start === info.activeStart && range.value.end === info.activeEnd) return
   range.value = { start: info.activeStart, end: info.activeEnd }
 }
 
@@ -1037,7 +1106,16 @@ async function openOccurrenceDetails(occ: EventOccurrenceOut): Promise<void> {
 }
 
 function onEventClick(click: CalendarEventClick): void {
-  if (parseTimeCalendarEventId(click.id)) return
+  const actual = parseTimeCalendarEventId(click.id)
+  if (actual) {
+    lastEventEl.value = click.el
+    openedRecordId.value = actual.resourceId
+    return
+  }
+  if (calendarEvents.value.find((item) => item.id === click.id)?.overlayHidden) {
+    hiddenManagerOpen.value = true
+    return
+  }
   const task = taskByCalendarId(click.id)
   if (task) {
     lastEventEl.value = click.el
@@ -1060,11 +1138,12 @@ function onRelatedTaskClick(task: TaskOccurrenceOut): void {
 }
 
 function onEventContextMenu(click: CalendarEventClick): void {
-  if (parseTimeCalendarEventId(click.id)) return
-  const task = taskByCalendarId(click.id)
-  if (task) {
-    lastEventEl.value = click.el
-    void openTaskPanel(task)
+  if (
+    parseTimeCalendarEventId(click.id) ||
+    parseTaskCalendarEventId(click.id) ||
+    calendarEvents.value.some((item) => item.id === click.id && item.overlayHidden)
+  ) {
+    onEventClick(click)
     return
   }
   const occ = occurrenceByEventId(click.id)
@@ -1291,7 +1370,7 @@ async function applyTimeChange(change: CalendarEventChange): Promise<void> {
     return
   }
   const occ = occurrenceByEventId(change.id)
-  if (!occ || !canOccOverlayEdit(occ)) {
+  if (!occ || occ.overlay_hidden || !canOccOverlayEdit(occ)) {
     change.revert()
     return
   }
@@ -1464,11 +1543,6 @@ watch(taskPanelOpen, (open, wasOpen) => {
   }
 })
 
-const collectionsAllHidden = computed(
-  () =>
-    collections.value.length > 0 && collections.value.every((item) => !filter.isVisible(item.id)),
-)
-
 const emptyDescription = computed(() => {
   if (collectionsAllHidden.value) return t('app.calendar.empty.filtered')
   if (view.value === 'month') return t('app.calendar.empty.month')
@@ -1481,6 +1555,7 @@ const showEmpty = computed(
   () =>
     !eventsQuery.isPending.value &&
     !eventsQuery.isError.value &&
+    !(ui.calendarShowTimeRecords && recordsQuery.isError.value) &&
     !(ui.calendarShowTasks && tasksQuery.isPending.value && tasksQuery.data.value == null) &&
     !(
       ui.calendarShowTimeRecords &&
@@ -1495,10 +1570,13 @@ const showEmpty = computed(
   <div ref="layoutRef" class="flex h-full min-h-0 flex-col">
     <ContentToolbar class="h-auto min-h-(--toolbar-height) overflow-visible px-2 py-2">
       <EventQuickFilters
+        :key="auth.user?.id"
+        v-model:management-open="hiddenManagerOpen"
         :calendar-ids="selectedCalendars"
         :tags="selectedTags"
         :q="selectedQuery"
         :priorities="selectedPriorities"
+        :show-hidden="showHidden"
         :show-tasks="ui.calendarShowTasks"
         :show-time-records="ui.calendarShowTimeRecords"
         @apply="applyCalendarFilters"
@@ -1572,6 +1650,16 @@ const showEmpty = computed(
           :message="eventsErrorMessage"
           @retry="eventsQuery.refetch()"
         />
+        <div
+          v-if="ui.calendarShowTimeRecords && recordsQuery.isError.value && !eventsError"
+          class="bg-surface absolute inset-x-0 top-0 z-10 flex items-center justify-between gap-2 border-b px-3 py-2 text-sm"
+          role="alert"
+        >
+          {{ t('app.calendar.timeLoadFailed') }}
+          <Button type="button" variant="outline" size="sm" @click="recordsQuery.refetch()">
+            {{ t('common.action.retry') }}
+          </Button>
+        </div>
         <EmptyState
           v-if="showEmpty"
           class="absolute inset-0"
@@ -1713,6 +1801,41 @@ const showEmpty = computed(
       @restored="queryClient.invalidateQueries({ queryKey: queryKeys.events.all })"
     />
 
+    <Dialog :open="!!openedRecord" @update:open="!$event && (openedRecordId = null)">
+      <DialogContent
+        v-if="openedRecord"
+        class="z-overlay"
+        @close-auto-focus.prevent="lastEventEl?.focus()"
+      >
+        <DialogHeader class="min-w-0 text-left">
+          <DialogTitle class="wrap-anywhere">{{
+            openedRecord.description || openedRecord.linked_summary || t('app.calendar.timeRecord')
+          }}</DialogTitle>
+          <DialogDescription
+            >{{ t('app.calendar.timeRecord') }} ·
+            {{
+              formatCalendarRange(
+                openedRecord.started_at,
+                openedRecord.ended_at,
+                false,
+                timeZone,
+                locale,
+              )
+            }}<span v-if="!openedRecord.ended_at">
+              - {{ t('app.time.running') }}</span
+            ></DialogDescription
+          >
+        </DialogHeader>
+        <p
+          v-if="
+            openedRecord.linked_summary && openedRecord.linked_summary !== openedRecord.description
+          "
+          class="wrap-anywhere text-sm"
+        >
+          {{ openedRecord.linked_summary }}
+        </p>
+      </DialogContent>
+    </Dialog>
     <Dialog v-model:open="copyOpen">
       <DialogContent class="z-overlay">
         <DialogHeader>
