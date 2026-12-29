@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/vue-query'
-import { useElementSize } from '@vueuse/core'
+import { useQuery, useQueryClient } from '@tanstack/vue-query'
+import { useElementSize, useNow } from '@vueuse/core'
 import { ChevronLeft, ChevronRight } from '@lucide/vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
@@ -9,12 +9,15 @@ import { useRoute, useRouter } from 'vue-router'
 import { isApiError } from '@/api/client'
 import { fetchEventOccurrences } from '@/api/events'
 import { queryKeys } from '@/api/queryKeys'
-import { fetchTasks } from '@/api/tasks'
+import { fetchTaskOccurrencesInWindow } from '@/components/calendar/taskCalendar'
+import ResponsiveDetailPanel from '@/components/common/ResponsiveDetailPanel.vue'
+import { plannedItems, recordLink, type TrackItem } from '@/components/time/timeTracks'
+import { formatDateTimeLabel } from '@/lib/datetime'
+import { useTimeDuration } from '@/composables/useTimeDuration'
 import {
   deleteTimeRecord,
   fetchTimeRecord,
-  fetchTimeRecords,
-  patchTimeRecord,
+  fetchCalendarRecords,
   type TimeRecordOut,
 } from '@/api/time'
 import ItemContextMenu from '@/components/common/ItemContextMenu.vue'
@@ -49,12 +52,22 @@ const useSplitDetail = computed(() => layoutWidth.value >= 1200)
 
 const timeZone = computed(() => auth.user?.default_tzid ?? 'UTC')
 const weekStart = computed(() => auth.user?.week_start ?? 1)
-const today = computed(() => todayInZone(timeZone.value))
-const date = computed(() => {
-  const raw = typeof route.query.date === 'string' ? route.query.date : ''
-  return /^\d{4}-\d{2}-\d{2}$/.test(raw) ? raw : today.value
+const now = useNow({ interval: 1000 })
+const today = computed(() => todayInZone(timeZone.value, now.value))
+function validDate(value: unknown): value is string {
+  if (typeof value !== 'string' || !/^[1-9]\d{3}-\d{2}-\d{2}$/.test(value)) return false
+  try {
+    return parseDate(value).year < 9999
+  } catch {
+    return false
+  }
+}
+const date = computed(() => (validDate(route.query.date) ? route.query.date : today.value))
+type Mode = 'day' | 'week' | 'month' | 'custom'
+const rangeMode = computed((): Mode => {
+  const mode = route.query.range
+  return mode === 'week' || mode === 'month' || mode === 'custom' ? mode : 'day'
 })
-const rangeMode = computed((): 'day' | 'week' => (route.query.range === 'week' ? 'week' : 'day'))
 const tab = computed(() => (route.query.tab === 'report' ? 'report' : 'timeline'))
 
 function isoDayOfWeek(ymd: string): number {
@@ -68,41 +81,64 @@ function startOfWeekYmd(ymd: string): string {
   return parseDate(ymd).subtract({ days: offset }).toString()
 }
 
-const weekStartYmd = computed(() => startOfWeekYmd(date.value))
-const bounds = computed(() =>
-  rangeMode.value === 'week'
-    ? dayBoundsIso(weekStartYmd.value, timeZone.value, 7)
-    : dayBoundsIso(date.value, timeZone.value),
-)
-const isToday = computed(() => date.value === today.value)
-const includesToday = computed(() => {
-  if (rangeMode.value === 'day') return isToday.value
-  const weekEnd = addDaysYmd(weekStartYmd.value, 6)
-  return today.value >= weekStartYmd.value && today.value <= weekEnd
+const from = computed(() => {
+  if (rangeMode.value === 'week') return startOfWeekYmd(date.value)
+  if (rangeMode.value === 'month') return parseDate(date.value).set({ day: 1 }).toString()
+  return date.value
 })
+const lengthDays = computed(() => {
+  if (rangeMode.value === 'week') return 7
+  if (rangeMode.value === 'month')
+    return parseDate(from.value).calendar.getDaysInMonth(parseDate(from.value))
+  const days = Number(route.query.days)
+  return rangeMode.value === 'custom' && Number.isInteger(days) && days >= 1 && days <= 3660
+    ? days
+    : 1
+})
+const until = computed(() => addDaysYmd(from.value, lengthDays.value - 1))
+const bounds = computed(() => dayBoundsIso(from.value, timeZone.value, lengthDays.value))
 const headerTitle = computed(() => {
-  if (rangeMode.value === 'day') return date.value
-  const start = formatCivilDateLabel(weekStartYmd.value, locale.value, timeZone.value)
-  const end = formatCivilDateLabel(addDaysYmd(weekStartYmd.value, 6), locale.value, timeZone.value)
-  return t('app.time.weekRange', { start, end })
+  const label = (day: string) => formatCivilDateLabel(day, locale.value, timeZone.value)
+  return lengthDays.value === 1
+    ? from.value
+    : t('app.time.weekRange', { start: label(from.value), end: label(until.value) })
 })
-
-function setDate(ymd: string): void {
+const customOpen = ref(false)
+const first = ref('')
+const last = ref('')
+watch(customOpen, (open) => {
+  if (open) {
+    first.value = from.value
+    last.value = until.value
+  }
+})
+const customDays = computed(() =>
+  validDate(first.value) && validDate(last.value)
+    ? (Date.parse(last.value) - Date.parse(first.value)) / 86400000 + 1
+    : 0,
+)
+function setDate(ymd: string, mode = rangeMode.value, days = lengthDays.value) {
+  if (!validDate(ymd)) return
   void router.replace({
-    query: { ...route.query, id: undefined, date: ymd === today.value ? undefined : ymd },
+    query: {
+      ...route.query,
+      id: undefined,
+      date: ymd,
+      range: mode === 'day' ? undefined : mode,
+      days: mode === 'custom' ? String(days) : undefined,
+    },
   })
 }
-
-function setRangeMode(mode: 'day' | 'week'): void {
-  void router.replace({ query: { ...route.query, range: mode === 'week' ? mode : undefined } })
+function applyRange() {
+  setDate(first.value, 'custom', customDays.value)
+  customOpen.value = false
 }
-
-function stepDate(delta: number): void {
-  if (rangeMode.value === 'week') {
-    setDate(addDaysYmd(weekStartYmd.value, delta * 7))
-    return
-  }
-  setDate(addDaysYmd(date.value, delta))
+function stepDate(delta: number) {
+  setDate(
+    rangeMode.value === 'month'
+      ? parseDate(from.value).add({ months: delta }).toString()
+      : addDaysYmd(from.value, delta * lengthDays.value),
+  )
 }
 
 function setTab(next: 'timeline' | 'report'): void {
@@ -118,7 +154,7 @@ const eventsQuery = useQuery({
   ),
   queryFn: ({ queryKey, signal }) =>
     fetchEventOccurrences({ start: queryKey[1].start!, end: queryKey[1].end! }, signal),
-  placeholderData: keepPreviousData,
+  retry: 1,
 })
 
 const tasksQuery = useQuery({
@@ -128,30 +164,91 @@ const tasksQuery = useQuery({
       view: 'all',
       start: bounds.value.start,
       end: bounds.value.end,
-      filters: {},
+      shape: 'occurrences',
+      include_undated: false,
     }),
   ),
   queryFn: ({ queryKey, signal }) =>
-    fetchTasks({ view: 'all', start: queryKey[1].start, end: queryKey[1].end, limit: 200 }, signal),
-  placeholderData: keepPreviousData,
+    fetchTaskOccurrencesInWindow({ start: queryKey[1].start!, end: queryKey[1].end! }, signal, {
+      includeUndated: false,
+    }),
+  retry: 1,
 })
 
 const recordsQuery = useQuery({
   meta: { syncReplaySafe: true },
-  queryKey: computed(() =>
-    queryKeys.time.list({ start: bounds.value.start, end: bounds.value.end }),
+  queryKey: computed(
+    () =>
+      [
+        ...queryKeys.time.all,
+        'calendar',
+        { ...bounds.value, account: auth.user?.id, include_hidden: false },
+      ] as const,
   ),
-  queryFn: ({ queryKey, signal }) => fetchTimeRecords(queryKey[1], signal),
-  placeholderData: keepPreviousData,
+  queryFn: ({ queryKey, signal }) => fetchCalendarRecords(queryKey[2], signal),
+  enabled: computed(() => tab.value === 'timeline'),
+  retry: 1,
 })
-
+const records = computed(() =>
+  (recordsQuery.data.value ?? []).filter(
+    (row) =>
+      !row.linked_hidden &&
+      (row.linked_collection_id == null || filters.isVisible(row.linked_collection_id)),
+  ),
+)
 const visibleEvents = computed(() =>
-  (eventsQuery.data.value ?? []).filter((item) => filters.isVisible(item.collection_id)),
+  (eventsQuery.data.value ?? []).filter(
+    (item) => !item.overlay_hidden && filters.isVisible(item.collection_id),
+  ),
 )
 const visibleTasks = computed(() =>
-  (tasksQuery.data.value?.items ?? []).filter((item) => filters.isVisible(item.collection_id)),
+  (tasksQuery.data.value ?? []).filter(
+    (item) => !item.overlay_hidden && filters.isVisible(item.collection_id),
+  ),
 )
-
+const plans = computed(() => plannedItems(visibleEvents.value, visibleTasks.value))
+const planId = ref<string>()
+const plan = computed(() => plans.value.find((row) => row.id === planId.value))
+const related = computed(() =>
+  plan.value?.link ? records.value.filter((row) => recordLink(row) === plan.value?.link) : [],
+)
+const linkedPlan = computed(() => {
+  const link = selected.value && recordLink(selected.value)
+  return link ? plans.value.find((item) => item.link === link) : undefined
+})
+const timeline = ref<InstanceType<typeof TimeTimeline>>()
+const overview = ref(false)
+const { format } = useTimeDuration()
+const ready = computed(() =>
+  [eventsQuery, tasksQuery, recordsQuery].every((q) => q.isSuccess.value),
+)
+const failed = computed(
+  () =>
+    [eventsQuery, tasksQuery].some((q) => q.isError.value) ||
+    (tab.value === 'timeline' && recordsQuery.isError.value),
+)
+function retry() {
+  for (const query of [eventsQuery, tasksQuery, recordsQuery])
+    if (query.isError.value) void query.refetch()
+}
+function closePanel() {
+  planId.value = undefined
+  overview.value = false
+}
+watch([bounds, tab], closePanel)
+async function showPlan(item: TrackItem, jump = false) {
+  if (!(await confirmLeave())) return
+  closeEditor()
+  planId.value = item.id
+  if (jump) timeline.value?.jump(item)
+}
+function locateRecord(row: TimeRecordOut) {
+  timeline.value?.jump({ id: 'actual:' + row.id })
+  void openRecord(row)
+}
+function stamp(iso: string) {
+  return formatDateTimeLabel(iso, locale.value, timeZone.value)
+}
 const selected = ref<TimeRecordOut | null>(null)
 const draft = ref<{ started_at: string; ended_at: string | null } | null>(null)
 const editorEditing = ref(false)
@@ -187,6 +284,7 @@ function closeEditor(): void {
 
 async function openCreateDraft(startedAt: string, endedAt: string | null): Promise<void> {
   if (!(await confirmLeave())) return
+  closePanel()
   selected.value = null
   draft.value = { started_at: startedAt, ended_at: endedAt }
   editorEditing.value = true
@@ -199,13 +297,16 @@ async function openCreateRunning(): Promise<void> {
 async function openRecord(record: TimeRecordOut, editing = false): Promise<void> {
   const switching =
     draft.value != null || (selected.value != null && selected.value.id !== record.id)
+  if (!switching && editorRef.value?.isDirty()) return
   if (switching && !(await confirmLeave())) return
+  closePanel()
   draft.value = null
   selected.value = record
   editorEditing.value = editing
 }
 
 function onContext(record: TimeRecordOut, event: MouseEvent): void {
+  if (editorRef.value?.isDirty()) return
   contextRecord.value = record
   contextPos.value = { x: event.clientX, y: event.clientY }
   contextOpen.value = true
@@ -213,7 +314,7 @@ function onContext(record: TimeRecordOut, event: MouseEvent): void {
 
 async function onContextDelete(): Promise<void> {
   const row = contextRecord.value
-  if (!row) return
+  if (!row || editorRef.value?.isDirty()) return
   const ok = await confirm({
     title: t('app.time.editor.deleteTitle'),
     description: t('app.time.editor.deleteBody'),
@@ -234,16 +335,6 @@ function invalidate(): void {
   void queryClient.invalidateQueries({ queryKey: queryKeys.time.all })
 }
 
-const patchTimes = useMutation({
-  mutationFn: ({ id, start, end }: { id: number; start: string; end: string | null }) =>
-    patchTimeRecord(id, { started_at: start, ended_at: end }),
-  onSuccess: invalidate,
-  onError: (error) => {
-    toasts.error(isApiError(error) ? error.message : t('common.error.generic'))
-  },
-})
-
-const records = computed(() => recordsQuery.data.value ?? [])
 // 日列表可能仍是缓存或上一日的占位数据。按搜索命中的编号读取一次详情。
 watch(
   () => route.query.id,
@@ -281,12 +372,13 @@ watch(
   { immediate: true },
 )
 
-const dayStarts = computed(() =>
-  Array.from({ length: rangeMode.value === 'week' ? 7 : 1 }, (_, index) => {
-    const ymd = rangeMode.value === 'week' ? addDaysYmd(weekStartYmd.value, index) : date.value
-    return Date.parse(dayBoundsIso(ymd, timeZone.value).start)
-  }),
-)
+// 首次展示、翻页和从报表返回时等待数据就绪再定位，局部刷新保留滚动。
+const dayStarts = computed(() => {
+  const start = parseDate(from.value)
+  return Array.from({ length: lengthDays.value }, (_, index) =>
+    start.add({ days: index }).toDate(timeZone.value).getTime(),
+  )
+})
 
 watch(
   () => route.query,
@@ -302,6 +394,10 @@ watch(
 useHotkeys({
   create: () => void openCreateRunning(),
   escape: () => {
+    if (!selected.value && !draft.value && (plan.value || overview.value)) {
+      closePanel()
+      return true
+    }
     if (selected.value == null && draft.value == null) return false
     void editorRef.value?.maybeClose()
     return true
@@ -311,8 +407,10 @@ useHotkeys({
 
 <template>
   <div ref="layoutRef" class="flex h-full min-h-0 min-w-0 flex-1 flex-col">
-    <header class="flex flex-wrap items-center justify-between gap-3 px-4 pt-4">
-      <div class="flex items-center gap-2">
+    <header
+      class="max-h-[32dvh] overflow-y-auto flex flex-wrap items-center justify-between gap-2 px-3 pt-2 md:px-4 md:pt-4"
+    >
+      <div class="flex min-w-0 flex-wrap items-center gap-1 md:gap-2">
         <Button type="button" variant="outline" size="icon-sm" @click="stepDate(-1)">
           <ChevronLeft class="size-4" />
           <span class="sr-only">{{
@@ -323,7 +421,7 @@ useHotkeys({
           <PopoverTrigger as-child>
             <button
               type="button"
-              class="text-content hover:text-accent-foreground text-lg font-semibold tabular-nums hover:underline"
+              class="text-content hover:text-accent-foreground text-sm font-semibold tabular-nums hover:underline"
               data-testid="time-view-date"
               :aria-label="t('app.time.jumpToDate')"
             >
@@ -340,13 +438,7 @@ useHotkeys({
             rangeMode === 'week' ? t('app.time.nextWeek') : t('app.time.next')
           }}</span>
         </Button>
-        <Button
-          v-if="!includesToday"
-          type="button"
-          variant="ghost"
-          size="sm"
-          @click="setDate(today)"
-        >
+        <Button type="button" variant="ghost" size="sm" @click="setDate(today, 'day')">
           {{ t('app.time.today') }}
         </Button>
         <ToggleGroup
@@ -356,13 +448,45 @@ useHotkeys({
           class="ml-1 shrink-0"
           :model-value="rangeMode"
           :aria-label="t('app.time.rangeViews')"
-          @update:model-value="(value) => value && setRangeMode(value as 'day' | 'week')"
+          @update:model-value="(value) => value && setDate(date, value as Mode)"
         >
           <ToggleGroupItem value="day">{{ t('app.time.day') }}</ToggleGroupItem>
           <ToggleGroupItem value="week">{{ t('app.time.week') }}</ToggleGroupItem>
-        </ToggleGroup>
+          <ToggleGroupItem value="month">{{ t('app.time.month') }}</ToggleGroupItem></ToggleGroup
+        >
+        <Popover v-model:open="customOpen">
+          <PopoverTrigger as-child
+            ><Button size="sm" :variant="rangeMode === 'custom' ? 'default' : 'outline'">{{
+              t('app.time.custom')
+            }}</Button></PopoverTrigger
+          >
+          <PopoverContent class="grid gap-3 text-sm">
+            <label
+              >{{ t('app.time.editor.start')
+              }}<input v-model="first" class="block w-full" type="date"
+            /></label>
+            <label
+              >{{ t('app.time.editor.end')
+              }}<input v-model="last" class="block w-full" type="date" :min="first"
+            /></label>
+            <p v-if="customDays > 3660">{{ t('app.time.maxDays') }}</p>
+            <Button :disabled="customDays < 1 || customDays > 3660" @click="applyRange">{{
+              t('app.time.apply')
+            }}</Button>
+          </PopoverContent></Popover
+        >
       </div>
-      <div class="flex gap-1">
+      <div class="flex flex-wrap gap-1">
+        <Button size="sm" variant="outline" @click="openCreateRunning">{{
+          t('app.time.editor.create')
+        }}</Button>
+        <Button
+          v-if="!useSplitDetail && tab === 'timeline' && !draft && !selected"
+          size="sm"
+          variant="ghost"
+          @click="overview = true"
+          >{{ t('app.time.overview') }}</Button
+        >
         <Button
           type="button"
           size="sm"
@@ -381,27 +505,104 @@ useHotkeys({
         </Button>
       </div>
     </header>
-    <div class="px-4 py-3">
+    <div class="max-h-[18vh] overflow-auto px-4 py-1 md:py-3">
       <TimerBar />
     </div>
     <div class="relative flex min-h-0 min-w-0 flex-1">
-      <div class="min-h-0 min-w-0 flex-1 overflow-auto px-4 pb-4">
+      <div class="min-h-0 min-w-0 flex-1 overflow-auto px-2 pb-2 md:px-4">
+        <div v-if="failed" class="absolute inset-x-0 top-0 z-20 bg-surface p-2" role="alert">
+          {{ t('common.error.generic') }}
+          <Button @click="retry">{{ t('common.action.retry') }}</Button>
+        </div>
+        <div
+          v-if="tab === 'timeline' && !ready && !failed"
+          class="text-content-muted bg-surface absolute z-20 p-3 text-sm"
+          role="status"
+        >
+          {{ t('common.loading') }}
+        </div>
         <TimeTimeline
+          ref="timeline"
           v-if="tab === 'timeline'"
           :day-starts="dayStarts"
+          :plans="plans"
           :records="records"
-          :events="visibleEvents"
-          :tasks="visibleTasks"
-          :is-today="isToday"
+          :ready="ready"
           :selected-id="selected?.id ?? null"
+          :plan-id="planId"
           :draft="draft"
-          @create="(start, end) => void openCreateDraft(start, end)"
-          @patch="(id, start, end) => patchTimes.mutate({ id, start, end })"
-          @select="openRecord($event)"
+          @plan="showPlan"
+          @select="openRecord"
           @context="onContext"
         />
         <TimeReport v-else :start="bounds.start" :end="bounds.end" :events="visibleEvents" />
       </div>
+      <ResponsiveDetailPanel
+        :open="tab === 'timeline' && !selected && !draft && (useSplitDetail || overview || !!plan)"
+        :split="useSplitDetail"
+        :aria-label="plan?.title || t('app.time.overview')"
+        @update:open="closePanel"
+      >
+        <div class="flex min-h-0 flex-col gap-4 overflow-auto p-5 text-sm">
+          <div class="flex items-center justify-between">
+            <h2 class="text-content font-semibold">
+              {{ plan ? t('app.time.planned') : t('app.time.overview') }}
+            </h2>
+            <Button v-if="plan || !useSplitDetail" size="sm" variant="ghost" @click="closePanel">{{
+              t('common.action.close')
+            }}</Button>
+          </div>
+          <p class="text-content-muted">{{ headerTitle }}</p>
+          <template v-if="plan?.plan">
+            <h3 class="break-words text-xl font-semibold">
+              {{ plan.title || t('app.time.untitled') }}
+            </h3>
+            <p>
+              {{ stamp(new Date(plan.start).toISOString())
+              }}<template v-if="plan.end > plan.start">
+                – {{ stamp(new Date(plan.end).toISOString()) }}</template
+              >
+            </p>
+            <p class="text-content-muted">
+              {{ plan.plan.collection_name }}
+              <template v-if="plan.end > plan.start">
+                · {{ format(plan.end - plan.start) }}</template
+              >
+            </p>
+            <p class="break-words">{{ plan.tags.map((tag) => '#' + tag).join(' ') }}</p>
+            <h3 class="border-border-subtle border-t pt-4 font-semibold">
+              {{ t('app.time.reportPage.records') }}
+            </h3>
+            <p v-if="!ready">{{ failed ? t('common.error.generic') : t('common.loading') }}</p>
+            <p v-else-if="!plan.link">{{ t('app.time.series') }}</p>
+            <p v-else-if="!related.length">{{ t('app.time.noRecords') }}</p>
+            <Button
+              v-for="row in related"
+              :key="row.id"
+              variant="outline"
+              class="h-auto flex-col items-start whitespace-normal text-left"
+              @click="locateRecord(row)"
+            >
+              <span class="w-full break-words">{{
+                row.description || row.linked_summary || t('app.time.untitled')
+              }}</span>
+              <span class="text-content-muted text-xs"
+                >{{ stamp(row.started_at) }} –
+                {{ row.ended_at ? stamp(row.ended_at) : t('app.time.running') }}</span
+              >
+            </Button>
+          </template>
+          <TimeReport
+            v-else-if="ready"
+            :start="bounds.start"
+            :end="bounds.end"
+            :events="visibleEvents"
+            :overview="records"
+            @locate="locateRecord"
+          />
+          <p v-else-if="!failed">{{ t('common.loading') }}</p>
+        </div>
+      </ResponsiveDetailPanel>
       <TimeRecordEditor
         ref="editorRef"
         :record="selected"
@@ -409,7 +610,31 @@ useHotkeys({
         :editing="editorEditing"
         :split="useSplitDetail"
         @close="closeEditor"
-      />
+      >
+        <template #linked v-if="selected">
+          <Button
+            v-if="linkedPlan"
+            variant="outline"
+            class="h-auto justify-start whitespace-normal text-left"
+            @click="showPlan(linkedPlan, true)"
+            >{{ t('app.time.planned') }} · {{ linkedPlan.title }} ·
+            {{ stamp(new Date(linkedPlan.start).toISOString()) }}</Button
+          >
+          <p v-else-if="selected.linked_summary" class="text-content-muted">
+            {{ selected.linked_summary }}
+            {{ selected.linked_resource_id == null ? t('app.time.sourceDeleted') : '' }}
+          </p>
+          <p v-else>{{ t('app.time.reportPage.unlinked') }}</p>
+          <p class="text-content-muted">
+            {{
+              format(
+                (selected.ended_at ? Date.parse(selected.ended_at) : now.getTime()) -
+                  Date.parse(selected.started_at),
+              )
+            }}
+          </p>
+        </template>
+      </TimeRecordEditor>
     </div>
     <ItemContextMenu
       v-model:open="contextOpen"

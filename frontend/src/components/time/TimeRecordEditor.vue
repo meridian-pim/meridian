@@ -22,6 +22,7 @@ import { confirm } from '@/composables/useConfirm'
 import { useUnsavedPrompt } from '@/composables/useUnsavedGuard'
 import { useToast } from '@/composables/useToast'
 import { useTimeDuration } from '@/composables/useTimeDuration'
+import { formatDateTimeLabel } from '@/lib/datetime'
 import { useAuthStore } from '@/stores/auth'
 
 type PolarityChoice = '' | GoalPolarity
@@ -35,7 +36,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{ close: [] }>()
 const localEditing = ref(false)
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const { format } = useTimeDuration()
 const { confirmLeave } = useUnsavedPrompt()
 const auth = useAuthStore()
@@ -254,9 +255,16 @@ defineExpose({ maybeClose, isDirty, save: persist })
       </DrawerHeader>
       <div class="min-h-0 flex-1 overflow-y-auto px-4 pb-4">
         <div v-if="!showingForm" class="flex flex-col gap-3 text-sm">
+          <slot name="linked" />
           <p class="text-content">{{ description || t('app.time.untitled') }}</p>
-          <p class="text-content-muted tabular-nums">{{ startLocal }}</p>
-          <p v-if="!running" class="text-content-muted tabular-nums">{{ endLocal }}</p>
+          <p v-if="record" class="text-content-muted tabular-nums">
+            {{ t('app.time.editor.start') }} ·
+            {{ formatDateTimeLabel(record.started_at, locale, timeZone) }}
+          </p>
+          <p v-if="record?.ended_at" class="text-content-muted tabular-nums">
+            {{ t('app.time.editor.end') }} ·
+            {{ formatDateTimeLabel(record.ended_at, locale, timeZone) }}
+          </p>
           <p v-else class="text-content-muted">{{ t('app.time.editor.running') }}</p>
           <p v-if="detailPolarity" class="text-content-muted">
             {{ t('app.time.editor.polarity') }}: {{ detailPolarity }}
@@ -265,7 +273,9 @@ defineExpose({ maybeClose, isDirty, save: persist })
             {{ t('app.time.editor.target') }}: {{ format(detailTargetMs) }}
           </p>
           <div class="mt-4 flex flex-wrap gap-2">
-            <Button type="button" @click="localEditing = true">{{ t('common.action.edit') }}</Button>
+            <Button type="button" @click="localEditing = true">{{
+              t('common.action.edit')
+            }}</Button>
             <Button type="button" variant="destructive" :disabled="removing" @click="onDelete">
               {{ t('app.time.editor.delete') }}
             </Button>

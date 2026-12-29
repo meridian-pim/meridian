@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest'
 import type { EventOccurrenceOut } from '@/api/events'
 import type { TaskOccurrenceOut } from '@/api/tasks'
 import type { TimeRecordOut } from '@/api/time'
+import { plannedItems, layoutLane, hour, groupDays, overlapMs, recordLink } from '../timeTracks'
 import TimeTimeline from '@/components/time/TimeTimeline.vue'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { createQueryClient } from '@/lib/query'
@@ -100,6 +101,7 @@ function mountTimeline(props: Record<string, unknown> = {}) {
       components: { TimeTimeline, TooltipProvider },
       setup: () => ({
         dayStarts,
+        plannedItems,
         records: [record()],
         events: [eventOcc()],
         tasks: [taskOcc()],
@@ -113,9 +115,9 @@ function mountTimeline(props: Record<string, unknown> = {}) {
           <TimeTimeline
             :day-starts="dayStarts"
             :records="records"
-            :events="events"
-            :tasks="tasks"
-            :is-today="isToday"
+            :plans="plannedItems(events,tasks)" :ready="false"
+
+
             :selected-id="selectedId"
             :draft="draft"
           />
@@ -131,15 +133,45 @@ function mountTimeline(props: Record<string, unknown> = {}) {
 }
 
 describe('TimeTimeline', () => {
-  it('一列轴：计划和实际重叠时都在，计划不是空灰槽', async () => {
+  it('短段按真实时间独立布局，标签不重叠，午夜裁剪不重计', () => {
+    const items = [
+      { id: 'a', title: 'a', tags: [], start: -hour, end: hour / 60 },
+      { id: 'b', title: 'b', tags: [], start: hour / 30, end: hour / 20 },
+    ]
+    const { blocks } = layoutLane(items, 0, 23 * hour)
+    expect(blocks[0]!.height).toBeCloseTo(1.2)
+    expect(blocks[1]!.top).toBeCloseTo(2.4)
+    expect(blocks[1]!.label).toBeGreaterThan(blocks[0]!.size)
+    expect(layoutLane(items, -25 * hour, 0).blocks[0]!.height).toBe(72)
+    expect(layoutLane([], 0, 23 * hour).height).toBeCloseTo(23 * 72)
+  })
+  it('25 小时日的两段跨日记录只按各自交集求和', () => {
+    const row = { id: 'x', title: 'x', tags: [], start: 24 * hour, end: 26 * hour }
+    expect(groupDays([0, 25 * hour, 49 * hour], [row]).map((day) => day.length)).toEqual([1, 1, 0])
+    expect(overlapMs(row.start, row.end, 0, 25 * hour)).toBe(hour)
+    expect(overlapMs(row.start, row.end, 0, 49 * hour)).toBe(2 * hour)
+  })
+  it('资源类型也必须匹配，删除和隐藏的来源不能关联', () => {
+    expect(recordLink(record({ linked_component_type: 'VTODO' }))).not.toBe(
+      plannedItems([eventOcc()], [])[0]?.link,
+    )
+    expect(recordLink(record({ linked_resource_id: null }))).toBeUndefined()
+    expect(plannedItems([eventOcc({ overlay_hidden: true })], [])).toEqual([])
+  })
+  it('重复系列不生成实例关联', () => {
+    expect(plannedItems([eventOcc({ is_recurring: true })], [])[0]?.link).toBeUndefined()
+    expect(plannedItems([], [taskOcc()])[0]?.link).toBe('VTODO:3')
+  })
+
+  it('计划和实际在同一滚动区内分轨展示', async () => {
     const wrapper = mountTimeline()
     await flushPromises()
-    expect(wrapper.html()).toContain('grid-cols-[3.5rem_1fr]')
-    expect(wrapper.html()).not.toContain('grid-cols-[3.5rem_1fr_1fr]')
-    expect(wrapper.find('[data-testid="time-axis"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="planned"] button').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="actual"] button').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="time-axis-0"]').exists()).toBe(true)
     expect(wrapper.find('[data-testid="time-planned"]').exists()).toBe(true)
-    expect(wrapper.find('[data-testid="time-axis"] button').exists()).toBe(true)
-    expect(wrapper.find('.bg-surface-sunken').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="time-axis-0"] button').exists()).toBe(true)
+
     wrapper.unmount()
   })
 
@@ -149,9 +181,9 @@ describe('TimeTimeline', () => {
       selectedId: 7,
     })
     await flushPromises()
-    const block = wrapper.find('[data-testid="time-axis"] button')
-    expect(block.attributes('style')).toContain('inset 0 0 0 2px')
-    expect(block.attributes('style')).toContain('0 0 0 2px var(--color-brand)')
+    const block = wrapper.find('[data-testid="time-actual"]')
+    expect(block.attributes('aria-pressed')).toBe('true')
+    expect(block.attributes('style')).toContain('var(--color-brand)')
     expect(wrapper.find('[data-testid="time-live"]').exists()).toBe(true)
     wrapper.unmount()
   })
@@ -171,7 +203,7 @@ describe('TimeTimeline', () => {
     wrapper.unmount()
   })
 
-  it('周视图渲染 7 列，每列独立排布', async () => {
+  it('周视图共用纵轴，视口外日期留占位', async () => {
     const dayStarts = Array.from({ length: 7 }, (_, index) =>
       Date.parse(`2026-08-${String(17 + index).padStart(2, '0')}T00:00:00.000Z`),
     )
@@ -193,16 +225,15 @@ describe('TimeTimeline', () => {
       tasks: [],
     })
     await flushPromises()
-    expect(wrapper.html()).toContain('grid-cols-[3.5rem_repeat(7,minmax(0,1fr))]')
-    expect(wrapper.find('[data-testid="time-column-header-0"]').exists()).toBe(true)
-    expect(wrapper.find('[data-testid="time-column-header-6"]').exists()).toBe(true)
-    expect(wrapper.findAll('[data-testid^="time-axis-"]').length).toBe(7)
     expect(wrapper.find('[data-testid="time-axis-0"] button').exists()).toBe(true)
-    expect(wrapper.find('[data-testid="time-axis-2"] button').exists()).toBe(true)
+    expect(wrapper.findAll('[data-testid^="time-axis-"]').length).toBeLessThan(7)
+    expect(wrapper.find('[data-testid="time-scroll"] > div').attributes('style')).toContain(
+      String(7 * (24 * 72 + 34)),
+    )
     wrapper.unmount()
   })
 
-  it('跨天记录只在重叠的列里出现', async () => {
+  it('跨天记录在账号日界裁剪', async () => {
     const dayStarts = [
       Date.parse('2026-08-23T00:00:00.000Z'),
       Date.parse('2026-08-24T00:00:00.000Z'),
@@ -221,7 +252,7 @@ describe('TimeTimeline', () => {
     })
     await flushPromises()
     expect(wrapper.find('[data-testid="time-axis-0"] button').exists()).toBe(true)
-    expect(wrapper.find('[data-testid="time-axis-1"] button').exists()).toBe(true)
+    expect(wrapper.get('[data-testid="time-axis-0"] button').text()).toContain('24:00')
     wrapper.unmount()
   })
 })
