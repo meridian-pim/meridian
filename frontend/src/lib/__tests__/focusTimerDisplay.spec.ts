@@ -30,6 +30,20 @@ describe('focusTimerDisplay', () => {
     ).toBe(10 * 60_000)
   })
 
+  it('切换或重载后用记录原时间恢复正计时、到点和超时', () => {
+    const elapsed = { started_at: '2026-10-03T11:58:55Z' }
+    const timer = { ...elapsed, target_ended_at: '2026-10-03T12:00:04Z' }
+    for (const [seconds, up, down] of [
+      [0, '1:05', '0:04'],
+      [4, '1:09', '0:00'],
+      [6, '1:11', '-0:02'],
+    ] as const) {
+      const at = new Date(now.getTime() + seconds * 1000)
+      expect(formatFocusTimer(focusCountdownMs({ ...elapsed }, at))).toBe(up)
+      expect(formatFocusTimer(focusCountdownMs({ ...timer }, at))).toBe(down)
+    }
+  })
+
   it('formatFocusTimer includes seconds and overrun sign', () => {
     expect(formatFocusTimer(65_000)).toBe('1:05')
     expect(formatFocusTimer(3_661_000)).toBe('1:01:01')

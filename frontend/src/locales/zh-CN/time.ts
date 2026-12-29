@@ -98,7 +98,7 @@ export default {
     settings: '显示选项',
     showName: '显示名称',
     showCalendar: '显示当前日程',
-    showCountdown: '显示倒计时',
+    showCountdown: '显示计时或倒计时',
     showClock: '显示当前时间',
     empty: '当前没有进行中的计时',
     runningList: '进行中的计时',

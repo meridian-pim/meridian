@@ -1,5 +1,8 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { DialogContent, DialogPortal, DialogRoot, DialogTitle } from 'reka-ui'
+import { useRoute, useRouter } from 'vue-router'
+import { expectedSessionUser } from '@/lib/sessionGuard'
 import { useNow } from '@vueuse/core'
 import { useQuery } from '@tanstack/vue-query'
 import { Settings2, X } from '@lucide/vue'
@@ -35,8 +38,60 @@ type FocusTimeRecord = TimeRecordOut & {
 
 const { t, locale } = useI18n()
 const now = useNow({ interval: 1000 })
-const { open, selectedRecordId, prefs, closeFocus, setSelectedRecordId, patchPrefs } =
+const { open, selectedRecordId, prefs, openFocus, closeFocus, setSelectedRecordId, patchPrefs } =
   useFocusMode()
+
+const router = useRouter()
+const route = useRoute()
+
+function isFocusEntry(): boolean {
+  const state = router.options.history.state
+  return (
+    state.focusOwner != null &&
+    state.focusOwner === expectedSessionUser() &&
+    state.focusPath === route.fullPath
+  )
+}
+
+let exiting = false
+function syncFocusEntry(): void {
+  if (isFocusEntry()) {
+    const id = router.options.history.state.focusRecord
+    openFocus(typeof id === 'number' ? id : null)
+  } else {
+    closeFocus()
+  }
+}
+
+onMounted(syncFocusEntry)
+const removeHook = router.afterEach((_to, _from, failure) => {
+  exiting = false
+  if (!failure) syncFocusEntry()
+})
+onUnmounted(removeHook)
+
+function exitFocus(): void {
+  if (exiting) return
+  if (!isFocusEntry()) return closeFocus()
+  exiting = true
+  router.back()
+}
+
+function selectRecord(id: number): void {
+  setSelectedRecordId(id)
+  if (isFocusEntry() && router.options.history.state.focusRecord !== id) {
+    router.options.history.replace(route.fullPath, { focusRecord: id })
+  }
+}
+
+function restoreFocus(event: Event): void {
+  event.preventDefault()
+  const trigger = document.querySelector<HTMLElement>('[data-testid="focus-mode-button"]')
+  const target = trigger?.getClientRects().length
+    ? trigger
+    : document.getElementById('main-content')
+  target?.focus({ preventScroll: true })
+}
 
 const runningQuery = useQuery({
   queryKey: queryKeys.time.running,
@@ -49,15 +104,15 @@ const runningQuery = useQuery({
 const running = computed(() => (runningQuery.data.value ?? []) as FocusTimeRecord[])
 
 watch(
-  running,
-  (rows) => {
-    if (!open.value) return
+  [running, open, runningQuery.isPending, runningQuery.isError],
+  ([rows]) => {
+    if (!open.value || runningQuery.isPending.value || runningQuery.isError.value) return
     if (rows.length === 0) {
       setSelectedRecordId(null)
       return
     }
     const stillThere = rows.some((row) => row.id === selectedRecordId.value)
-    if (!stillThere) setSelectedRecordId(rows[0]!.id)
+    if (!stillThere) selectRecord(rows[0]!.id)
   },
   { immediate: true },
 )
@@ -143,138 +198,140 @@ function onDisplayMode(value: unknown): void {
 </script>
 
 <template>
-  <Transition name="focus-mode">
-    <div
-      v-if="open"
-      class="fixed inset-0 z-overlay flex flex-col bg-black text-white duration-slow"
-      role="dialog"
-      :aria-modal="open ? 'true' : undefined"
-      :aria-hidden="!open"
-      :aria-label="t('app.time.focus.title')"
-      :style="{ pointerEvents: open ? 'auto' : 'none' }"
-      data-testid="focus-mode-overlay"
-    >
-      <div class="flex items-center justify-between gap-2 p-4">
-        <DropdownMenu>
-          <DropdownMenuTrigger as-child>
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              class="size-9 text-white/70 hover:bg-white/10 hover:text-white"
-              :aria-label="t('app.time.focus.settings')"
-            >
-              <Settings2 class="size-5" />
-            </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="start" class="z-overlay min-w-48">
-            <DropdownMenuLabel>{{ t('app.time.focus.settings') }}</DropdownMenuLabel>
-            <DropdownMenuSeparator />
-            <DropdownMenuCheckboxItem
-              :model-value="prefs.showName"
-              @update:model-value="patchPrefs({ showName: $event === true })"
-            >
-              {{ t('app.time.focus.showName') }}
-            </DropdownMenuCheckboxItem>
-            <DropdownMenuCheckboxItem
-              :model-value="prefs.showCalendar"
-              @update:model-value="patchPrefs({ showCalendar: $event === true })"
-            >
-              {{ t('app.time.focus.showCalendar') }}
-            </DropdownMenuCheckboxItem>
-            <DropdownMenuSeparator />
-            <DropdownMenuRadioGroup
-              :model-value="prefs.displayMode"
-              @update:model-value="onDisplayMode"
-            >
-              <DropdownMenuRadioItem value="countdown">
-                {{ t('app.time.focus.showCountdown') }}
-              </DropdownMenuRadioItem>
-              <DropdownMenuRadioItem value="clock">
-                {{ t('app.time.focus.showClock') }}
-              </DropdownMenuRadioItem>
-            </DropdownMenuRadioGroup>
-          </DropdownMenuContent>
-        </DropdownMenu>
-
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon"
-          class="size-9 text-white/70 hover:bg-white/10 hover:text-white"
-          :aria-label="t('app.time.focus.exit')"
-          @click="closeFocus"
-        >
-          <X class="size-5" />
-        </Button>
-      </div>
-
-      <div class="flex min-h-0 flex-1 flex-col items-center justify-center gap-4 px-6 pb-16">
-        <p
-          v-if="titleText"
-          class="max-w-3xl truncate text-center text-lg font-medium text-white/80 sm:text-xl"
-        >
-          {{ titleText }}
-        </p>
-
-        <p
-          class="text-center font-light tabular-nums tracking-tight text-white"
-          style="font-size: clamp(3.5rem, 14vw, 9rem); line-height: 1"
-          data-testid="focus-mode-timer"
-        >
-          {{ timerText }}
-        </p>
-
-        <p
-          v-if="prefs.showCalendar && currentEventSummary"
-          class="max-w-2xl truncate text-center text-sm text-white/45 sm:text-base"
-          data-testid="focus-mode-calendar"
-        >
-          {{ currentEventSummary }}
-        </p>
-
-        <p v-else-if="running.length === 0" class="text-sm text-white/40">
-          {{ t('app.time.focus.empty') }}
-        </p>
-      </div>
-
-      <ul
-        v-if="running.length > 1"
-        class="absolute bottom-6 left-1/2 flex max-w-[min(100%-2rem,36rem)] -translate-x-1/2 flex-wrap justify-center gap-2"
-        :aria-label="t('app.time.focus.runningList')"
+  <DialogRoot :open="open" @update:open="!$event && exitFocus()">
+    <DialogPortal>
+      <DialogContent
+        data-slot="dialog-content"
+        class="fixed inset-0 z-overlay flex flex-col overflow-y-auto bg-black text-white outline-none"
+        :aria-describedby="undefined"
+        data-testid="focus-mode-overlay"
+        @close-auto-focus="restoreFocus"
       >
-        <li v-for="row in running" :key="row.id">
-          <button
+        <DialogTitle class="sr-only">{{ t('app.time.focus.title') }}</DialogTitle>
+        <div class="flex items-center justify-between gap-2 p-4">
+          <DropdownMenu>
+            <DropdownMenuTrigger as-child>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                class="size-9 text-white/70 hover:bg-white/10 hover:text-white"
+                :aria-label="t('app.time.focus.settings')"
+              >
+                <Settings2 class="size-5" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="start" class="z-overlay min-w-48">
+              <DropdownMenuLabel>{{ t('app.time.focus.settings') }}</DropdownMenuLabel>
+              <DropdownMenuSeparator />
+              <DropdownMenuCheckboxItem
+                :model-value="prefs.showName"
+                @update:model-value="patchPrefs({ showName: $event === true })"
+              >
+                {{ t('app.time.focus.showName') }}
+              </DropdownMenuCheckboxItem>
+              <DropdownMenuCheckboxItem
+                :model-value="prefs.showCalendar"
+                @update:model-value="patchPrefs({ showCalendar: $event === true })"
+              >
+                {{ t('app.time.focus.showCalendar') }}
+              </DropdownMenuCheckboxItem>
+              <DropdownMenuSeparator />
+              <DropdownMenuRadioGroup
+                :model-value="prefs.displayMode"
+                @update:model-value="onDisplayMode"
+              >
+                <DropdownMenuRadioItem value="countdown">
+                  {{ t('app.time.focus.showCountdown') }}
+                </DropdownMenuRadioItem>
+                <DropdownMenuRadioItem value="clock">
+                  {{ t('app.time.focus.showClock') }}
+                </DropdownMenuRadioItem>
+              </DropdownMenuRadioGroup>
+            </DropdownMenuContent>
+          </DropdownMenu>
+
+          <Button
             type="button"
-            class="max-w-48 truncate rounded-md px-3 py-1.5 text-sm transition-colors"
-            :class="
-              row.id === selected?.id
-                ? 'bg-white/20 text-white'
-                : 'bg-white/5 text-white/55 hover:bg-white/10 hover:text-white/80'
-            "
-            @click="setSelectedRecordId(row.id)"
+            variant="ghost"
+            size="icon"
+            class="size-9 text-white/70 hover:bg-white/10 hover:text-white"
+            :aria-label="t('app.time.focus.exit')"
+            @click="exitFocus"
           >
-            {{ listLabel(row) }}
-          </button>
-        </li>
-      </ul>
-    </div>
-  </Transition>
+            <X class="size-5" />
+          </Button>
+        </div>
+
+        <div class="flex flex-1 flex-col items-center justify-center gap-4 px-6 pb-6">
+          <p
+            v-if="titleText"
+            tabindex="0"
+            class="max-h-[35dvh] w-full max-w-3xl overflow-y-auto whitespace-pre-wrap [overflow-wrap:anywhere] text-center text-lg font-medium text-white/80 sm:text-xl"
+          >
+            {{ titleText }}
+          </p>
+
+          <p
+            class="text-center font-light tabular-nums tracking-tight text-white"
+            style="font-size: clamp(2.25rem, 14vw, 9rem); line-height: 1"
+            data-testid="focus-mode-timer"
+          >
+            {{ timerText }}
+          </p>
+
+          <p
+            v-if="prefs.showCalendar && currentEventSummary"
+            tabindex="0"
+            class="max-h-[18dvh] w-full max-w-2xl overflow-y-auto [overflow-wrap:anywhere] text-center text-sm text-white/45 sm:text-base"
+            data-testid="focus-mode-calendar"
+          >
+            {{ currentEventSummary }}
+          </p>
+
+          <p v-else-if="running.length === 0" class="text-sm text-white/40">
+            {{ t('app.time.focus.empty') }}
+          </p>
+        </div>
+
+        <ul
+          v-if="running.length > 1"
+          class="mx-auto flex w-full max-w-xl shrink-0 flex-wrap justify-center gap-2 px-4 pb-6"
+          :aria-label="t('app.time.focus.runningList')"
+        >
+          <li v-for="row in running" :key="row.id" class="min-w-0 max-w-48">
+            <button
+              type="button"
+              class="max-w-full truncate sm:max-w-48 rounded-md px-3 py-1.5 text-sm transition-colors"
+              :class="
+                row.id === selected?.id
+                  ? 'bg-white/20 text-white'
+                  : 'bg-white/5 text-white/55 hover:bg-white/10 hover:text-white/80'
+              "
+              :aria-pressed="row.id === selected?.id"
+              @click="selectRecord(row.id)"
+            >
+              {{ listLabel(row) }}
+            </button>
+          </li>
+        </ul>
+      </DialogContent>
+    </DialogPortal>
+  </DialogRoot>
 </template>
 
 <style scoped>
-.focus-mode-enter-active {
-  transition:
-    opacity var(--duration-slow) var(--ease-enter),
-    transform var(--duration-slow) var(--ease-enter);
+[data-slot='dialog-content'] {
+  transition: opacity var(--duration-slow) var(--ease-enter);
 }
 
-.focus-mode-leave-active {
-  transition: opacity var(--duration-slow) var(--ease-exit);
-}
-
-.focus-mode-enter-from,
-.focus-mode-leave-to {
+[data-slot='dialog-content'][data-state='closed'] {
   opacity: 0;
+}
+
+@starting-style {
+  [data-slot='dialog-content'] {
+    opacity: 0;
+  }
 }
 </style>
