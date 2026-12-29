@@ -959,7 +959,8 @@ def _task_instance_due(
     ):
         return due
     start = packed.get("dtstart_utc")
-    if start is None:
+    instance_start = row.instance_start
+    if not isinstance(start, datetime) or not isinstance(instance_start, datetime):
         return due
     if packed["is_all_day"]:
         days = round((due - start).total_seconds() / 86_400)
@@ -968,8 +969,8 @@ def _task_instance_due(
         if isinstance(local, datetime):
             zone = ZoneInfo(default_tzid or "UTC")
             return (local + timedelta(days=days)).replace(tzinfo=zone).astimezone(UTC)
-        return row.instance_start + timedelta(days=days)
-    return row.instance_start + (due - start)
+        return instance_start + timedelta(days=days)
+    return instance_start + (due - start)
 
 
 def _occurrence_item_dict(

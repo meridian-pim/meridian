@@ -182,3 +182,6 @@ def test_task_instance_due_respects_start_offset_and_explicit_override() -> None
     assert _task_instance_due(
         row, packed, datetime(2026, 8, 2, 9, tzinfo=UTC), "America/New_York"
     ) == datetime(2026, 3, 9, 4, tzinfo=UTC)
+
+    row.instance_start = None
+    assert _task_instance_due(row, packed, due, "UTC") == due
