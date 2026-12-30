@@ -522,7 +522,13 @@ watch(
       }}
     </p>
     <div class="relative flex min-h-0 min-w-0 flex-1">
-      <div class="min-h-0 min-w-0 flex-1 overflow-auto">
+      <!-- 让行内绝对定位的读屏文本留在列表滚动区，避免撑高外层 main。 -->
+      <div
+        class="relative min-h-0 min-w-0 flex-1 overflow-auto overscroll-y-contain"
+        role="region"
+        :aria-label="t('app.nav.tasks')"
+        tabindex="0"
+      >
         <TaskList
           :items="items"
           :view="urlState.view"
