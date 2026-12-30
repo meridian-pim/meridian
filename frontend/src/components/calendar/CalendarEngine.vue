@@ -184,7 +184,6 @@ const fcEvents = computed<EventInput[]>(() =>
         hasReminder: event.hasReminder === true,
         highlighted: event.highlighted === true,
         selected: event.selected === true,
-        calendarColor: color,
         calendarName: event.calendarName,
         status: event.status ?? null,
         tags,
@@ -516,8 +515,6 @@ function onEventContextMenu(info: MountInfo<EventDisplayInfo>, event: MouseEvent
 }
 
 function eventDidMount(info: MountInfo<EventDisplayInfo>): void {
-  const color = String(info.event.extendedProps.calendarColor || info.color || '')
-  if (color) info.el.style.setProperty('--meridian-event-color', color)
   info.el.setAttribute('role', 'button')
   info.el.setAttribute('tabindex', '0')
   const title = info.event.title || t('app.calendar.untitled')
@@ -844,7 +841,6 @@ defineExpose({
 
 .meridian-event.meridian-event-highlighted {
   box-shadow: inset 0 0 0 2px var(--color-brand) !important;
-  background-color: color-mix(in oklch, var(--meridian-event-color) 22%, transparent) !important;
   animation: meridian-event-highlight-in var(--duration-base) var(--ease-enter);
 }
 </style>

@@ -303,7 +303,7 @@ watch([visibleTags, showAdditionalDetails, titleHeight], () => {
 <template>
   <FollowCursorInfo :disabled="showDragTimes" :focus-anchor="focusAnchor">
     <div
-      class="relative flex h-full min-h-0 w-full min-w-0 items-stretch"
+      class="@container relative flex h-full text-(color:--meridian-event-text) min-h-0 w-full min-w-0 items-stretch"
       :class="{
         'overflow-hidden': !showDragTimes,
         'overflow-visible': showDragTimes,
