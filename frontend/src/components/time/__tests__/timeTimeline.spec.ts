@@ -1,3 +1,4 @@
+import { nextTick } from 'vue'
 import { flushPromises, mount } from '@vue/test-utils'
 import { VueQueryPlugin } from '@tanstack/vue-query'
 import { createPinia, setActivePinia } from 'pinia'
@@ -15,6 +16,7 @@ import {
   overlapMs,
   recordLink,
 } from '../timeTracks'
+import { useUiStore } from '@/stores/ui'
 import TimeTimeline from '@/components/time/TimeTimeline.vue'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { createQueryClient } from '@/lib/query'
@@ -114,6 +116,7 @@ function mountTimeline(props: Record<string, unknown> = {}) {
         events: [eventOcc()],
         tasks: [taskOcc()],
         isToday: false,
+        ready: false,
         selectedId: null as number | null,
         draft: null as { started_at: string; ended_at: string | null } | null,
         ...props,
@@ -123,9 +126,8 @@ function mountTimeline(props: Record<string, unknown> = {}) {
           <TimeTimeline
             :day-starts="dayStarts"
             :records="records"
-            :plans="plannedItems(events,tasks)" :ready="false"
-
-
+            :plans="plannedItems(events,tasks)"
+            :ready="ready"
             :selected-id="selectedId"
             :draft="draft"
           />
@@ -141,6 +143,38 @@ function mountTimeline(props: Record<string, unknown> = {}) {
 }
 
 describe('TimeTimeline', () => {
+  it('空白处反拖按偏好吸附，取消和轻微移动不生成补录草稿', async () => {
+    const wrapper = mountTimeline({ ready: true, dayStarts: [Date.parse('2020-05-01T00:00:00Z')] })
+    Object.defineProperty(wrapper.get('[data-testid="time-scroll"]').element, 'scrollTo', {
+      value: () => {},
+    })
+    const lane = wrapper.get('[data-testid="actual"]')
+    Object.defineProperty(lane.element, 'setPointerCapture', { value: () => {} })
+    async function pointer(type: string, clientY = 0) {
+      const event = new MouseEvent(type, { bubbles: true, clientY })
+      lane.element.dispatchEvent(
+        Object.assign(event, { pointerId: 1, pointerType: 'mouse', isPrimary: true }),
+      )
+      await nextTick()
+    }
+    const timeline = wrapper.getComponent(TimeTimeline)
+    useUiStore().setCalendarSnapMinutes(15)
+    await pointer('pointerdown', 148)
+    await pointer('pointermove', 69)
+    expect(lane.element.parentElement?.textContent).toContain('01:00 – 02:00')
+    await pointer('pointercancel')
+    await pointer('pointerup', 69)
+    await pointer('pointerdown', 80)
+    await pointer('pointerup', 83)
+    expect(timeline.emitted('create')).toBeUndefined()
+    await pointer('pointerdown', 148)
+    await pointer('pointerup', 69)
+    expect(timeline.emitted('create')).toEqual([
+      ['2020-05-01T01:00:00.000Z', '2020-05-01T02:00:00.000Z'],
+    ])
+    wrapper.unmount()
+  })
+
   it('后一个起点仅晚一分钟时，前两条连接仍有各自的宽度', () => {
     const items = [
       [0, 60],

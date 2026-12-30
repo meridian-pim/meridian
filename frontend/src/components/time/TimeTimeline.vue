@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
-import { useElementSize, useNow, useScroll } from '@vueuse/core'
+import { useElementSize, useEventListener, useNow, useScroll } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
 import type { TimeRecordOut } from '@/api/time'
 import { useTimeDuration } from '@/composables/useTimeDuration'
 import { formatCivilDateLabel, formatYmdInZone, dayBoundsIso } from '@/lib/datetime'
 import { tagsFromDescription } from '@/lib/timeTags'
 import { useAuthStore } from '@/stores/auth'
+import { useUiStore } from '@/stores/ui'
 import {
   groupDays,
   hour,
@@ -27,6 +28,7 @@ const props = defineProps<{
   ready: boolean
 }>()
 const emit = defineEmits<{
+  create: [start: string, end: string]
   select: [record: TimeRecordOut]
   plan: [plan: TrackItem]
   context: [record: TimeRecordOut, event: MouseEvent]
@@ -54,7 +56,9 @@ const actual = computed(() => {
   const rows: TrackItem[] = props.records.map((record) => ({
     id: 'actual:' + record.id,
     start: Date.parse(record.started_at),
-    end: record.ended_at ? Date.parse(record.ended_at) : Math.max(Date.parse(record.started_at),now.value.getTime()),
+    end: record.ended_at
+      ? Date.parse(record.ended_at)
+      : Math.max(Date.parse(record.started_at), now.value.getTime()),
     record,
     title: record.description || record.linked_summary || '',
     tags: tagsFromDescription(record.description),
@@ -104,6 +108,79 @@ const days = computed(() => {
     return day
   })
 })
+const ui = useUiStore()
+type DayRange = Pick<(typeof days.value)[number], 'start' | 'end'>
+const drag = ref<{
+  pointerId: number
+  day: DayRange
+  origin: number
+  current: number
+  step: number
+}>()
+
+// 位置与刻度都按当天起点后的实际经过时间计算，避免夏令时日和条目撑高的尾部偏移。
+const selection = computed(() => {
+  const range = drag.value
+  if (!range || Math.abs(range.current - range.origin) < 5) return null
+  const { day, step } = range
+  const limit = Math.min(day.end, Math.floor(now.value.getTime() / 60000) * 60000)
+  const snap = (px: number) =>
+    Math.min(limit, day.start + Math.max(0, Math.round(px / scale / step)) * step)
+  const start = snap(Math.min(range.origin, range.current))
+  const end = snap(Math.max(range.origin, range.current))
+  if (end <= start) return null
+  return { day: day.start, start, end }
+})
+
+function beginRange(event: PointerEvent, day: DayRange): void {
+  // 触屏保留原生滚动，卡片和轨道继续处理自己的点击与菜单。
+  if (event.pointerType === 'touch' || event.button !== 0 || !event.isPrimary || !props.ready)
+    return
+  const lane = event.currentTarget as HTMLElement
+  const origin = event.clientY - lane.getBoundingClientRect().top
+  if (origin < 0 || origin / scale >= Math.min(day.end, Date.now()) - day.start) return
+  lane.setPointerCapture(event.pointerId)
+  drag.value = {
+    pointerId: event.pointerId,
+    day: { start: day.start, end: day.end },
+    origin,
+    current: origin,
+    step: ui.calendarSnapMinutes * 60000,
+  }
+}
+
+function moveRange(event: PointerEvent): void {
+  if (drag.value?.pointerId !== event.pointerId) return
+  drag.value.current =
+    event.clientY - (event.currentTarget as HTMLElement).getBoundingClientRect().top
+}
+
+function finishRange(event: PointerEvent): void {
+  if (drag.value?.pointerId !== event.pointerId) return
+  moveRange(event)
+  const range = selection.value
+  cancelRange()
+  if (range) emit('create', new Date(range.start).toISOString(), new Date(range.end).toISOString())
+}
+
+function cancelRange(): void {
+  drag.value = undefined
+}
+
+watch([() => props.dayStarts, () => props.ready], cancelRange)
+useEventListener(window, 'blur', cancelRange)
+useEventListener(
+  window,
+  'keydown',
+  (event) => {
+    if (drag.value && event.key === 'Escape') {
+      event.stopPropagation()
+      cancelRange()
+    }
+  },
+  { capture: true },
+)
+
 const total = computed(() => {
   const last = days.value.at(-1)
   return last ? last.offset + last.size : 0
@@ -171,6 +248,7 @@ function label(item: TrackItem) {
       ref="viewport"
       class="min-h-0 flex-1 overflow-auto [overflow-anchor:none]"
       data-testid="time-scroll"
+      @scroll="cancelRange"
     >
       <div class="relative" :style="{ height: total + 'px' }">
         <section
@@ -205,6 +283,12 @@ function label(item: TrackItem) {
               v-for="(lane, index) in day.lanes"
               :key="index"
               class="border-border-subtle relative border-l"
+              :class="{ 'select-none': drag }"
+              @pointerdown.self="beginRange($event, day)"
+              @pointermove="moveRange"
+              @pointerup="finishRange"
+              @lostpointercapture="cancelRange"
+              @pointercancel="cancelRange"
               :data-testid="index ? 'actual' : 'planned'"
             >
               <div
@@ -282,6 +366,21 @@ function label(item: TrackItem) {
                   >
                 </button>
               </div>
+            </div>
+            <div
+              v-if="selection && selection.day === day.start"
+              class="pointer-events-none absolute right-0 left-1/2 z-[4] bg-brand/20 ring-1 ring-inset ring-brand"
+              :style="{
+                top: (selection.start - day.start) * scale + 'px',
+                height: (selection.end - selection.start) * scale + 'px',
+              }"
+            >
+              <span
+                class="bg-brand text-brand-contrast sticky top-9 float-right whitespace-nowrap rounded px-2 py-1 text-xs tabular-nums"
+              >
+                {{ clock.format(selection.start) }} – {{ clock.format(selection.end) }} ·
+                {{ format(selection.end - selection.start) }}
+              </span>
             </div>
             <div
               v-if="now.getTime() >= day.start && now.getTime() < day.end"

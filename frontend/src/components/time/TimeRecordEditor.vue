@@ -145,8 +145,9 @@ const save = useMutation({
       ended_at: running.value ? null : dateTimeLocalToIso(endLocal.value, timeZone.value),
       ...goalPayload(),
     }
-    if (props.record) {
-      const row = props.record
+    // 拖选草稿在夏令时回拨时可能落在第二个同名时刻，未编辑的边界保留原始瞬间。
+    const row = props.record ?? (props.draft?.ended_at ? props.draft : null)
+    if (row) {
       if (startLocal.value === isoToDateTimeLocal(row.started_at, timeZone.value))
         body.started_at = row.started_at
       if (
@@ -155,6 +156,9 @@ const save = useMutation({
         endLocal.value === isoToDateTimeLocal(row.ended_at, timeZone.value)
       )
         body.ended_at = row.ended_at
+    }
+    if (props.record) {
+      const row = props.record
       if (
         Date.parse(body.started_at) > Date.now() ||
         (body.ended_at &&

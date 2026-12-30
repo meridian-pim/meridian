@@ -531,6 +531,7 @@ useHotkeys({
           :selected-id="selected?.id ?? null"
           :plan-id="planId"
           :draft="draft"
+          @create="openCreateDraft"
           @plan="showPlan"
           @select="openRecord"
           @context="onContext"
