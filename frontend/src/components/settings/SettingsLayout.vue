@@ -38,7 +38,7 @@ function navigate(event: Event): void {
         <select
           :aria-label="t('app.settings.title')"
           :value="sectionRoute(section)"
-          class="bg-surface border-border-subtle text-content h-10 w-full rounded-md border px-3 text-sm lg:hidden"
+          class="bg-surface border-border-subtle text-content h-11 w-full rounded-md border px-3 text-sm lg:hidden"
           @change="navigate"
         >
           <optgroup
@@ -51,20 +51,20 @@ function navigate(event: Event): void {
             </option>
           </optgroup>
         </select>
-        <div class="hidden flex-col gap-5 lg:flex">
-          <div v-for="group in groups" :key="group.title" class="flex flex-col gap-1">
-            <h2 class="text-content-muted mb-1 px-3 text-xs font-medium">
+        <div class="hidden flex-col gap-6 lg:flex">
+          <div v-for="group in groups" :key="group.title" class="flex flex-col gap-1.5">
+            <h2 class="text-content-muted mb-0.5 text-xs font-medium">
               {{ t(`app.settings.group.${group.title}`) }}
             </h2>
             <RouterLink
               v-for="item in group.items"
               :key="item"
               :to="{ name: sectionRoute(item) }"
-              class="rounded-md px-3 py-2 text-sm transition-colors"
+              class="focus-visible:ring-ring ml-3 flex min-h-11 items-center rounded-md border px-3 py-2 text-sm transition-colors focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-none"
               :class="
                 section === item
-                  ? 'bg-brand text-brand-contrast'
-                  : 'text-content-muted hover:bg-surface-sunken hover:text-content'
+                  ? 'border-brand bg-brand text-brand-contrast'
+                  : 'border-border-subtle text-content hover:border-brand hover:bg-surface-sunken'
               "
             >
               {{ sectionTitle(item) }}
