@@ -18,6 +18,7 @@ import FilterPopover from '@/components/common/FilterPopover.vue'
 import MultiSelectFilter, {
   type MultiSelectOption,
 } from '@/components/common/MultiSelectFilter.vue'
+import HiddenOverlays from '@/components/overlay/HiddenOverlays.vue'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import {
@@ -79,6 +80,7 @@ const { t } = useI18n()
 const queryClient = useQueryClient()
 const toasts = useToast()
 const filtersOpen = ref(false)
+const hiddenOpen = ref(false)
 const presetName = ref('')
 const draft = ref<FilterDraft>(readCurrent())
 
@@ -177,6 +179,11 @@ function clearFilters(): void {
     dueBefore: '',
   }
   applyFilters()
+}
+
+function manageHidden(): void {
+  filtersOpen.value = false
+  hiddenOpen.value = true
 }
 
 function onCancel(): void {
@@ -337,8 +344,12 @@ async function removePreset(id: number): Promise<void> {
         >
           {{ t('app.tasks.filter.overdueOnly') }}
         </Button>
+        <Button type="button" variant="outline" size="sm" @click="manageHidden">
+          {{ t('app.calendar.overlayInfo.hiddenItems') }}
+        </Button>
       </div>
     </FilterPopover>
+    <HiddenOverlays v-model:open="hiddenOpen" external-trigger />
     <DropdownMenu>
       <DropdownMenuTrigger as-child>
         <Button type="button" size="sm" variant="outline" class="h-8 max-w-48 min-w-0">
