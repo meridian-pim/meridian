@@ -313,10 +313,10 @@ watch([visibleTags, showAdditionalDetails, titleHeight], () => {
       }"
       :aria-label="[titleText, kindLabel, timeLine, location, ...tags].filter(Boolean).join(' · ')"
     >
+      <!-- 按外层宽度切换内边距，避免 44px 附近内宽随自身内边距反复跨过阈值。 -->
       <span
         ref="contentElement"
-        class="flex min-h-0 min-w-0 flex-1 flex-col"
-        :class="narrowColumn ? 'px-px' : 'px-1'"
+        class="flex min-h-0 min-w-0 flex-1 flex-col px-px @min-[52px]:px-1"
       >
         <span
           class="flex min-h-4 min-w-0 shrink-0 items-start gap-1 leading-4"
