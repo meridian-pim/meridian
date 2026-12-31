@@ -200,7 +200,7 @@ function calendarName(id: number): string {
           :kind="setting.collection_kind"
           mode="filter"
           :collections="
-            setting.key === 'sdk_page_calendars'
+            ['sdk_page_calendars', 'sdk_board_calendars'].includes(setting.key)
               ? (calendars.data.value?.items ?? []).filter((item) => item.source_type === 'local')
               : calendars.data.value?.items
           "

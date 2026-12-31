@@ -5,6 +5,7 @@ import { useI18n } from 'vue-i18n'
 import { ArrowLeft, ArrowUpRight, ChevronRight, RefreshCw, Settings2 } from '@lucide/vue'
 import { api, isApiError } from '@/api/client'
 import type { components } from '@/api/generated/schema'
+import ProjectBoard from '@/components/plugins/ProjectBoard.vue'
 import ContentToolbar from '@/components/shell/ContentToolbar.vue'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -39,6 +40,9 @@ const applied = computed(() => {
 const from = ref('')
 const through = ref('')
 const page = ref<Page>()
+const boardOpen = computed(
+  () => !!(project.value && page.value?.board && route.query.board === '1'),
+)
 const error = ref('')
 const busy = ref(false)
 const cursors = ref<string[]>(['0'])
@@ -204,11 +208,18 @@ onUnmounted(() => {
       ></Button>
     </ContentToolbar>
     <div class="min-h-0 flex-1 overflow-y-auto">
-      <div class="mx-auto grid max-w-4xl min-w-0 gap-4 p-4 pb-24 text-sm sm:p-6 sm:pb-24 md:pb-6">
+      <div
+        :class="boardOpen ? 'max-w-7xl' : 'max-w-4xl'"
+        class="mx-auto grid min-w-0 gap-4 p-4 pb-24 text-sm sm:p-6 sm:pb-24 md:pb-6"
+      >
         <h2 class="text-lg font-semibold [overflow-wrap:anywhere]">
           {{ project ? page?.projects[0]?.name : tr('overview') }}
         </h2>
-        <form class="flex flex-wrap items-end gap-2" @submit.prevent="applyWindow">
+        <form
+          v-if="!boardOpen"
+          class="flex flex-wrap items-end gap-2"
+          @submit.prevent="applyWindow"
+        >
           <label class="grid min-w-0 gap-1 text-xs"
             >{{ tr('from') }}<Input v-model="from" type="date" required class="w-36"
           /></label>
@@ -228,106 +239,138 @@ onUnmounted(() => {
         </p>
         <p v-if="busy" role="status">{{ t('common.loading') }}</p>
         <template v-if="page">
-          <p class="text-content-muted text-xs">{{ tr(page.progress) }} · {{ tr('window') }}</p>
-          <div class="divide-y rounded-lg border bg-surface">
-            <component
-              :is="!project && page.sections.length ? RouterLink : 'div'"
-              v-for="metric in page.projects"
-              :key="metric.id"
-              :to="!project && page.sections.length ? destination(metric.id) : undefined"
-              class="flex min-w-0 items-center gap-3 p-3 first:rounded-t-lg last:rounded-b-lg"
-              :class="{ 'hover:bg-muted focus-visible:ring-2': !project && page.sections.length }"
-            >
-              <div
-                class="grid min-w-0 flex-1 grid-cols-[1fr_auto] gap-2 sm:grid-cols-[1fr_1fr_auto] sm:items-center sm:gap-6"
+          <template v-if="!boardOpen">
+            <p class="text-content-muted text-xs">{{ tr(page.progress) }} · {{ tr('window') }}</p>
+            <div class="divide-y rounded-lg border bg-surface">
+              <component
+                :is="!project && page.sections.length ? RouterLink : 'div'"
+                v-for="metric in page.projects"
+                :key="metric.id"
+                :to="!project && page.sections.length ? destination(metric.id) : undefined"
+                class="flex min-w-0 items-center gap-3 p-3 first:rounded-t-lg last:rounded-b-lg"
+                :class="{ 'hover:bg-muted focus-visible:ring-2': !project && page.sections.length }"
               >
-                <div class="min-w-0">
-                  <div class="truncate font-semibold" :title="metric.name">
-                    {{ project ? tr('current') : metric.name }}
-                  </div>
-                  <div class="mt-1 flex flex-wrap gap-x-3 text-xs text-content-muted">
-                    <span v-if="metric.events != null">{{ tr('events') }} {{ metric.events }}</span>
-                    <span v-if="metric.recurring != null"
-                      >{{ tr('recurring') }} {{ metric.recurring }}</span
-                    >
-                  </div>
-                </div>
-                <div v-if="metric.total != null" class="col-span-2 grid gap-1.5 sm:col-span-1">
-                  <div class="flex justify-between gap-2 text-xs">
-                    <span>{{ tr('completed') }}</span
-                    ><span class="tabular-nums">{{ metric.completed }} / {{ metric.total }}</span>
-                  </div>
-                  <Progress
-                    :aria-label="tr('completed')"
-                    :model-value="metric.total ? (100 * (metric.completed ?? 0)) / metric.total : 0"
-                  />
-                </div>
                 <div
-                  v-if="metric.seconds != null"
-                  class="col-start-2 row-start-1 grid justify-items-end gap-1 sm:col-start-3"
+                  class="grid min-w-0 flex-1 grid-cols-[1fr_auto] gap-2 sm:grid-cols-[1fr_1fr_auto] sm:items-center sm:gap-6"
                 >
-                  <span class="text-xs text-content-muted">{{ tr('actual') }}</span
-                  ><strong class="tabular-nums">{{ duration(metric.seconds) }}</strong>
+                  <div class="min-w-0">
+                    <div class="truncate font-semibold" :title="metric.name">
+                      {{ project ? tr('current') : metric.name }}
+                    </div>
+                    <div class="mt-1 flex flex-wrap gap-x-3 text-xs text-content-muted">
+                      <span v-if="metric.events != null"
+                        >{{ tr('events') }} {{ metric.events }}</span
+                      >
+                      <span v-if="metric.recurring != null"
+                        >{{ tr('recurring') }} {{ metric.recurring }}</span
+                      >
+                    </div>
+                  </div>
+                  <div v-if="metric.total != null" class="col-span-2 grid gap-1.5 sm:col-span-1">
+                    <div class="flex justify-between gap-2 text-xs">
+                      <span>{{ tr('completed') }}</span
+                      ><span class="tabular-nums">{{ metric.completed }} / {{ metric.total }}</span>
+                    </div>
+                    <Progress
+                      :aria-label="tr('completed')"
+                      :model-value="
+                        metric.total ? (100 * (metric.completed ?? 0)) / metric.total : 0
+                      "
+                    />
+                  </div>
+                  <div
+                    v-if="metric.seconds != null"
+                    class="col-start-2 row-start-1 grid justify-items-end gap-1 sm:col-start-3"
+                  >
+                    <span class="text-xs text-content-muted">{{ tr('actual') }}</span
+                    ><strong class="tabular-nums">{{ duration(metric.seconds) }}</strong>
+                  </div>
                 </div>
-              </div>
-              <ChevronRight
-                v-if="!project && page.sections.length"
-                class="size-4 shrink-0 text-content-muted"
-              />
-            </component>
-          </div>
-          <p v-if="!page.sections.length" class="text-content-muted">{{ tr('summaryOnly') }}</p>
+                <ChevronRight
+                  v-if="!project && page.sections.length"
+                  class="size-4 shrink-0 text-content-muted"
+                />
+              </component>
+            </div>
+            <p v-if="!page.sections.length" class="text-content-muted">{{ tr('summaryOnly') }}</p>
+          </template>
           <template v-if="project">
             <nav class="flex flex-wrap gap-1" :aria-label="tr('detail')">
               <Button
                 v-for="kind in page.sections"
                 :key="kind"
                 as-child
-                :variant="kind === page.section ? 'default' : 'outline'"
+                :variant="!boardOpen && kind === page.section ? 'default' : 'outline'"
               >
                 <RouterLink
                   :to="destination(project, kind)"
-                  :aria-current="kind === page.section ? 'page' : undefined"
+                  :aria-current="!boardOpen && kind === page.section ? 'page' : undefined"
                   >{{ tr(kind) }}</RouterLink
                 >
               </Button>
-            </nav>
-            <div class="divide-y">
-              <button
-                v-for="item in page.entries"
-                :key="item.id"
-                class="flex min-h-12 w-full items-center gap-2 rounded px-2 py-2 text-left hover:bg-muted focus-visible:ring-2"
-                @click="load(item.id)"
-              >
-                <span class="min-w-0 flex-1 [overflow-wrap:anywhere]"
-                  >{{ item.title || t('app.overview.untitled')
-                  }}<span class="mt-1 block text-xs text-content-muted"
-                    >{{ item.completed != null ? tr(item.completed ? 'done' : 'pending') : '' }}
-                    {{ item.recurring ? tr('series') : '' }}
-                    {{
-                      item.at
-                        ? item.all_day
-                          ? eventDayKey(item.at, true, zone)
-                          : formatDateTimeLabel(item.at, locale, zone)
-                        : ''
-                    }}</span
-                  ></span
+              <Button v-if="page.board" as-child :variant="boardOpen ? 'default' : 'outline'">
+                <RouterLink
+                  :to="{
+                    name: 'app-project-page',
+                    params: { plugin, project: String(project) },
+                    query: { ...applied, section: 'tasks', board: '1' },
+                  }"
+                  :aria-current="boardOpen ? 'page' : undefined"
+                  >{{ t('app.board.title') }}</RouterLink
                 >
-                <span v-if="item.seconds != null" class="tabular-nums">{{
-                  duration(item.seconds)
-                }}</span>
-                <ArrowUpRight class="size-4 shrink-0 text-content-muted" :aria-label="tr('open')" />
-              </button>
-              <p v-if="!page.entries?.length" class="py-4 text-content-muted">{{ tr('empty') }}</p>
-            </div>
-            <div class="flex gap-2">
-              <Button v-if="cursors.length > 1" variant="outline" @click="turn()">{{
-                tr('previous')
-              }}</Button>
-              <Button v-if="page.next_after" variant="outline" @click="turn(page.next_after)">{{
-                tr('next')
-              }}</Button>
-            </div>
+              </Button>
+            </nav>
+            <ProjectBoard
+              v-if="boardOpen"
+              :key="plugin + ':' + project"
+              :plugin="plugin"
+              :project="project"
+              :project-name="page.projects[0]?.name ?? ''"
+              :zone="zone"
+            />
+            <template v-else>
+              <div class="divide-y">
+                <button
+                  v-for="item in page.entries"
+                  :key="item.id"
+                  class="flex min-h-12 w-full items-center gap-2 rounded px-2 py-2 text-left hover:bg-muted focus-visible:ring-2"
+                  @click="load(item.id)"
+                >
+                  <span class="min-w-0 flex-1 [overflow-wrap:anywhere]"
+                    >{{ item.title || t('app.overview.untitled')
+                    }}<span class="mt-1 block text-xs text-content-muted"
+                      >{{ item.completed != null ? tr(item.completed ? 'done' : 'pending') : '' }}
+                      {{ item.recurring ? tr('series') : '' }}
+                      {{
+                        item.at
+                          ? item.all_day
+                            ? eventDayKey(item.at, true, zone)
+                            : formatDateTimeLabel(item.at, locale, zone)
+                          : ''
+                      }}</span
+                    ></span
+                  >
+                  <span v-if="item.seconds != null" class="tabular-nums">{{
+                    duration(item.seconds)
+                  }}</span>
+                  <ArrowUpRight
+                    class="size-4 shrink-0 text-content-muted"
+                    :aria-label="tr('open')"
+                  />
+                </button>
+                <p v-if="!page.entries?.length" class="py-4 text-content-muted">
+                  {{ tr('empty') }}
+                </p>
+              </div>
+              <div class="flex gap-2">
+                <Button v-if="cursors.length > 1" variant="outline" @click="turn()">{{
+                  tr('previous')
+                }}</Button>
+                <Button v-if="page.next_after" variant="outline" @click="turn(page.next_after)">{{
+                  tr('next')
+                }}</Button>
+              </div>
+            </template>
           </template>
         </template>
       </div>
