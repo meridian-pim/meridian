@@ -148,6 +148,12 @@ const agendaFilters = parseAgendaFilters(route.query)
 const selectedCalendars = ref(agendaFilters.calendarIds)
 const selectedTags = ref(agendaFilters.tags)
 const selectedQuery = ref(agendaFilters.q)
+function queryProject(raw: unknown): number | null {
+  if (typeof raw !== 'string' || !/^\d+$/.test(raw)) return null
+  const id = Number(raw)
+  return Number.isSafeInteger(id) && id > 0 ? id : null
+}
+const projectId = ref(queryProject(route.query.project))
 const selectedPriorities = ref(agendaFilters.priorities)
 
 function arraysEqual(
@@ -173,6 +179,7 @@ function replaceAgendaFilters(
   const nextTagQuery = filterQuery.tag
   const currentParsed = parseAgendaFilters(current)
   if (
+    queryProject(current.project) === projectId.value &&
     arraysEqual(currentParsed.calendarIds, nextCalendarIds) &&
     arraysEqual(currentParsed.tags, nextTagNames) &&
     currentParsed.q === nextQuery &&
@@ -183,6 +190,7 @@ function replaceAgendaFilters(
   void router.replace({
     query: {
       ...current,
+      project: projectId.value ? String(projectId.value) : undefined,
       cals: nextCals,
       tag: nextTagQuery,
       q: filterQuery.q,
@@ -311,6 +319,7 @@ const eventsQuery = useQuery({
     return queryKeys.events.list({
       start: range.value?.start ?? date.value,
       end: range.value?.end ?? date.value,
+      ...(projectId.value ? { project_id: projectId.value } : {}),
       ...(selectedCalendars.value.length > 0 ? { calendars: selectedCalendars.value } : {}),
       ...(selectedTags.value.length > 0 ? { tags_any: selectedTags.value } : {}),
       ...(selectedQuery.value ? { q: selectedQuery.value } : {}),
@@ -324,6 +333,7 @@ const eventsQuery = useQuery({
       start: window.start,
       end: window.end,
     }
+    if (window.project_id) params.project_id = window.project_id
     if (window.calendars?.length) params.calendars = window.calendars.map(String)
     if (window.tags_any?.length) params.tags_any = [...window.tags_any]
     if (window.q) params.q = window.q
@@ -340,6 +350,7 @@ const hiddenManagerOpen = ref(false)
 watch(
   () => auth.user?.id,
   () => {
+    projectId.value = null
     showHidden.value = false
     hiddenManagerOpen.value = false
     openedRecordId.value = null
@@ -358,6 +369,7 @@ const tasksQuery = useQuery({
       start: range.value?.start ?? date.value,
       end: range.value?.end ?? date.value,
       filters: {
+        ...(projectId.value ? { projectId: projectId.value } : {}),
         includeCompleted: true,
         includeUndated: false,
         calendars: selectedCalendars.value,
@@ -479,13 +491,26 @@ const recordsQuery = useQuery({
       [
         ...queryKeys.time.all,
         'calendar',
-        { ...range.value, account: auth.user?.id, include_hidden: showHidden.value },
+        {
+          ...range.value,
+          account: auth.user?.id,
+          include_hidden: showHidden.value,
+          ...(projectId.value ? { project_id: projectId.value } : {}),
+        },
       ] as const,
   ),
   queryFn: ({ queryKey, signal }) => {
     const { start, end, include_hidden } = queryKey[2]
     if (!start || !end) return Promise.resolve([])
-    return fetchCalendarRecords({ start, end, include_hidden }, signal)
+    return fetchCalendarRecords(
+      {
+        start,
+        end,
+        include_hidden,
+        ...(queryKey[2].project_id ? { project_id: queryKey[2].project_id } : {}),
+      },
+      signal,
+    )
   },
   enabled: computed(() => ui.calendarShowTimeRecords && range.value !== null),
   refetchInterval: (query) => (query.state.data?.some((item) => !item.ended_at) ? 60_000 : false),
@@ -602,13 +627,11 @@ function replaceQuery(
 ): void {
   const next = calendarQuery(nextView, nextDate, nextEventId)
   const current = route.query
-  const hasNew = current.new != null
   const currentId = parseCalendarEventId(current.id)
   if (
     current.view === next.view &&
     current.date === next.date &&
     currentId === nextEventId &&
-    !hasNew &&
     current.calendar == null
   ) {
     return
@@ -619,7 +642,6 @@ function replaceQuery(
       view: next.view,
       date: next.date,
       id: next.id,
-      new: undefined,
       calendar: undefined,
     },
   })
@@ -672,6 +694,7 @@ watch(
     const next = parseCalendarQuery(query, timeZone.value)
     if (next.view !== view.value) view.value = next.view
     if (next.date !== date.value) date.value = next.date
+    projectId.value = queryProject(query.project)
     const filters = parseAgendaFilters(query)
     if (!arraysEqual(selectedCalendars.value, filters.calendarIds)) {
       selectedCalendars.value = filters.calendarIds
@@ -692,21 +715,18 @@ watch(
       pendingEventId.value = next.eventId
       highlightedOccurrenceId.value = null
     }
-    if (query.new === '1' || query.new === 'true') {
-      void openCreate()
-      void router.replace({ query: omitNewQuery(query) })
-    }
   },
 )
 
 watch(
-  [selectedCalendars, selectedTags, selectedQuery, selectedPriorities],
+  [selectedCalendars, selectedTags, selectedQuery, selectedPriorities, projectId],
   ([nextCalendars, nextTags, nextQuery, nextPriorities]) => {
     replaceAgendaFilters(nextCalendars, nextTags, nextQuery, nextPriorities)
   },
 )
 
 async function applyCalendarFilters(filters: {
+  projectId?: number | null
   showTasks: boolean
   showTimeRecords: boolean
   showHidden: boolean
@@ -723,6 +743,7 @@ async function applyCalendarFilters(filters: {
   if (filters.showTimeRecords !== ui.calendarShowTimeRecords) {
     ui.setCalendarShowTimeRecords(filters.showTimeRecords)
   }
+  projectId.value = filters.projectId ?? null
   showHidden.value = filters.showHidden
   selectedCalendars.value = filters.calendarIds
   selectedTags.value = filters.tags
@@ -786,13 +807,25 @@ watch(
 )
 
 onMounted(() => {
+  if (route.query.new === '1' || route.query.new === 'true') return
   if (pendingEventId.value != null && route.query.date == null) {
     void resolveEventReference(pendingEventId.value)
   } else {
     replaceQuery(view.value, date.value, pendingEventId.value)
   }
-  if (route.query.new === '1' || route.query.new === 'true') void openCreate()
 })
+
+// 冷启动先规范日期和视图。日历加载成功后才消费新建参数，刷新列表不重复打开。
+watch(
+  [() => route.query.new, calendarsQuery.isSuccess],
+  async ([intent, ready]) => {
+    if (!ready || (intent !== '1' && intent !== 'true')) return
+    const owner = auth.user?.id
+    const failed = await router.replace({ query: omitNewQuery(route.query) })
+    if (!failed && route.name === 'app-calendar' && owner === auth.user?.id) await openCreate()
+  },
+  { immediate: true, flush: 'post' },
+)
 
 function onDatesSet(info: CalendarDatesSet): void {
   // FC 重新收到事件数据时也可能重复派发相同窗口，避免触发无穷重排。
@@ -1181,7 +1214,11 @@ async function openCreate(
   editorMode.value = 'create'
   editorResourceId.value = null
   previewOcc.value = null
-  editorDefaults.value = defaults ?? defaultCreateTimes()
+  const initial = defaults ?? defaultCreateTimes()
+  editorDefaults.value =
+    projectId.value && collectionsById.value.get(initial.calendarId ?? 0)?.writable
+      ? { ...initial, projectId: projectId.value }
+      : initial
   // 拖选/点新建都允许改时间；lockTimes 仅保留兼容（本批默认 false）。
   editorLockTimes.value = lockTimes
   editorLockedTimeLabel.value = lockTimes ? lockedLabel : ''
@@ -1572,6 +1609,7 @@ const showEmpty = computed(
       <EventQuickFilters
         :key="auth.user?.id"
         v-model:management-open="hiddenManagerOpen"
+        :project-id="projectId"
         :calendar-ids="selectedCalendars"
         :tags="selectedTags"
         :q="selectedQuery"

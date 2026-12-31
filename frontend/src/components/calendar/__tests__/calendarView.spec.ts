@@ -28,8 +28,9 @@ import { CALENDAR_FILTER_STORAGE_KEY, useCalendarFilterStore } from '@/stores/ca
 import { CALENDAR_TASKS_STORAGE_KEY, useUiStore } from '@/stores/ui'
 import CalendarView from '@/views/app/CalendarView.vue'
 
-const { editorDirty, revertMock } = vi.hoisted(() => ({
+const { editorDirty, editorMounted, revertMock } = vi.hoisted(() => ({
   editorDirty: { value: false },
+  editorMounted: vi.fn(),
   revertMock: vi.fn(),
 }))
 
@@ -67,9 +68,11 @@ vi.mock('@/components/calendar/EventEditor.vue', () => ({
     props: {
       resourceId: { type: [Number, String], default: null },
       mode: { type: String, default: 'create' },
+      defaults: Object,
       persist: { type: Function, default: undefined },
     },
     setup(props, { emit, expose }) {
+      onMounted(editorMounted)
       expose({
         isDirty: () => editorDirty.value,
         save: async () => true,
@@ -507,6 +510,36 @@ describe('CalendarView 侧栏守卫', () => {
     fetchCalendarsMock.mockResolvedValue({ items: [calendar()], next_cursor: null })
     fetchOccsMock.mockResolvedValue([occ(), occ({ id: 2, uid: 'uid-2', summary: 'Other' })])
     fetchTasksMock.mockResolvedValue({ items: [], next_cursor: null })
+  })
+
+  it('冷启动等待日历后只消费一次新建意图并带入项目', async () => {
+    const queryClient = createQueryClient()
+    editorMounted.mockClear()
+    let finish!: (value: Awaited<ReturnType<typeof fetchCalendars>>) => void
+    fetchCalendarsMock.mockReturnValueOnce(
+      new Promise((resolve) => {
+        finish = resolve
+      }),
+    )
+    const wrapper = await mountView('overlay', queryClient, { new: '1', project: '9' })
+    expect(wrapper.find('[data-testid="item-editor"]').exists()).toBe(false)
+    expect(wrapper.vm.$route.query.new).toBe('1')
+    finish({ items: [calendar()], next_cursor: null })
+    await flushPromises()
+    await flushPromises()
+    expect(wrapper.vm.$route.query.new).toBeUndefined()
+    expect(wrapper.findComponent({ name: 'EventEditor' }).props('defaults')).toMatchObject({
+      projectId: 9,
+    })
+    await wrapper.get('[data-testid="editor-dismiss"]').trigger('click')
+    await vi.waitFor(() =>
+      expect(wrapper.findComponent({ name: 'EventEditor' }).exists()).toBe(false),
+    )
+    await queryClient.invalidateQueries({ queryKey: queryKeys.collections.calendar })
+    await flushPromises()
+    expect(editorMounted).toHaveBeenCalledTimes(1)
+    expect(wrapper.findComponent({ name: 'EventEditor' }).exists()).toBe(false)
+    wrapper.unmount()
   })
 
   it('脏草稿换条会走守卫，取消仍留在编辑器', async () => {

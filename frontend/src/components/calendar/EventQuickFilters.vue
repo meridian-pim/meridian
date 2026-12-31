@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ProjectPicker from '@/components/tasks/ProjectPicker.vue'
 import { computed, ref, watch } from 'vue'
 import { useQuery } from '@tanstack/vue-query'
 import { useI18n } from 'vue-i18n'
@@ -18,6 +19,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 
 const props = defineProps<{
+  projectId?: number | null
   showHidden: boolean
   showTasks: boolean
   showTimeRecords: boolean
@@ -30,6 +32,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   apply: [
     value: {
+      projectId?: number | null
       showHidden: boolean
       showTasks: boolean
       showTimeRecords: boolean
@@ -44,6 +47,7 @@ const emit = defineEmits<{
 const { t } = useI18n()
 const open = ref(false)
 const hiddenOpen = defineModel<boolean>('managementOpen', { default: false })
+const project = ref<number | null>(null)
 const revealHidden = ref(false)
 const hideTasks = ref(false)
 const hideRecords = ref(false)
@@ -56,6 +60,7 @@ const draft = ref({
 
 watch(open, (value) => {
   if (value) {
+    project.value = props.projectId ?? null
     revealHidden.value = props.showHidden
     hideTasks.value = !props.showTasks
     hideRecords.value = !props.showTimeRecords
@@ -92,6 +97,7 @@ const priorityOptions = computed<MultiSelectOption<PriorityBand>[]>(() =>
 const hasFilters = computed(
   () =>
     props.calendarIds.length + props.tags.length + props.priorities.length > 0 ||
+    !!props.projectId ||
     props.q.trim() !== '',
 )
 
@@ -102,6 +108,7 @@ function manageHidden(): void {
 
 function apply(): void {
   emit('apply', {
+    ...(project.value || props.projectId ? { projectId: project.value } : {}),
     showHidden: revealHidden.value,
     showTasks: !hideTasks.value,
     showTimeRecords: !hideRecords.value,
@@ -113,6 +120,7 @@ function apply(): void {
 }
 
 function clear(): void {
+  project.value = null
   revealHidden.value = false
   hideTasks.value = false
   hideRecords.value = false
@@ -185,6 +193,9 @@ function cancel(): void {
           <span>{{ t('app.filters.text') }}</span>
           <Input v-model="draft.q" type="search" :placeholder="t('app.calendar.filter.search')" />
         </label>
+        <label class="grid min-w-0 gap-1 text-sm"
+          >{{ t('app.tasks.org.project') }}<ProjectPicker v-model="project" filter class="w-full"
+        /></label>
         <MultiSelectFilter
           v-model="draft.calendarIds"
           :options="calendarOptions"

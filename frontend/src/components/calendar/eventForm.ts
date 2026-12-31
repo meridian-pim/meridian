@@ -2,6 +2,7 @@ import { priorityBand } from '@/components/tasks/priority'
 import type { AlarmSpec } from '@/lib/alarms'
 
 export interface EventEditorDraft {
+  projectId?: number | null
   summary: string
   allDay: boolean
   start: string
@@ -21,7 +22,14 @@ export interface EventEditorDraft {
 export function hasEventAdvancedValues(
   form: Pick<
     EventEditorDraft,
-    'rrule' | 'tags' | 'location' | 'description' | 'reminderMinutes' | 'alarms' | 'status' | 'priority'
+    | 'rrule'
+    | 'tags'
+    | 'location'
+    | 'description'
+    | 'reminderMinutes'
+    | 'alarms'
+    | 'status'
+    | 'priority'
   >,
 ): boolean {
   return (

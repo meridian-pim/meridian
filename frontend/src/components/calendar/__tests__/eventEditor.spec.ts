@@ -218,7 +218,7 @@ function mountEditor(
     },
     global: {
       plugins: [[VueQueryPlugin, { queryClient }]],
-      stubs: { EventEditorFields: FieldsStub },
+      stubs: { EventEditorFields: FieldsStub, ProjectPicker: true },
     },
   })
   return { wrapper, queryClient }

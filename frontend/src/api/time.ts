@@ -12,7 +12,7 @@ export type TimeRecordListQuery = NonNullable<
 >
 
 export async function fetchCalendarRecords(
-  window: { start: string; end: string; include_hidden: boolean },
+  window: { start: string; end: string; include_hidden: boolean; project_id?: number },
   signal?: AbortSignal,
 ): Promise<CalendarTimeRecordOut[]> {
   const items: CalendarTimeRecordOut[] = []
@@ -20,6 +20,7 @@ export async function fetchCalendarRecords(
   do {
     const page = await api.get<Page<CalendarTimeRecordOut>>('/time-records/calendar', {
       query: { ...window, cursor, limit: 200 },
+      networkOnly: !!window.project_id,
       signal,
     })
     items.push(...page.items)
@@ -40,7 +41,7 @@ export async function fetchTimeRecords(
     const page = await api.get<Page<TimeRecordOut>>('/time-records', {
       query: { ...query, cursor, limit: query.limit ?? 200 },
       signal,
-      networkOnly,
+      networkOnly: networkOnly || !!query.project_id,
     })
     items.push(...page.items)
     if (!page.next_cursor) return items
@@ -57,10 +58,14 @@ export function fetchTimeRecord(id: number, signal?: AbortSignal): Promise<TimeR
 }
 
 export function fetchTimeRecordSummary(
-  query: { start: string; end: string },
+  query: { start: string; end: string; project_id?: number },
   signal?: AbortSignal,
 ): Promise<TimeRecordSummaryOut> {
-  return api.get<TimeRecordSummaryOut>('/time-records/summary', { query, signal })
+  return api.get<TimeRecordSummaryOut>('/time-records/summary', {
+    query,
+    signal,
+    networkOnly: !!query.project_id,
+  })
 }
 
 export function createTimeRecord(body: TimeRecordCreateIn): Promise<TimeRecordOut> {

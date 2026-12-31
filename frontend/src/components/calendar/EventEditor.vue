@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ProjectPicker from '@/components/tasks/ProjectPicker.vue'
 import { computed, nextTick, reactive, ref, watch } from 'vue'
 import { useQuery } from '@tanstack/vue-query'
 import { useI18n } from 'vue-i18n'
@@ -68,6 +69,7 @@ const fieldsRef = ref<{ isReminderDirty: () => boolean; markReminderPristine: ()
   null,
 )
 const fieldErrors = ref<Record<string, string>>({})
+const projectRevision = ref<string | null>(null)
 const hydratedEtag = ref<string | null>(null)
 const hydratedResourceId = ref<number | string | null>(null)
 const fieldsOpenNonce = ref(0)
@@ -149,6 +151,7 @@ function draftFromEvent(event: EventOut, tz: string): EventEditorDraft {
       : isoToDateTimeLocal(endIso, tz),
     tzid: event.tzid ?? tz,
     calendarId: event.collection_id,
+    projectId: event.project_id ?? null,
     rrule: event.rrule,
     reminderMinutes: event.reminder_minutes,
     alarms: copyAlarms(event.alarms),
@@ -161,6 +164,7 @@ function draftFromEvent(event: EventOut, tz: string): EventEditorDraft {
 }
 
 function resetCreate(): void {
+  projectRevision.value = null
   const firstWritable = props.collections.find((item) => !isReadonlyCollection(item))
   const firstAny = props.collections[0]
   applyDraft({
@@ -169,6 +173,7 @@ function resetCreate(): void {
     start: '',
     end: '',
     tzid: props.timeZone,
+    projectId: null,
     calendarId: firstWritable?.id ?? firstAny?.id ?? null,
     rrule: null,
     reminderMinutes: null,
@@ -186,6 +191,16 @@ function resetCreate(): void {
   fieldsOpenNonce.value += 1
 }
 
+watch(
+  () => form.calendarId,
+  () => {
+    if (
+      props.mode === 'create' &&
+      !props.collections.find((c) => c.id === form.calendarId)?.writable
+    )
+      form.projectId = null
+  },
+)
 function eventDisplayZone(event: EventOut): string {
   return event.tzid ?? props.timeZone
 }
@@ -199,6 +214,7 @@ function hydrateFromServer(): void {
   applyDraft({ ...fromEvent, ...fromOcc, tzid: fromEvent.tzid, rrule: fromEvent.rrule })
   baseline.value = snapshot()
   hydratedEtag.value = event.etag
+  projectRevision.value = event.project_revision ?? null
   hydratedResourceId.value = props.resourceId
   fieldErrors.value = {}
   void nextTick(() => fieldsRef.value?.markReminderPristine())
@@ -236,7 +252,12 @@ watch(
 
 watch(loaded, (event) => {
   if (!open.value || props.mode !== 'edit' || !event) return
-  if (hydratedResourceId.value === props.resourceId && event.etag === hydratedEtag.value) return
+  if (
+    hydratedResourceId.value === props.resourceId &&
+    event.etag === hydratedEtag.value &&
+    (event.project_revision ?? null) === projectRevision.value
+  )
+    return
   if (hydratedResourceId.value === props.resourceId && dirty.value) {
     return
   }
@@ -303,6 +324,7 @@ async function save(): Promise<boolean> {
       draft,
       body: {
         calendar_id: form.calendarId,
+        ...(form.projectId ? { project_id: form.projectId } : {}),
         summary: form.summary.trim(),
         dtstart: times.dtstart,
         dtend: times.dtend,
@@ -323,6 +345,7 @@ async function save(): Promise<boolean> {
     const reminderChanged = fieldsRef.value?.isReminderDirty() === true
     const scopeResult = await promptRecurrenceScopeIfNeeded(event.is_recurring, {
       reminderSeriesOnly: reminderChanged,
+      projectSeriesOnly: form.projectId !== baseline.value?.projectId,
     })
     if (scopeResult === null) return false
     if (saveBusy.value) return false
@@ -360,6 +383,10 @@ async function save(): Promise<boolean> {
       scope,
       recurrenceId: props.occurrence?.recurrence_id ?? null,
     })
+    if (form.projectId !== base?.projectId) {
+      body.project_id = form.projectId
+      body.project_revision = projectRevision.value
+    }
     if (reminderChanged && body.alarms === undefined) return false
     payload = {
       mode: 'edit',
@@ -474,6 +501,15 @@ defineExpose({ isDirty, save, requestClose, reloadFromServer, applyCreateTimes }
         >
           {{ t('app.calendar.overlayEditHint') }}
         </p>
+        <label
+          v-if="mode === 'create' ? editorCollection?.writable : projectRevision"
+          class="grid min-w-0 gap-1 text-sm"
+          >{{ t('app.tasks.org.project') }}
+          <ProjectPicker v-model="form.projectId" :disabled="saveBusy" />
+          <span v-if="loaded?.is_recurring" class="text-muted-foreground text-xs">{{
+            t('app.tasks.org.wholeSeries')
+          }}</span>
+        </label>
         <EventEditorFields
           ref="fieldsRef"
           v-model:form="form"

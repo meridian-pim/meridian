@@ -15,6 +15,7 @@ export type RecurrenceSplitOut = components['schemas']['RecurrenceSplitOut']
 export type OverlayClearIn = components['schemas']['OverlayClearIn']
 
 export interface EventListParams {
+  project_id?: number
   start: string
   end: string
   calendars?: string[]
@@ -42,6 +43,7 @@ export async function fetchEventOccurrences(
         start: params.start,
         end: params.end,
         calendars: params.calendars,
+        project_id: params.project_id,
         tags_any: params.tags_any,
         q: params.q,
         priority: params.priority,
@@ -49,7 +51,7 @@ export async function fetchEventOccurrences(
         limit: params.limit ?? 200,
       },
       signal,
-      networkOnly,
+      networkOnly: networkOnly || !!params.project_id,
     })
     items.push(...page.items)
     if (!page.next_cursor) break

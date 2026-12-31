@@ -1,3 +1,4 @@
+import * as taskScope from '../../tasks/useRecurrenceScope'
 import { describe, expect, it } from 'vitest'
 
 import {
@@ -8,6 +9,21 @@ import {
 } from '../recurrenceScope'
 
 describe('recurring edit scope prompt', () => {
+  it('requires explicit whole-series confirmation for project changes only', async () => {
+    const event = promptRecurrenceScope({ projectSeriesOnly: true, reminderSeriesOnly: true })
+    expect(recurrenceScopeState.selected).toBe('all')
+    resolveRecurrenceScope('this')
+    await expect(event).resolves.toBeNull()
+    const task = taskScope.askRecurrenceScope(true, true)
+    expect(taskScope.recurrenceScopeState.hasRecurrenceId).toBe(false)
+    taskScope.resolveRecurrenceScope('all')
+    await expect(task).resolves.toBe('all')
+    const next = taskScope.askRecurrenceScope(true)
+    expect(taskScope.recurrenceScopeState.hasRecurrenceId).toBe(true)
+    taskScope.resolveRecurrenceScope('this')
+    await expect(next).resolves.toBe('this')
+  })
+
   it('defaults to this-instance and does not remember the last choice', async () => {
     const first = promptRecurrenceScope()
     expect(recurrenceScopeState.open).toBe(true)

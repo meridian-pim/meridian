@@ -14,6 +14,7 @@ export const queryKeys = {
   events: {
     all: ['events'] as const,
     list: (params: {
+      project_id?: number
       calendars?: readonly (string | number)[]
       tags_any?: readonly string[]
       start?: string
@@ -97,11 +98,16 @@ export const queryKeys = {
   },
   time: {
     all: ['time'] as const,
-    list: (params: { start?: string; end?: string; linked_resource_id?: number }) =>
-      ['time', params] as const,
+    list: (params: {
+      start?: string
+      end?: string
+      linked_resource_id?: number
+      project_id?: number
+    }) => ['time', params] as const,
     running: ['time', 'running'] as const,
     paused: ['time', 'paused'] as const,
-    summary: (params: { start: string; end: string }) => ['time', 'summary', params] as const,
+    summary: (params: { start: string; end: string; project_id?: number }) =>
+      ['time', 'summary', params] as const,
   },
   personal: {
     history: {

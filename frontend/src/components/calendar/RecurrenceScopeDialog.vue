@@ -35,6 +35,7 @@ function confirm(): void {
 }
 
 function onSelect(value: RecurrenceScope): void {
+  if (recurrenceScopeState.projectSeriesOnly && value !== 'all') return
   if (value === 'this' && recurrenceScopeState.thisDisabled) return
   recurrenceScopeState.selected = value
 }
@@ -47,7 +48,10 @@ function onSelect(value: RecurrenceScope): void {
         <AlertDialogTitle>{{ t('app.calendar.scope.title') }}</AlertDialogTitle>
         <AlertDialogDescription>
           {{ t('app.calendar.scope.description') }}
-          <span v-if="recurrenceScopeState.thisDisabled" class="mt-2 block">
+          <span v-if="recurrenceScopeState.projectSeriesOnly" class="mt-2 block">{{
+            t('app.tasks.org.confirmSeries')
+          }}</span>
+          <span v-else-if="recurrenceScopeState.thisDisabled" class="mt-2 block">
             {{ t('app.calendar.scope.reminderSeriesOnly') }}
           </span>
         </AlertDialogDescription>
@@ -58,7 +62,7 @@ function onSelect(value: RecurrenceScope): void {
         @update:model-value="onSelect($event as RecurrenceScope)"
       >
         <label
-          v-for="scope in RECURRENCE_SCOPES"
+          v-for="scope in recurrenceScopeState.projectSeriesOnly ? ['all'] : RECURRENCE_SCOPES"
           :key="scope"
           class="flex items-center gap-2 text-sm"
           :class="scope === 'this' && recurrenceScopeState.thisDisabled ? 'opacity-50' : undefined"

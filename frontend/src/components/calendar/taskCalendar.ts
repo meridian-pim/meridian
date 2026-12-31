@@ -114,6 +114,7 @@ export async function fetchTaskOccurrencesInWindow(
   window: { start: string; end: string },
   signal?: AbortSignal,
   options: {
+    projectId?: number
     includeUndated?: boolean
     includeCompleted?: boolean
     calendars?: number[]
@@ -131,6 +132,7 @@ export async function fetchTaskOccurrencesInWindow(
         start: window.start,
         end: window.end,
         limit: 200,
+        ...(options.projectId ? { project_id: options.projectId } : {}),
         cursor,
         ...(options.includeCompleted ? { include_completed: true } : {}),
         ...(options.includeUndated === undefined
