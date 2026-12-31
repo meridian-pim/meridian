@@ -2024,6 +2024,7 @@ def test_device_identity(
         "scopes": sorted([write, plugin + ".status"]),
         "expires_at": None,
         "issuance": "issued",
+        "key_version": 1,
     }
     assert check(auth(item)) == current
     assert check(old)["device_id"] != current["device_id"]
@@ -2036,7 +2037,7 @@ def test_device_identity(
     check(auth(item), 401)
     updated = check(new)
     assert updated["user_id"] == uid and updated["issuance"] == "rotated"
-    assert updated["device_id"] != current["device_id"]
+    assert updated["device_id"] == current["device_id"] and updated["key_version"] == 2
     assert updated["scopes"] == sorted([state, write, plugin + ".status"])
     assert check(old)["scopes"] == [write]
     c.cookies = web
@@ -2051,7 +2052,9 @@ def test_device_identity(
     check(new, 404)
     c.cookies = web
     c.patch(base + "/enabled", headers=h, json={"enabled": True}).raise_for_status()
-    c.delete(tokens + "/" + updated["device_id"], headers=h).raise_for_status()
+    c.delete(
+        tokens + "/" + updated["device_id"], headers={**h, "If-Match": '"2"'}
+    ).raise_for_status()
     c.cookies = {}
     check(new, 401)
     _, other = _authorize_timer(c, agenda, other_api_account)
@@ -2204,6 +2207,14 @@ def test_device_tasks(
         assert set(found) == {str(old["id"]), str(local), rid}
         assert found[rid]["origin_op_id"] == "a" and found[str(old["id"])]["needs_lookup"]
         assert not scan()
+        c.cookies = web
+        rotated = c.post("/api/v1/me/plugin-api-tokens/" + self["device_id"] + "/rotate", headers=h)
+        assert rotated.status_code == 201
+        c.cookies = {}
+        send("apply", cmd, 401)
+        write = {"Authorization": "Bearer " + rotated.json()["token"]}
+        assert c.get(identity, headers=write).json()["task_scope"] == scope
+        assert send("apply", cmd)["duplicate"] and not scan()
         legacy = {"action": "bind", "remote": "demo-1", "base": imported["base"]}
         send("apply", {**legacy, "action": "edit", "op_id": "legacy-edit", "values": values}, 409)
         linked = send(

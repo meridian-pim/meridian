@@ -150,7 +150,10 @@ def _route(ctx: PluginContext, item: Declaration, name: str, description: str) -
             raise InvalidPayloadError("插件请求未完成") from exc
         # execute 已持锁复验账号、个人授权和插件。短请求复用当前连接，避免嵌套借用连接池。
         if not await PluginApiTokenService().is_active(
-            session, token_id=principal.token_id, user_id=principal.user_id
+            session,
+            token_id=principal.token_id,
+            key_version=principal.key_version,
+            user_id=principal.user_id,
         ):
             raise PermissionDeniedError("设备授权已失效")
         return result

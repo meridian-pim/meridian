@@ -59,6 +59,7 @@ class IssuedPluginApiToken:
     scopes: tuple[str, ...]
     created_at: datetime
     expires_at: datetime | None
+    key_version: int = 1
 
 
 @dataclass(frozen=True, slots=True)
@@ -69,6 +70,7 @@ class VerifiedPluginApiToken:
     user_id: int
     label: str
     scopes: frozenset[str]
+    key_version: int = 1
 
 
 @dataclass(frozen=True, slots=True)
@@ -181,22 +183,27 @@ class PluginApiTokenService:
         )
 
     async def rotate_for_user(
-        self, session: AsyncSession, token_id: int, *, user_id: int
+        self, session: AsyncSession, token_id: int, *, user_id: int, expected: int = 1
     ) -> IssuedPluginApiToken:
-        """原子吊销当前有效令牌并创建一个保留原授权和有效期的新令牌。"""
-        await self._lock_active_user(session, user_id)
-        row = await self._lock_unrevoked_token(session, token_id, user_id=user_id)
-        now = self._clock.now()
-        if row.expires_at is not None and row.expires_at <= now:
-            raise NotFoundError("插件 API Token 不存在", token_id=token_id)
-        row.revoked_at = now
-        return await self._issue(
-            session,
-            user_id=user_id,
+        """只更新密钥和版本。保持设备、同步回执、审计对象及原到期时间。"""
+        from meridian.domain.users.service import lock_personal_credential
+
+        row = await lock_personal_credential(
+            session, PluginApiToken, user_id, token_id, expected, rotating=True
+        )
+        secret = secrets.token_urlsafe(32)
+        row.token_hash = _secret_digest(secret)
+        row.key_version += 1
+        await session.flush()
+        return IssuedPluginApiToken(
+            token_id=row.id,
+            user_id=row.user_id,
             label=row.label,
-            scopes=list(row.scopes),
+            token=f"{plugin_api_token_prefix(row.id)}_{secret}",
+            scopes=tuple(row.scopes),
+            created_at=row.created_at,
             expires_at=row.expires_at,
-            now=now,
+            key_version=row.key_version,
         )
 
     async def _lock_active_user(self, session: AsyncSession, user_id: int) -> None:
@@ -395,6 +402,8 @@ class PluginApiTokenService:
                 await self._lock_active_user(session, row.user_id)
             # 密钥核对通过后才锁行，等待并发吊销提交后重新检查有效性。
             row = await self._lock_unrevoked_token(session, token_id, user_id=None)
+            if not hmac.compare_digest(_secret_digest(secret), row.token_hash):
+                return None
             now = self._clock.now()
             if row.expires_at is not None and row.expires_at <= now:
                 return None
@@ -415,6 +424,7 @@ class PluginApiTokenService:
             user_id=user.id,
             label=row.label,
             scopes=frozenset(row.scopes),
+            key_version=row.key_version,
         )
 
     async def is_active(
@@ -423,10 +433,16 @@ class PluginApiTokenService:
         *,
         token_id: int,
         user_id: int,
+        key_version: int | None = None,
     ) -> bool:
         """复查已认证凭据是否仍有效，不更新最后使用时间。"""
         row = await session.get(PluginApiToken, token_id, populate_existing=True)
-        if row is None or row.user_id != user_id or row.revoked_at is not None:
+        if (
+            row is None
+            or row.user_id != user_id
+            or row.revoked_at is not None
+            or (key_version is not None and key_version != row.key_version)
+        ):
             return False
         now = self._clock.now()
         if row.expires_at is not None and row.expires_at <= now:

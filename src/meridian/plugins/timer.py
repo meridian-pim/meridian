@@ -463,7 +463,10 @@ async def _write(
 
 async def _recheck(session: AsyncSession, principal: ApiPluginPrincipal) -> None:
     if not await PluginApiTokenService().is_active(
-        session, token_id=principal.token_id, user_id=principal.user_id
+        session,
+        token_id=principal.token_id,
+        user_id=principal.user_id,
+        key_version=principal.key_version,
     ):
         raise PermissionDeniedError("设备授权已失效")
 
@@ -1141,8 +1144,9 @@ async def device_identity(
         plugin_id=plugin_id,
         scopes=scopes,
         expires_at=row.expires_at,
+        key_version=row.key_version,
         issuance="rotated"
-        if action == "plugin_api_tokens.rotate"
+        if row.key_version > 1 or action == "plugin_api_tokens.rotate"
         else "issued"
         if action == "plugin_api_tokens.issue"
         else "unknown",

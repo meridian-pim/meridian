@@ -256,6 +256,7 @@ class DeviceIdentityOut(BaseModel):
     plugin_id: str
     scopes: list[str]
     expires_at: datetime | None
+    key_version: int
     task_scope: str | None = None
     issuance: Literal["issued", "rotated", "unknown"]
 

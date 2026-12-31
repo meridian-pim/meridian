@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import TYPE_CHECKING
 
-from sqlalchemy import BigInteger, DateTime, ForeignKey, Text, func, text
+from sqlalchemy import BigInteger, DateTime, ForeignKey, Integer, Text, func, text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -19,6 +19,7 @@ class PluginApiToken(Base):
     """按用户、客户端标签和权限范围隔离的插件 API 凭据。"""
 
     __tablename__ = "plugin_api_tokens"
+    key_version: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("1"))
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
     user_id: Mapped[int] = mapped_column(

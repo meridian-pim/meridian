@@ -41,7 +41,7 @@ def test_mixed_pat_preserves_exact_authority_across_rotation(
         result = client.post(f"{_TOKENS}/{old['id']}/rotate", headers=csrf)
         assert result.status_code == 201
         new = result.json()
-        assert new["id"] != old["id"]
+        assert new["id"] == old["id"]
         assert new["expires_at"] == old["expires_at"]
         assert sorted(new["scopes"]) == sorted(scopes)
         client.cookies.clear()
@@ -51,7 +51,10 @@ def test_mixed_pat_preserves_exact_authority_across_rotation(
             assert client.get(path, headers=new_bearer).status_code == 200
 
         csrf = login(client, api_account)
-        assert client.delete(f"{_TOKENS}/{new['id']}", headers=csrf).status_code == 204
+        assert (
+            client.delete(f"{_TOKENS}/{new['id']}", headers={**csrf, "If-Match": '"2"'}).status_code
+            == 204
+        )
         client.cookies.clear()
         for path in (_STATUS, _TIME):
             assert client.get(path, headers=new_bearer).status_code == 401

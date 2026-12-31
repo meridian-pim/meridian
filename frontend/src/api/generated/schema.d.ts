@@ -142,6 +142,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/me/dav-credentials/{credential_id}/rotate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 原位轮换本人的 DavCredential
+         * @description 只返回一次新密钥，配置和到期日沿用原记录。
+         */
+        post: operations["rotate_my_dav_credential_api_v1_me_dav_credentials__credential_id__rotate_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/me/dav-credentials/{credential_id}": {
         parameters: {
             query?: never;
@@ -178,6 +198,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/me/mcp-tokens/{credential_id}/rotate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 原位轮换本人的 McpToken
+         * @description 只返回一次新密钥，配置和到期日沿用原记录。
+         */
+        post: operations["rotate_my_mcp_token_api_v1_me_mcp_tokens__credential_id__rotate_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/me/mcp-tokens/{token_id}": {
         parameters: {
             query?: never;
@@ -208,6 +248,26 @@ export interface paths {
         put?: never;
         /** 签发本人的 Widget Token */
         post: operations["create_my_widget_token_api_v1_me_widget_tokens_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/widget-tokens/{credential_id}/rotate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 原位轮换本人的 WidgetToken
+         * @description 只返回一次新密钥，配置和到期日沿用原记录。
+         */
+        post: operations["rotate_my_widget_token_api_v1_me_widget_tokens__credential_id__rotate_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -280,7 +340,7 @@ export interface paths {
         put?: never;
         /**
          * 轮换本人的 Plugin API Token
-         * @description 吊销原令牌并签发一个保留授权和期限的新令牌。
+         * @description 原位替换 PAT，保留授权、设备、有效期和历史。
          */
         post: operations["rotate_my_plugin_api_token_api_v1_me_plugin_api_tokens__token_id__rotate_post"];
         delete?: never;
@@ -4492,6 +4552,8 @@ export interface components {
             scopes: string[];
             /** Expires At */
             expires_at: string | null;
+            /** Key Version */
+            key_version: number;
             /** Task Scope */
             task_scope?: string | null;
             /**
@@ -5374,6 +5436,11 @@ export interface components {
         MyDavCredentialCreatedOut: {
             /** Id */
             id: number;
+            /**
+             * Key Version
+             * @default 1
+             */
+            key_version: number;
             /** Label */
             label: string;
             /** Display Id */
@@ -5395,6 +5462,11 @@ export interface components {
             show_original: boolean;
             /** Password */
             password: string;
+            /**
+             * Public Id
+             * @description 独立数据库序号，不足四位补零。
+             */
+            readonly public_id: string;
         };
         /**
          * MyDavCredentialOut
@@ -5403,6 +5475,11 @@ export interface components {
         MyDavCredentialOut: {
             /** Id */
             id: number;
+            /**
+             * Key Version
+             * @default 1
+             */
+            key_version: number;
             /** Label */
             label: string;
             /** Display Id */
@@ -5422,6 +5499,11 @@ export interface components {
             revoked_at: string | null;
             /** Show Original */
             show_original: boolean;
+            /**
+             * Public Id
+             * @description 独立数据库序号，不足四位补零。
+             */
+            readonly public_id: string;
         };
         /**
          * MyMcpTokenCreatedOut
@@ -5430,6 +5512,11 @@ export interface components {
         MyMcpTokenCreatedOut: {
             /** Id */
             id: number;
+            /**
+             * Key Version
+             * @default 1
+             */
+            key_version: number;
             /** Label */
             label: string;
             /** Prefix */
@@ -5449,6 +5536,11 @@ export interface components {
             show_original: boolean;
             /** Token */
             token: string;
+            /**
+             * Public Id
+             * @description 独立数据库序号，不足四位补零。
+             */
+            readonly public_id: string;
         };
         /**
          * MyMcpTokenOut
@@ -5457,6 +5549,11 @@ export interface components {
         MyMcpTokenOut: {
             /** Id */
             id: number;
+            /**
+             * Key Version
+             * @default 1
+             */
+            key_version: number;
             /** Label */
             label: string;
             /** Prefix */
@@ -5474,6 +5571,11 @@ export interface components {
             revoked_at: string | null;
             /** Show Original */
             show_original: boolean;
+            /**
+             * Public Id
+             * @description 独立数据库序号，不足四位补零。
+             */
+            readonly public_id: string;
         };
         /**
          * MyPluginApiPermissionOut
@@ -5518,6 +5620,11 @@ export interface components {
         MyPluginApiTokenCreatedOut: {
             /** Id */
             id: number;
+            /**
+             * Key Version
+             * @default 1
+             */
+            key_version: number;
             /** Label */
             label: string;
             /** Prefix */
@@ -5543,6 +5650,11 @@ export interface components {
             last_used_route?: string | null;
             /** Token */
             token: string;
+            /**
+             * Public Id
+             * @description 独立数据库序号，不足四位补零。
+             */
+            readonly public_id: string;
         };
         /**
          * MyPluginApiTokenOut
@@ -5551,6 +5663,11 @@ export interface components {
         MyPluginApiTokenOut: {
             /** Id */
             id: number;
+            /**
+             * Key Version
+             * @default 1
+             */
+            key_version: number;
             /** Label */
             label: string;
             /** Prefix */
@@ -5574,6 +5691,11 @@ export interface components {
             last_used_user_agent?: string | null;
             /** Last Used Route */
             last_used_route?: string | null;
+            /**
+             * Public Id
+             * @description 独立数据库序号，不足四位补零。
+             */
+            readonly public_id: string;
         };
         /**
          * MyPluginApiTokenUsageListOut
@@ -5622,6 +5744,11 @@ export interface components {
         MyWidgetTokenCreatedOut: {
             /** Id */
             id: number;
+            /**
+             * Key Version
+             * @default 1
+             */
+            key_version: number;
             /** Label */
             label: string;
             /** Prefix */
@@ -5641,6 +5768,11 @@ export interface components {
             revoked_at: string | null;
             /** Token */
             token: string;
+            /**
+             * Public Id
+             * @description 独立数据库序号，不足四位补零。
+             */
+            readonly public_id: string;
         };
         /**
          * MyWidgetTokenOut
@@ -5649,6 +5781,11 @@ export interface components {
         MyWidgetTokenOut: {
             /** Id */
             id: number;
+            /**
+             * Key Version
+             * @default 1
+             */
+            key_version: number;
             /** Label */
             label: string;
             /** Prefix */
@@ -5666,6 +5803,11 @@ export interface components {
             expires_at: string | null;
             /** Revoked At */
             revoked_at: string | null;
+            /**
+             * Public Id
+             * @description 独立数据库序号，不足四位补零。
+             */
+            readonly public_id: string;
         };
         /**
          * OverlayClearIn
@@ -8595,6 +8737,157 @@ export interface operations {
             };
         };
     };
+    rotate_my_dav_credential_api_v1_me_dav_credentials__credential_id__rotate_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                credential_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MyDavCredentialCreatedOut"];
+                };
+            };
+            /** @description 非法请求（invalid_payload / unknown_setting） */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": {
+                     *         "code": "invalid_payload",
+                     *         "message": "没有可更新的字段",
+                     *         "detail": {}
+                     *       }
+                     *     }
+                     */
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            detail: Record<string, never>;
+                        };
+                    };
+                };
+            };
+            /** @description 未登录或凭据无效 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": {
+                     *         "code": "authentication_failed",
+                     *         "message": "未登录",
+                     *         "detail": {}
+                     *       }
+                     *     }
+                     */
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            detail: Record<string, never>;
+                        };
+                    };
+                };
+            };
+            /** @description 资源不存在 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": {
+                     *         "code": "not_found",
+                     *         "message": "资源不存在",
+                     *         "detail": {}
+                     *       }
+                     *     }
+                     */
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            detail: Record<string, never>;
+                        };
+                    };
+                };
+            };
+            /** @description If-Match 不匹配 */
+            412: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": {
+                     *         "code": "precondition_failed",
+                     *         "message": "etag 不匹配",
+                     *         "detail": {}
+                     *       }
+                     *     }
+                     */
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            detail: Record<string, never>;
+                        };
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description 请求过频或登录锁定 */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": {
+                     *         "code": "rate_limited",
+                     *         "message": "请求过于频繁",
+                     *         "detail": {}
+                     *       }
+                     *     }
+                     */
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            detail: Record<string, never>;
+                        };
+                    };
+                };
+            };
+        };
+    };
     revoke_my_dav_credential_api_v1_me_dav_credentials__credential_id__delete: {
         parameters: {
             query?: never;
@@ -9205,6 +9498,157 @@ export interface operations {
             };
         };
     };
+    rotate_my_mcp_token_api_v1_me_mcp_tokens__credential_id__rotate_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                credential_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MyMcpTokenCreatedOut"];
+                };
+            };
+            /** @description 非法请求（invalid_payload / unknown_setting） */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": {
+                     *         "code": "invalid_payload",
+                     *         "message": "没有可更新的字段",
+                     *         "detail": {}
+                     *       }
+                     *     }
+                     */
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            detail: Record<string, never>;
+                        };
+                    };
+                };
+            };
+            /** @description 未登录或凭据无效 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": {
+                     *         "code": "authentication_failed",
+                     *         "message": "未登录",
+                     *         "detail": {}
+                     *       }
+                     *     }
+                     */
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            detail: Record<string, never>;
+                        };
+                    };
+                };
+            };
+            /** @description 资源不存在 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": {
+                     *         "code": "not_found",
+                     *         "message": "资源不存在",
+                     *         "detail": {}
+                     *       }
+                     *     }
+                     */
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            detail: Record<string, never>;
+                        };
+                    };
+                };
+            };
+            /** @description If-Match 不匹配 */
+            412: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": {
+                     *         "code": "precondition_failed",
+                     *         "message": "etag 不匹配",
+                     *         "detail": {}
+                     *       }
+                     *     }
+                     */
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            detail: Record<string, never>;
+                        };
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description 请求过频或登录锁定 */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": {
+                     *         "code": "rate_limited",
+                     *         "message": "请求过于频繁",
+                     *         "detail": {}
+                     *       }
+                     *     }
+                     */
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            detail: Record<string, never>;
+                        };
+                    };
+                };
+            };
+        };
+    };
     revoke_my_mcp_token_api_v1_me_mcp_tokens__token_id__delete: {
         parameters: {
             query?: never;
@@ -9674,6 +10118,157 @@ export interface operations {
                 "application/json": components["schemas"]["MyWidgetTokenCreateIn"];
             };
         };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MyWidgetTokenCreatedOut"];
+                };
+            };
+            /** @description 非法请求（invalid_payload / unknown_setting） */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": {
+                     *         "code": "invalid_payload",
+                     *         "message": "没有可更新的字段",
+                     *         "detail": {}
+                     *       }
+                     *     }
+                     */
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            detail: Record<string, never>;
+                        };
+                    };
+                };
+            };
+            /** @description 未登录或凭据无效 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": {
+                     *         "code": "authentication_failed",
+                     *         "message": "未登录",
+                     *         "detail": {}
+                     *       }
+                     *     }
+                     */
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            detail: Record<string, never>;
+                        };
+                    };
+                };
+            };
+            /** @description 资源不存在 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": {
+                     *         "code": "not_found",
+                     *         "message": "资源不存在",
+                     *         "detail": {}
+                     *       }
+                     *     }
+                     */
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            detail: Record<string, never>;
+                        };
+                    };
+                };
+            };
+            /** @description If-Match 不匹配 */
+            412: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": {
+                     *         "code": "precondition_failed",
+                     *         "message": "etag 不匹配",
+                     *         "detail": {}
+                     *       }
+                     *     }
+                     */
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            detail: Record<string, never>;
+                        };
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description 请求过频或登录锁定 */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": {
+                     *         "code": "rate_limited",
+                     *         "message": "请求过于频繁",
+                     *         "detail": {}
+                     *       }
+                     *     }
+                     */
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            detail: Record<string, never>;
+                        };
+                    };
+                };
+            };
+        };
+    };
+    rotate_my_widget_token_api_v1_me_widget_tokens__credential_id__rotate_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                credential_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
         responses: {
             /** @description Successful Response */
             201: {

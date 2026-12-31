@@ -35,7 +35,7 @@ def test_session_rejects_tampering() -> None:
 
 def test_widget_cookie_roundtrip_uses_distinct_salt() -> None:
     token = dump_widget_cookie(SECRET, user_id=7, token_id=9)
-    assert load_widget_cookie(SECRET, token, max_age=3600) == (7, 9)
+    assert load_widget_cookie(SECRET, token, max_age=3600) == (7, 9, 1)
     session_token = dump_session(SECRET, 7)
     assert load_widget_cookie(SECRET, session_token, max_age=3600) is None
     assert load_session(SECRET, token, max_age=3600) is None

@@ -91,11 +91,13 @@ def set_csrf_cookie(
     )
 
 
-def dump_widget_cookie(secret: str, *, user_id: int, token_id: int) -> str:
-    return _widget_serializer(secret).dumps({"uid": user_id, "tid": token_id})
+def dump_widget_cookie(secret: str, *, user_id: int, token_id: int, key_version: int = 1) -> str:
+    return _widget_serializer(secret).dumps(
+        {"uid": user_id, "tid": token_id, "version": key_version}
+    )
 
 
-def load_widget_cookie(secret: str, token: str, *, max_age: int) -> tuple[int, int] | None:
+def load_widget_cookie(secret: str, token: str, *, max_age: int) -> tuple[int, int, int] | None:
     try:
         payload: Any = _widget_serializer(secret).loads(token, max_age=max_age)
     except (BadSignature, SignatureExpired, TypeError, ValueError):
@@ -108,7 +110,10 @@ def load_widget_cookie(secret: str, token: str, *, max_age: int) -> tuple[int, i
         return None
     if not isinstance(token_id, int) or isinstance(token_id, bool) or token_id <= 0:
         return None
-    return user_id, token_id
+    version = payload.get("version", 1)
+    if type(version) is not int or version < 1:
+        return None
+    return user_id, token_id, version
 
 
 def set_widget_cookie(

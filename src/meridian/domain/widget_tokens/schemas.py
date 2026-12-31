@@ -40,6 +40,7 @@ class WidgetTokenInfo:
 
 @dataclass(frozen=True)
 class VerifiedWidgetToken:
+    key_version: int
     token_id: int
     user_id: int
     label: str

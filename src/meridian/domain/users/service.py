@@ -93,6 +93,38 @@ class DavCredentialListItem:
     username: str
 
 
+async def lock_personal_credential[T: (DavCredential, McpToken, WidgetToken, PluginApiToken)](
+    session: AsyncSession,
+    model: type[T],
+    user_id: int,
+    row_id: int,
+    expected: int,
+    *,
+    rotating: bool,
+) -> T:
+    """先锁本人再按完整编号锁凭据，等待后复查归属、版本和有效性。"""
+    owner = await session.scalar(
+        select(User.id)
+        .where(User.id == user_id, User.deleted_at.is_(None), User.is_active.is_(True))
+        .with_for_update(read=True)
+    )
+    if not owner or not 0 < row_id < 2**63:
+        raise NotFoundError("凭据不可用")
+    row = await session.scalar(
+        select(model)
+        .where(model.user_id == user_id, model.id == row_id, model.revoked_at.is_(None))
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    if (
+        not row
+        or row.key_version != expected
+        or (rotating and row.expires_at is not None and row.expires_at <= get_clock().now())
+    ):
+        raise NotFoundError("凭据不可用或版本已变化，请重新加载")
+    return row
+
+
 class UserService:
     def __init__(self, collections: CollectionService | None = None) -> None:
         self._collections = collections or CollectionService()
@@ -156,6 +188,19 @@ class UserService:
             select(func.count()).select_from(User).where(User.deleted_at.is_(None))
         )
         return int(n or 0)
+
+    async def rotate_dav_password(
+        self, session: AsyncSession, user_id: int, row_id: int, expected: int
+    ) -> tuple[DavCredential, str]:
+        """原位替换有效应用密码，保留原配置和使用历史。"""
+        row = await lock_personal_credential(
+            session, DavCredential, user_id, row_id, expected, rotating=True
+        )
+        password = secrets.token_urlsafe(24)
+        row.password_hash = await asyncio.to_thread(hash_password, password)
+        row.key_version += 1
+        await session.flush()
+        return row, password
 
     async def create_dav_password(
         self,
@@ -388,10 +433,19 @@ class UserService:
             )
             .order_by(DavCredential.id)
         )
-        credentials = (await session.scalars(stmt)).all()
+        credentials = (await session.scalars(stmt.execution_options(populate_existing=True))).all()
         for credential in credentials:
             if await asyncio.to_thread(verify_password, password, credential.password_hash):
-                return user, credential
+                # 慢校验期间可能已轮换。只在命中后锁定这一行，避免锁住全部应用密码。
+                active = await session.scalar(
+                    stmt.where(
+                        DavCredential.id == credential.id,
+                        DavCredential.key_version == credential.key_version,
+                    )
+                    .with_for_update()
+                    .execution_options(populate_existing=True)
+                )
+                return (user, active) if active else None
         return None
 
     async def touch_dav_credential(

@@ -282,7 +282,7 @@ def register_devices(ctx: PluginContext, item: Declaration) -> None:
         async def active() -> bool:
             async with request.app.state.session_factory() as db:
                 return await PluginApiTokenService().is_active(
-                    db, token_id=principal.token_id, user_id=uid
+                    db, token_id=principal.token_id, key_version=principal.key_version, user_id=uid
                 ) and await authorized(db, uid)
 
         iterator = _reminder_stream(uid, broker, active) if reminders else _sync_stream(uid, active)
@@ -328,7 +328,7 @@ def register_devices(ctx: PluginContext, item: Declaration) -> None:
             except (WorkerError, TimeoutError, OSError, ValueError) as exc:
                 raise InvalidPayloadError("设备请求未完成") from exc
             if not await PluginApiTokenService().is_active(
-                session, token_id=principal.token_id, user_id=uid
+                session, token_id=principal.token_id, key_version=principal.key_version, user_id=uid
             ):
                 raise PermissionDeniedError("设备授权已失效")
             return result

@@ -421,7 +421,12 @@ async def create_widget_session(
     set_widget_cookie(
         response,
         request,
-        dump_widget_cookie(secret, user_id=verified.user_id, token_id=verified.token_id),
+        dump_widget_cookie(
+            secret,
+            user_id=verified.user_id,
+            token_id=verified.token_id,
+            key_version=verified.key_version,
+        ),
         max_age=max_age,
         require_https=runtime.security.require_https,
     )

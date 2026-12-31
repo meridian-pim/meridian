@@ -23,7 +23,9 @@ class McpTokenRepository:
             McpToken.revoked_at.is_(None),
             or_(McpToken.expires_at.is_(None), McpToken.expires_at > now),
         )
-        return cast(McpToken | None, await session.scalar(stmt))
+        return cast(
+            McpToken | None, await session.scalar(stmt.execution_options(populate_existing=True))
+        )
 
     async def list_for_user(self, session: AsyncSession, user_id: int) -> list[McpToken]:
         stmt = select(McpToken).where(McpToken.user_id == user_id).order_by(McpToken.id.desc())

@@ -124,7 +124,7 @@ def test_personal_token_management_routes(
         rotated = client.post(f"{original_path}/rotate", headers=owner_headers)
         assert rotated.status_code == 201, rotated.text
         replacement = rotated.json()
-        assert replacement["id"] != original["id"]
+        assert replacement["id"] == original["id"]
         assert replacement["token"].startswith(f"mra_{replacement['id']}_")
         for field in ("label", "scopes", "expires_at"):
             assert replacement[field] == original[field]
@@ -133,7 +133,7 @@ def test_personal_token_management_routes(
         listed = client.get(path, headers=owner_headers)
         assert listed.status_code == 200, listed.text
         items = {row["id"]: row for row in listed.json()["items"]}
-        assert items[original["id"]]["revoked_at"] is not None
+        assert items[original["id"]]["key_version"] == 2
         assert items[replacement["id"]]["revoked_at"] is None
         assert all("token" not in row for row in items.values())
 

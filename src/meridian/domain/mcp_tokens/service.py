@@ -31,6 +31,7 @@ from meridian.domain.users.service import (
     UNSET,
     AccessTokenExpiration,
     UserService,
+    lock_personal_credential,
     resolve_access_token_expiration,
 )
 
@@ -113,6 +114,20 @@ class McpTokenService:
             show_original=show_original,
             expires_at=expires_at,
         )
+
+    async def rotate_for_user(
+        self, session: AsyncSession, user_id: int, row_id: int, expected: int
+    ) -> tuple[McpToken, str]:
+        """原位替换密钥。其他进程在缓存命中时也复核数据库中的版本。"""
+        row = await lock_personal_credential(
+            session, McpToken, user_id, row_id, expected, rotating=True
+        )
+        secret = secrets.token_urlsafe(32)
+        row.token_hash = await asyncio.to_thread(hash_password, secret)
+        row.key_version += 1
+        await session.flush()
+        _invalidate_cache_for_token(row.id)
+        return row, format_mcp_token(row.id, secret)
 
     async def _issue(
         self,
@@ -242,13 +257,14 @@ class McpTokenService:
         if cached is not None:
             now = get_clock().now()
             row = await self._repo.get_active(session, cached.token_id, now=now)
-            if row is None:
+            if row is None or row.key_version != cached.key_version:
                 return None
             try:
                 user = await self._users.get_active(session, row.user_id)
             except NotFoundError:
                 return None
             return VerifiedMcpToken(
+                key_version=row.key_version,
                 token_id=row.id,
                 user_id=user.id,
                 label=row.label,
@@ -267,7 +283,21 @@ class McpTokenService:
             return None
         if not await asyncio.to_thread(verify_password, secret, row.token_hash):
             return None
+        # 慢校验成功后再持锁复验，防止轮换期间把旧密钥缓存成新版本。
+        active = await session.scalar(
+            select(McpToken)
+            .where(
+                McpToken.id == row.id,
+                McpToken.key_version == row.key_version,
+                McpToken.revoked_at.is_(None),
+            )
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+        if not active or (active.expires_at is not None and active.expires_at <= get_clock().now()):
+            return None
         verified = VerifiedMcpToken(
+            key_version=row.key_version,
             token_id=row.id,
             user_id=user.id,
             label=row.label,

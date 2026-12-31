@@ -198,9 +198,9 @@ async def widget_user(
             settings.app_secret, cookie, max_age=runtime.widget.session_max_age
         )
         if loaded is not None:
-            user_id, token_id = loaded
+            user_id, token_id, version = loaded
             verified = await tokens.authenticate_cookie(
-                session, user_id=user_id, token_id=token_id, client_ip=ip
+                session, user_id=user_id, token_id=token_id, key_version=version, client_ip=ip
             )
             if verified is not None:
                 check_widget_rate_limit(
@@ -227,6 +227,8 @@ class PluginApiPrincipal:
     locale_preference: str
     _active_check: Callable[[], Awaitable[bool]] = field(repr=False, compare=False)
 
+    key_version: int = 1
+
     async def is_active(self) -> bool:
         """通过独立短 session 复查凭据；长连接应周期性调用以处理吊销和过期。"""
         return await self._active_check()
@@ -249,6 +251,7 @@ async def plugin_api_principal(
             active = await PluginApiTokenService().is_active(
                 check_session,
                 token_id=verified.token_id,
+                key_version=verified.key_version,
                 user_id=user.id,
             )
             if not active or not isinstance(plugin_id, str):
@@ -262,6 +265,7 @@ async def plugin_api_principal(
         default_tzid=user.default_tzid,
         locale_preference=user.locale_preference,
         _active_check=active_check,
+        key_version=verified.key_version,
     )
 
 

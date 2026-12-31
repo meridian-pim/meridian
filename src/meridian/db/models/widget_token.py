@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import TYPE_CHECKING
 
-from sqlalchemy import BigInteger, DateTime, ForeignKey, Text, func, text
+from sqlalchemy import BigInteger, DateTime, ForeignKey, Integer, Text, func, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from meridian.db.base import Base
@@ -16,6 +16,7 @@ if TYPE_CHECKING:
 
 class WidgetToken(Base):
     __tablename__ = "widget_tokens"
+    key_version: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("1"))
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
     user_id: Mapped[int] = mapped_column(

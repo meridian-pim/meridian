@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Self
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, computed_field, model_validator
 
 from meridian.domain.users.service import (
     MIN_PASSWORD_LENGTH,
@@ -81,10 +81,22 @@ class AuthSessionOut(BaseModel):
     csrf_token: str
 
 
-class MyDavCredentialOut(BaseModel):
-    """当前用户 DAV 应用密码的安全元数据。"""
+class PersonalCredential(BaseModel):
+    """保留旧数字 ID，另以无损十进制公开编号标识记录，不使用任何密钥材料。"""
 
     id: int
+    key_version: int = 1
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def public_id(self) -> str:
+        """独立数据库序号，不足四位补零。"""
+        return f"{self.id:04d}"
+
+
+class MyDavCredentialOut(PersonalCredential):
+    """当前用户 DAV 应用密码的安全元数据。"""
+
     label: str
     display_id: str
     created_at: datetime
@@ -101,10 +113,9 @@ class MyDavCredentialCreatedOut(MyDavCredentialOut):
     password: str
 
 
-class MyMcpTokenOut(BaseModel):
+class MyMcpTokenOut(PersonalCredential):
     """当前用户 MCP Token 的安全元数据。"""
 
-    id: int
     label: str
     prefix: str
     created_at: datetime
@@ -120,10 +131,9 @@ class MyMcpTokenCreatedOut(MyMcpTokenOut):
     token: str
 
 
-class MyWidgetTokenOut(BaseModel):
+class MyWidgetTokenOut(PersonalCredential):
     """当前用户 Widget Token 的安全元数据。"""
 
-    id: int
     label: str
     prefix: str
     allowed_cidrs: str
@@ -139,10 +149,9 @@ class MyWidgetTokenCreatedOut(MyWidgetTokenOut):
     token: str
 
 
-class MyPluginApiTokenOut(BaseModel):
+class MyPluginApiTokenOut(PersonalCredential):
     """当前用户插件 API Token 的安全元数据。"""
 
-    id: int
     label: str
     prefix: str
     scopes: list[str]

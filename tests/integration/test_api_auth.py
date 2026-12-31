@@ -253,3 +253,122 @@ def test_expected_session_user_prevents_cross_account_access(
         == 401
     )
     assert api_client.get("/api/v1/auth/me").json()["user"]["display_name"] != "不应保存"
+
+
+@pytest.mark.parametrize(
+    "path", ["dav-credentials", "mcp-tokens", "widget-tokens", "plugin-api-tokens"]
+)
+def test_rotate_personal_key(
+    api_client: TestClient,
+    api_account: tuple[str, str],
+    other_api_account: tuple[str, str],
+    monkeypatch: pytest.MonkeyPatch,
+    path: str,
+) -> None:
+    """走实际鉴权，缓存和旧小组件 Cookie 在同记录换密后也必须失效。"""
+    from concurrent.futures import ThreadPoolExecutor
+
+    from tests.integration.conftest import mcp_envelope, mcp_headers
+
+    c = api_client
+    api = "/api/v1/me/" + path
+    h = login(c, api_account)
+    options: dict[str, object] = {
+        "label": "合成测试",
+        "expires_at": (datetime.now(UTC) + timedelta(minutes=8)).isoformat(),
+    }
+    if path.startswith(("dav", "mcp")):
+        options["show_original"] = True
+    if path.startswith("plugin"):
+        options["scopes"] = ["host:tasks.read"]
+    issued = c.post(api, json=options, headers=h)
+    assert issued.status_code == 201
+    old = issued.json()
+    assert old["public_id"] == str(old["id"]).zfill(4)
+    item = api + "/" + old["public_id"]
+    key = "password" if path.startswith("dav") else "token"
+
+    def check(secret: str, valid: bool) -> None:
+        bearer = {"Authorization": "Bearer " + secret}
+        if path.startswith("dav"):
+            res = c.request(
+                "PROPFIND", "/dav/", headers={"Depth": "0"}, auth=(api_account[0], secret)
+            )
+        elif path.startswith("mcp"):
+            res = c.post(
+                "/mcp", headers=mcp_headers(secret, "tools/list"), json=mcp_envelope("tools/list")
+            )
+        elif path.startswith("widget"):
+            res = c.get("/api/v1/widget/today", headers=bearer)
+        else:
+            res = c.get("/api/v1/tasks", headers=bearer)
+        assert res.status_code in ((200, 207) if valid else (401, 403))
+
+    c.cookies = {}
+    check(old[key], True)
+    if path.startswith("widget"):
+        assert c.post("/api/v1/widget/session", json={"token": old[key]}).status_code == 204
+        assert c.get("/api/v1/widget/today").status_code == 200
+    cookies = c.cookies
+    assert c.post(
+        item + "/rotate", headers={"Authorization": "Bearer " + old[key]}
+    ).status_code in (401, 403)
+    c.cookies = {}
+    assert c.post(item + "/rotate", headers=login(c, other_api_account)).status_code == 404
+    owner = login(c, api_account)
+    assert c.post(item + "/rotate").status_code == 403
+    first = {**owner, "If-Match": '"1"'}
+    from meridian.api.v1 import auth
+    from meridian.core.errors import ConflictError
+
+    async def rollback(*args: object, **kwargs: object) -> None:
+        raise ConflictError("合成审计失败")
+
+    with monkeypatch.context() as local:
+        local.setattr(auth, "_audit_rotation", rollback)
+        assert c.post(item + "/rotate", headers=first).status_code == 409
+    web = c.cookies
+    c.cookies = {}
+    check(old[key], True)
+    c.cookies = web
+    with ThreadPoolExecutor(2) as pool:
+        results = [pool.submit(c.post, item + "/rotate", headers=first) for _ in range(2)]
+        responses = [job.result(timeout=15) for job in results]
+    assert sorted(r.status_code for r in responses) == [201, 404]
+    rotated = next(r for r in responses if r.status_code == 201)
+    assert "no-store" in rotated.headers["cache-control"]
+    new = rotated.json()
+    assert new["key_version"] == 2
+    for field in [
+        "label",
+        "created_at",
+        "id",
+        "public_id",
+        "expires_at",
+        "scopes",
+        "allowed_cidrs",
+        "show_original",
+    ]:
+        assert old.get(field) == new.get(field)
+    assert c.delete(item, headers=first).status_code == 404
+    assert c.delete(item, headers=owner).status_code == 404
+    web = c.cookies
+    c.cookies = cookies
+    if path.startswith("widget"):
+        assert c.get("/api/v1/widget/today").status_code == 401
+    c.cookies = {}
+    check(old[key], False)
+    check(new[key], True)
+    c.cookies = web
+    second = {**owner, "If-Match": '"2"'}
+    with ThreadPoolExecutor(2) as pool:
+        revoke = pool.submit(c.delete, item, headers=second)
+        replace = pool.submit(c.post, item + "/rotate", headers=second)
+        deleted = revoke.result(timeout=15).status_code
+        changed = replace.result(timeout=15)
+    assert (deleted, changed.status_code) in ((204, 404), (404, 201))
+    if changed.status_code == 201:
+        assert c.delete(item, headers={**owner, "If-Match": '"3"'}).status_code == 204
+    assert c.post(item + "/rotate", headers=second).status_code == 404
+    c.cookies = {}
+    check(new[key], False)

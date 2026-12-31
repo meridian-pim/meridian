@@ -39,6 +39,7 @@ class McpTokenInfo:
 
 @dataclass(frozen=True)
 class VerifiedMcpToken:
+    key_version: int
     token_id: int
     user_id: int
     label: str

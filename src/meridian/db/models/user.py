@@ -12,6 +12,7 @@ from sqlalchemy import (
     DateTime,
     ForeignKey,
     Index,
+    Integer,
     SmallInteger,
     Text,
     func,
@@ -91,6 +92,7 @@ class User(TimestampMixin, SoftDeleteMixin, Base):
 
 class DavCredential(Base):
     __tablename__ = "dav_credentials"
+    key_version: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("1"))
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
     user_id: Mapped[int] = mapped_column(

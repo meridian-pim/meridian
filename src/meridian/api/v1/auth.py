@@ -11,6 +11,7 @@ from typing import Annotated, Any
 
 from fastapi import APIRouter, Path, Request, Response
 from fastapi.responses import JSONResponse
+from sqlalchemy import select
 
 from meridian.api.csrf import new_csrf_token, valid_csrf_token
 from meridian.api.deps import ApiSession, ApiUser, client_ip
@@ -46,8 +47,12 @@ from meridian.api.session import (
     set_csrf_cookie,
     set_session_cookie,
 )
-from meridian.core.errors import InvalidPayloadError
+from meridian.core.errors import AuthenticationError, InvalidPayloadError
 from meridian.core.rate_limit import get_limiter
+from meridian.db.models.mcp_token import McpToken
+from meridian.db.models.plugin_api_token import PluginApiToken
+from meridian.db.models.user import DavCredential, User
+from meridian.db.models.widget_token import WidgetToken
 from meridian.domain.app_settings.runtime import RuntimeSettings
 from meridian.domain.app_settings.service import AppSettingsService
 from meridian.domain.audit.service import AuditService
@@ -62,7 +67,7 @@ from meridian.domain.plugin_api_tokens.service import (
     token_audit_user_agent,
     user_plugin_api_permissions,
 )
-from meridian.domain.users.service import UNSET, UserService
+from meridian.domain.users.service import UNSET, UserService, lock_personal_credential
 from meridian.domain.widget_tokens.schemas import widget_token_prefix
 from meridian.domain.widget_tokens.service import WidgetTokenService
 
@@ -154,6 +159,47 @@ def _credential_cursor_id(cursor: str | None) -> int | None:
     if not isinstance(value, int) or value < 1:
         raise InvalidPayloadError("非法凭据 cursor")
     return value
+
+
+async def _expected_key(request: Request, session: ApiSession, user: ApiUser) -> int:
+    # 排队期间若注销或修改过登录密码，禁止用旧网页确认改动凭据。
+    if (
+        await session.scalar(
+            select(User.session_epoch).where(User.id == user.id).with_for_update(read=True)
+        )
+        != user.session_epoch
+    ):
+        raise AuthenticationError("登录已失效")
+    # 旧网页未传版本时只允许处理从未原位轮换的第一版。不能隐式取当前版本。
+    values = request.headers.getlist("if-match")
+    if not values:
+        return 1
+    if len(values) == 1:
+        version = values[0][1:-1]
+        if (
+            values[0] == f'"{version}"'
+            and version.isascii()
+            and version.isdecimal()
+            and len(version) <= 10
+        ):
+            return int(version)
+    raise InvalidPayloadError("请重新核对凭据版本")
+
+
+async def _audit_rotation(
+    request: Request, session: ApiSession, user_id: int, kind: str, row_id: int, version: int
+) -> None:
+    await AuditService().record(
+        session,
+        action=kind + "s.rotate",
+        actor_type="user",
+        user_id=user_id,
+        source="rest",
+        ip=client_ip(request),
+        target_type=kind,
+        target_id=row_id,
+        detail={"key_version": version},
+    )
 
 
 def _dav_display_id(credential_id: int) -> str:
@@ -390,6 +436,7 @@ async def list_my_dav_credentials(
         items=[
             MyDavCredentialOut(
                 id=item.credential.id,
+                key_version=item.credential.key_version,
                 label=item.credential.label,
                 display_id=_dav_display_id(item.credential.id),
                 created_at=item.credential.created_at,
@@ -443,6 +490,7 @@ async def create_my_dav_credential(
     )
     return MyDavCredentialCreatedOut(
         id=row.id,
+        key_version=row.key_version,
         label=row.label,
         display_id=_dav_display_id(row.id),
         created_at=row.created_at,
@@ -452,6 +500,39 @@ async def create_my_dav_credential(
         revoked_at=row.revoked_at,
         show_original=row.show_original,
         password=issued.password,
+    )
+
+
+@router.post(
+    "/me/dav-credentials/{credential_id}/rotate",
+    status_code=201,
+    summary="原位轮换本人的 DavCredential",
+)
+async def rotate_my_dav_credential(
+    credential_id: PluginApiTokenId,
+    request: Request,
+    response: Response,
+    session: ApiSession,
+    user: ApiUser,
+) -> MyDavCredentialCreatedOut:
+    """只返回一次新密钥，配置和到期日沿用原记录。"""
+    row, value = await UserService().rotate_dav_password(
+        session, user.id, credential_id, await _expected_key(request, session, user)
+    )
+    await _audit_rotation(request, session, user.id, "dav_credential", row.id, row.key_version)
+    response.headers["Cache-Control"] = "private, no-store"
+    return MyDavCredentialCreatedOut(
+        id=row.id,
+        key_version=row.key_version,
+        label=row.label,
+        created_at=row.created_at,
+        last_used_at=row.last_used_at,
+        expires_at=row.expires_at,
+        revoked_at=None,
+        display_id=_dav_display_id(row.id),
+        show_original=row.show_original,
+        last_user_agent=row.last_user_agent,
+        password=value,
     )
 
 
@@ -465,6 +546,14 @@ async def revoke_my_dav_credential(
     session: ApiSession,
     user: ApiUser,
 ) -> Response:
+    await lock_personal_credential(
+        session,
+        DavCredential,
+        user.id,
+        credential_id,
+        await _expected_key(request, session, user),
+        rotating=False,
+    )
     row = await UserService().revoke_dav_credential(session, credential_id, user_id=user.id)
     await AuditService().record(
         session,
@@ -512,6 +601,7 @@ async def patch_my_dav_credential(
     )
     return MyDavCredentialOut(
         id=row.id,
+        key_version=row.key_version,
         label=row.label,
         display_id=_dav_display_id(row.id),
         created_at=row.created_at,
@@ -544,6 +634,7 @@ async def list_my_mcp_tokens(
         items=[
             MyMcpTokenOut(
                 id=token.id,
+                key_version=token.key_version,
                 label=token.label,
                 prefix=mcp_token_prefix(token.id),
                 created_at=token.created_at,
@@ -606,10 +697,48 @@ async def create_my_mcp_token(
     )
 
 
+@router.post(
+    "/me/mcp-tokens/{credential_id}/rotate", status_code=201, summary="原位轮换本人的 McpToken"
+)
+async def rotate_my_mcp_token(
+    credential_id: PluginApiTokenId,
+    request: Request,
+    response: Response,
+    session: ApiSession,
+    user: ApiUser,
+) -> MyMcpTokenCreatedOut:
+    """只返回一次新密钥，配置和到期日沿用原记录。"""
+    row, value = await McpTokenService().rotate_for_user(
+        session, user.id, credential_id, await _expected_key(request, session, user)
+    )
+    await _audit_rotation(request, session, user.id, "mcp_token", row.id, row.key_version)
+    response.headers["Cache-Control"] = "private, no-store"
+    return MyMcpTokenCreatedOut(
+        id=row.id,
+        key_version=row.key_version,
+        label=row.label,
+        created_at=row.created_at,
+        last_used_at=row.last_used_at,
+        expires_at=row.expires_at,
+        revoked_at=None,
+        prefix=mcp_token_prefix(row.id),
+        show_original=row.show_original,
+        token=value,
+    )
+
+
 @router.delete("/me/mcp-tokens/{token_id}", summary="吊销本人的 MCP Token", status_code=204)
 async def revoke_my_mcp_token(
     token_id: int, request: Request, response: Response, session: ApiSession, user: ApiUser
 ) -> Response:
+    await lock_personal_credential(
+        session,
+        McpToken,
+        user.id,
+        token_id,
+        await _expected_key(request, session, user),
+        rotating=False,
+    )
     await McpTokenService().revoke(session, username=user.username, token_id=token_id)
     await AuditService().record(
         session,
@@ -653,6 +782,7 @@ async def patch_my_mcp_token(
     )
     return MyMcpTokenOut(
         id=row.id,
+        key_version=row.key_version,
         label=row.label,
         prefix=mcp_token_prefix(row.id),
         created_at=row.created_at,
@@ -686,6 +816,7 @@ async def list_my_widget_tokens(
         items=[
             MyWidgetTokenOut(
                 id=token.id,
+                key_version=token.key_version,
                 label=token.label,
                 prefix=widget_token_prefix(token.id),
                 allowed_cidrs=token.allowed_cidrs,
@@ -746,10 +877,50 @@ async def create_my_widget_token(
     )
 
 
+@router.post(
+    "/me/widget-tokens/{credential_id}/rotate",
+    status_code=201,
+    summary="原位轮换本人的 WidgetToken",
+)
+async def rotate_my_widget_token(
+    credential_id: PluginApiTokenId,
+    request: Request,
+    response: Response,
+    session: ApiSession,
+    user: ApiUser,
+) -> MyWidgetTokenCreatedOut:
+    """只返回一次新密钥，配置和到期日沿用原记录。"""
+    row, value = await WidgetTokenService().rotate_for_user(
+        session, user.id, credential_id, await _expected_key(request, session, user)
+    )
+    await _audit_rotation(request, session, user.id, "widget_token", row.id, row.key_version)
+    response.headers["Cache-Control"] = "private, no-store"
+    return MyWidgetTokenCreatedOut(
+        id=row.id,
+        key_version=row.key_version,
+        label=row.label,
+        created_at=row.created_at,
+        last_used_at=row.last_used_at,
+        expires_at=row.expires_at,
+        revoked_at=None,
+        prefix=widget_token_prefix(row.id),
+        allowed_cidrs=row.allowed_cidrs,
+        token=value,
+    )
+
+
 @router.delete("/me/widget-tokens/{token_id}", summary="吊销本人的 Widget Token", status_code=204)
 async def revoke_my_widget_token(
     token_id: int, request: Request, response: Response, session: ApiSession, user: ApiUser
 ) -> Response:
+    await lock_personal_credential(
+        session,
+        WidgetToken,
+        user.id,
+        token_id,
+        await _expected_key(request, session, user),
+        rotating=False,
+    )
     await WidgetTokenService().revoke(session, username=user.username, token_id=token_id)
     await AuditService().record(
         session,
@@ -824,6 +995,7 @@ async def list_my_plugin_api_tokens(
         items=[
             MyPluginApiTokenOut(
                 id=token.id,
+                key_version=token.key_version,
                 label=token.label,
                 prefix=plugin_api_token_prefix(token.id),
                 scopes=list(token.scopes),
@@ -843,6 +1015,7 @@ async def list_my_plugin_api_tokens(
 
 def _plugin_api_token_created(issued: IssuedPluginApiToken) -> MyPluginApiTokenCreatedOut:
     return MyPluginApiTokenCreatedOut(
+        key_version=issued.key_version,
         id=issued.token_id,
         label=issued.label,
         prefix=plugin_api_token_prefix(issued.token_id),
@@ -898,22 +1071,20 @@ async def create_my_plugin_api_token(
     status_code=201,
 )
 async def rotate_my_plugin_api_token(
-    token_id: PluginApiTokenId, request: Request, session: ApiSession, user: ApiUser
+    token_id: PluginApiTokenId,
+    request: Request,
+    response: Response,
+    session: ApiSession,
+    user: ApiUser,
 ) -> MyPluginApiTokenCreatedOut:
-    """吊销原令牌并签发一个保留授权和期限的新令牌。"""
-    issued = await PluginApiTokenService().rotate_for_user(session, token_id, user_id=user.id)
-    await AuditService().record(
-        session,
-        action="plugin_api_tokens.rotate",
-        actor_type="user",
-        user_id=user.id,
-        source="rest",
-        ip=client_ip(request),
-        user_agent=token_audit_user_agent(request.headers.get("user-agent")),
-        target_type="plugin_api_token",
-        target_id=token_id,
-        detail={"new_token_id": issued.token_id},
+    """原位替换 PAT，保留授权、设备、有效期和历史。"""
+    issued = await PluginApiTokenService().rotate_for_user(
+        session, token_id, user_id=user.id, expected=await _expected_key(request, session, user)
     )
+    await _audit_rotation(
+        request, session, user.id, "plugin_api_token", token_id, issued.key_version
+    )
+    response.headers["Cache-Control"] = "private, no-store"
     return _plugin_api_token_created(issued)
 
 
@@ -938,6 +1109,14 @@ async def list_my_plugin_api_token_usage(
 async def revoke_my_plugin_api_token(
     token_id: int, request: Request, response: Response, session: ApiSession, user: ApiUser
 ) -> Response:
+    await lock_personal_credential(
+        session,
+        PluginApiToken,
+        user.id,
+        token_id,
+        await _expected_key(request, session, user),
+        rotating=False,
+    )
     row = await PluginApiTokenService().revoke_by_id(session, token_id, user_id=user.id)
     await AuditService().record(
         session,
