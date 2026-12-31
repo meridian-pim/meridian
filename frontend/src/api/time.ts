@@ -112,3 +112,26 @@ export function decideTimerConflict(row: TimerConflict, decision: TimerDecision)
     { signal: AbortSignal.timeout(20000) },
   )
 }
+
+export type LinkedTimer = components['schemas']['LinkedTimerOut']
+export type LinkedAction = components['schemas']['LinkedTimerAction']['action']
+
+export function fetchLinkedTimer(signal: AbortSignal) {
+  return api.get<LinkedTimer | null>('/time-records/linked-timer', { signal, networkOnly: true })
+}
+
+export function changeLinkedTimer(row: LinkedTimer, action: LinkedAction, op_id: string) {
+  const body: components['schemas']['LinkedTimerAction'] = {
+    action,
+    op_id,
+    expected_version: row.version,
+    holder: row.holder,
+    peer_id: row.peer_id,
+    plugin_id: row.plugin_id,
+    link_id: row.link_id,
+    resource_id: row.resource_id,
+  }
+  return api.post<components['schemas']['LinkedTimerReceipt']>('/time-records/linked-timer', body, {
+    signal: AbortSignal.timeout(20000),
+  })
+}

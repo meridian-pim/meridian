@@ -1,6 +1,41 @@
 /** Time-tracking copy under `app.time.*`. */
 
 export default {
+  link: {
+    segment: 'Segment',
+    last: 'Last action',
+    entry: 'Handoff',
+    title: 'Linked timer handoff',
+    intro:
+      'Only this link in Meridian changes. Check both timers and subtasks manually. This cannot control the external app. Other timers are unaffected.',
+    empty: 'No active or paused link. An authorized device must start one.',
+    link: 'Link',
+    owner: 'Holder',
+    running: 'Running',
+    paused: 'Paused',
+    take: 'Take over',
+    return: 'Return to device',
+    pause: 'Pause',
+    resume: 'Resume',
+    finish: 'Finish',
+    takeDetail: 'Keep the segment and state. Late device changes become conflicts.',
+    returnDetail:
+      'Keep the segment and state. Only the original device can continue. Check the external target manually.',
+    pauseDetail: 'End the current segment now and keep Meridian in control.',
+    resumeDetail: 'Start a new segment now, excluding paused time.',
+    finishDetail: 'Close the link permanently. A paused segment retains its end time.',
+    confirm: 'Confirm ',
+    saved: 'Committed',
+    changed: 'State or permissions changed. Check again.',
+    uncertain:
+      'No definite receipt. Confirm again with the same operation ID or cancel and refresh.',
+    failed: 'Could not load. Retry.',
+    authorization:
+      'Check the original device permissions, personal grants, calendar and task mapping.',
+    native_changed:
+      'The native segment changed. Last linked state shown. Check manually before proceeding.',
+    refresh: 'Refresh state',
+  },
   conflicts: {
     entry: 'Timer conflicts',
     title: 'Linked timer conflicts',

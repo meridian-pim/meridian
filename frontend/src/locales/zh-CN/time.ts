@@ -1,6 +1,37 @@
 /** 工时页文案，挂在 `app.time.*` 下。 */
 
 export default {
+  link: {
+    segment: '工时段',
+    last: '最近操作',
+    entry: '联动交接',
+    title: '交接联动计时',
+    intro:
+      '仅改变此联动在 Meridian 的状态。不会遥控外部应用，请先核对两端实际计时和子任务。其他工时不变。',
+    empty: '暂无进行中或已暂停的联动。须由已授权的原设备发起。',
+    link: '联动',
+    owner: '持有方',
+    running: '计时中',
+    paused: '已暂停',
+    take: '接手',
+    return: '交回原设备',
+    pause: '暂停',
+    resume: '恢复',
+    finish: '结束',
+    takeDetail: '保留当前时段和状态。接手后，原设备迟到的操作会进入计时冲突。',
+    returnDetail: '保留当前时段和状态。仅原设备可继续补传，请先在外部应用人工核对目标。',
+    pauseDetail: '当前段在确认时截断，仍由 Meridian 持有。',
+    resumeDetail: '从确认时刻开始新的一段，不计入暂停时间。',
+    finishDetail: '结束此联动。已暂停的段保留原截止时间，之后不能再恢复这条联动。',
+    confirm: '确认',
+    saved: '已提交',
+    changed: '状态或权限已变化，未按旧选择继续。请重新核对。',
+    uncertain: '未收到确定回执。可用同一操作号再次确认，或取消后刷新核对。',
+    failed: '无法读取，请重试。',
+    authorization: '原设备需同时具备读写权限，并开启个人联动授权。请检查插件、日历和原任务映射。',
+    native_changed: '原生工时与联动记录不一致，以上为上次联动状态。请人工核对，暂不能交接。',
+    refresh: '刷新状态',
+  },
   conflicts: {
     entry: '计时冲突',
     title: '联动计时冲突',

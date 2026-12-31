@@ -151,7 +151,12 @@ function escape(e: KeyboardEvent) {
                 }}
               </p>
               <p class="text-muted-foreground text-xs">
-                {{ current.plugin_id }} · {{ c('device', { id: current.device_id }) }}
+                {{ current.plugin_id }} ·
+                {{
+                  current.device_id === 'meridian'
+                    ? 'Meridian'
+                    : c('device', { id: current.device_id })
+                }}
               </p>
               <p v-if="current.started_at" class="text-xs tabular-nums">
                 {{ stamp(current.started_at)

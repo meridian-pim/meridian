@@ -13,6 +13,7 @@ import { fetchEventOccurrences } from '@/api/events'
 import { queryKeys } from '@/api/queryKeys'
 import { fetchTaskOccurrencesInWindow } from '@/components/calendar/taskCalendar'
 import ResponsiveDetailPanel from '@/components/common/ResponsiveDetailPanel.vue'
+import TimerHandoff from '@/components/time/TimerHandoff.vue'
 import TimerConflicts from '@/components/time/TimerConflicts.vue'
 import { plannedItems, recordLink, type TrackItem } from '@/components/time/timeTracks'
 import { formatDateTimeLabel } from '@/lib/datetime'
@@ -528,6 +529,12 @@ useHotkeys({
         >
           {{ t('app.time.report') }}
         </Button>
+        <TimerHandoff
+          v-if="auth.user"
+          :key="'handoff-' + auth.user.id"
+          :user-id="auth.user.id"
+          :time-zone="timeZone"
+        />
         <TimerConflicts
           v-if="auth.user"
           :key="auth.user.id"
