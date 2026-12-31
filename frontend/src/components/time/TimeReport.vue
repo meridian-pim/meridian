@@ -25,6 +25,7 @@ const props = defineProps<{
   start: string
   end: string
   events: EventOccurrenceOut[]
+  projectId?: number
   overview?: TimeRecordOut[]
 }>()
 
@@ -37,14 +38,26 @@ const overviewLimit = ref(50)
 
 const summaryQuery = useQuery({
   meta: { syncReplaySafe: true },
-  queryKey: computed(() => queryKeys.time.summary({ start: props.start, end: props.end })),
+  queryKey: computed(() =>
+    queryKeys.time.summary({
+      start: props.start,
+      end: props.end,
+      ...(props.projectId ? { project_id: props.projectId } : {}),
+    }),
+  ),
   queryFn: ({ queryKey, signal }) => fetchTimeRecordSummary(queryKey[2], signal),
   enabled: computed(() => !props.overview),
 })
 
 const recordsQuery = useQuery({
   meta: { syncReplaySafe: true },
-  queryKey: computed(() => queryKeys.time.list({ start: props.start, end: props.end })),
+  queryKey: computed(() =>
+    queryKeys.time.list({
+      start: props.start,
+      end: props.end,
+      ...(props.projectId ? { project_id: props.projectId } : {}),
+    }),
+  ),
   queryFn: ({ queryKey, signal }) => fetchTimeRecords(queryKey[1], signal),
   enabled: computed(() => !props.overview),
 })

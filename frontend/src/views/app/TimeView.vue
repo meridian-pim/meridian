@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ProjectPicker from '@/components/tasks/ProjectPicker.vue'
 import { computed, ref, watch } from 'vue'
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
 import { useElementSize, useNow } from '@vueuse/core'
@@ -51,6 +52,13 @@ const layoutRef = ref<HTMLElement | null>(null)
 const { width: layoutWidth } = useElementSize(layoutRef)
 const useSplitDetail = computed(() => layoutWidth.value >= 1200)
 
+const projectId = ref<number | null>(null)
+watch(
+  () => auth.user?.id,
+  () => {
+    projectId.value = null
+  },
+)
 const timeZone = computed(() => auth.user?.default_tzid ?? 'UTC')
 const weekStart = computed(() => auth.user?.week_start ?? 1)
 const now = useNow({ interval: 1000 })
@@ -151,10 +159,17 @@ function setTab(next: 'timeline' | 'report'): void {
 const eventsQuery = useQuery({
   meta: { syncReplaySafe: true },
   queryKey: computed(() =>
-    queryKeys.events.list({ start: bounds.value.start, end: bounds.value.end }),
+    queryKeys.events.list({
+      start: bounds.value.start,
+      end: bounds.value.end,
+      project_id: projectId.value ?? undefined,
+    }),
   ),
   queryFn: ({ queryKey, signal }) =>
-    fetchEventOccurrences({ start: queryKey[1].start!, end: queryKey[1].end! }, signal),
+    fetchEventOccurrences(
+      { start: queryKey[1].start!, end: queryKey[1].end!, project_id: queryKey[1].project_id },
+      signal,
+    ),
   retry: 1,
 })
 
@@ -165,6 +180,7 @@ const tasksQuery = useQuery({
       view: 'all',
       start: bounds.value.start,
       end: bounds.value.end,
+      filters: { projectId: projectId.value },
       shape: 'occurrences',
       include_undated: false,
     }),
@@ -172,6 +188,7 @@ const tasksQuery = useQuery({
   queryFn: ({ queryKey, signal }) =>
     fetchTaskOccurrencesInWindow({ start: queryKey[1].start!, end: queryKey[1].end! }, signal, {
       includeUndated: false,
+      projectId: projectId.value ?? undefined,
     }),
   retry: 1,
 })
@@ -183,7 +200,12 @@ const recordsQuery = useQuery({
       [
         ...queryKeys.time.all,
         'calendar',
-        { ...bounds.value, account: auth.user?.id, include_hidden: false },
+        {
+          ...bounds.value,
+          project_id: projectId.value ?? undefined,
+          account: auth.user?.id,
+          include_hidden: false,
+        },
       ] as const,
   ),
   queryFn: ({ queryKey, signal }) => fetchCalendarRecords(queryKey[2], signal),
@@ -478,6 +500,7 @@ useHotkeys({
         >
       </div>
       <div class="flex flex-wrap gap-1">
+        <ProjectPicker v-model="projectId" filter />
         <Button size="sm" variant="outline" @click="openCreateRunning">{{
           t('app.time.editor.create')
         }}</Button>
@@ -545,6 +568,7 @@ useHotkeys({
         />
         <TimeReport
           v-else
+          :project-id="projectId ?? undefined"
           :start="bounds.start"
           :end="bounds.end"
           :events="visibleEvents"

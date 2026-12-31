@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ProjectPicker from '@/components/tasks/ProjectPicker.vue'
 import { computed, ref, watch } from 'vue'
 import { useMutation, useQueryClient } from '@tanstack/vue-query'
 import { useI18n } from 'vue-i18n'
@@ -52,6 +53,7 @@ const title = computed(() => {
   return localEditing.value ? t('app.time.editor.title') : t('app.time.editor.details')
 })
 
+const projectId = ref<number | null>(null)
 const description = ref('')
 const startLocal = ref('')
 const endLocal = ref('')
@@ -110,6 +112,7 @@ function applyDraft(
 watch(
   () => [props.record, props.draft, props.editing] as const,
   ([row, createDraft, startEditing]) => {
+    projectId.value = row?.project_id ?? null
     localEditing.value = startEditing === true
     if (row) {
       applyDraft(row, row.description)
@@ -139,6 +142,16 @@ function goalPayload(): {
 
 const save = useMutation({
   mutationFn: () => {
+    const project =
+      props.record && projectId.value !== (props.record.project_id ?? null)
+        ? { project_id: projectId.value, project_version: props.record.project_version }
+        : {}
+    if (props.record && snapshot() === baseline.value && 'project_id' in project) {
+      return patchTimeRecord(props.record.id, {
+        ...project,
+        timer_version: props.record.timer_version,
+      })
+    }
     const body = {
       description: description.value,
       started_at: dateTimeLocalToIso(startLocal.value, timeZone.value),
@@ -166,7 +179,7 @@ const save = useMutation({
             Date.parse(body.ended_at) > Date.now()))
       )
         throw new RangeError(t('app.time.segment.invalid'))
-      const patch = { ...body, timer_version: row.timer_version }
+      const patch = { ...body, ...project, timer_version: row.timer_version }
       // 仅改描述时保留原始秒、倒计时终点和提醒状态。
       if (
         body.started_at === row.started_at &&
@@ -183,7 +196,7 @@ const save = useMutation({
       }
       return patchTimeRecord(row.id, patch)
     }
-    return createTimeRecord(body)
+    return createTimeRecord(projectId.value ? { ...body, project_id: projectId.value } : body)
   },
   onSuccess: () => {
     invalidate()
@@ -239,7 +252,7 @@ async function onDelete(): Promise<void> {
 
 function isDirty(): boolean {
   if (props.record == null && props.draft == null) return false
-  return snapshot() !== baseline.value
+  return projectId.value !== (props.record?.project_id ?? null) || snapshot() !== baseline.value
 }
 
 async function persist(): Promise<boolean> {
@@ -321,6 +334,9 @@ defineExpose({ maybeClose, isDirty, save: persist })
           </div>
         </div>
         <form v-else class="flex flex-col gap-3" @submit.prevent="onSubmit">
+          <label class="grid min-w-0 gap-1 text-sm"
+            >{{ t('app.tasks.org.project') }}<ProjectPicker v-model="projectId" :disabled="saving"
+          /></label>
           <div class="flex flex-col gap-1">
             <Label for="time-desc">{{ t('app.time.editor.description') }}</Label>
             <Input id="time-desc" v-model="description" />
