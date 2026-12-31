@@ -5,7 +5,7 @@
  * - 统一错误体 { error: { code, message, detail } }
  * - 422 validation_error：领域信封优先，仍兼容裸 FastAPI `{ detail: [...] }`
  * - 写操作 CSRF：cookie `meridian_csrf` + 头 `X-CSRF-Token`（双提交）
- * - 写操作 403：先 GET /auth/me 重签 CSRF，再重试一次（11.4a）
+ * - 写操作仅在服务端明确拒绝 CSRF 时 GET /auth/me 并重试一次（11.4a）
  * - 写操作支持 If-Match（值为资源 ETag，来自响应体 etag 字段，不是 HTTP 头）
  * - 列表游标分页 { items, next_cursor }
  */
@@ -50,7 +50,7 @@ export class ApiError extends Error {
     return this.status === 401
   }
 
-  /** 403：权限不足或 CSRF 仍失败（写操作已做过一次 CSRF 重试）。 */
+  /** 403：权限不足或 CSRF 校验失败。 */
   get isForbidden(): boolean {
     return this.status === 403
   }
@@ -323,6 +323,8 @@ function shouldSkipUnauthorizedHandler(path: string, skip?: boolean): boolean {
 function shouldRetryCsrf(path: string, verb: string, error: ApiError, retried: boolean): boolean {
   return (
     error.status === 403 &&
+    error.code === 'permission_denied' &&
+    error.detail.reason === 'csrf_mismatch' &&
     !retried &&
     !SAFE_METHODS.has(verb) &&
     path !== '/auth/me' &&
@@ -460,7 +462,14 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
   if (!response.ok) {
     const error = normalizeApiError(response.status, payload)
     if (shouldRetryCsrf(path, verb, error, csrfRetried)) {
-      await request('/auth/me', { method: 'GET' })
+      await request('/auth/me', {
+        method: 'GET',
+        networkOnly: true,
+        expectedUser: expectedUser ?? undefined,
+      })
+      if (guarded && (revision !== sessionToken() || !sessionIsCurrent())) {
+        throw new ApiError(0, 'session_changed', '会话已变化，请重新登录')
+      }
       return request<T>(path, { ...options, csrfRetried: true })
     }
     notifyAuthHandlers(path, error, skipUnauthorizedHandler, skipForbiddenHandler)
@@ -524,7 +533,12 @@ async function requestBlob(
     checkSession()
     const error = normalizeApiError(response.status, payload)
     if (shouldRetryCsrf(path, verb, error, csrfRetried)) {
-      await request('/auth/me', { method: 'GET' })
+      await request('/auth/me', {
+        method: 'GET',
+        networkOnly: true,
+        expectedUser: expectedUser ?? undefined,
+      })
+      checkSession()
       return requestBlob(path, { ...options, csrfRetried: true })
     }
     notifyAuthHandlers(path, error, skipUnauthorizedHandler, skipForbiddenHandler)

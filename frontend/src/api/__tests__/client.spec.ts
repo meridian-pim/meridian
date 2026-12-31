@@ -240,11 +240,17 @@ describe('api client', () => {
     expect(init.credentials).toBe('same-origin')
   })
 
-  it('写操作 403 会 GET /auth/me 后重试一次，成功则返回', async () => {
+  it('写操作收到明确 CSRF 拒绝才会 GET /auth/me 后重试一次，成功则返回', async () => {
     fetchMock
       .mockResolvedValueOnce(
         jsonResponse(
-          { error: { code: 'permission_denied', message: 'CSRF 校验失败', detail: {} } },
+          {
+            error: {
+              code: 'permission_denied',
+              message: '校验失败',
+              detail: { reason: 'csrf_mismatch' },
+            },
+          },
           403,
         ),
       )
@@ -273,7 +279,11 @@ describe('api client', () => {
 
   it('写操作 403 重试后仍 403 则抛出，不再套第三跳', async () => {
     const deniedBody = {
-      error: { code: 'permission_denied', message: 'CSRF 校验失败', detail: {} },
+      error: {
+        code: 'permission_denied',
+        message: '校验失败',
+        detail: { reason: 'csrf_mismatch' },
+      },
     }
     fetchMock
       .mockResolvedValueOnce(jsonResponse(deniedBody, 403))
@@ -337,25 +347,55 @@ describe('api client', () => {
     expect(forbidden).not.toHaveBeenCalled()
   })
 
-  it('管理写接口 403 先重试 CSRF，仍 403 才进 forbidden', async () => {
-    const unauthorized = vi.fn()
+  it('管理写接口业务拒绝直接进 forbidden，不重发', async () => {
     const forbidden = vi.fn()
-    setUnauthorizedHandler(unauthorized)
     setForbiddenHandler(forbidden)
-    const denied = {
-      error: { code: 'permission_denied', message: '需要管理员权限', detail: {} },
-    }
-    fetchMock
-      .mockResolvedValueOnce(jsonResponse(denied, 403))
-      .mockResolvedValueOnce(
-        jsonResponse({ user: { id: 1, is_admin: false }, csrf_token: 'fresh' }),
-      )
-      .mockResolvedValueOnce(jsonResponse(denied, 403))
-
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse(
+        { error: { code: 'permission_denied', message: '需要管理员权限', detail: {} } },
+        403,
+      ),
+    )
     await expect(api.post('/admin/users', { username: 'x' })).rejects.toMatchObject({ status: 403 })
-    expect(fetchMock).toHaveBeenCalledTimes(3)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
     expect(forbidden).toHaveBeenCalledOnce()
-    expect(unauthorized).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['/plugins/example/project-board/status', 'permission_denied', '权限已撤回', {}],
+    ['/events', 'permission_denied', 'CSRF 校验失败', {}],
+    ['/events', 'other', '校验失败', { reason: 'csrf_mismatch' }],
+    ['/auth/login', 'permission_denied', '校验失败', { reason: 'csrf_mismatch' }],
+  ] as const)('%s 的普通拒绝或登录失败不重放 POST', async (path, code, message, detail) => {
+    fetchMock.mockResolvedValue(jsonResponse({ error: { code, message, detail } }, 403))
+    await expect(api.post(path, {})).rejects.toMatchObject({ status: 403 })
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+
+  it('刷新期间切换账号时，旧会话的创建请求不重发', async () => {
+    bindSessionRevision(7)
+    fetchMock
+      .mockResolvedValueOnce(
+        jsonResponse(
+          {
+            error: {
+              code: 'permission_denied',
+              message: '校验失败',
+              detail: { reason: 'csrf_mismatch' },
+            },
+          },
+          403,
+        ),
+      )
+      .mockImplementationOnce(async () => {
+        bindSessionRevision(8)
+        return jsonResponse({ user: { id: 8 } })
+      })
+    await expect(api.post('/tasks', { summary: 'x' })).rejects.toMatchObject({
+      code: 'session_changed',
+    })
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    expect(headersOf(fetchMock.mock.calls[1]?.[1])['X-Meridian-Expected-User']).toBe('7')
   })
 
   it('422 领域信封与裸 FastAPI detail 数组归一成相同的 fields', () => {

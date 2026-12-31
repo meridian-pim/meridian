@@ -90,6 +90,7 @@ def test_mutating_without_csrf_is_403(api_client: TestClient, api_account: tuple
     response = api_client.post("/api/v1/auth/logout")
     assert response.status_code == 403
     assert response.json()["error"]["code"] == "permission_denied"
+    assert response.json()["error"]["detail"] == {"reason": "csrf_mismatch"}
 
 
 def test_user_manages_access_credentials_with_type_specific_defaults(

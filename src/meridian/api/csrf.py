@@ -35,4 +35,5 @@ def assert_csrf(request: Request) -> None:
     if request.method in _SAFE_METHODS:
         return
     if not request_csrf_ok(request):
-        raise PermissionDeniedError("CSRF 校验失败")
+        # 只有进入业务处理前的这次拒绝，客户端才可刷新并重试一次。
+        raise PermissionDeniedError("CSRF 校验失败", reason="csrf_mismatch")

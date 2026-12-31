@@ -890,11 +890,11 @@ const firstDay = user.week_start === 7 ? 0 : user.week_start;
 
 **2. 403 同时表示「不是管理员」和「CSRF 校验失败」。**
 
-后端 `assert_csrf` 与 `require_admin` 都抛 `PermissionDeniedError`，
-错误码同为 `permission_denied`。所以 403 不能一律当成「权限不足」显示。
-
-处理方式：写操作收到 403 时，先 `GET /api/v1/auth/me`（它会重签 CSRF cookie）
-并**重试一次**；仍然 403 才按权限不足提示。401 才是掉登录，才跳登录页。
+后端 `assert_csrf` 与 `require_admin` 都返回 403 和 `permission_denied`。
+仅当服务端在进入业务处理前明确返回 `error.detail.reason = "csrf_mismatch"` 时，
+网页写操作才可通过 `GET /api/v1/auth/me` 恢复 CSRF 并在原会话重试一次。
+业务拒绝、旧服务端缺少标识、登录和初始设置请求都不重试。不按错误文案猜测。
+401 沿用登录失效处理。
 
 **3. `/me` 的读写不在同一个前缀。**
 
