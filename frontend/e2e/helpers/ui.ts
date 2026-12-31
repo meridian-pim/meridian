@@ -6,14 +6,15 @@ export async function waitForCalendar(page: Page): Promise<void> {
 }
 
 export async function openNewItem(page: Page, kind: '事件' | '任务' | '联系人'): Promise<void> {
-  await page.getByRole('button', { name: '新建', exact: true }).click()
+  // 「新建」会打开快速新建面板。这些用例要填写完整表单并核对保存后的详情。
+  await page.getByRole('button', { name: '完整表单', exact: true }).click()
   const item = page.getByRole('menuitem', { name: kind, exact: true })
   const menu = page.getByRole('menu').filter({ has: item })
   await waitForOwnFiniteAnimations(menu)
   await item.click()
 }
 
-/** 日历页的 c 快捷键与「新建 → 事件」一样走 openCreate，避开双菜单。 */
+/** 日历页的 c 快捷键与「完整表单 → 事件」一样走 openCreate，避开双菜单。 */
 export async function openCreateEventEditor(page: Page): Promise<void> {
   await page.getByTestId('calendar-toolbar').click()
   await page.keyboard.press('c')

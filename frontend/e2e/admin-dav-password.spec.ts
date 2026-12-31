@@ -47,9 +47,28 @@ test.describe('签发 DAV 应用密码', () => {
         })
       expect((await davRequest()).status()).toBe(207)
       const row = dav.getByRole('row').filter({ hasText: label })
+      const publicNumber = row.getByText(/^公开编号 · /)
+      await expect(publicNumber).toBeVisible()
+      const id = (await publicNumber.innerText()).match(/^公开编号 · (\d{4,}) · v\d+$/)?.[1]
+      if (!id) throw new Error('无法读取目标 DAV 凭据的公开编号')
+      const suffix = id.slice(-4)
       await row.getByRole('button', { name: '打开操作菜单' }).click()
-      await page.getByRole('menuitem', { name: '吊销' }).click()
-      await page.getByRole('alertdialog').getByRole('button', { name: '吊销' }).click()
+      await page.getByRole('menuitem', { name: '撤销', exact: true }).click()
+
+      const warning = page.getByRole('dialog', { name: '撤销凭据 · 第一步' })
+      await expect(warning.getByText(label, { exact: true })).toBeVisible()
+      await expect(warning.getByText(/^公开编号 · /)).toHaveText(`公开编号 · ${id}`)
+      await warning.getByRole('button', { name: '继续撤销' }).click()
+
+      const confirmation = page.getByRole('dialog', { name: '确认撤销' })
+      const confirm = confirmation.getByRole('button', { name: '确认撤销' })
+      await expect(confirm).toBeDisabled()
+      const input = confirmation.getByLabel(`请输入公开编号末四位 ${suffix} 确认`)
+      await input.fill(suffix === '0000' ? '0001' : '0000')
+      await expect(confirm).toBeDisabled()
+      await input.fill(suffix)
+      await expect(confirm).toBeEnabled()
+      await confirm.click()
       await expect(row.getByText('已吊销', { exact: true })).toBeVisible()
       await expect
         .poll(
