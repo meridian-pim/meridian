@@ -130,6 +130,9 @@ URL 布局必须在 Phase 0 一次定好。DAV 客户端会把发现到的 URL �
 /api/v1/me/widget-tokens        GET POST   本人 Widget Token；`/{id}` DELETE
 /api/v1/me/plugin-api-permissions GET    当前可选 scope
 /api/v1/me/plugin-api-tokens    GET POST   本人 PAT；`/{id}` DELETE
+/api/v1/me/dav-credentials/{id}/rotate POST  轮换本人的有效 DAV 应用密码
+/api/v1/me/mcp-tokens/{id}/rotate POST  轮换本人的有效 MCP 令牌
+/api/v1/me/widget-tokens/{id}/rotate POST  轮换本人的有效小组件令牌
 /api/v1/me/plugin-api-tokens/{id}/rotate POST  轮换本人的有效 PAT
 /api/v1/me/plugin-api-tokens/{id}/usage GET    本人 PAT 最近 20 次调用
 
@@ -338,3 +341,11 @@ Widget 需要能被 iframe 嵌入，因此它的响应头与 `/app` 不同：
    表）或 `meridian_widget` cookie，一律只读，禁止拿去调其它 REST，也禁止与
    MCP token 互换。API **不**从 query string 读 token；SPA 才解析 `?token=` /
    `#token=`。四套认证互不复用，避免 CSRF 或 kiosk URL 从一个入口跨到另一个。
+
+### 本人访问凭据的轮换和撤销
+
+0050 为四类个人凭据增加整数 `key_version`，从 1 开始。先升级全部服务进程，再使用新界面。只要存在已轮换记录就拒绝降级，以免旧版忽略密钥版本。管理员代管入口保持原状。个人操作只接受本人有效网页会话和 CSRF，轮换与撤销均按完整类别、本人、记录编号及版本加锁复核。列表返回的 `public_id` 是数据库记录号的十进制字符串，左侧补零至至少四位，与密钥材料无关。保留旧数字 id 兼容既有客户端，网页用完整字符串构造路径，避免长 ID 舍入。
+
+在「设置 → 密码与凭证」中点轮换，核对名称和编号后确认一次。轮换 POST 无需请求体，和撤销 DELETE 一样发送列表版本，例如 `If-Match: "2"`。旧客户端未发此头只匹配版本 1。不可用或版本变化返回 404，请刷新后重新确认。成功返回 201 和一次性 password 或 token，旧密钥及来源小组件 Cookie 立即失效，名称、配置、授权、到期日、设备和使用记录不变。立即保存并更新客户端。响应丢失时先刷新核对版本，无法再读取原结果，必要时重新轮换。
+
+撤销先核对类别、名称、公开编号和失效影响，点击「继续撤销」。再输入界面高亮的公开编号末四位，例如编号 9007199254740993 需输入 0993。保留前导零，支持全角数字和首尾空白。最后主动点击或键盘激活「确认撤销」。两步均可取消。输入只防误触，不发送给服务端。成功返回 204。撤销后新建会获得独立编号，不继承旧设备绑定。
