@@ -119,6 +119,11 @@ function syncSavedSettings(): void {
             t(plugin.forced ? 'app.settings.plugins.forced' : 'app.settings.plugins.enabledForMe')
           }}
         </label>
+        <Button v-if="plugin.enabled && plugin.project_page" as-child size="sm" variant="outline">
+          <RouterLink :to="{ name: 'app-project-page', params: { plugin: plugin.id } }">{{
+            plugin.project_page
+          }}</RouterLink>
+        </Button>
         <UserPluginSyncButton
           v-if="plugin.can_sync"
           :plugin-name="plugin.name"

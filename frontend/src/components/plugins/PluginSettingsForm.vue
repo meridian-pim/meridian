@@ -8,6 +8,7 @@ import type {
   PluginSettingWriteIn,
   SettingScalar,
 } from '@/api/plugins'
+import ProjectGrant from './ProjectGrant.vue'
 import SettingRow from '@/components/admin/SettingRow.vue'
 import OrderedCollectionSettingRow from '@/components/plugins/OrderedCollectionSettingRow.vue'
 import {
@@ -236,20 +237,31 @@ defineExpose({ isDirty, save, discard })
       @draft="(value) => onCollectionDraft(setting.key, value)"
       @restore="onRestore(setting)"
     />
-    <SettingRow
-      v-for="setting in scalarItems"
-      :key="setting.key"
-      :setting="pluginSettingToRow(settingWithDraft(setting))"
-      :field-error="saveError?.field === setting.key ? saveError.message : undefined"
-      :secret-draft="setting.secret ? String(draftValues[setting.key] ?? '') : undefined"
-      :collection-kind="setting.collection_kind ?? null"
-      :collection-writable-only="setting.collection_writable_only ?? false"
-      :saving="saving"
-      :show-save="false"
-      :restore-pending="pendingUnsets.has(setting.key)"
-      @restore="onRestore(setting)"
-      @draft="(value) => onDraft(setting.key, value)"
-    />
+    <template v-for="setting in scalarItems" :key="setting.key">
+      <ProjectGrant
+        v-if="variant === 'user' && setting.key === 'sdk_page_projects'"
+        :label="setting.description"
+        :disabled="saving"
+        :value="String(draftValues[setting.key] ?? '')"
+        @draft="onDraft(setting.key, $event)"
+      />
+      <SettingRow
+        v-else
+        :setting="pluginSettingToRow(settingWithDraft(setting))"
+        :field-error="saveError?.field === setting.key ? saveError.message : undefined"
+        :secret-draft="setting.secret ? String(draftValues[setting.key] ?? '') : undefined"
+        :collection-kind="setting.collection_kind ?? null"
+        :collection-writable-only="setting.collection_writable_only ?? false"
+        :saving="saving"
+        :show-save="false"
+        :restore-pending="pendingUnsets.has(setting.key)"
+        @restore="onRestore(setting)"
+        @draft="(value) => onDraft(setting.key, value)"
+      />
+    </template>
+    <p v-if="saveError?.field === 'sdk_page_projects'" role="alert" class="text-danger text-sm">
+      {{ saveError.message }}
+    </p>
     <p
       v-if="saveError && !scalarItems.some((item) => item.key === saveError?.field)"
       ref="errorSummary"

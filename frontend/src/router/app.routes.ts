@@ -28,6 +28,12 @@ export const appRoutes: RouteRecordRaw = {
       meta: { titleKey: 'app.nav.tasks' },
     },
     {
+      path: 'extensions/:plugin([a-z][a-z0-9_]*)/projects/:project([1-9][0-9]*)?',
+      name: 'app-project-page',
+      component: () => import('@/views/app/PluginProjectView.vue'),
+      meta: { titleKey: 'app.projectPage.title' },
+    },
+    {
       path: 'time',
       name: 'app-time',
       component: () => import('@/views/app/TimeView.vue'),

@@ -35,6 +35,13 @@ function usePendingSettingsSaves(variant: keyof typeof settingsSaveKeys) {
   })
 }
 
+function notifyPluginChange(id: string) {
+  if (typeof BroadcastChannel === 'undefined') return
+  const channel = new BroadcastChannel('meridian-plugin-access')
+  channel.postMessage(id)
+  channel.close()
+}
+
 export function usePluginSettings(
   pluginId: MaybeRefOrGetter<string>,
   variant: 'admin' | 'user',
@@ -70,6 +77,7 @@ export function usePluginSettings(
         ? patchAdminPluginSettings(id, { items })
         : patchPluginSettings(id, { items }),
     onSuccess: async (data: PluginSettingsOut, { id, items }) => {
+      notifyPluginChange(id)
       const queryKey = settingsKey(id)
       await queryClient.cancelQueries({ queryKey, exact: true })
       queryClient.setQueryData(queryKey, data)
@@ -116,6 +124,7 @@ export function useAdminPluginEnabled() {
     mutationFn: ({ id, enabled }: { id: string; enabled: boolean }) =>
       patchAdminPluginEnabled(id, { enabled }),
     onSuccess: (summary) => {
+      notifyPluginChange(summary.id)
       queryClient.setQueryData(queryKeys.admin.plugins.all, (old: PluginListOut | undefined) => {
         if (!old) return { items: [summary] }
         const exists = old.items.some((item) => item.id === summary.id)
@@ -169,6 +178,7 @@ export function useUserPluginActions() {
         ? syncPlugin(action.id)
         : patchPluginEnabled(action.id, { enabled: action.enabled }),
     onSuccess: async (summary, action) => {
+      if (!('sync' in action)) notifyPluginChange(summary.id)
       // 窗口重新聚焦可能正从服务端载入旧状态。优先采用变更响应。
       await queryClient.cancelQueries(list)
       queryClient.setQueryData<PluginListOut>(

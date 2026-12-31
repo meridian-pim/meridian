@@ -5,6 +5,7 @@ import { storeToRefs } from 'pinia'
 import { useI18n } from 'vue-i18n'
 import { RouterLink, useRouter } from 'vue-router'
 
+import { fetchPlugins } from '@/api/plugins'
 import { fetchCalendars } from '@/api/collections'
 import { ApiError, cursorPagination, flattenPages } from '@/api/client'
 import { fetchEventOccurrences, type EventOccurrenceOut } from '@/api/events'
@@ -39,6 +40,12 @@ import {
 const { t, locale } = useI18n()
 const auth = useAuthStore()
 const router = useRouter()
+const pages = useQuery({
+  queryKey: queryKeys.plugins.all,
+  queryFn: ({ signal }) => fetchPlugins(signal),
+  select: (data) => data.items.filter((item) => item.enabled && item.project_page),
+  retry: false,
+})
 const overviewPrefs = useOverviewPrefsStore()
 const { prefs, anySectionEnabled } = storeToRefs(overviewPrefs)
 
@@ -303,6 +310,11 @@ function openHighlight(item: HighlightOccurrenceOut): void {
   <div class="flex min-h-0 flex-1 flex-col">
     <ContentToolbar>
       <h1 class="text-sm font-semibold">{{ t('app.overview.title') }}</h1>
+      <Button v-for="page in pages.data.value" :key="page.id" as-child size="sm" variant="outline">
+        <RouterLink :to="{ name: 'app-project-page', params: { plugin: page.id } }">{{
+          page.project_page
+        }}</RouterLink>
+      </Button>
     </ContentToolbar>
     <div class="min-h-0 flex-1 overflow-y-auto">
       <div

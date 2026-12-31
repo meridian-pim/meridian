@@ -199,7 +199,11 @@ function calendarName(id: number): string {
           v-model="selectedToAdd"
           :kind="setting.collection_kind"
           mode="filter"
-          :collections="calendars.data.value?.items"
+          :collections="
+            setting.key === 'sdk_page_calendars'
+              ? (calendars.data.value?.items ?? []).filter((item) => item.source_type === 'local')
+              : calendars.data.value?.items
+          "
           hide-label
           class="min-w-48 flex-1"
           :disabled="saving"
