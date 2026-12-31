@@ -5,6 +5,7 @@ import { useI18n } from 'vue-i18n'
 import { ArrowLeft, ArrowUpRight, ChevronRight, RefreshCw, Settings2 } from '@lucide/vue'
 import { api, isApiError } from '@/api/client'
 import type { components } from '@/api/generated/schema'
+import ProjectTimeline from '@/components/plugins/ProjectTimeline.vue'
 import ProjectBoard from '@/components/plugins/ProjectBoard.vue'
 import ContentToolbar from '@/components/shell/ContentToolbar.vue'
 import { Button } from '@/components/ui/button'
@@ -43,6 +44,10 @@ const page = ref<Page>()
 const boardOpen = computed(
   () => !!(project.value && page.value?.board && route.query.board === '1'),
 )
+const timelineOpen = computed(
+  () =>
+    !!(project.value && page.value?.timeline && !boardOpen.value && route.query.timeline === '1'),
+)
 const error = ref('')
 const busy = ref(false)
 const cursors = ref<string[]>(['0'])
@@ -64,6 +69,7 @@ function applyWindow() {
   const target = destination(project.value ?? undefined, page.value?.section ?? undefined)
   target.query.from = from.value
   target.query.through = through.value
+  if (timelineOpen.value) Object.assign(target.query, { timeline: '1' })
   if (router.resolve(target).fullPath === route.fullPath) refresh()
   else void router.replace(target)
 }
@@ -209,7 +215,7 @@ onUnmounted(() => {
     </ContentToolbar>
     <div class="min-h-0 flex-1 overflow-y-auto">
       <div
-        :class="boardOpen ? 'max-w-7xl' : 'max-w-4xl'"
+        :class="boardOpen || timelineOpen ? 'max-w-7xl' : 'max-w-4xl'"
         class="mx-auto grid min-w-0 gap-4 p-4 pb-24 text-sm sm:p-6 sm:pb-24 md:pb-6"
       >
         <h2 class="text-lg font-semibold [overflow-wrap:anywhere]">
@@ -221,7 +227,8 @@ onUnmounted(() => {
           @submit.prevent="applyWindow"
         >
           <label class="grid min-w-0 gap-1 text-xs"
-            >{{ tr('from') }}<Input v-model="from" type="date" required class="w-36"
+            >{{ timelineOpen ? t('app.timeline.from') : tr('from')
+            }}<Input v-model="from" type="date" required class="w-36"
           /></label>
           <label class="grid min-w-0 gap-1 text-xs"
             >{{ tr('through') }}<Input v-model="through" type="date" required class="w-36"
@@ -239,7 +246,7 @@ onUnmounted(() => {
         </p>
         <p v-if="busy" role="status">{{ t('common.loading') }}</p>
         <template v-if="page">
-          <template v-if="!boardOpen">
+          <template v-if="!boardOpen && !timelineOpen">
             <p class="text-content-muted text-xs">{{ tr(page.progress) }} · {{ tr('window') }}</p>
             <div class="divide-y rounded-lg border bg-surface">
               <component
@@ -300,11 +307,15 @@ onUnmounted(() => {
                 v-for="kind in page.sections"
                 :key="kind"
                 as-child
-                :variant="!boardOpen && kind === page.section ? 'default' : 'outline'"
+                :variant="
+                  !boardOpen && !timelineOpen && kind === page.section ? 'default' : 'outline'
+                "
               >
                 <RouterLink
                   :to="destination(project, kind)"
-                  :aria-current="!boardOpen && kind === page.section ? 'page' : undefined"
+                  :aria-current="
+                    !boardOpen && !timelineOpen && kind === page.section ? 'page' : undefined
+                  "
                   >{{ tr(kind) }}</RouterLink
                 >
               </Button>
@@ -319,6 +330,17 @@ onUnmounted(() => {
                   >{{ t('app.board.title') }}</RouterLink
                 >
               </Button>
+              <Button v-if="page.timeline" as-child :variant="timelineOpen ? 'default' : 'outline'">
+                <RouterLink
+                  :to="{
+                    name: 'app-project-page',
+                    params: { plugin, project: String(project) },
+                    query: { ...applied, timeline: '1' },
+                  }"
+                  :aria-current="timelineOpen ? 'page' : undefined"
+                  >{{ t('app.timeline.title') }}</RouterLink
+                >
+              </Button>
             </nav>
             <ProjectBoard
               v-if="boardOpen"
@@ -327,6 +349,16 @@ onUnmounted(() => {
               :project="project"
               :project-name="page.projects[0]?.name ?? ''"
               :zone="zone"
+            />
+            <ProjectTimeline
+              v-else-if="timelineOpen"
+              :key="route.fullPath"
+              :plugin="plugin"
+              :project="project"
+              :project-name="page.projects[0]?.name ?? ''"
+              :zone="zone"
+              :first="applied.from"
+              :last="applied.through"
             />
             <template v-else>
               <div class="divide-y">
