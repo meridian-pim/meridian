@@ -14,6 +14,7 @@ from meridian.db.models.app_settings import AppSetting
 from meridian.db.models.mcp_token import McpPolicyVersion, McpToken
 from meridian.db.models.user import User
 from meridian.domain.mcp_tokens.schemas import VerifiedMcpToken
+from meridian.domain.plugin_settings.personal import personal_access
 from meridian.domain.plugin_settings.service import PluginSettingsService
 from meridian.plugins.loader import get_loaded_plugins
 from meridian.plugins.names import mcp_tool_name
@@ -33,7 +34,15 @@ LEGACY = frozenset(
     }
 )
 ALL_READ = frozenset({"events.read", "tasks.read", "contacts.read"})
+MANAGEMENT = {
+    "my_plugins": "status",
+    "my_plugin_toggle": "toggle",
+    "my_plugin_settings": "options",
+    "my_plugin_update": "configure",
+}
 SYSTEM: dict[str, frozenset[str]] = {
+    "preferences_get": frozenset({"preferences.read"}),
+    "preferences_update": frozenset({"preferences.write"}),
     "project_tree": frozenset({"projects.read"}),
     "project_save": frozenset({"projects.write"}),
     "event_projects": frozenset({"projects.read", "events.read"}),
@@ -95,6 +104,7 @@ class Access:
     writes: bool
     scopes: frozenset[str]
     search_kinds: frozenset[str]
+    managed: frozenset[tuple[str, str]]
 
 
 async def _versions(session: AsyncSession, keys: list[str], *, lock: bool) -> dict[str, int]:
@@ -113,17 +123,24 @@ async def _versions(session: AsyncSession, keys: list[str], *, lock: bool) -> di
 
 
 async def plugin_scopes(
-    session: AsyncSession, user_id: int, *, lock: bool = False
+    session: AsyncSession, user_id: int, *, lock: bool = False, management: bool = True
 ) -> dict[str, str]:
     """每个插件的读、写分别绑定本次工具集合、代码版本及管理员和本人授权代次。"""
     result: dict[str, str] = {}
     service = PluginSettingsService()
     for pid, plugin in sorted(get_loaded_plugins().plugins.items()):
         tools = plugin.context.mcp_tools
-        if not tools:
+        if not tools and not management:
             continue
         personal = f"{pid}:{user_id}"
         versions = await _versions(session, [pid, personal], lock=lock)
+        if management:
+            access = await personal_access(session, user_id, pid)
+            if access:
+                for mode, scope in access.grants.items():
+                    result[f"personal:{pid}:{mode}"] = scope
+        if not tools:
+            continue
         enabled = await session.scalar(
             select(AppSetting.value).where(AppSetting.key == f"plugin.{pid}.enabled")
         )
@@ -157,6 +174,8 @@ async def plugin_scopes(
 async def validate_scopes(session: AsyncSession, user_id: int, scopes: list[str]) -> None:
     """只接受本人的有效授权。写操作会返回对象，须同时勾选读取。"""
     allowed = set(LEGACY) | {
+        "preferences.read",
+        "preferences.write",
         "projects.read",
         "projects.write",
         "time.read",
@@ -174,13 +193,25 @@ async def validate_scopes(session: AsyncSession, user_id: int, scopes: list[str]
         if scope.endswith(".write") and scope.removesuffix(".write") + ".read" not in scopes:
             raise InvalidPayloadError("写入需要对应的读取权限")
         if scope.startswith("plugin:"):
-            loaded = get_loaded_plugins().plugins[scope.split(":")[1]]
+            _, pid, mode, digest = scope.split(":")
+            if mode in MANAGEMENT.values():
+                if mode == "configure" and f"plugin:{pid}:options:{digest}" not in scopes:
+                    raise InvalidPayloadError("设置写入需授权读取")
+                if mode == "toggle" and f"plugin:{pid}:status:{digest}" not in scopes:
+                    raise InvalidPayloadError("启停需授权查看状态")
+                continue
+            loaded = get_loaded_plugins().plugins[pid]
             if loaded.context.v2_scopes and "calendars.read" not in scopes:
                 raise InvalidPayloadError("日历工具需要日历读取权限")
 
 
 async def authorize(
-    session: AsyncSession, verified: VerifiedMcpToken, *, tool: str | None, lock: bool = False
+    session: AsyncSession,
+    verified: VerifiedMcpToken,
+    *,
+    tool: str | None,
+    lock: bool = False,
+    target_plugin: str | None = None,
 ) -> Access:
     """按数据库当前状态裁决。提交时锁住账号、令牌和相关策略直至事务结束。"""
     owner = select(User.id).where(
@@ -228,8 +259,30 @@ async def authorize(
     if verified.show_original or not settings.get("mcp.overlay_tools_enabled", True):
         allowed = {name for name in allowed if not name.startswith("overlay_")}
     search_kinds: set[str] = set()
+    managed: set[tuple[str, str]] = set()
+    if tool is None or tool in MANAGEMENT:
+        ids = {
+            s.split(":")[1]
+            for s in scopes
+            if s.startswith("plugin:") and s.split(":")[2] in MANAGEMENT.values()
+        }
+        # 单插件操作只复验目标，避免两个启停事务互等对方的策略锁。
+        if tool and tool != "my_plugins":
+            ids = {pid for pid in ids if pid == target_plugin}
+        for pid in sorted(ids):
+            if lock:
+                await _versions(session, [pid, f"{pid}:{verified.user_id}"], lock=True)
+            access = await personal_access(session, verified.user_id, pid)
+            if not access:
+                continue
+            for name, mode in MANAGEMENT.items():
+                if (tool is None or name == tool) and access.grants.get(mode) in scopes:
+                    allowed.add(name)
+                    managed.add((pid, mode))
     if tool is None or tool == "search_extended" or tool.startswith("plugin_"):
-        for name, scope in (await plugin_scopes(session, verified.user_id, lock=lock)).items():
+        for name, scope in (
+            await plugin_scopes(session, verified.user_id, lock=lock, management=False)
+        ).items():
             if name.startswith("search:"):
                 if scope in scopes and "search_extended" in allowed:
                     search_kinds.add(name.removeprefix("search:"))
@@ -260,4 +313,5 @@ async def authorize(
         settings.get("mcp.write_enabled", True) is True,
         scopes,
         frozenset(search_kinds),
+        frozenset(managed),
     )

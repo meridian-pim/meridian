@@ -4,6 +4,19 @@ sdk = ">=2.1.0,<3.0.0"
 scopes = ["user"]
 sync = false
 
+[[settings]]
+key = "display_mode"
+description = "演示设置存取：显示模式（不改变日历列表）"
+choices = ["compact", "comfortable"]
+default = "comfortable"
+
+[[settings]]
+key = "page_size"
+description = "演示设置存取：每页条数（不改变日历列表）"
+minimum = 1
+maximum = 100
+default = 20
+
 [[mcp_tools]]
 name = "calendars"
 action = "calendar.list"

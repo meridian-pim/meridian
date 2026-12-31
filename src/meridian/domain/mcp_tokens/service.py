@@ -270,7 +270,7 @@ class McpTokenService:
             if row is None or row.key_version != cached.key_version:
                 return None
             try:
-                user = await self._users.get_active(session, row.user_id)
+                user = await self._users.active_profile(session, row.user_id)
             except NotFoundError:
                 return None
             return VerifiedMcpToken(
@@ -289,7 +289,7 @@ class McpTokenService:
         if row is None:
             return None
         try:
-            user = await self._users.get_active(session, row.user_id)
+            user = await self._users.active_profile(session, row.user_id)
         except NotFoundError:
             return None
         if not await asyncio.to_thread(verify_password, secret, row.token_hash):

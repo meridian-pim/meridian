@@ -48,6 +48,7 @@ class McpPrincipal:
     contacts: bool = False
     scopes: frozenset[str] = frozenset()
     search_kinds: frozenset[str] = frozenset()
+    managed: frozenset[tuple[str, str]] = frozenset()
     writes: bool = False
     recheck: Callable[[Any], Awaitable[None]] | None = None
 

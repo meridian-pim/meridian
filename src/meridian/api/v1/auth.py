@@ -631,17 +631,19 @@ async def replace_mcp_scopes(
     user: ApiUser,
 ) -> Response:
     """比较密钥和授权版本，防止旧网页覆盖刚收窄的范围。"""
+    expected = await _expected_key(request, session, user)
+    # 插件启停先由触发器锁用户策略，提交再锁令牌。此处同序，避免双方互等。
+    await validate_scopes(session, user.id, body.scopes)
     row = await lock_personal_credential(
         session,
         McpToken,
         user.id,
         token_id,
-        await _expected_key(request, session, user),
+        expected,
         rotating=True,
     )
     if row.scope_version != body.scope_version:
         raise InvalidPayloadError("授权已经变更，请刷新")
-    await validate_scopes(session, user.id, body.scopes)
     row.scopes = body.scopes
     row.scope_version += 1
     await AuditService().record(

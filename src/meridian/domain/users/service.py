@@ -11,6 +11,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError, available_timezones
 
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import load_only
 
 from meridian.core.clock import Clock, get_clock
 from meridian.core.errors import ConflictError, InvalidPayloadError, NotFoundError
@@ -299,6 +300,33 @@ class UserService:
         user = await session.scalar(stmt)
         if user is None:
             raise NotFoundError("用户不存在", user_id=user_id)
+        return user
+
+    async def active_profile(
+        self, session: AsyncSession, user_id: int, *, lock: bool = False
+    ) -> User:
+        """仅加载助手身份与普通偏好，不读口令散列、设备留存或安全字段。"""
+        stmt = (
+            select(User)
+            .where(User.id == user_id, User.deleted_at.is_(None), User.is_active)
+            .options(
+                load_only(
+                    User.id,
+                    User.username,
+                    User.default_tzid,
+                    User.week_start,
+                    User.locale_preference,
+                    User.calendar_overlap_mode,
+                    User.time_reminder_lead_minutes,
+                    raiseload=True,
+                )
+            )
+        )
+        if lock:
+            stmt = stmt.with_for_update(key_share=True).execution_options(populate_existing=True)
+        user = await session.scalar(stmt)
+        if user is None:
+            raise NotFoundError("用户不存在")
         return user
 
     async def bump_session_epoch(self, session: AsyncSession, user: User) -> None:

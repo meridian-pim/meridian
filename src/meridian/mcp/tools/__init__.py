@@ -16,6 +16,7 @@ def register_all(server: MCPServer[Any]) -> None:
         events,
         misc,
         overlay,
+        personal,
         projects,
         time_records,
         todos,
@@ -31,3 +32,4 @@ def register_all(server: MCPServer[Any]) -> None:
     projects.register(server)
     time_records.register(server)
     business.register(server)
+    personal.register(server)

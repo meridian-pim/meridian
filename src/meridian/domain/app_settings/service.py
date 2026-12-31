@@ -232,13 +232,16 @@ def _record_audit(
 
 class AppSettingsService:
     async def _load_stored(self, session: AsyncSession) -> dict[str, object]:
-        rows = list(await session.scalars(select(AppSetting)))
-        return {row.key: row.value for row in rows if not str(row.key).startswith("plugin.")}
+        # 插件管理侧可能包含密文，运行时快照在 SQL 层就排除整个命名空间。
+        rows = await session.execute(
+            select(AppSetting.key, AppSetting.value).where(~AppSetting.key.startswith("plugin."))
+        )
+        return dict(rows.tuples().all())
 
     async def get_snapshot(self, session: AsyncSession) -> RuntimeSettings:
         """命中缓存（generation 一致且 monotonic 年龄 < TTL）则返回；
 
-        否则 SELECT app_settings 全表，REGISTRY.merge，from_values，写入缓存。
+        否则 读取非插件 app_settings，REGISTRY.merge，from_values，写入缓存。
         读路径不要调用 REGISTRY.validate（坏的跨键组合只 warning，不能 500）。
         如果 SELECT 失败（表还不存在等），log.warning 并返回 defaults()。
         """

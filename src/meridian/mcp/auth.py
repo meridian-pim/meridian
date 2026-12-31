@@ -22,7 +22,7 @@ from meridian.core.rate_limit import AuthRateLimiter
 from meridian.domain.app_settings.service import load_live_snapshot
 from meridian.domain.audit.service import AuditService
 from meridian.domain.audit.throttle import try_record_rate_limited
-from meridian.domain.mcp_tokens.access import SYSTEM, authorize
+from meridian.domain.mcp_tokens.access import MANAGEMENT, SYSTEM, authorize
 from meridian.domain.mcp_tokens.service import McpTokenService
 from meridian.domain.plugin_api_tokens.service import token_audit_user_agent
 from meridian.domain.users.service import UserService
@@ -40,7 +40,7 @@ log = get_logger("meridian.mcp.auth")
 
 WRITE_TOOLS = frozenset(
     name for name, scopes in SYSTEM.items() if any(scope.endswith(".write") for scope in scopes)
-)
+) | frozenset({"my_plugin_toggle", "my_plugin_update"})
 OVERLAY_TOOLS: frozenset[str] = frozenset(
     {
         "overlay_status",
@@ -321,6 +321,23 @@ class McpHttpGuard:
         await self.inner(scope, receive, send)
 
 
+def _valid_personal_args(
+    name: str, args: dict[str, Any], managed: frozenset[tuple[str, str]]
+) -> bool:
+    # SDK 会自动解析字符串并在验证错误中返回输入。先校验原始 JSON 类型，不回显值。
+    if name in MANAGEMENT and name != "my_plugins":
+        pid = args.get("plugin_id")
+        if type(pid) is not str or (pid, MANAGEMENT[name]) not in managed:
+            return False
+    if name in WRITE_TOOLS:
+        if type(args.get("revision")) is not str:
+            return False
+        if name == "my_plugin_toggle":
+            return type(args.get("enabled")) is bool
+        return type(args.get("changes")) is dict
+    return True
+
+
 class McpProtocolMiddleware:
     """在工具 handler 所在 task 里绑定 principal，并写 audit_log。"""
 
@@ -360,18 +377,25 @@ class McpProtocolMiddleware:
             bound = getattr(ctx.request, "scope", {}).get("meridian.mcp_version")
             if bound != (verified.token_id, verified.key_version, verified.scope_version):
                 return tool_error_result("授权已变更", "authentication_failed")
-            user = await UserService().get_active(session, verified.user_id)
+            user = await UserService().active_profile(session, verified.user_id)
             from meridian.domain.app_settings.service import AppSettingsService
 
             runtime = await AppSettingsService().get_snapshot(session)
+            raw_args = (ctx.params or {}).get("arguments")
+            target = raw_args.get("plugin_id") if isinstance(raw_args, dict) else None
+            target_plugin = target if isinstance(target, str) else None
             try:
-                access = await authorize(session, verified, tool=tool_name)
+                access = await authorize(
+                    session, verified, tool=tool_name, target_plugin=target_plugin
+                )
             except NotFoundError:
                 return tool_error_result("授权已失效", "authentication_failed")
             await session.commit()
 
         async def recheck(session: Any) -> None:
-            latest = await authorize(session, verified, tool=tool_name, lock=True)
+            latest = await authorize(
+                session, verified, tool=tool_name, lock=True, target_plugin=target_plugin
+            )
             if latest != access or (tool_name and tool_name not in latest.allowed):
                 raise NotFoundError("授权已变更")
 
@@ -395,6 +419,7 @@ class McpProtocolMiddleware:
             recheck=recheck,
             contacts=access.contacts,
             scopes=access.scopes,
+            managed=access.managed,
             search_kinds=access.search_kinds,
             writes=access.writes and runtime.mcp.write_enabled,
         )
@@ -423,7 +448,7 @@ class McpProtocolMiddleware:
                     detail={"reason": "mcp_write_disabled"},
                 )
                 return tool_error_result(WRITE_DISABLED_MESSAGE, "mcp_write_disabled")
-            if tool_name in SYSTEM:
+            if tool_name in SYSTEM or tool_name in MANAGEMENT:
                 # SDK 会静默忽略额外参数，也会把可空字符串 "null" 解析为解除关联。
                 args = (ctx.params or {}).get("arguments", {})
                 if not self._fields:
@@ -431,12 +456,16 @@ class McpProtocolMiddleware:
                     self._fields = {
                         t.name: t.input_schema.get("properties", {})
                         for t in await server.list_tools()
-                        if t.name in SYSTEM
+                        if t.name in SYSTEM or t.name in MANAGEMENT
                     }
                 fields = self._fields.get(tool_name, {})
                 if (
                     not isinstance(args, dict)
                     or not args.keys() <= fields.keys()
+                    or (
+                        (tool_name in MANAGEMENT or tool_name.startswith("preferences_"))
+                        and not _valid_personal_args(tool_name, args, access.managed)
+                    )
                     or any(
                         isinstance(v, str) and v.strip() == "null" and "anyOf" in fields[k]
                         for k, v in args.items()
@@ -503,7 +532,12 @@ class McpProtocolMiddleware:
             await _audit_standalone(
                 principal,
                 action=f"mcp.{tool_name or ctx.method}",
-                ok=not getattr(result, "is_error", False),
+                # SDK 既可能返回模型，也可能已经用 JSON 别名序列化。
+                ok=not (
+                    result.get("isError", result.get("is_error", False))
+                    if isinstance(result, dict)
+                    else getattr(result, "is_error", False)
+                ),
             )
             return result
         finally:

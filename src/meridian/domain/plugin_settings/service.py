@@ -148,7 +148,7 @@ async def _policy(session: AsyncSession, loaded: LoadedPlugin) -> _Policy:
 async def lock_plugin_settings(session: AsyncSession, plugin_id: str, *, writing: bool) -> None:
     """将设置修改与插件提交前的最后复验串行化，含首次插入和删除。"""
     loaded = get_loaded_plugins().get(plugin_id)
-    if loaded is None or not loaded.context.v2_scopes:
+    if loaded is None:
         return
     stmt = (
         text("SELECT pg_advisory_xact_lock(hashtextextended(:key,0))")
@@ -250,7 +250,7 @@ class PluginSettingsService:
             raise NotFoundError("插件不存在")
         if policy.mode == "强制开启":
             raise InvalidSettingError("该插件由管理员强制启用")
-        await UserService().get_active(session, user_id)
+        await UserService().active_profile(session, user_id)
         stmt = insert(UserPluginSetting).values(
             user_id=user_id,
             plugin_id=plugin_id,
