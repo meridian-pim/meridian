@@ -99,6 +99,7 @@ class Declaration(_Item):
     reminder: _Reminder | None = None
     snapshots: list[Snapshot] = []
     device_sync: bool = False
+    timer_write: bool = False
     configurable_interval: bool = False
     settings: list[_Setting] = []
     connections: list[_Connection] = []
@@ -138,7 +139,7 @@ def read_declaration(root: Path) -> Declaration:
     legacy = (
         installed == ["2.0.0"]
         and low <= (2, 0, 0) < high
-        and not (item.device_sync or item.reminder or item.snapshots)
+        and not (item.device_sync or item.reminder or item.snapshots or item.timer_write)
     )
     if installed != [SDK_VERSION] and not legacy:
         raise SDKVersionError(f"请在插件独立环境安装 meridian-sdk {SDK_VERSION}")
@@ -154,6 +155,13 @@ def read_declaration(root: Path) -> Declaration:
         raise ValueError("连接标识重复")
     if (item.reminder or item.device_sync or item.snapshots) and "user" not in item.scopes:
         raise ValueError("需要用户作用域")
+    if item.timer_write and (
+        "user" not in item.scopes
+        or item.device_sync
+        or item.snapshots
+        or any(r.name == "timer_batch" for r in item.routes)
+    ):
+        raise ValueError("计时写入需要独立的用户入口")
     if item.device_sync and (item.permissions or item.connections or item.snapshots):
         raise ValueError("设备读取协议不能组合写入或连接")
     if item.device_sync:
@@ -222,6 +230,8 @@ def grant_key(item: Declaration) -> str:
     )
     if item.reminder or item.snapshots or item.device_sync:
         data += repr((item.reminder, item.snapshots, item.device_sync))
+    if item.timer_write:
+        data += ".timer.write"
     return "sdk_grant_" + hashlib.sha256(data.encode()).hexdigest()[:20]
 
 
@@ -342,6 +352,7 @@ def register_settings(ctx: PluginContext, item: Declaration) -> None:
                 ", ".join(
                     [
                         *item.permissions,
+                        *(["设备计时写入（须另行开启并签发专用权限）"] if item.timer_write else []),
                         *([item.reminder.description] if item.reminder else []),
                         *(
                             [
@@ -363,16 +374,23 @@ def register_settings(ctx: PluginContext, item: Declaration) -> None:
             ),
             False,
         )
-        if item.permissions and not item.snapshots:
+        if item.timer_write:
+            add(
+                "sdk_timer_write",
+                "允许已授权设备为本插件映射的本人待办补传一条关联计时，查看该设备的待处理冲突",
+                False,
+            )
+        if (item.permissions or item.timer_write) and not item.snapshots:
             ctx.register_user_setting(
                 SettingDescriptor(
                     key="sdk_calendar",
                     type=SettingType.COLLECTION,
                     collection_kind="calendar",
-                    collection_writable_only=any(
-                        p.endswith((".write", ".delete")) for p in item.permissions
-                    ),
-                    description="授权日历（" + ", ".join(item.permissions) + "）",
+                    collection_writable_only=item.timer_write
+                    or any(p.endswith((".write", ".delete")) for p in item.permissions),
+                    description="授权日历（"
+                    + ", ".join([*item.permissions, *(["timer.write"] if item.timer_write else [])])
+                    + "）",
                     default=0,
                 )
             )

@@ -36,6 +36,7 @@ class _Access:
     settings: dict[str, object]
     connections: dict[str, dict[str, object]]
     calendar: int = 0
+    timer_write: bool = False
 
 
 async def _access(
@@ -65,7 +66,9 @@ async def _access(
         result.settings.update(
             {k: v for k, v in values.items() if k.startswith(("priority_", "sync_item_"))}
         )
-    if user and item.permissions and not item.snapshots:
+    if user and item.timer_write:
+        result.timer_write = values.get("sdk_timer_write") is True
+    if user and (item.permissions or item.timer_write) and not item.snapshots:
         target = values["sdk_calendar"]
         if type(target) is not int or target <= 0:
             raise PermissionDeniedError("请选择授权日历")
@@ -80,6 +83,34 @@ async def _access(
             raise InvalidPayloadError("已启用的连接缺少地址")
         result.connections[conn.name] = {"name": conn.name, "shared": conn.shared, **fields}
     return result
+
+
+def mapping_key(item: Declaration, access: _Access, kind: str, conn: object, remote: object) -> str:
+    """沿用 import_task / import_event 的来源范围，不接收客户端映射键。"""
+    identity: list[object] = [access.calendar, kind, conn]
+    if conn is not None:
+        if not isinstance(conn, str) or conn not in access.connections:
+            raise PermissionDeniedError("连接未启用")
+        connection = access.connections[conn]
+        identity.extend([connection["endpoint"], connection["account"], connection["shared"]])
+    elif item.connections:
+        raise PermissionDeniedError("需要指定有效连接")
+    if not isinstance(remote, str) or not remote.strip():
+        raise InvalidPayloadError("缺少来源标识")
+    identity.append(remote)
+    return "mapping." + hashlib.sha256(json.dumps(identity).encode()).hexdigest()
+
+
+async def timer_access(
+    session: AsyncSession, info: PluginInfo, item: Declaration, user: PluginUserContext
+) -> _Access:
+    """检查本人独立授权。返回值仅供宿主解析已启用的映射来源。"""
+    if not item.timer_write:
+        raise PermissionDeniedError("未声明设备计时写入")
+    access = await _access(session, info, item, user, "user")
+    if not access.timer_write:
+        raise PermissionDeniedError("请本人开启设备计时写入")
+    return access
 
 
 async def _native(
@@ -119,17 +150,7 @@ async def _native(
     if kind not in ("events", "tasks") or f"{kind}.{action}" not in item.permissions:
         raise PermissionDeniedError("未授权的操作")
     conn = frame.get("connection")
-    identity: list[object] = [cal, kind, conn]
-    if conn is not None:
-        connection = access.connections[conn]
-        identity.extend([connection["endpoint"], connection["account"], connection["shared"]])
-    elif item.connections:
-        raise PermissionDeniedError("需要指定有效连接")
-    remote = frame["remote"]
-    if not isinstance(remote, str) or not remote.strip():
-        raise InvalidPayloadError("缺少来源标识")
-    identity.append(remote)
-    key = "mapping." + hashlib.sha256(json.dumps(identity).encode()).hexdigest()
+    key = mapping_key(item, access, kind, conn, frame["remote"])
     store = PluginUserStorage(user)
     prior = await store.get(session, key)
     summary = frame.get("summary")

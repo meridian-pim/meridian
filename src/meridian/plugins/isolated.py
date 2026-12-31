@@ -35,6 +35,7 @@ from meridian.plugins.execution import execute
 from meridian.plugins.manifest import PluginInfo
 from meridian.plugins.operations import PluginInstanceStorage, PluginUserOperations
 from meridian.plugins.sdk import PluginHost, PluginUserContext
+from meridian.plugins.timer import register_timer
 from meridian.plugins.worker import WorkerError
 
 log = get_logger(__name__)
@@ -209,6 +210,8 @@ def load_isolated(root: Path) -> LoadedPlugin:
     validate_visible_when_references(ctx.user_settings, info.id)
     validate_visible_when_references(ctx.admin_settings, info.id)
     _register_provider(ctx, item)
+    if item.timer_write:
+        register_timer(ctx, item)
     if item.device_sync or (item.reminder and item.reminder.transport == "sse"):
         register_devices(ctx, item)
     plugin = LoadedPlugin(info=info, context=ctx, module=item)

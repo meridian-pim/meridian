@@ -663,3 +663,357 @@ async def test_revoked_stream_cannot_steal_reminder() -> None:
     finally:
         task.cancel()
         await asyncio.gather(task, return_exceptions=True)
+
+
+@pytest.fixture
+def timer_client(agenda: Path, integration_settings: Settings) -> Iterator[TestClient]:
+    """实际加载 v2 解析器，使用仓内 SDK 源码和无系统包的独立解释器。"""
+    metadata = next(agenda.glob(".venv/lib/python*/site-packages/*.dist-info/METADATA"))
+    metadata = (
+        metadata.parent.rename(metadata.parent.with_name("meridian_sdk-2.1.0.dist-info"))
+        / "METADATA"
+    )
+    metadata.write_text("Name: meridian-sdk\nVersion: 2.1.0\n")
+    manifest = agenda / "meridian.toml"
+    manifest.write_text("timer_write=true\n" + manifest.read_text().replace("2.0.0", "2.1.0"))
+    with (agenda / "plugin.py").open("a") as plugin:
+        plugin.write("""
+def timer_batch(ctx, payload):
+    assert type(ctx) is QueryContext
+    return {"items": payload["operations"]}
+""")
+    settings = integration_settings.model_copy(update={"meridian_plugins_dir": agenda.parent})
+    app = create_app(settings)
+    assert agenda.name in app.state.plugins.ids(), app.state.plugins.unavailable
+    with TestClient(app) as client:
+        yield client
+
+
+def _issue_device(client: TestClient, headers: dict[str, str], scope: str) -> dict[str, str]:
+    response = client.post(
+        "/api/v1/me/plugin-api-tokens",
+        headers=headers,
+        json={
+            "label": "synthetic device",
+            "scopes": [scope],
+        },
+    )
+    assert response.status_code == 201, response.text
+    return {"Authorization": "Bearer " + response.json()["token"]}
+
+
+def _authorize_timer(
+    client: TestClient, agenda: Path, account: tuple[str, str]
+) -> tuple[dict[str, str], dict[str, str]]:
+    base = "/api/v1/plugins/" + agenda.name
+    headers = login(client, account)
+    client.patch(base + "/enabled", headers=headers, json={"enabled": True}).raise_for_status()
+    fields = client.get(base + "/settings").json()["items"]
+    grant = next(f["key"] for f in fields if f["key"].startswith("sdk_grant_"))
+    calendar = client.post("/api/v1/calendars", headers=headers, json={"name": "Sync"}).json()["id"]
+    client.patch(
+        base + "/settings",
+        headers=headers,
+        json={"items": [{"key": grant, "value": True}, {"key": "sdk_calendar", "value": calendar}]},
+    ).raise_for_status()
+    sync = client.post(base + "/sync", headers=headers)
+    assert sync.json()["run_state"]["counts"] == {"processed": 1}, sync.text
+    token = _issue_device(client, headers, agenda.name + ".timer.write")
+    assert client.get(base + "/write/conflicts", headers=token).status_code == 403
+    client.patch(
+        base + "/settings",
+        headers=headers,
+        json={"items": [{"key": "sdk_timer_write", "value": True}]},
+    ).raise_for_status()
+    return headers, token
+
+
+def _intent(op: str, action: str, version: int, minute: int, **changes: object) -> dict[str, Any]:
+    return {
+        "op_id": op,
+        "remote": "demo-1",
+        "link_id": "chain",
+        "action": action,
+        "expected_version": version,
+        "at": f"2024-03-01T12:{minute:02}:00.123456+08:00",
+        **changes,
+    }
+
+
+def _send_timer(
+    client: TestClient, agenda: Path, token: dict[str, str], *operations: dict[str, Any]
+) -> list[dict[str, Any]]:
+    response = client.post(
+        f"/api/v1/plugins/{agenda.name}/write/timer_batch",
+        headers=token,
+        json={"operations": list(operations)},
+    )
+    assert response.status_code == 200, response.text
+    return list(response.json()["items"])
+
+
+def test_timer_replay(timer_client: TestClient, agenda: Path, api_account: tuple[str, str]) -> None:
+    """丢确认重试、碰撞、原时间、跨段版本、乱序与独立原生计时。"""
+    from datetime import datetime
+
+    client = timer_client
+    headers, token = _authorize_timer(client, agenda, api_account)
+    time = "/api/v1/time-records"
+    parallel = client.post(time, headers=headers, json={"description": "native"}).json()["id"]
+    start = _intent("a", "start", 0, 1)
+    (first,) = _send_timer(client, agenda, token, start)
+    assert first["status"] == "committed" and first["version"] == 1
+    assert first["origin"]["plugin_id"] == agenda.name
+    duplicate, collision, order, missing, paused = _send_timer(
+        client,
+        agenda,
+        token,
+        start,
+        _intent("a", "finish", 1, 2),
+        _intent("b", "pause", 1, 0),
+        _intent("c", "pause", 1, 3, remote="unmapped"),
+        _intent("d", "pause", 1, 10),
+    )
+    assert duplicate == {**first, "status": "duplicate"}
+    assert [r["reason"] for r in [collision, order, missing]] == [
+        "op_id_reused",
+        "out_of_order",
+        "mapping_unavailable",
+    ]
+    assert paused["version"] == 2
+    old = client.get(f"{time}/{first['record_id']}").json()
+    assert old["paused"] and old["linked_resource_id"]
+    assert datetime.fromisoformat(old["started_at"]) == datetime.fromisoformat(start["at"])
+    assert datetime.fromisoformat(old["ended_at"]) == datetime.fromisoformat(
+        _intent("d", "pause", 1, 10)["at"]
+    )
+    resumed, stale, ambiguous, finished = _send_timer(
+        client,
+        agenda,
+        token,
+        _intent("e", "resume", 2, 15),
+        _intent("f", "pause", 2, 16),
+        _intent("g", "stop", 3, 18),
+        _intent("h", "finish", 3, 20),
+    )
+    assert resumed["version"] == 3 and finished["version"] == 4
+    assert stale["reason"] == "version_mismatch" and ambiguous["reason"] == "ambiguous_stop"
+    assert resumed["record_id"] != first["record_id"]
+    segment = client.get(f"{time}/{resumed['record_id']}").json()
+    assert datetime.fromisoformat(segment["started_at"]) == datetime.fromisoformat(
+        _intent("e", "resume", 2, 15)["at"]
+    )
+    assert datetime.fromisoformat(segment["ended_at"]) == datetime.fromisoformat(
+        _intent("h", "finish", 3, 20)["at"]
+    )
+    assert [r["id"] for r in client.get(time + "/running").json()] == [parallel]
+    (repeat,) = _send_timer(client, agenda, token, _intent("a", "finish", 1, 2))
+    assert repeat == collision
+    pending = client.get(f"/api/v1/plugins/{agenda.name}/write/conflicts", headers=token).json()
+    assert [r["op_id"] for r in pending["items"]] == ["a", "b", "c", "f", "g"]
+    assert pending["items"][0]["intent"]["at"] == _intent("a", "finish", 1, 2)["at"]
+
+
+def test_timer_authority(
+    timer_client: TestClient,
+    agenda: Path,
+    api_account: tuple[str, str],
+    other_api_account: tuple[str, str],
+) -> None:
+    """用户、设备、授权和映射分别隔离，拒绝借用查询、宿主只读权限或会话。"""
+    client = timer_client
+    headers, token = _authorize_timer(client, agenda, api_account)
+    base = "/api/v1/plugins/" + agenda.name
+    write = base + "/write/timer_batch"
+    conflicts = base + "/write/conflicts"
+    start = _intent("a", "start", 0, 1)
+    body = {"operations": [start]}
+    read = _issue_device(client, headers, agenda.name + ".status")
+    readonly = _issue_device(client, headers, "host:time.read")
+    assert client.post(base + "/query/status", headers=read, json={}).status_code == 200
+    assert client.post(base + "/query/status", headers=token, json={}).status_code == 403
+    assert client.post(write, headers=headers, json=body).status_code == 401
+    for restricted in (read, readonly):
+        assert client.post(write, headers=restricted, json=body).status_code == 403
+        assert client.get(conflicts, headers=restricted).status_code == 403
+    for key in ("source", "user_id", "device_id", "plugin_id", "record_id", "origin"):
+        assert (
+            client.post(
+                write, headers=token, json={"operations": [{**start, key: "fake"}]}
+            ).status_code
+            == 403
+        )
+    assert client.get("/api/v1/time-records/running").json() == []
+    (created,) = _send_timer(client, agenda, token, start)
+    other_device = _issue_device(client, headers, agenda.name + ".timer.write")
+    busy, foreign = _send_timer(
+        client,
+        agenda,
+        other_device,
+        _intent("b", "start", 0, 2, link_id="competing"),
+        _intent("c", "finish", 1, 3),
+    )
+    assert [busy["reason"], foreign["reason"]] == ["link_busy", "link_mismatch"]
+    assert client.get(conflicts, headers=token).json()["items"] == []
+    assert len(client.get(conflicts, headers=other_device).json()["items"]) == 2
+    other_headers, other = _authorize_timer(client, agenda, other_api_account)
+    assert client.get(conflicts, headers=other).json()["items"] == []
+    (own,) = _send_timer(client, agenda, other, start)
+    assert own["status"] == "committed" and own["record_id"] != created["record_id"]
+    assert client.get(f"/api/v1/time-records/{created['record_id']}").status_code == 404
+    assert (
+        client.delete(
+            f"/api/v1/me/plugin-api-tokens/{own['origin']['device_id']}", headers=other_headers
+        ).status_code
+        == 204
+    )
+    assert client.post(write, headers=other, json=body).status_code == 401
+    headers = login(client, api_account)
+    fields = client.get(base + "/settings").json()["items"]
+    grant = next(f["key"] for f in fields if f["key"].startswith("sdk_grant_"))
+    for key in ("sdk_timer_write", grant):
+        client.patch(
+            base + "/settings", headers=headers, json={"items": [{"key": key, "value": False}]}
+        ).raise_for_status()
+        assert client.post(write, headers=token, json=body).status_code == 403
+        assert client.get(conflicts, headers=other_device).status_code == 403
+        client.patch(
+            base + "/settings", headers=headers, json={"items": [{"key": key, "value": True}]}
+        ).raise_for_status()
+    assert [r["id"] for r in client.get("/api/v1/time-records/running").json()] == [
+        created["record_id"]
+    ]
+
+
+def test_timer_concurrency_and_native_change(
+    timer_client: TestClient, agenda: Path, api_account: tuple[str, str]
+) -> None:
+    """并发丢确认只有一条工时。已从网页停止后，设备不得认领其他运行段。"""
+    from concurrent.futures import ThreadPoolExecutor
+
+    client = timer_client
+    headers, token = _authorize_timer(client, agenda, api_account)
+    time = "/api/v1/time-records"
+    op = _intent("one", "start", 0, 1)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        attempts = [pool.submit(_send_timer, client, agenda, token, op) for _ in range(2)]
+        results = [f.result(timeout=20)[0] for f in attempts]
+    assert sorted(r["status"] for r in results) == ["committed", "duplicate"]
+    rid = results[0]["record_id"]
+    assert [r["id"] for r in client.get(time + "/running").json()] == [rid]
+    client.patch(
+        f"{time}/{rid}", headers=headers, json={"ended_at": "2024-03-01T12:02:00+08:00"}
+    ).raise_for_status()
+    native = client.post(time, headers=headers, json={"description": "native"}).json()["id"]
+    (conflict,) = _send_timer(client, agenda, token, _intent("two", "finish", 1, 4))
+    assert conflict["reason"] == "native_changed"
+    assert [r["id"] for r in client.get(time + "/running").json()] == [native]
+
+
+def test_timer_ambiguous_batch_and_rollback(
+    timer_client: TestClient,
+    agenda: Path,
+    api_account: tuple[str, str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """同批争抢不选赢家；写入后、提交前失败要同时撤回回执和工时。"""
+    from meridian.domain.plugin_api_tokens.service import PluginApiTokenService
+
+    client = timer_client
+    _, token = _authorize_timer(client, agenda, api_account)
+    start = _intent("open", "start", 0, 4)
+    with monkeypatch.context() as patch:
+        patch.setattr(PluginApiTokenService, "is_active", AsyncMock(return_value=False))
+        assert (
+            client.post(
+                f"/api/v1/plugins/{agenda.name}/write/timer_batch",
+                headers=token,
+                json={"operations": [start]},
+            ).status_code
+            == 403
+        )
+    assert client.get("/api/v1/time-records/running").json() == []
+    left, invalid, right = _send_timer(
+        client,
+        agenda,
+        token,
+        _intent("s1", "start", 0, 1),
+        _intent("bad", "finish", 9, 2),
+        _intent("s2", "start", 0, 3, link_id="two"),
+    )
+    assert left["reason"] == right["reason"] == "ambiguous_batch"
+    assert invalid["reason"] == "no_active_link"
+    assert client.get("/api/v1/time-records/running").json() == []
+    for n, actions in enumerate([("finish", "pause"), ("pause", "finish")]):
+        disputed = _send_timer(
+            client,
+            agenda,
+            token,
+            _intent(f"begin{n}", "start", 0, 1),
+            _intent(f"first{n}", actions[0], 1, 2),
+            _intent(f"second{n}", actions[1], 1, 3),
+            _intent(f"other{n}", "start", 0, 4, link_id="two"),
+        )
+        assert disputed[0]["reason"] == disputed[-1]["reason"] == "ambiguous_batch"
+        assert all(item["status"] == "conflict" for item in disputed)
+        assert client.get("/api/v1/time-records/running").json() == []
+    committed, pause, finish = _send_timer(
+        client, agenda, token, start, _intent("p", "pause", 1, 5), _intent("f", "finish", 1, 6)
+    )
+    assert committed["status"] == "committed"
+    assert pause["reason"] == finish["reason"] == "ambiguous_batch"
+    assert [r["id"] for r in client.get("/api/v1/time-records/running").json()] == [
+        committed["record_id"]
+    ]
+
+
+def test_timer_source_and_mapped_revision(
+    timer_client: TestClient, agenda: Path, api_account: tuple[str, str]
+) -> None:
+    """伪造连接、漂移映射不能接管已有工时。暂停后明确结束保留截断点。"""
+    client = timer_client
+    headers, token = _authorize_timer(client, agenda, api_account)
+    base = f"/api/v1/plugins/{agenda.name}/write"
+    wrong, start, pause, finish = _send_timer(
+        client,
+        agenda,
+        token,
+        _intent("wrong", "start", 0, 1, connection="other"),
+        _intent("a", "start", 0, 2),
+        _intent("b", "pause", 1, 3),
+        _intent("c", "finish", 2, 5),
+    )
+    assert wrong["reason"] == "source_unavailable"
+    assert [r["version"] for r in (start, pause, finish)] == [1, 2, 3]
+    time = "/api/v1/time-records"
+    segment = client.get(f"{time}/{start['record_id']}").json()
+    assert not segment["paused"] and segment["ended_at"].startswith("2024-03-01T04:03:00")
+    reused, new, done, following, closed = _send_timer(
+        client,
+        agenda,
+        token,
+        _intent("again", "start", 0, 6),
+        _intent("fresh", "start", 0, 7, link_id="next"),
+        _intent("done", "finish", 1, 8, link_id="next"),
+        _intent("more", "start", 0, 9, link_id="later"),
+        _intent("close", "finish", 1, 10, link_id="later"),
+    )
+    assert reused["reason"] == "link_reused"
+    assert new["version"] == following["version"] == 1
+    assert done["version"] == closed["version"] == 2
+    task = f"/api/v1/tasks/{segment['linked_resource_id']}"
+    client.patch(task, headers=headers, json={"summary": "Native edit"}).raise_for_status()
+    (stale,) = _send_timer(client, agenda, token, _intent("d", "start", 0, 6, link_id="second"))
+    assert stale["reason"] == "mapping_unavailable"
+    assert client.get(time + "/running").json() == []
+    assert (
+        client.get(
+            base + "/conflicts", headers=token, params={"after": reused["conflict_id"]}
+        ).json()["items"][0]["op_id"]
+        == "d"
+    )
+    assert client.post(
+        base + "/timer_batch",
+        headers=token,
+        json={"operations": [_intent("bad", "start", 0, 7, at="2024-03-01T12:07:00")]},
+    ).status_code in {400, 422}
