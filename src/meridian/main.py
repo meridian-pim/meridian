@@ -294,6 +294,10 @@ async def _live_snapshot(request: Request) -> RuntimeSettings:
     return await load_live_snapshot(getattr(request.app.state, "session_factory", None))
 
 
+def _device_identity_path(path: str) -> bool:
+    return path.startswith("/api/v1/plugins/") and path.rstrip("/").endswith("/device/identity")
+
+
 def _register_middleware(app: FastAPI) -> None:
     @app.middleware("http")
     async def dav_logging(
@@ -322,6 +326,9 @@ def _register_middleware(app: FastAPI) -> None:
         call_next: Callable[[Request], Awaitable[Response]],
     ) -> Response:
         request_id = request.headers.get("X-Request-ID") or uuid.uuid4().hex[:16]
+        if _device_identity_path(request.url.path):
+            # 自查不回显调用方提供的请求标识。
+            request_id = uuid.uuid4().hex[:16]
         bind_request_context(
             request_id=request_id,
             method=request.method,
@@ -341,6 +348,11 @@ def _register_middleware(app: FastAPI) -> None:
     ) -> Response:
         snapshot = await _live_snapshot(request)
         path = request.url.path
+        identity_headers = (
+            {"Cache-Control": "private, no-store", "Referrer-Policy": "no-referrer"}
+            if _device_identity_path(path)
+            else {}
+        )
         if (
             snapshot.security.require_https
             and not _request_is_https(request)
@@ -348,6 +360,7 @@ def _register_middleware(app: FastAPI) -> None:
         ):
             return JSONResponse(
                 status_code=400,
+                headers=identity_headers,
                 content={
                     "error": {
                         "code": "https_required",
@@ -357,6 +370,7 @@ def _register_middleware(app: FastAPI) -> None:
                 },
             )
         response = await call_next(request)
+        response.headers.update(identity_headers)
         if path == "/widget" or path.startswith("/widget/"):
             response.headers["Content-Security-Policy"] = (
                 f"frame-ancestors {snapshot.widget.frame_ancestors}"

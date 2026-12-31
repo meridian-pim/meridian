@@ -1936,3 +1936,125 @@ def test_project_timeline(
         h = login(c, other_api_account)
         assert c.post(url, headers=h, json=body).status_code in (403, 404)
         assert save(revision=4) in (403, 404)
+
+
+def test_device_identity(
+    timer_client: TestClient,
+    agenda: Path,
+    api_account: tuple[str, str],
+    other_api_account: tuple[str, str],
+) -> None:
+    """只确认当前设备授权。真实插件与 PG 上核对范围、轮换、失效及无持久写入。"""
+    from sqlalchemy import event
+
+    c = timer_client
+    plugin = agenda.name
+    base = "/api/v1/plugins/" + plugin
+    path = base + "/device/identity"
+    tokens = "/api/v1/me/plugin-api-tokens"
+    write = plugin + ".timer.write"
+    state = plugin + ".timer.state"
+    h, old = _authorize_timer(c, agenda, api_account)
+    uid = str(c.get("/api/v1/auth/me").json()["user"]["id"])
+    grant = next(
+        f["key"]
+        for f in c.get(base + "/settings").json()["items"]
+        if f["key"].startswith("sdk_grant_")
+    )
+
+    def issue(*scopes: str) -> dict[str, Any]:
+        r = c.post(
+            tokens, headers=h, json={"label": "not-public", "scopes": scopes, "expires_at": None}
+        )
+        assert r.status_code == 201
+        return dict(r.json())
+
+    def settings(key: str, on: bool) -> None:
+        c.patch(
+            base + "/settings", headers=h, json={"items": [{"key": key, "value": on}]}
+        ).raise_for_status()
+
+    def auth(item: dict[str, Any]) -> dict[str, str]:
+        return {"Authorization": "Bearer " + item["token"]}
+
+    def check(headers: dict[str, str], expected: int = 200, url: str = path) -> dict[str, Any]:
+        # 仅计数，不保留 SQL、参数或原始响应，避免失败时输出凭据。
+        writes = []
+
+        def observe(conn: Any, cursor: Any, statement: str, *args: Any) -> None:
+            if statement.strip().split()[0].upper() in {"INSERT", "UPDATE", "DELETE", "MERGE"}:
+                writes.append(True)
+
+        application: Any = c.app
+        engine = application.state.engine.sync_engine
+        event.listen(engine, "before_cursor_execute", observe)
+        try:
+            result = c.get(url, headers=headers, follow_redirects=False)
+        finally:
+            event.remove(engine, "before_cursor_execute", observe)
+        assert not writes
+        assert result.status_code == expected
+        assert "no-store" in result.headers["cache-control"]
+        assert "location" not in result.headers and "set-cookie" not in result.headers
+        if "mra_" in result.text or "not-public" in result.text:
+            pytest.fail("设备响应泄露凭据或标签", pytrace=False)
+        return dict(result.json())
+
+    item = issue(write, state, "host:tasks.read", plugin + ".status")
+    readonly = issue(plugin + ".status")
+    only_state = issue(state)
+    host = issue("host:tasks.write")
+    check({}, 401)
+    check(auth(item), 401)
+    web = c.cookies
+    c.cookies = {}
+    check({}, 401)
+    check({"Authorization": "Bearer invalid"}, 401)
+    check(auth(readonly), 403)
+    check(auth(only_state), 403)
+    check(auth(host), 403)
+    check(auth(item), 403, "/api/v1/plugins/another/device/identity")
+    check(auth(item), 401, path + "?user_id=9")
+    check(auth(item), 404, path + "/")
+    current = check(auth(item))
+    assert current == {
+        "user_id": uid,
+        "device_id": str(item["id"]),
+        "plugin_id": plugin,
+        "scopes": sorted([write, plugin + ".status"]),
+        "expires_at": None,
+        "issuance": "issued",
+    }
+    assert check(auth(item)) == current
+    assert check(old)["device_id"] != current["device_id"]
+    c.cookies = web
+    settings("sdk_timer_state", True)
+    rotated = c.post(f"{tokens}/{item['id']}/rotate", headers=h)
+    assert rotated.status_code == 201
+    new = auth(rotated.json())
+    c.cookies = {}
+    check(auth(item), 401)
+    updated = check(new)
+    assert updated["user_id"] == uid and updated["issuance"] == "rotated"
+    assert updated["device_id"] != current["device_id"]
+    assert updated["scopes"] == sorted([state, write, plugin + ".status"])
+    assert check(old)["scopes"] == [write]
+    c.cookies = web
+    for key in ("sdk_timer_write", grant):
+        settings(key, False)
+        c.cookies = {}
+        check(new, 403)
+        c.cookies = web
+        settings(key, True)
+    c.patch(base + "/enabled", headers=h, json={"enabled": False}).raise_for_status()
+    c.cookies = {}
+    check(new, 404)
+    c.cookies = web
+    c.patch(base + "/enabled", headers=h, json={"enabled": True}).raise_for_status()
+    c.delete(tokens + "/" + updated["device_id"], headers=h).raise_for_status()
+    c.cookies = {}
+    check(new, 401)
+    _, other = _authorize_timer(c, agenda, other_api_account)
+    c.cookies = {}
+    assert check(other)["user_id"] != uid
+    assert check(old)["user_id"] == uid

@@ -4,9 +4,10 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Request, Response
 
-from meridian.api.deps import ApiSession, ApiUser, rest_write_meta
+from meridian.api.deps import ApiSession, ApiUser, rest_write_meta, verify_device_pat
 from meridian.api.schemas.plugins import (
     BoardMove,
+    DeviceIdentityOut,
     MilestoneIn,
     PluginEnabledPatchIn,
     PluginListOut,
@@ -36,6 +37,7 @@ from meridian.plugins.project_page import (
     save_milestone,
 )
 from meridian.plugins.sdk import PluginUserContext
+from meridian.plugins.timer import device_identity
 
 router = APIRouter(prefix="/plugins", tags=["plugins"])
 
@@ -183,3 +185,12 @@ async def project_timeline(
 async def milestone(plugin_id: str, body: MilestoneIn, session: ApiSession, user: ApiUser) -> None:
     """仅本人网页可保存扩展记录。"""
     await save_milestone(session, user.id, plugin_id, body)
+
+
+@router.get("/{plugin_id}/device/identity", summary="自查当前联动设备的本人授权")
+async def get_device_identity(
+    plugin_id: str, request: Request, session: ApiSession
+) -> DeviceIdentityOut:
+    """宿主本地验证，不进入插件回调，不接受网页会话。"""
+    token = await verify_device_pat(request, session, plugin_id)
+    return await device_identity(session, plugin_id, token)

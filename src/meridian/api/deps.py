@@ -268,6 +268,8 @@ async def plugin_api_principal(
 async def _verify_api_token(
     request: Request,
     session: Session,
+    *,
+    introspection: bool = False,
 ) -> tuple[VerifiedPluginApiToken, User]:
     authorizations = request.headers.getlist("authorization")
     bearer = _extract_bearer(authorizations[0]) if len(authorizations) == 1 else None
@@ -282,7 +284,7 @@ async def _verify_api_token(
         lockout_seconds=runtime.auth.login_lockout_seconds,
     )
     limiter.check(f"plugin-api|{ip or 'unknown'}")
-    verified = await PluginApiTokenService().verify(session, bearer)
+    verified = await PluginApiTokenService().verify(session, bearer, touch=not introspection)
     if verified is None:
         raise AuthenticationError("个人访问令牌无效或已失效")
     limiter.check(f"plugin-api-token|{verified.token_id}")
@@ -291,6 +293,18 @@ async def _verify_api_token(
     except NotFoundError as exc:
         raise AuthenticationError("个人访问令牌无效或已失效") from exc
     return verified, user
+
+
+async def verify_device_pat(
+    request: Request, session: Session, plugin_id: str
+) -> VerifiedPluginApiToken:
+    """只用于宿主设备身份自查。拒绝混合身份，不登记业务使用，调用方仍须复核个人授权。"""
+    if request.headers.getlist("cookie") or request.scope.get("query_string"):
+        raise AuthenticationError("设备自查仅接受独立的 Bearer 令牌")
+    token, _ = await _verify_api_token(request, session, introspection=True)
+    if f"{plugin_id}.timer.write" not in token.scopes:
+        raise PermissionDeniedError("缺少当前插件设备权限")
+    return token
 
 
 def _api_token_route_template(request: Request) -> str:

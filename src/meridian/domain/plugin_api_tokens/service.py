@@ -376,6 +376,8 @@ class PluginApiTokenService:
         self,
         session: AsyncSession,
         token: str,
+        *,
+        touch: bool = True,
     ) -> VerifiedPluginApiToken | None:
         """验证 Token、过期时间和用户状态；每次请求都读取数据库以立即生效撤销。"""
         parsed = parse_plugin_api_token(token)
@@ -388,6 +390,9 @@ class PluginApiTokenService:
         if not hmac.compare_digest(_secret_digest(secret), row.token_hash):
             return None
         try:
+            if not touch:
+                # 自查还要核对用户设置，按停用流程的账号、凭据顺序持锁。
+                await self._lock_active_user(session, row.user_id)
             # 密钥核对通过后才锁行，等待并发吊销提交后重新检查有效性。
             row = await self._lock_unrevoked_token(session, token_id, user_id=None)
             now = self._clock.now()
@@ -396,13 +401,15 @@ class PluginApiTokenService:
             user = await self._users.get_active(session, row.user_id)
         except NotFoundError:
             return None
-        row.last_used_at = now
-        await session.flush()
-        log.debug(
-            "meridian.plugin_api_token.verified",
-            token_id=row.id,
-            user_id=user.id,
-        )
+        # 身份自查复用同一验密、行锁和撤销检查，不产生使用记录。
+        if touch:
+            row.last_used_at = now
+            await session.flush()
+            log.debug(
+                "meridian.plugin_api_token.verified",
+                token_id=row.id,
+                user_id=user.id,
+            )
         return VerifiedPluginApiToken(
             token_id=row.id,
             user_id=user.id,

@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm.attributes import flag_modified
 
 from meridian.api.deps import ApiPluginPrincipal, ApiSession, require_plugin_scope
+from meridian.api.schemas.plugins import DeviceIdentityOut
 from meridian.api.schemas.time_records import (
     LinkedTimerAction,
     LinkedTimerOut,
@@ -25,12 +26,14 @@ from meridian.api.schemas.time_records import (
 )
 from meridian.core.clock import get_clock
 from meridian.core.errors import (
+    AuthenticationError,
     ConflictError,
     InvalidPayloadError,
     NotFoundError,
     PermissionDeniedError,
 )
 from meridian.core.logging import get_logger
+from meridian.db.models.audit import AuditLog
 from meridian.db.models.calendar_index import CalendarIndex
 from meridian.db.models.collection import DavCollection
 from meridian.db.models.plugin_api_token import PluginApiToken
@@ -38,7 +41,7 @@ from meridian.db.models.plugin_storage import UserPluginStorage
 from meridian.db.models.resource import DavResource
 from meridian.db.models.time_record import TimeRecord, TimerOperation
 from meridian.db.models.user import User
-from meridian.domain.plugin_api_tokens.service import PluginApiTokenService
+from meridian.domain.plugin_api_tokens.service import PluginApiTokenService, VerifiedPluginApiToken
 from meridian.domain.plugin_settings.service import lock_plugin_settings
 from meridian.domain.time_records.service import TimeRecordService
 from meridian.plugins.context import PluginContext
@@ -1064,3 +1067,71 @@ async def change_linked_timer(
     await _active_peer(session, uid, peer)
     log.info("meridian.timer.handoff", user_id=uid, action=action, version=op.version)
     return _web_receipt(op)
+
+
+async def device_identity(
+    session: AsyncSession, plugin_id: str, token: VerifiedPluginApiToken
+) -> DeviceIdentityOut:
+    """在当前凭据、用户与授权范围内确认联动设备，不推断物理设备或旧队列归属。"""
+    plugin = get_loaded_plugins().get(plugin_id)
+    if not plugin or not isinstance(plugin.module, Declaration) or not plugin.module.timer_write:
+        raise NotFoundError("插件不存在")
+    uid = token.user_id
+    await lock_plugin_settings(session, plugin_id, writing=False)
+    user = PluginUserContext(user_id=uid, plugin_id=plugin_id)
+    access = await timer_access(session, plugin.info, plugin.module, user)
+    calendar = await session.scalar(
+        select(DavCollection)
+        .where(
+            DavCollection.user_id == uid,
+            DavCollection.id == access.calendar,
+            DavCollection.deleted_at.is_(None),
+            DavCollection.type == "calendar",
+            DavCollection.source_type == "local",
+        )
+        .with_for_update(read=True)
+    )
+    if not calendar or "VTODO" not in calendar.supported_components:
+        raise PermissionDeniedError("设备来源不可用")
+    scopes = sorted(
+        p.scope
+        for p in plugin.context.api_permissions
+        if p.scope in token.scopes and (p.key != "timer.state" or access.timer_state)
+    )
+    if f"{plugin_id}.{_SCOPE}" not in scopes:
+        raise PermissionDeniedError("设备未授权")
+    # 仅判断本次签发类型，不返回旧令牌 ID。审计可能已清理，不能将缺失推断为首次签发。
+    action = await session.scalar(
+        select(AuditLog.action)
+        .where(
+            AuditLog.user_id == uid,
+            AuditLog.target_type == "plugin_api_token",
+            (
+                (AuditLog.action == "plugin_api_tokens.issue")
+                & (AuditLog.target_id == token.token_id)
+            )
+            | (
+                (AuditLog.action == "plugin_api_tokens.rotate")
+                & (AuditLog.detail["new_token_id"].astext == str(token.token_id))
+            ),
+        )
+        .order_by(AuditLog.id.desc())
+        .limit(1)
+    )
+    row = await session.get(PluginApiToken, token.token_id)
+    if not row or not await PluginApiTokenService().is_active(
+        session, token_id=token.token_id, user_id=uid
+    ):
+        raise AuthenticationError("设备凭据已失效")
+    return DeviceIdentityOut(
+        user_id=str(uid),
+        device_id=str(token.token_id),
+        plugin_id=plugin_id,
+        scopes=scopes,
+        expires_at=row.expires_at,
+        issuance="rotated"
+        if action == "plugin_api_tokens.rotate"
+        else "issued"
+        if action == "plugin_api_tokens.issue"
+        else "unknown",
+    )

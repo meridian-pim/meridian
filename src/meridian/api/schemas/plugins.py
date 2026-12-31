@@ -246,3 +246,14 @@ class MilestoneIn(BaseModel, extra="forbid"):
     title: str = Field(min_length=1, max_length=160, pattern=r"^[^\x00-\x1f\x7f]+$")
     target: _CivilDay
     done: StrictBool
+
+
+class DeviceIdentityOut(BaseModel):
+    """仅当前账号和插件的有效授权。设备标识与联动协议的 peer_id 一致。"""
+
+    user_id: str
+    device_id: str
+    plugin_id: str
+    scopes: list[str]
+    expires_at: datetime | None
+    issuance: Literal["issued", "rotated", "unknown"]
