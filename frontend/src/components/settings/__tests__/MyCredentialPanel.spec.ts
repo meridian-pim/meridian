@@ -31,6 +31,8 @@ vi.mock('@/composables/useToast', () => ({
 
 const token = {
   id: 7,
+  public_id: '0007',
+  key_version: 1,
   label: 'Old token',
   prefix: 'mra_7_',
   scopes: ['demo.status.read'],
@@ -126,22 +128,22 @@ describe('personal access token panel', () => {
       expect(wrapper.text()).toContain('无法修改只读日历')
       await wrapper.get('[data-action="7-toggle-original"]').trigger('click')
       await flushPromises()
-      expect(patchMyCredentialShowOriginal).toHaveBeenCalledWith(kind, 7, true)
+      expect(patchMyCredentialShowOriginal).toHaveBeenCalledWith(kind, '0007', true)
       expect(success).toHaveBeenCalledWith('此凭据已切换到原文视图')
       wrapper.unmount()
     },
   )
   it('confirms rotation and displays the replacement secret once', async () => {
     vi.mocked(confirm).mockResolvedValueOnce(false).mockResolvedValueOnce(true)
-    vi.mocked(rotateMyToken).mockResolvedValue({ ...token, id: 8, token: 'new-secret' })
+    vi.mocked(rotateMyToken).mockResolvedValue({ ...token, key_version: 2, token: 'new-secret' })
     const wrapper = await panel()
     await wrapper.get('[data-action="7-rotate"]').trigger('click')
     await flushPromises()
-    expect(confirm).toHaveBeenCalledWith(expect.objectContaining({ destructive: true }))
+    expect(confirm).toHaveBeenCalledWith(expect.objectContaining({ destructive: false }))
     expect(rotateMyToken).not.toHaveBeenCalled()
     await wrapper.get('[data-action="7-rotate"]').trigger('click')
     await flushPromises()
-    expect(rotateMyToken).toHaveBeenCalledWith(7)
+    expect(rotateMyToken).toHaveBeenCalledWith('pluginApi', '0007', 1)
     expect(document.querySelector('[data-testid="one-time-secret"]')?.textContent?.trim()).toBe(
       'new-secret',
     )
@@ -164,23 +166,31 @@ describe('personal access token panel', () => {
     const wrapper = await panel()
     await wrapper.get('[data-action="7-usage"]').trigger('click')
     await flushPromises()
-    expect(fetchMyTokenUsage).toHaveBeenCalledWith(7)
+    expect(fetchMyTokenUsage).toHaveBeenCalledWith('0007')
     expect(document.body.textContent).toContain('192.0.2.1')
     expect(document.body.textContent).toContain('192.0.2.2')
     expect(document.body.textContent).toContain('GET /items/{id}')
     wrapper.unmount()
   })
-  it('requires confirmation before revoking', async () => {
-    vi.mocked(confirm).mockResolvedValueOnce(false).mockResolvedValueOnce(true)
+  it('accepts only the visible serial suffix and requires explicit revocation', async () => {
     vi.mocked(revokeMyCredential).mockResolvedValue(undefined)
     const wrapper = await panel()
     await wrapper.get('[data-action="7-revoke"]').trigger('click')
     await flushPromises()
-    expect(revokeMyCredential).not.toHaveBeenCalled()
+    await clickDialogButton('取消')
     await wrapper.get('[data-action="7-revoke"]').trigger('click')
     await flushPromises()
-    expect(revokeMyCredential).toHaveBeenCalledWith('pluginApi', 7)
-    expect(confirm).toHaveBeenCalledWith(expect.objectContaining({ destructive: true }))
+    await clickDialogButton('继续撤销')
+    const input = document.querySelector<HTMLInputElement>('[role="dialog"] input')!
+    for (const value of ['123', 'yes', '0008', '7', '０００７ ']) {
+      input.value = value
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+      await flushPromises()
+      expect(revokeMyCredential).not.toHaveBeenCalled()
+      await clickDialogButton('确认撤销')
+    }
+    expect(revokeMyCredential).toHaveBeenCalledTimes(1)
+    expect(revokeMyCredential).toHaveBeenCalledWith('pluginApi', '0007', 1)
     wrapper.unmount()
   })
   it('starts without scopes and submits only explicitly selected permissions', async () => {

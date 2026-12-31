@@ -611,7 +611,7 @@ const enUS: typeof zhCN = {
       credentials: {
         title: 'Access credentials',
         description:
-          'Manage DAV, MCP, and widget credentials and personal access tokens. Secrets are shown only once when created.',
+          'Manage DAV, MCP, and widget credentials and personal access tokens. New keys are shown only once after creation or rotation.',
         kind: {
           dav: 'DAV application password',
           mcp: 'MCP token',
@@ -635,7 +635,19 @@ const enUS: typeof zhCN = {
         rotate: 'Rotate',
         rotateTitle: 'Rotate “{label}”?',
         rotateDescription:
-          'The old token stops working immediately. The new token keeps its permissions and expiry and is shown only once.',
+          'The old key stops working immediately. Name, permissions, settings, device and expiry stay the same. Save the new key now and update your clients. It is shown only once.',
+        revoke: 'Revoke',
+        number: 'Public number',
+        warnRevoke: 'Revoke credential · Step 1',
+        continueRevoke: 'Continue revocation',
+        finalRevoke: 'Confirm revocation',
+        typeSuffix: 'Enter the last four digits {suffix} to confirm',
+        revokeDescription:
+          'Clients using this {kind} lose access immediately. Creating another credential will not restore this binding.',
+        changed: 'The record changed. Refresh and check again.',
+        uncertain:
+          'Rotation unconfirmed. The old key may have expired. Refresh to check the version. If the new key is lost, rotate again and update clients.',
+        updateClients: 'Key rotated. Save the new key and update all clients.',
         createForPlugin: 'Create a personal access token for this plugin',
         hostPermissions: {
           calendar: {
@@ -685,8 +697,6 @@ const enUS: typeof zhCN = {
           'The server did not return the new credential. Check the request and try again.',
         issued: 'Credential created',
         revokedToast: 'Credential revoked',
-        revokeTitle: 'Revoke “{label}”?',
-        revokeDescription: 'This {kind} will stop working immediately. This cannot be undone.',
         adminReadOnlyHint:
           'Admins can review credential status and force revocation. Users create their own credentials.',
         adminRevokeTitle: 'Force revoke “{label}”?',

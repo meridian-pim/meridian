@@ -606,7 +606,8 @@ export default {
       },
       credentials: {
         title: '访问凭据',
-        description: '管理 DAV、MCP、小组件凭据和个人访问令牌。凭据只在创建时显示一次。',
+        description:
+          '管理 DAV、MCP、小组件凭据和个人访问令牌。新密钥仅在创建或轮换成功时显示一次。',
         kind: {
           dav: 'DAV 应用密码',
           mcp: 'MCP 令牌',
@@ -628,7 +629,20 @@ export default {
         userAgent: '客户端',
         rotate: '轮换',
         rotateTitle: '轮换“{label}”？',
-        rotateDescription: '旧令牌会立即失效；新令牌保留原权限和有效期，只显示一次。',
+        rotateDescription:
+          '旧密钥会立即失效。名称、权限、配置、设备和到期日保留。新密钥仅显示一次，请更新客户端。',
+        revoke: '撤销',
+        number: '公开编号',
+        warnRevoke: '撤销凭据 · 第一步',
+        continueRevoke: '继续撤销',
+        finalRevoke: '确认撤销',
+        typeSuffix: '请输入公开编号末四位 {suffix} 确认',
+        revokeDescription:
+          '使用这项凭据（{kind}）的客户端将立即失去访问权限。重新创建无法继承原绑定。',
+        changed: '记录已变化，请刷新核对。',
+        uncertain:
+          '未能确认轮换结果。旧密钥可能已失效，请刷新核对版本。若未保存新密钥，请再次轮换并更新客户端。',
+        updateClients: '已轮换，请保存新密钥并更新所有客户端。',
         createForPlugin: '为此插件创建个人访问令牌',
         hostPermissions: {
           calendar: {
@@ -677,8 +691,6 @@ export default {
         missingSecret: '服务器未返回新凭据，请检查请求结果后重试。',
         issued: '凭据已创建',
         revokedToast: '凭据已吊销',
-        revokeTitle: '吊销“{label}”？',
-        revokeDescription: '该 {kind} 将立即失效。此操作不可撤销。',
         adminReadOnlyHint: '管理员可查看凭据状态并强制吊销；新凭据由用户本人创建。',
         adminRevokeTitle: '强制吊销“{label}”？',
         adminRevokeDescription: '该用户的 {kind} 将立即失效。此操作不可撤销。',

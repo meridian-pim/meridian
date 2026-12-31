@@ -5,6 +5,8 @@ export type MeCredentialKind = 'dav' | 'mcp' | 'widget' | 'pluginApi'
 
 export interface MeCredentialOut {
   id: number
+  public_id: string
+  key_version: number
   label: string
   created_at: string
   last_used_at: string | null
@@ -75,13 +77,20 @@ export function createMyCredential(
   return api.post<MeCredentialCreatedOut>(paths[kind], body)
 }
 
-export function revokeMyCredential(kind: MeCredentialKind, credentialId: number): Promise<void> {
-  return api.delete<void>(`${paths[kind]}/${credentialId}`)
+export function revokeMyCredential(
+  kind: MeCredentialKind,
+  credentialId: string,
+  version: number,
+): Promise<void> {
+  return api.delete<void>(`${paths[kind]}/${credentialId}`, {
+    ifMatch: `"${version}"`,
+    networkOnly: true,
+  })
 }
 
 export function patchMyCredentialShowOriginal(
   kind: 'dav' | 'mcp',
-  credentialId: number,
+  credentialId: string,
   showOriginal: boolean,
 ): Promise<MeCredentialOut> {
   return api.patch<MeCredentialOut>(`${paths[kind]}/${credentialId}`, {
@@ -102,10 +111,17 @@ export interface MeTokenUsage {
   route: string | null
 }
 
-export function fetchMyTokenUsage(tokenId: number): Promise<{ items: MeTokenUsage[] }> {
+export function fetchMyTokenUsage(tokenId: string | number): Promise<{ items: MeTokenUsage[] }> {
   return api.get(`/me/plugin-api-tokens/${tokenId}/usage`, { networkOnly: true })
 }
 
-export function rotateMyToken(tokenId: number): Promise<MeCredentialCreatedOut> {
-  return api.post(`/me/plugin-api-tokens/${tokenId}/rotate`)
+export function rotateMyToken(
+  kind: MeCredentialKind,
+  tokenId: string,
+  version: number,
+): Promise<MeCredentialCreatedOut> {
+  return api.post(`${paths[kind]}/${tokenId}/rotate`, undefined, {
+    ifMatch: `"${version}"`,
+    networkOnly: true,
+  })
 }

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { computed, h, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/vue-query'
 
@@ -17,6 +17,7 @@ import {
 } from '@/api/meCredentials'
 import { cursorPagination, flattenPages } from '@/api/client'
 import { queryKeys } from '@/api/queryKeys'
+import RevokeCredentialDialog from '@/components/settings/RevokeCredentialDialog.vue'
 import SecretOnceDialog from '@/components/admin/SecretOnceDialog.vue'
 import { apiErrorMessage } from '@/components/admin/errors'
 import { formatDateTime } from '@/components/admin/format'
@@ -130,6 +131,7 @@ const form = reactive({
   scopes: [] as string[],
 })
 function clearSensitiveState(): void {
+  cancelRevoke()
   issued.value = null
   issueOpen.value = false
   usageOpen.value = false
@@ -179,21 +181,44 @@ const rows = computed(() => flattenPages(listQuery.data.value?.pages))
 const label = computed(() => t(`app.settings.credentials.kind.${props.kind}`))
 const columns = computed<DataTableColumnDef<MeCredentialOut>[]>(() => {
   const result: DataTableColumnDef<MeCredentialOut>[] = [
-    { accessorKey: 'label', header: t('app.settings.credentials.label') },
+    {
+      accessorKey: 'label',
+      header: t('app.settings.credentials.label'),
+      cell: ({ row }) => {
+        const item = row.original
+        return h('div', { class: 'space-y-1' }, [
+          h('div', { class: 'max-w-52 whitespace-normal break-words' }, item.label),
+          h(
+            'div',
+            { class: 'font-mono text-xs text-content-muted' },
+            t('app.settings.credentials.number') +
+              ' · ' +
+              item.public_id +
+              ' · v' +
+              item.key_version,
+          ),
+          h(
+            'div',
+            { class: 'flex gap-1' },
+            rowActions(item)
+              .filter((a) => a.id === 'rotate' || a.id === 'revoke')
+              .map((a) =>
+                h(
+                  Button,
+                  {
+                    variant: a.destructive ? 'destructive' : 'outline',
+                    size: 'sm',
+                    type: 'button',
+                    onClick: () => a.onSelect?.(),
+                  },
+                  () => a.label,
+                ),
+              ),
+          ),
+        ])
+      },
+    },
   ]
-  if (props.kind === 'dav') {
-    result.push({
-      accessorKey: 'display_id',
-      header: t('admin.credentials.displayId'),
-      cell: ({ row }) => row.original.display_id ?? '—',
-    })
-  } else {
-    result.push({
-      accessorKey: 'prefix',
-      header: t('admin.credentials.tokenPrefix'),
-      cell: ({ row }) => row.original.prefix ?? '—',
-    })
-  }
   if (props.kind === 'pluginApi') {
     result.push({
       accessorKey: 'scopes',
@@ -237,6 +262,22 @@ const columns = computed<DataTableColumnDef<MeCredentialOut>[]>(() => {
   return result
 })
 
+let credentialChanges: BroadcastChannel | undefined
+onMounted(() => {
+  if (!props.issueOnly && typeof BroadcastChannel !== 'undefined') {
+    credentialChanges = new BroadcastChannel('meridian-personal-credentials')
+    credentialChanges.onmessage = ({ data }) => {
+      if (data !== props.kind) return
+      cancelRevoke()
+      invalidate()
+    }
+  }
+})
+onBeforeUnmount(() => {
+  credentialChanges?.close()
+  credentialChanges = undefined
+})
+
 function invalidate(): void {
   void queryClient.invalidateQueries({ queryKey: key.value })
 }
@@ -273,21 +314,7 @@ const issueMutation = useMutation({
     const session = sessionToken()
     const created = await createMyCredential(props.kind, credentialBody())
     if (disposed || session !== sessionToken() || !sessionIsCurrent()) return
-    const secret = created.password ?? created.token
-    if (!secret) throw new Error(t('app.settings.credentials.missingSecret'))
-    const kind = props.kind
-    issued.value = {
-      kind,
-      secret,
-      label: created.label,
-      ...(created.display_id ? { displayId: created.display_id } : {}),
-      ...(created.prefix ? { prefix: created.prefix } : {}),
-      ...(kind === 'widget'
-        ? {
-            boardUrl: `${window.location.origin}/widget#token=${encodeURIComponent(secret)}&theme=dark`,
-          }
-        : {}),
-    }
+    showIssued(created)
   },
   onSuccess: () => {
     issueOpen.value = false
@@ -317,13 +344,13 @@ function rowActions(row: MeCredentialOut): DataTableRowAction[] {
       label: t('app.settings.credentials.usage'),
       onSelect: () => void onUsage(row),
     })
-    if (!row.revoked_at && (!row.expires_at || Date.parse(row.expires_at) > Date.now())) {
-      actions.push({
-        id: 'rotate',
-        label: t('app.settings.credentials.rotate'),
-        onSelect: () => void onRotate(row),
-      })
-    }
+  }
+  if (!row.revoked_at && (!row.expires_at || Date.parse(row.expires_at) > Date.now())) {
+    actions.push({
+      id: 'rotate',
+      label: t('app.settings.credentials.rotate'),
+      onSelect: () => void onRotate(row),
+    })
   }
   if (row.revoked_at) return actions
   if ((props.kind === 'dav' || props.kind === 'mcp') && row.show_original != null) {
@@ -337,7 +364,7 @@ function rowActions(row: MeCredentialOut): DataTableRowAction[] {
   }
   actions.push({
     id: 'revoke',
-    label: t('admin.action.revoke'),
+    label: t('app.settings.credentials.revoke'),
     destructive: true,
     onSelect: () => void onRevoke(row),
   })
@@ -356,7 +383,7 @@ async function onUsage(row: MeCredentialOut): Promise<void> {
   usageOpen.value = true
   usageLoading.value = true
   try {
-    const result = await fetchMyTokenUsage(row.id)
+    const result = await fetchMyTokenUsage(row.public_id)
     if (current()) usageItems.value = result.items
   } catch (error) {
     if (current()) usageError.value = apiErrorMessage(error, t('common.error.generic'))
@@ -365,30 +392,65 @@ async function onUsage(row: MeCredentialOut): Promise<void> {
   }
 }
 
+function showIssued(created: Awaited<ReturnType<typeof createMyCredential>>) {
+  const secret = created.password ?? created.token
+  if (!secret) throw new Error(t('app.settings.credentials.missingSecret'))
+  const kind = props.kind
+  issued.value = {
+    kind,
+    secret,
+    label: created.label,
+    ...(created.display_id ? { displayId: created.display_id } : {}),
+    ...(created.prefix ? { prefix: created.prefix } : {}),
+    ...(kind === 'widget'
+      ? {
+          boardUrl: `${window.location.origin}/widget#token=${encodeURIComponent(secret)}&theme=dark`,
+        }
+      : {}),
+  }
+}
+
+function stillCurrent(row: MeCredentialOut) {
+  return rows.value.some(
+    (r) => r.public_id === row.public_id && r.key_version === row.key_version && !r.revoked_at,
+  )
+}
+
 async function onRotate(row: MeCredentialOut): Promise<void> {
   if (issued.value || issueOpen.value || !acquireSecretOperation()) return
   const session = sessionToken()
+  const kind = props.kind
+  const target = { ...row }
   try {
     const ok = await confirm({
-      title: t('app.settings.credentials.rotateTitle', { label: row.label }),
-      description: t('app.settings.credentials.rotateDescription'),
+      title: t('app.settings.credentials.rotateTitle', { label: target.label }),
+      description:
+        label.value +
+        ' · ' +
+        target.public_id +
+        ' · ' +
+        t('app.settings.credentials.rotateDescription'),
       confirmLabel: t('app.settings.credentials.rotate'),
-      destructive: true,
+      destructive: false,
     })
-    if (!ok || disposed || session !== sessionToken() || !sessionIsCurrent()) return
+    if (!ok || disposed || session !== sessionToken() || !sessionIsCurrent() || kind !== props.kind)
+      return
+    if (!stillCurrent(target)) {
+      toasts.error(t('app.settings.credentials.changed'))
+      return
+    }
     try {
-      const created = await rotateMyToken(row.id)
-      if (disposed || session !== sessionToken() || !sessionIsCurrent()) return
-      if (!created.token) throw new Error(t('app.settings.credentials.missingSecret'))
-      issued.value = {
-        kind: 'pluginApi',
-        secret: created.token,
-        label: created.label,
-        ...(created.prefix ? { prefix: created.prefix } : {}),
-      }
+      const created = await rotateMyToken(kind, target.public_id, target.key_version)
+      if (disposed || session !== sessionToken() || !sessionIsCurrent() || kind !== props.kind)
+        return
+      showIssued(created)
+      toasts.success(t('app.settings.credentials.updateClients'))
+    } catch {
+      if (!disposed && session === sessionToken() && sessionIsCurrent())
+        toasts.error(t('app.settings.credentials.uncertain'))
+    } finally {
+      credentialChanges?.postMessage(kind)
       invalidate()
-    } catch (error) {
-      toasts.error(apiErrorMessage(error, t('common.error.generic')))
     }
   } finally {
     secretOperationPending.value = false
@@ -399,7 +461,7 @@ async function onRotate(row: MeCredentialOut): Promise<void> {
 async function onToggleOriginal(row: MeCredentialOut, showOriginal: boolean): Promise<void> {
   try {
     if (props.kind === 'dav' || props.kind === 'mcp') {
-      await patchMyCredentialShowOriginal(props.kind, row.id, showOriginal)
+      await patchMyCredentialShowOriginal(props.kind, row.public_id, showOriginal)
       toasts.success(
         t(
           showOriginal ? 'admin.credentials.originalSelected' : 'admin.credentials.overlaySelected',
@@ -412,25 +474,53 @@ async function onToggleOriginal(row: MeCredentialOut, showOriginal: boolean): Pr
   }
 }
 
-async function onRevoke(row: MeCredentialOut): Promise<void> {
-  if (activeSecretOperation.value || issued.value) return
-  const session = sessionToken()
-  const ok = await confirm({
-    title: t('app.settings.credentials.revokeTitle', { label: row.label }),
-    description: t('app.settings.credentials.revokeDescription', { kind: label.value }),
-    confirmLabel: t('admin.action.revoke'),
-    destructive: true,
-  })
-  if (!ok || disposed || session !== sessionToken() || !sessionIsCurrent()) return
+const revokeTarget = ref<{
+  row: MeCredentialOut
+  kind: MeCredentialKind
+  session: ReturnType<typeof sessionToken>
+}>()
+function onRevoke(row: MeCredentialOut): void {
+  if (issued.value || issueOpen.value || !acquireSecretOperation()) return
+  revokeTarget.value = { row: { ...row }, kind: props.kind, session: sessionToken() }
+}
+function cancelRevoke() {
+  if (!revokeTarget.value) return
+  revokeTarget.value = undefined
+  secretOperationPending.value = false
+  releaseSecretOperation()
+}
+watch([rows, () => props.kind], () => {
+  const target = revokeTarget.value
+  if (target && (target.kind !== props.kind || !stillCurrent(target.row))) cancelRevoke()
+})
+async function submitRevoke() {
+  const target = revokeTarget.value
+  if (!target) return
+  if (
+    disposed ||
+    target.kind !== props.kind ||
+    target.session !== sessionToken() ||
+    !sessionIsCurrent() ||
+    !stillCurrent(target.row)
+  ) {
+    cancelRevoke()
+    return
+  }
+  revokeTarget.value = undefined
   try {
-    await revokeMyCredential(props.kind, row.id)
-    toasts.success(t('app.settings.credentials.revokedToast'))
-    invalidate()
+    await revokeMyCredential(target.kind, target.row.public_id, target.row.key_version)
+    if (!disposed && target.session === sessionToken())
+      toasts.success(t('app.settings.credentials.revokedToast'))
   } catch (error) {
-    toasts.error(apiErrorMessage(error, t('common.error.generic')))
+    if (!disposed && target.session === sessionToken())
+      toasts.error(apiErrorMessage(error, t('app.settings.credentials.changed')))
+  } finally {
+    secretOperationPending.value = false
+    releaseSecretOperation()
+    credentialChanges?.postMessage(target.kind)
+    invalidate()
   }
 }
-
 function openIssue(): void {
   if (activeSecretOperation.value || issued.value) return
   fieldErrors.label = ''
@@ -523,7 +613,7 @@ function toggleScope(scope: string, value: boolean | 'indeterminate'): void {
       <DataTable
         :columns="columns"
         :data="rows"
-        :get-row-id="(row) => String(row.id)"
+        :get-row-id="(row) => row.public_id"
         :get-row-actions="rowActions"
         :has-more="Boolean(listQuery.hasNextPage.value)"
         :loading-more="listQuery.isFetchingNextPage.value"
@@ -704,6 +794,15 @@ function toggleScope(scope: string, value: boolean | 'indeterminate'): void {
         </ul>
       </DialogContent>
     </Dialog>
+    <RevokeCredentialDialog
+      v-if="revokeTarget"
+      :key="revokeTarget.kind + revokeTarget.row.public_id"
+      :name="revokeTarget.row.label"
+      :kind="label"
+      :number="revokeTarget.row.public_id"
+      @cancel="cancelRevoke"
+      @revoke="submitRevoke"
+    />
     <SecretOnceDialog v-model="issued" />
   </section>
 </template>

@@ -15,7 +15,11 @@ describe('personal access token API', () => {
 
   it('rotates the selected token without a request body', async () => {
     vi.mocked(api.post).mockResolvedValue({ token: 'one-time' })
-    await rotateMyToken(42)
-    expect(api.post).toHaveBeenCalledWith('/me/plugin-api-tokens/42/rotate')
+    await rotateMyToken('pluginApi', '9007199254740993', 2)
+    expect(api.post).toHaveBeenCalledWith(
+      '/me/plugin-api-tokens/9007199254740993/rotate',
+      undefined,
+      { ifMatch: '"2"', networkOnly: true },
+    )
   })
 })
