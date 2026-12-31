@@ -150,3 +150,11 @@ Apple 兼容性问题基本只能靠看真实请求解决。开发期在配置�
 | Apple 添加账户后日历为空 | PROPFIND 响应缺属性或 `OPTIONS` 的 `DAV` 头不全 | 抓包对比 `tests/fixtures/dav_requests/` |
 | 全天事件差一天 | `DTEND` 排他语义处理错误 | 见 `05-core-mechanisms.md` 第 3 节 |
 | Web UI 与客户端显示不一致 | 投影漂移 | `uv run meridian reindex` |
+
+## 接入网页离线访问
+
+生产构建用 [Vite 插件](../frontend/vite-offline.ts)收集入口和懒加载资源。本地验收用后端托管构建产物，在独立测试库运行 `E2E_OFFLINE_PRODUCTION=1` 的 [Chromium 用例](../frontend/e2e/offline.spec.ts)。开发服务器不生成页面缓存。
+
+本人会话下可完整下载的无参数目录，在 [offlineResources.ts](../frontend/src/lib/offlineResources.ts) 添加一条 `directory<Item>('/path')`。下载和离线读取共用声明。只登记允许保存在本机的字段，禁止加入凭据、管理接口和插件授权。分页、详情和时间窗需要在 [下载](../frontend/src/lib/offlineDownload.ts)及[读取](../frontend/src/lib/offlineRead.ts)中核对权限和覆盖范围。缓存未命中时不要返回空列表冒充完整结果。
+
+写操作走 [API 客户端](../frontend/src/api/client.ts)，控件绑定 [readOnly](../frontend/src/lib/offlineAccess.ts)，在拖放、乐观更新和快捷键入口同步检查。只读 POST 需显式核对路径和语义。不要在恢复联网时重放写操作。

@@ -11,6 +11,16 @@ Already have an account? Open `/app` on your server. Create an event or log a bi
 - [Compare planned and actual time](time.md) or [find answers](faq.md).
 - [Organize tasks and use Quick create](organize.md) · [Manage credentials and plugins](credentials.md)
 
+## Offline access
+
+While online, go to **Settings → Offline access**, select **Enable offline access**, choose a date range and save. Wait for **Ready** and check the download time and dates on each browser you use. Only enable this on a trusted device. The download includes your contact list.
+
+By default, you get events, tasks and time records for today, the previous three days and the next five days, plus undated tasks. Event and task details cover yesterday through the day after tomorrow. Contact details are optional.
+
+Open **Today** or **Tasks → All** to read your copy. Comments and project filters still need a connection. Wait for the read-only message to disappear before editing. Offline changes are never queued.
+
+If a download fails, reconnect and select **Retry**. Clearing either cache requires a fresh download. To stop automatic downloads, turn off offline access and save.
+
 ## Which version am I using?
 
 These pages follow the source tree. The default Compose image, [v1.10.0-rc.1](https://github.com/meridian-pim/meridian/releases/tag/v1.10.0-rc.1), supports basic time tracking. The two tracks, segmented timers and top bar menu require the newer source. Check your own release tag for version-specific instructions.
