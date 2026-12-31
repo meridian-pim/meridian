@@ -9,6 +9,7 @@ from __future__ import annotations
 import re
 from datetime import datetime, timedelta
 
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm.attributes import flag_modified
 
@@ -16,7 +17,8 @@ from meridian.core.clock import get_clock
 from meridian.core.errors import ConflictError, InvalidPayloadError, NotFoundError
 from meridian.db.models.calendar_index import CalendarIndex
 from meridian.db.models.resource import DavResource
-from meridian.db.models.time_record import TimeRecord
+from meridian.db.models.time_record import TimeRecord, TimerOperation
+from meridian.db.models.user import User
 from meridian.domain.time_records.repository import TimeRecordRepository
 
 # ponytail: #tag 写在 description 里，几千条前 Python 侧聚合够用。共享标签词汇再升用户级表。
@@ -62,6 +64,29 @@ class TimeRecordService:
         if row is None or row.user_id != user_id:
             raise NotFoundError("工时记录不存在", record_id=record_id)
         return row
+
+    async def active_segments(self, session: AsyncSession, user_id: int) -> list[TimeRecord]:
+        """同一快照读取正在计时和已暂停的段。"""
+        query = (
+            select(TimeRecord)
+            .where(TimeRecord.user_id == user_id, TimeRecord.ended_at.is_(None) | TimeRecord.paused)
+            .order_by(TimeRecord.id)
+        )
+        return list(await session.scalars(query))
+
+    async def guard_timer_write(
+        self, session: AsyncSession, user_id: int, record_id: int | None = None
+    ) -> None:
+        """串行化同账号的助手计时请求。涉及设备操作链的变更须回到网页确认。"""
+        await session.execute(
+            select(User.id).where(User.id == user_id).with_for_update(key_share=True)
+        )
+        if record_id is not None and await session.scalar(
+            select(TimerOperation.id)
+            .where(TimerOperation.user_id == user_id, TimerOperation.record_id == record_id)
+            .limit(1)
+        ):
+            raise ConflictError("请在网页核对计时状态")
 
     async def list_running(self, session: AsyncSession, user_id: int) -> list[TimeRecord]:
         """当前用户全部 running（``ended_at IS NULL``）。只查询。"""

@@ -113,6 +113,7 @@ class SearchQuery:
     phone_suffix: str | None
     plugin_kinds: frozenset[str] = field(default_factory=frozenset)
     apply_overlay: bool = True
+    include_time_snapshots: bool = True
     statuses: tuple[str, ...] = ()
     priority_bands: tuple[str, ...] = ()
 

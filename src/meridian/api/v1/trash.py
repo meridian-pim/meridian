@@ -3,8 +3,6 @@
 from __future__ import annotations
 
 from datetime import date, datetime, time, timedelta
-from re import IGNORECASE, MULTILINE
-from re import compile as re_compile
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -21,6 +19,7 @@ from meridian.db.models.contact_index import ContactIndex
 from meridian.db.models.resource import DavResource
 from meridian.domain.app_settings.runtime import RuntimeSettings
 from meridian.domain.trash.service import TrashService
+from meridian.domain.trash.service import title_from_raw as _title_from_raw
 
 router = APIRouter(prefix="/trash", tags=["trash"])
 
@@ -30,14 +29,6 @@ _COMPONENT_TO_TYPE: dict[str, TrashEntryKind] = {
     "VCARD": "contact",
     "VJOURNAL": "journal",
 }
-_SUMMARY_LINE = re_compile(
-    r"^(?:[A-Za-z0-9-]+\.)?SUMMARY(?:;[^:]*)?:(.*)$",
-    IGNORECASE | MULTILINE,
-)
-_FN_LINE = re_compile(
-    r"^(?:[A-Za-z0-9-]+\.)?FN(?:;[^:]*)?:(.*)$",
-    IGNORECASE | MULTILINE,
-)
 
 
 def _item(row: Any, title: str | None) -> TrashEntryOut:
@@ -53,16 +44,6 @@ def _item(row: Any, title: str | None) -> TrashEntryOut:
             "etag": row.etag,
         }
     )
-
-
-def _title_from_raw(component_type: str, raw_data: str) -> str | None:
-    """投影被软删清空后的兜底：从已加载的 raw_data 取 SUMMARY / FN，不是完整解析。"""
-    pattern = _FN_LINE if component_type == "VCARD" else _SUMMARY_LINE
-    match = pattern.search(raw_data.replace("\r\n", "\n").replace("\r", "\n"))
-    if match is None:
-        return None
-    value = match.group(1).strip()
-    return value or None
 
 
 async def _titles_for(session: Any, rows: list[Any]) -> dict[int, str | None]:

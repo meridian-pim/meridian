@@ -5,6 +5,7 @@ Web UI 与 MCP 必须共用这一入口，不在 adapter 里各写一套查询�
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import datetime
 from typing import Any
 
@@ -113,6 +114,7 @@ class SearchService:
         limit: int,
         cursor: dict[str, object] | None,
         apply_overlay: bool = True,
+        include_time_snapshots: bool = True,
     ) -> SearchResult:
         """跨类型搜索并按 event/task/contact 分组。
 
@@ -141,6 +143,8 @@ class SearchService:
             cursor=cursor,
             apply_overlay=apply_overlay,
         )
+        if not include_time_snapshots:
+            params = replace(params, include_time_snapshots=False)
         hits = await self._repo.fetch(session, params)
         if params.apply_overlay:
             from meridian.domain.search.overlay import apply_overlay_to_search_hits

@@ -46,6 +46,9 @@ class McpPrincipal:
     user_agent: str | None
     show_original: bool
     contacts: bool = False
+    scopes: frozenset[str] = frozenset()
+    search_kinds: frozenset[str] = frozenset()
+    writes: bool = False
     recheck: Callable[[Any], Awaitable[None]] | None = None
 
 

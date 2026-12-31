@@ -34,6 +34,28 @@ LEGACY = frozenset(
 )
 ALL_READ = frozenset({"events.read", "tasks.read", "contacts.read"})
 SYSTEM: dict[str, frozenset[str]] = {
+    "project_tree": frozenset({"projects.read"}),
+    "project_save": frozenset({"projects.write"}),
+    "event_projects": frozenset({"projects.read", "events.read"}),
+    "todo_tree": frozenset({"projects.read", "tasks.read"}),
+    "event_bind_project": frozenset({"projects.write", "events.write"}),
+    "todo_bind_project": frozenset({"projects.write", "tasks.write"}),
+    "subtask_set": frozenset({"projects.write", "tasks.write"}),
+    "subtask_create": frozenset({"projects.write", "tasks.write"}),
+    "time_list": frozenset({"time.read"}),
+    "time_summary": frozenset({"time.read"}),
+    "timer_status": frozenset({"time.read"}),
+    "time_add": frozenset({"time.write"}),
+    "time_edit": frozenset({"time.write"}),
+    "timer_start": frozenset({"time.write"}),
+    "timer_action": frozenset({"time.write"}),
+    "trash_list": ALL_READ | {"trash.read"},
+    "tag_catalog": ALL_READ | {"tags.read"},
+    "tag_operation": ALL_READ | {"tags.read"},
+    "tag_color": ALL_READ | {"tags.write"},
+    "tag_order": ALL_READ | {"tags.write"},
+    "tag_rename": frozenset({"tags.write", "events.write", "tasks.write", "contacts.write"}),
+    "search_extended": ALL_READ | {"search.read"},
     "calendar_list": frozenset({"calendars.read"}),
     "search": ALL_READ,
     "tag_list": ALL_READ,
@@ -71,6 +93,8 @@ class Access:
     contacts: bool
     policy: int
     writes: bool
+    scopes: frozenset[str]
+    search_kinds: frozenset[str]
 
 
 async def _versions(session: AsyncSession, keys: list[str], *, lock: bool) -> dict[str, int]:
@@ -115,6 +139,15 @@ async def plugin_scopes(
             versions.get(personal, 0),
         )
         digest = hashlib.sha256(repr(contract).encode()).hexdigest()[:32]
+        # 只开放已审阅的固定搜索投影，独立于旧版 ping 工具的授权。
+        if (
+            pid == "example"
+            and plugin.info.origin == "in-tree"
+            and plugin.context.mcp_revision
+            == "f926927dae5f7652c98b3824ce039291ed7a43f6f9eda8b94bdbc828bac2f24d"
+            and any(item.kind == "plugin_example_ping" for item in plugin.context.search_kinds)
+        ):
+            result["search:plugin_example_ping"] = f"plugin:{pid}:search:{digest}"
         for tool in tools:
             mode = "write" if tool.write else "read"
             result[mcp_tool_name(pid, tool.name)] = f"plugin:{pid}:{mode}:{digest}"
@@ -123,7 +156,16 @@ async def plugin_scopes(
 
 async def validate_scopes(session: AsyncSession, user_id: int, scopes: list[str]) -> None:
     """只接受本人的有效授权。写操作会返回对象，须同时勾选读取。"""
-    allowed = set(LEGACY)
+    allowed = set(LEGACY) | {
+        "projects.read",
+        "projects.write",
+        "time.read",
+        "time.write",
+        "tags.read",
+        "tags.write",
+        "trash.read",
+        "search.read",
+    }
     if any(s.startswith("plugin:") for s in scopes):
         allowed.update((await plugin_scopes(session, user_id, lock=True)).values())
     if len(set(scopes)) != len(scopes) or not set(scopes) <= allowed:
@@ -185,8 +227,13 @@ async def authorize(
     allowed = {name for name, required in SYSTEM.items() if required <= scopes}
     if verified.show_original or not settings.get("mcp.overlay_tools_enabled", True):
         allowed = {name for name in allowed if not name.startswith("overlay_")}
-    if tool is None or tool.startswith("plugin_"):
+    search_kinds: set[str] = set()
+    if tool is None or tool == "search_extended" or tool.startswith("plugin_"):
         for name, scope in (await plugin_scopes(session, verified.user_id, lock=lock)).items():
+            if name.startswith("search:"):
+                if scope in scopes and "search_extended" in allowed:
+                    search_kinds.add(name.removeprefix("search:"))
+                continue
             pid = scope.split(":")[1]
             plugin = get_loaded_plugins().plugins[pid]
             if plugin.context.v2_scopes:
@@ -211,4 +258,6 @@ async def authorize(
         "contacts.read" in scopes,
         version,
         settings.get("mcp.write_enabled", True) is True,
+        scopes,
+        frozenset(search_kinds),
     )

@@ -8,7 +8,18 @@ from mcp.server import MCPServer
 
 
 def register_all(server: MCPServer[Any]) -> None:
-    from meridian.mcp.tools import calendars, comments, contacts, events, misc, overlay, todos
+    from meridian.mcp.tools import (
+        business,
+        calendars,
+        comments,
+        contacts,
+        events,
+        misc,
+        overlay,
+        projects,
+        time_records,
+        todos,
+    )
 
     calendars.register(server)
     events.register(server)
@@ -17,3 +28,6 @@ def register_all(server: MCPServer[Any]) -> None:
     comments.register(server)
     misc.register(server)
     overlay.register(server)
+    projects.register(server)
+    time_records.register(server)
+    business.register(server)

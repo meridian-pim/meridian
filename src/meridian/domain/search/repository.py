@@ -251,9 +251,13 @@ class SearchRepository:
     def _time_record_select(self, params: SearchQuery) -> Select[Any]:
         summary = func.coalesce(
             func.nullif(func.trim(TimeRecord.description), ""),
-            TimeRecord.linked_summary,
+            TimeRecord.linked_summary if params.include_time_snapshots else "",
         )
-        trgm_text = func.coalesce(TimeRecord.description, TimeRecord.linked_summary, "")
+        trgm_text = func.coalesce(
+            TimeRecord.description,
+            TimeRecord.linked_summary if params.include_time_snapshots else "",
+            "",
+        )
         stmt = (
             select(
                 *_hit_columns(
@@ -275,7 +279,7 @@ class SearchRepository:
             .select_from(TimeRecord)
             .where(TimeRecord.user_id == params.user_id)
         )
-        keyword = _time_record_keyword(params.query)
+        keyword = _time_record_keyword(params.query, params.include_time_snapshots)
         if keyword is not None:
             stmt = stmt.where(keyword)
         if params.start is not None and params.end is not None:
@@ -481,10 +485,12 @@ def _overlay_patch_status(params: SearchQuery, status: str) -> ColumnElement[boo
     )
 
 
-def _time_record_keyword(query: str | None) -> ColumnElement[bool] | None:
+def _time_record_keyword(query: str | None, include_snapshot: bool) -> ColumnElement[bool] | None:
     if query is None:
         return None
     pattern = like_contains(query)
+    if not include_snapshot:
+        return TimeRecord.description.ilike(pattern, escape="\\")
     return or_(
         TimeRecord.description.ilike(pattern, escape="\\"),
         TimeRecord.linked_summary.ilike(pattern, escape="\\"),

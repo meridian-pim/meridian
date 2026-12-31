@@ -16,6 +16,7 @@ from meridian.core.errors import (
     PreconditionFailedError,
     PreconditionRequiredError,
 )
+from meridian.db.models.calendar_index import CalendarIndex
 from meridian.db.models.collection import DavCollection
 from meridian.db.models.resource import DavResource
 from meridian.db.models.task_organization import ProjectFolder, TaskLink, TaskProject
@@ -107,6 +108,7 @@ async def organize_task(
     *,
     revision: str | None,
     parent_revision: str | None,
+    expected_parent_id: int | str | None = "unprovided",
     expected_project_id: int | str | None = "unprovided",
 ) -> None:
     """修改明确指定的字段，空值解除归属。按账号串行检查并写入，防止并发互挂。"""
@@ -134,6 +136,17 @@ async def organize_task(
         parent is not None and parent_revision != revisions[parent]
     ):
         raise PreconditionFailedError("待办已变化，请刷新后重试")
+    if expected_parent_id != "unprovided":
+        # 与 membership_page 的可见边一致。已删除父项不要求调用方猜测其编号。
+        previous_parent = await session.scalar(
+            select(TaskLink.parent_id).where(
+                TaskLink.user_id == user_id,
+                TaskLink.resource_id == resource_id,
+                TaskLink.parent_id.in_(_live_tasks(user_id)),
+            )
+        )
+        if previous_parent != expected_parent_id:
+            raise PreconditionFailedError("父项已变化，请刷新后重试")
     if "project_id" in changes:
         await require_project(session, user_id, changes["project_id"])
         if expected_project_id != "unprovided":
@@ -334,3 +347,58 @@ async def bind_resource(
     )
     logger.info("修改资源项目 user_id=%s resource_id=%s", uid, rid)
     return row
+
+
+async def membership_page(
+    session: AsyncSession,
+    uid: int,
+    component: str,
+    *,
+    project: int | None,
+    parent: int | None,
+    resource: int | None,
+    after: int | None,
+    limit: int,
+) -> list[dict[str, str | None]]:
+    """按本地资源分页；归属筛选与隐藏已删除父项均在 LIMIT 前完成。"""
+    parents = _live_tasks(uid).subquery()
+    stmt = (
+        select(
+            DavResource.id,
+            DavResource.collection_id,
+            DavResource.generation,
+            DavResource.etag,
+            CalendarIndex.summary,
+            TaskLink.project_id,
+            TaskLink.project_version,
+            parents.c.id,
+        )
+        .outerjoin(CalendarIndex, CalendarIndex.resource_id == DavResource.id)
+        .outerjoin(TaskLink, (TaskLink.resource_id == DavResource.id) & (TaskLink.user_id == uid))
+        .outerjoin(parents, parents.c.id == TaskLink.parent_id)
+        .where(DavResource.id.in_(_live_tasks(uid, component)))
+        .order_by(DavResource.id)
+        .limit(limit)
+    )
+    if resource is not None:
+        stmt = stmt.where(DavResource.id == resource)
+    if project is not None:
+        stmt = stmt.where(TaskLink.project_id == project)
+    if parent is not None:
+        stmt = stmt.where(parents.c.id == parent)
+    if after is not None:
+        stmt = stmt.where(DavResource.id > after)
+    result = []
+    for rid, cid, generation, etag, summary, pid, version, parent_id in await session.execute(stmt):
+        item = {
+            "id": str(rid),
+            "collection_id": str(cid),
+            "summary": summary,
+            "project_id": str(pid) if pid else None,
+            "revision": f"{generation}:{etag}",
+            "project_revision": f"{generation}:{etag}:{version or 0}",
+        }
+        if component == ComponentType.VTODO:
+            item["parent_id"] = str(parent_id) if parent_id else None
+        result.append(item)
+    return result

@@ -43,19 +43,26 @@ def parse_optional_range(
     tzid: str,
     *,
     week_start: int = 1,
+    reference_day: date | None = None,
 ) -> tuple[datetime | None, datetime | None]:
     """``start`` / ``end`` 均可为相对词或 ISO。只给 start 且它是相对区间时，end 用该区间终点。"""
     if start is None and end is None:
         return None, None
     if start is not None and end is None:
-        return parse_time_range(start.strip(), tzid, week_start=week_start)
+        return parse_time_range(
+            start.strip(), tzid, week_start=week_start, reference_day=reference_day
+        )
     if end is not None and start is None:
-        return None, parse_time_range(end.strip(), tzid, week_start=week_start)[0]
+        return None, parse_time_range(
+            end.strip(), tzid, week_start=week_start, reference_day=reference_day
+        )[0]
     if start is None or end is None:
         return None, None
     return (
-        parse_time_range(start.strip(), tzid, week_start=week_start)[0],
-        parse_time_range(end.strip(), tzid, week_start=week_start)[0],
+        parse_time_range(start.strip(), tzid, week_start=week_start, reference_day=reference_day)[
+            0
+        ],
+        parse_time_range(end.strip(), tzid, week_start=week_start, reference_day=reference_day)[0],
     )
 
 
@@ -64,13 +71,14 @@ def parse_time_range(
     tzid: str,
     *,
     week_start: int = 1,
+    reference_day: date | None = None,
 ) -> tuple[datetime, datetime]:
     """相对短语或 ISO → ``[start, end)``，时区为 ``tzid``。"""
     token = value.strip()
     if not token:
         raise InvalidPayloadError("时间不能为空")
     lowered = token.casefold()
-    today = get_clock().today_in(tzid)
+    today = reference_day or get_clock().today_in(tzid)
 
     if lowered == "today":
         start = midnight_on(today, tzid)

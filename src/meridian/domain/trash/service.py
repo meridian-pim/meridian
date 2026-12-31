@@ -11,6 +11,8 @@ import base64
 import json
 from dataclasses import dataclass
 from datetime import datetime
+from re import IGNORECASE, MULTILINE
+from re import compile as re_compile
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -56,6 +58,7 @@ class TrashService:
         order: str = "desc",
         limit: int,
         cursor: str | None = None,
+        restorable_only: bool = False,
     ) -> TrashPage:
         """列出当前用户已软删且集合仍存活的资源，按 deleted_at、id 降序。
 
@@ -98,6 +101,7 @@ class TrashService:
             component_type=component_type,
             component_types=component_types,
             include_other_types=include_other_types,
+            restorable_only=restorable_only,
             q=q.strip() if q and q.strip() else None,
             deleted_after=deleted_after,
             deleted_before=deleted_before,
@@ -168,3 +172,23 @@ def _decode_cursor(cursor: str | None) -> tuple[datetime, int] | None:
     except ValueError as exc:
         raise InvalidPayloadError("非法 cursor") from exc
     return deleted_at, raw_id
+
+
+_SUMMARY_LINE = re_compile(
+    r"^(?:[A-Za-z0-9-]+\.)?SUMMARY(?:;[^:]*)?:(.*)$",
+    IGNORECASE | MULTILINE,
+)
+_FN_LINE = re_compile(
+    r"^(?:[A-Za-z0-9-]+\.)?FN(?:;[^:]*)?:(.*)$",
+    IGNORECASE | MULTILINE,
+)
+
+
+def title_from_raw(component_type: str, raw_data: str) -> str | None:
+    """投影被软删清空后的兜底：从已加载的 raw_data 取 SUMMARY / FN，不是完整解析。"""
+    pattern = _FN_LINE if component_type == "VCARD" else _SUMMARY_LINE
+    match = pattern.search(raw_data.replace("\r\n", "\n").replace("\r", "\n"))
+    if match is None:
+        return None
+    value = match.group(1).strip()
+    return value or None

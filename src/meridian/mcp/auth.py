@@ -28,6 +28,7 @@ from meridian.domain.plugin_api_tokens.service import token_audit_user_agent
 from meridian.domain.users.service import UserService
 from meridian.mcp.context import (
     McpPrincipal,
+    get_host_app,
     get_session_factory,
     reset_request_context,
     set_request_context,
@@ -323,6 +324,10 @@ class McpHttpGuard:
 class McpProtocolMiddleware:
     """在工具 handler 所在 task 里绑定 principal，并写 audit_log。"""
 
+    def __init__(self) -> None:
+        # 静态参数定义仅在本次服务器装配内复用，不缓存可见工具或授权。
+        self._fields: dict[str, dict[str, Any]] = {}
+
     async def __call__(
         self,
         ctx: ServerRequestContext[Any, Any],
@@ -389,6 +394,9 @@ class McpProtocolMiddleware:
             show_original=verified.show_original,
             recheck=recheck,
             contacts=access.contacts,
+            scopes=access.scopes,
+            search_kinds=access.search_kinds,
+            writes=access.writes and runtime.mcp.write_enabled,
         )
         tokens = set_request_context(principal, runtime)
         try:
@@ -415,6 +423,32 @@ class McpProtocolMiddleware:
                     detail={"reason": "mcp_write_disabled"},
                 )
                 return tool_error_result(WRITE_DISABLED_MESSAGE, "mcp_write_disabled")
+            if tool_name in SYSTEM:
+                # SDK 会静默忽略额外参数，也会把可空字符串 "null" 解析为解除关联。
+                args = (ctx.params or {}).get("arguments", {})
+                if not self._fields:
+                    server = get_host_app().state.mcp_server
+                    self._fields = {
+                        t.name: t.input_schema.get("properties", {})
+                        for t in await server.list_tools()
+                        if t.name in SYSTEM
+                    }
+                fields = self._fields.get(tool_name, {})
+                if (
+                    not isinstance(args, dict)
+                    or not args.keys() <= fields.keys()
+                    or any(
+                        isinstance(v, str) and v.strip() == "null" and "anyOf" in fields[k]
+                        for k, v in args.items()
+                    )
+                ):
+                    await _audit_standalone(
+                        principal,
+                        action=f"mcp.{tool_name}",
+                        ok=False,
+                        detail={"reason": "invalid_payload"},
+                    )
+                    return tool_error_result("参数无效", "invalid_payload")
             if tool_name in access.projections:
                 # SDK 默认忽略未知参数。先按声明拒绝，避免拼错或夹带其它目标。
                 arguments = (ctx.params or {}).get("arguments", {})
@@ -424,6 +458,12 @@ class McpProtocolMiddleware:
                     or type(arguments.get("limit", 20)) is not int
                     or not 1 <= arguments.get("limit", 20) <= 100
                 ):
+                    await _audit_standalone(
+                        principal,
+                        action=f"mcp.{tool_name}",
+                        ok=False,
+                        detail={"reason": "invalid_payload"},
+                    )
                     return tool_error_result("参数无效", "invalid_payload")
             try:
                 result = await call_next(ctx)

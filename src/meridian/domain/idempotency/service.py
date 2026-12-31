@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import re
 from typing import cast
 
@@ -51,6 +52,17 @@ class IdempotencyService:
 
     事务边界：方法接收 session，只 flush，不 commit。
     """
+
+    async def reserve_once(
+        self, session: AsyncSession, *, user_id: int, scope: str, client_token: str
+    ) -> None:
+        """工时等非 DAV 创建使用一次性请求号。重放一律报冲突，不返回旧结果。"""
+        if not client_token.strip() or len(client_token) > 256:
+            raise InvalidPayloadError("请提供有效的请求号")
+        digest = hashlib.sha256(client_token.encode()).hexdigest()
+        stmt = insert(IdempotencyKey).values(user_id=user_id, scope=scope, client_token=digest)
+        if await session.scalar(stmt.on_conflict_do_nothing().returning(IdempotencyKey.id)) is None:
+            raise ConflictError("请求号已使用，请先查询当前状态")
 
     async def claim(
         self,

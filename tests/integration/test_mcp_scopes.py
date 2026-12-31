@@ -43,8 +43,8 @@ def _names(client: TestClient, token: str) -> set[str]:
     return {tool["name"] for tool in parse_mcp_http(response)["result"]["tools"]}
 
 
-def _denied(client: TestClient, token: str, name: str, **args: Any) -> None:
-    response = mcp_call(client, token, name, args)
+def _denied(client: TestClient, token: str, tool: str, **args: Any) -> None:
+    response = mcp_call(client, token, tool, args)
     assert parse_mcp_http(response)["result"]["isError"] is True
     assert token not in response.text
 

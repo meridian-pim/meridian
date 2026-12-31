@@ -12,14 +12,25 @@ from __future__ import annotations
 import re
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
+from hashlib import sha256
 from typing import Literal
 
 from sqlalchemy import select
+from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from meridian.core.errors import InvalidPayloadError, NotFoundError
+from meridian.core.errors import (
+    ConflictError,
+    InvalidPayloadError,
+    NotFoundError,
+    PreconditionFailedError,
+)
+from meridian.db.models.collection import DavCollection
+from meridian.db.models.jobs import JobQueueItem
 from meridian.db.models.resource import DavResource
-from meridian.db.models.tag import Tag
+from meridian.db.models.tag import ResourceTag, Tag
+from meridian.db.models.user import User
 from meridian.db.types import ComponentType
 from meridian.domain.app_settings.runtime import RuntimeSettings
 from meridian.domain.resources.schemas import WriteMeta
@@ -49,6 +60,61 @@ class TagCount:
     event_count: int
     task_count: int
     contact_count: int
+
+
+@dataclass(frozen=True, slots=True)
+class TagProgress:
+    """本人改写任务的状态。错误详情仅供网页查看。"""
+
+    id: int
+    state: str
+    processed: int
+    total: int
+    error: str | None
+
+
+def _progress_counts(progress: dict[str, object]) -> tuple[int, int]:
+    raw_done = progress.get("done", 0)
+    raw_total = progress.get("total", 0)
+    done = raw_done if isinstance(raw_done, int) and not isinstance(raw_done, bool) else 0
+    total = raw_total if isinstance(raw_total, int) and not isinstance(raw_total, bool) else 0
+    return done, total
+
+
+def _owned_user_id(payload: dict[str, object]) -> int | None:
+    raw = payload.get("user_id")
+    if isinstance(raw, int) and not isinstance(raw, bool):
+        return raw
+    return None
+
+
+async def tag_operation_status(
+    session: AsyncSession, user_id: int, operation_id: int
+) -> TagProgress:
+    """按本人校验任务类型与归属。调用方决定是否返回错误详情。"""
+    from meridian.domain.jobs.service import JobService
+
+    jobs = JobService()
+    try:
+        item = await jobs.get_queue_item(session, operation_id)
+    except NotFoundError:
+        raise NotFoundError("标签操作不存在", id=operation_id) from None
+    if item.job_name != "tags.rewrite" or _owned_user_id(dict(item.payload)) != user_id:
+        raise NotFoundError("标签操作不存在", id=operation_id)
+    runs = await jobs.list_runs(session, queue_id=item.id, limit=1)
+    processed, total = (0, 0)
+    error = item.last_error
+    if runs:
+        processed, total = _progress_counts(dict(runs[0].progress))
+        if runs[0].error:
+            error = runs[0].error
+    return TagProgress(
+        id=item.id,
+        state=item.state,
+        processed=processed,
+        total=total,
+        error=error,
+    )
 
 
 class TagService:
@@ -193,6 +259,112 @@ class TagService:
         tag.color = normalize_color(color)
         await session.flush()
         return tag
+
+    async def catalog(
+        self, session: AsyncSession, user_id: int, *, expected: str | None = None
+    ) -> tuple[str, list[Tag]]:
+        """显示顺序、名称和颜色共享一个目录版本，写入时等待同账号的在途变更。"""
+        if expected is not None:
+            await session.execute(
+                select(User.id).where(User.id == user_id).with_for_update(key_share=True)
+            )
+        rows = await self._repo.list_for_user(session, user_id, for_update=expected is not None)
+        version = sha256(
+            repr([(t.id, t.name, t.display_name, t.color, t.sort_order) for t in rows]).encode()
+        ).hexdigest()
+        if expected is not None and version != expected:
+            raise PreconditionFailedError("标签目录已变化，请刷新")
+        return version, rows
+
+    async def rename_local(
+        self,
+        session: AsyncSession,
+        user_id: int,
+        name: str,
+        new_name: str,
+        *,
+        runtime: RuntimeSettings,
+        meta: WriteMeta,
+    ) -> int:
+        """持有目录行锁后，在当前事务完成一次非合并改名。大任务由网页本人确认。"""
+        display = new_name.strip()
+        normalized = normalize_tag_name(display)
+        if not normalized or len(display) > 255 or any(c in display for c in ",;\\\r\n\x00"):
+            raise InvalidPayloadError("标签名称无效")
+        tag = await self.require(session, user_id, name)
+        pending = (
+            select(JobQueueItem.id)
+            .where(
+                JobQueueItem.job_name == "tags.rewrite",
+                JobQueueItem.payload["user_id"].astext == str(user_id),
+                JobQueueItem.state.in_(("pending", "waiting", "running")),
+            )
+            .limit(1)
+        )
+        if await session.scalar(pending):
+            raise ConflictError("请在网页核对标签任务")
+        # 只处理可写、本人的本地资源。锁后使用最新原文，避免覆盖并发 DAV 编辑。
+        stmt = (
+            select(DavResource, DavCollection)
+            .join(ResourceTag, ResourceTag.resource_id == DavResource.id)
+            .join(DavCollection, DavCollection.id == DavResource.collection_id)
+            .where(ResourceTag.tag_id == tag.id)
+            .order_by(DavResource.id)
+            .limit(51)
+            .with_for_update(nowait=True)
+            .execution_options(populate_existing=True)
+        )
+        try:
+            rows = (await session.execute(stmt)).all()
+        except DBAPIError as exc:
+            if getattr(exc.orig, "sqlstate", None) != "55P03":
+                raise
+            raise ConflictError("资源正在修改，请刷新") from exc
+        if len(rows) > 50 or any(
+            c.user_id != user_id
+            or c.source_type != "local"
+            or c.deleted_at is not None
+            or r.component_type not in ("VEVENT", "VTODO", "VCARD")
+            or r.generated_kind
+            or r.generated_from_id
+            or r.deleted_at is not None
+            for r, c in rows
+        ):
+            raise ConflictError("此改名需要在网页确认")
+        same_name = normalized == tag.name
+        if same_name and display == tag.display_name:
+            return 0
+        if not same_name:
+            # 先占用新名称，唯一索引冲突时拒绝，不能把并发创建的目标当作合并请求。
+            created = await session.scalar(
+                insert(Tag)
+                .values(
+                    user_id=user_id,
+                    name=normalized,
+                    display_name=display,
+                    sort_order=tag.sort_order,
+                    color=tag.color,
+                )
+                .on_conflict_do_nothing()
+                .returning(Tag.id)
+            )
+            if created is None:
+                raise ConflictError("名称已存在，合并请在网页确认")
+        count = await self.rewrite_chunk(
+            session, user_id, tag.name, new_display=display, runtime=runtime, meta=meta, limit=50
+        )
+        if (
+            count != len(rows)
+            or (not same_name and await self.count_live(session, user_id, tag.name))
+            or await self.count_live(session, user_id, normalized) != count
+        ):
+            raise ConflictError("请在网页核对关联资源")
+        if same_name:
+            tag.display_name = display
+            await session.flush()
+        else:
+            await self.finalize(session, user_id, tag.name, new_name=display)
+        return count
 
     async def rewrite_chunk(
         self,

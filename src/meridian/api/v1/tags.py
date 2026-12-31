@@ -8,11 +8,11 @@ from sqlalchemy import select
 from meridian.api.deps import ApiSession, ApiUser
 from meridian.api.schemas.common import PageOut
 from meridian.api.schemas.misc import TagCountsOut, TagOperationOut, TagOrderIn, TagOut, TagPatchIn
-from meridian.core.errors import InvalidPayloadError, NotFoundError
+from meridian.core.errors import InvalidPayloadError
 from meridian.db.models.user import User
 from meridian.domain.jobs.service import JobService
 from meridian.domain.tags.schemas import normalize_tag_name
-from meridian.domain.tags.service import UNSET, TagService, normalize_color
+from meridian.domain.tags.service import UNSET, TagService, normalize_color, tag_operation_status
 from meridian.jobs.tasks.tags import JOB_NAME
 
 router = APIRouter(prefix="/tags", tags=["tags"])
@@ -67,21 +67,6 @@ def _operation_out(
     error: str | None = None,
 ) -> TagOperationOut:
     return TagOperationOut(id=queue_id, state=state, processed=processed, total=total, error=error)
-
-
-def _progress_counts(progress: dict[str, object]) -> tuple[int, int]:
-    raw_done = progress.get("done", 0)
-    raw_total = progress.get("total", 0)
-    done = raw_done if isinstance(raw_done, int) and not isinstance(raw_done, bool) else 0
-    total = raw_total if isinstance(raw_total, int) and not isinstance(raw_total, bool) else 0
-    return done, total
-
-
-def _owned_user_id(payload: dict[str, object]) -> int | None:
-    raw = payload.get("user_id")
-    if isinstance(raw, int) and not isinstance(raw, bool):
-        return raw
-    return None
 
 
 async def _enqueue_rewrite(
@@ -156,26 +141,13 @@ async def reorder_tags(body: TagOrderIn, session: ApiSession, user: ApiUser) -> 
 async def get_tag_operation(
     operation_id: int, session: ApiSession, user: ApiUser
 ) -> TagOperationOut:
-    jobs = JobService()
-    try:
-        item = await jobs.get_queue_item(session, operation_id)
-    except NotFoundError:
-        raise NotFoundError("标签操作不存在", id=operation_id) from None
-    if item.job_name != JOB_NAME or _owned_user_id(dict(item.payload)) != user.id:
-        raise NotFoundError("标签操作不存在", id=operation_id)
-    runs = await jobs.list_runs(session, queue_id=item.id, limit=1)
-    processed, total = (0, 0)
-    error = item.last_error
-    if runs:
-        processed, total = _progress_counts(dict(runs[0].progress))
-        if runs[0].error:
-            error = runs[0].error
+    progress = await tag_operation_status(session, user.id, operation_id)
     return _operation_out(
-        queue_id=item.id,
-        state=item.state,
-        processed=processed,
-        total=total,
-        error=error,
+        queue_id=progress.id,
+        state=progress.state,
+        processed=progress.processed,
+        total=progress.total,
+        error=progress.error,
     )
 
 

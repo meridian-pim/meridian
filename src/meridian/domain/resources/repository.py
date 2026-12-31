@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from meridian.db.models.collection import DavCollection
 from meridian.db.models.resource import DavResource
+from meridian.db.models.version import ResourceVersion
 
 
 class ResourceRepository:
@@ -154,6 +155,7 @@ class ResourceRepository:
         component_type: str | None = None,
         component_types: tuple[str, ...] | None = None,
         include_other_types: bool = False,
+        restorable_only: bool = False,
         q: str | None = None,
         deleted_after: datetime | None = None,
         deleted_before: datetime | None = None,
@@ -171,6 +173,19 @@ class ResourceRepository:
                 DavResource.deleted_at.is_not(None),
             )
         )
+        if restorable_only:
+            # 与 ResourceService.restore 的可写集合和 last_content 一致。先过滤再分页。
+            stmt = stmt.where(
+                DavCollection.source_type == "local",
+                DavResource.generated_kind.is_(None),
+                DavResource.generated_from_id.is_(None),
+                select(ResourceVersion.id)
+                .where(
+                    ResourceVersion.resource_id == DavResource.id,
+                    ResourceVersion.raw_data.is_not(None),
+                )
+                .exists(),
+            )
         if component_type is not None:
             stmt = stmt.where(DavResource.component_type == component_type)
         if component_types is not None or include_other_types:
