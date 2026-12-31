@@ -59,7 +59,7 @@
 
 联动设备使用 `GET /api/v1/plugins/{plugin_id}/device/identity`。仅发一个 `Authorization: Bearer …` 请求头，不送 Cookie、查询参数或请求体。必须使用用户确认的 HTTPS 服务地址，校验证书，禁用重定向和缓存，禁止记录请求头、凭据、原始响应及异常请求对象。宿主不会把凭据传给插件。沿用 SDK 2.1.0 和既有授权，旧宿主没有此路由。无需迁移。
 
-仅支持已启用且本人明确授权的设备插件，须选定本人可写且支持待办的本地日历。计时要求 `timer_write = true`、个人计时写入开关和本插件的 `timer.write`。待办要求 `task_sync = true`、个人待办读取开关和本插件的 `tasks.read`。满足任一路即可自查。纯查询、其他插件、网页会话、Widget 或只有 `timer.state` 的凭据均不可代替。
+仅支持已启用且本人明确授权的设备插件，须选定本人可写且支持待办的本地日历。计时要求 `timer_write = true`、个人计时写入开关和本插件的 `timer.write`。待办要求 `task_sync = true`、个人待办读取开关和本插件的 `tasks.read`。启用目录扩展时，有效的项目或标签读取权限也可单独自查，返回 `catalog_scope`。满足任一路即可自查。纯查询、其他插件、网页会话、Widget 或只有 `timer.state` 的凭据均不可代替。
 
 成功返回 200 和 `Cache-Control: private, no-store`。示例使用虚构标识。
 
@@ -266,7 +266,7 @@ if (!saved || base !== saved.base || pluginId !== saved.pluginId || self.plugin_
 {"base":{"id":"42","values":{"title":"布展","description":"","done":false},"state":"<状态摘要>","version":"<宿主签名>"},"remote":null,"needs_lookup":false,"origin_op_id":null}
 ```
 
-仅交换所选日历中无项目、无父项的本地非重复待办，排除取消、覆盖层和不支持的结构。部分无法保真的候选计入本页 skipped。未出现、越权、转移和删除均不得据此自动删本地记录。返回的 `base` 原样存储。仅本设备最后一次关联操作且资源仍对应时提供 `origin_op_id`，即使匹配也要接收已合并的其他字段。已有映射但无法反查外部 ID 时 `needs_lookup=true`，禁止自动建副本。
+默认仅交换所选日历中无项目、无父项的本地非重复待办，排除取消、覆盖层和不支持的结构。部分无法保真的候选计入本页 skipped。未出现、越权、转移和删除均不得据此自动删本地记录。返回的 `base` 原样存储。仅本设备最后一次关联操作且资源仍对应时提供 `origin_op_id`，即使匹配也要接收已合并的其他字段。已有映射但无法反查外部 ID 时 `needs_lookup=true`，禁止自动建副本。
 
 #### 首次新增和关联
 
@@ -281,7 +281,68 @@ if (!saved || base !== saved.base || pluginId !== saved.pluginId || self.plugin_
 
 #### 后续写入与冲突
 
-向 `apply` 逐项提交 `scope,remote,op_id,action="edit",base,values`。values 是基于 base 修改后的完整三字段。标题 1 至 512 字符，避免尾随标签、换行及需要原生清理的内容。描述最多 4096 字符，用空串清空。done 必须是布尔值。按基线差异合并不相交的修改。完成和重开沿用原生状态、完成时刻和百分比。时间、标签、项目、层级、归档、系列与时区不参与交换。外部删除可报 `action="delete"`，携带 base，省略 values，只登记冲突。
+向 `apply` 逐项提交 `scope,remote,op_id,action="edit",base,values`。values 是基于 base 修改后的完整三字段。标题 1 至 512 字符，避免尾随标签、换行及需要原生清理的内容。描述最多 4096 字符，用空串清空。done 必须是布尔值。按基线差异合并不相交的修改。完成和重开沿用原生状态、完成时刻和百分比。此处不写时间、标签、项目、层级、归档、系列与时区。项目和标签另走下方可选扩展。外部删除可报 `action="delete"`，携带 base，省略 values，只登记冲突。
 
 - 操作号每设备唯一，1 至 96 位 ASCII 字母、数字或 `_.:-`。提交和回执同事务。成功返回 `op_id,status="committed",duplicate,id,version`，失去可见性后重试不带条目 ID 和版本。重传原请求取回执，勿重新构造基线。成功后用 preview 核对最新映射或继续增量读取。相同操作号换负载、预览或版本无法核实返回 409，停止该项重新核对。400/422 校正输入，401/403/404 暂停对应绑定，网络异常退避重试。
 - `status="conflict"` 的 reason 为 concurrent、delete、mapping 或 unavailable。保留原请求，继续其他项。本人仅在网页插件设置的「待办同步冲突」中决定保留当前，或在映射、版本、设备和权限仍有效时应用传入的修改字段。设备原样重传会拿到原冲突，已处理的附带 `resolution="keep"` 或 `"apply"`。停止该操作并重新读取，不得作为新编辑回送。网页接口 conflicts 和 resolve 不对 PAT 开放。
+
+### 待办项目与标签交换 v1
+
+先升级宿主，再加载 [task_catalog 示例](../sdk/examples/task_catalog/meridian.toml)。采用 SDK 2.1.0 的清单环境，同时声明 `task_sync = true`、`task_catalog = true`，宿主直接处理 HTTP。新增声明改变授权摘要，升级插件后本人需要重新授权。支持单一来源日历，不与多连接、快照、设备查询声明或项目管理页面混用。原生目录沿用既有表，确认状态使用本人插件存储，无需迁移。旧版不声明此项时原有队列、基线和游标保持兼容。
+
+#### 授权与范围
+
+在个人插件设置启用并授权，选定本人可写的本地待办日历。勾选允许交换的项目、标签，各至多 50 项，空选表示没有授权对象。分别开启需要的个人开关并签发相同权限的设备 PAT。全部默认关闭。下表省略权限前缀 `<插件ID>.`，将点号换成下划线并加 `sdk_` 前缀即对应个人开关。项目页和计时授权都不能替代。
+
+| 权限（kind 取 projects 或 tags） | 允许的操作 | 另需 |
+| --- | --- | --- |
+| `catalog.<kind>.read` | 读取所选对象，随待办读取相应关联 | 关联投影另需 `tasks.read` |
+| `catalog.<kind>.write` | 绑定、提交创建或改名请求 | 同类 read |
+| `catalog.<kind>.assign` | 修改已绑定的单条普通待办的这一类关联 | 同类 read 和 `tasks.read`、`tasks.write` |
+
+仍按设备自查规则核对实例、账号、插件、设备和外部账号。有效的任一目录读权限使自查返回 `catalog_scope`。只授目录权限时可以没有 `task_scope`。不要把范围标识当授权快照。撤权、换日历、换设备或更换账号时隔离队列，原位轮换后核对绑定一致才可原包续传。禁止猜测历史绑定、按显示名配对或自动删除未返回的数据。
+
+#### 两种目录流与待办扩展
+
+目录请求都用独立 Bearer PAT，`POST /api/v1/plugins/{plugin_id}/catalog/` 下的 JSON 接口。对 `changes` 发送下方请求，标签改用 `kind="tags"`。
+
+```json
+{"scope":"<catalog_scope>","kind":"projects","limit":20}
+```
+
+沿用待办首页零写预览、确认、游标分页和整页持久化规则。项目、标签、原待办、扩展待办各保存独立游标。每轮从头扫描当前授权投影，空页也要看 `has_more`。授权变化后重新预览核对。目录行示例使用占位签名。
+
+```json
+{"base":{"id":"9007199254740993","name":"春季计划","version":"<签名>"},"remote":null,"origin_op_id":null}
+```
+
+所有 ID 以字符串持久化。目录绑定以本人、插件、设备、来源日历、种类和 `remote` 隔离，外部账号须包含在稳定来源标识中。一次确认只能建立一个一对一映射。`origin_op_id` 是可缺省的回声提示，处理时仍比较基线和实际值。
+
+调用原 `tasks/changes`、`tasks/preview`、`tasks/apply` 时保留原 `scope=task_scope`，另带 `catalog_scope` 即启用扩展。项目读取使已有待办权限覆盖所选日历内已勾选项目的普通待办及无项目待办。标签读取只增加已勾选标签投影。此模式排除父项和子项。变化行增加 `links`，例如 `{"project_id":"42","tag_ids":["5"],"version":"<签名>"}`。无对应权限时省略相应字段。缺失字段、空数组或未出现的对象均不能推断外部完整状态。不要混用基础和扩展签名，不要向已持久化的旧请求补字段。
+
+#### 逐项预览和确认
+
+将 `scope=catalog_scope`、`kind`、`action` 和对应字段发到 `catalog/preview`。预览要求该操作的权限，不写入。只有 `plan` 等于请求动作且收到 `confirmation` 时才展示给本人逐项确认。确认后原包附加 `confirmation` 和稳定的 `op_id` 发到 `catalog/apply`。目录和待办在同一设备共用操作号空间。
+
+| action | 额外字段 | 约束 |
+| --- | --- | --- |
+| create | remote、name | 创建根项目或标签并绑定。需网页审批，创建后还要本人勾选才可回读 |
+| bind | remote、base | 完整原样返回宿主目录基线，不改内容 |
+| rename | remote、base、name | 已绑定，需网页审批。不移动目录，不合并同名对象，仅可改未使用标签 |
+| assign | task、base | 设为指定项目或增加单个标签 |
+| unassign | task，移除标签另传 base | 清除项目时省略 base，禁止用空数组替换标签 |
+
+`name` 为 1 至 120 个字符，不带首尾空白或控制字符。`remote` 最多 180 字符。`task` 必须对应本设备已确认绑定的普通待办，使用待办行的 `base.id`、原 `remote` 和 **links.version**。单条增添标签的预览体如下。
+
+```json
+{"scope":"<catalog_scope>","kind":"tags","action":"assign","base":{"id":"5","name":"资料","version":"<目录签名>"},"task":{"id":"42","remote":"account-A/task-7","version":"<关联签名>"}}
+```
+
+项目仅改宿主归属。标签依据本人稳定 ID 和 DAV 分类核对，写入复用原生资源管线，核验 ETag、原文及索引。仅接受缺省或单条无参数且能无损往返的 CATEGORIES，保留其余分类、未知属性与字段顺序。不接受标题井号词代写、重复系列、层级、外部源和歧义结构。遇 `plan=unavailable` 时停止该项，请本人核对。不要从投影拼出外部全量标签数组。
+
+#### 回执和本人处理
+
+- `status=committed` 才表示写入已提交。重新读取授权投影取得基线。重试原操作号与原包可取最新回执，`duplicate=true` 不重复执行。相同号不同包返回 409。
+- 创建和改名统一返回 `status=pending, reason=catalog_review`，设备无法从回执判断是否与未授权名称重复。本人在插件设置的「同步请求与冲突」中逐项核准或放弃。设备按原号原包重查，核准为 `committed, resolution=apply`，放弃为 `conflict, resolution=keep`。审批后新对象仍需勾选并保存。客户端不得凭 pending 创建另一份。
+- 关联或绑定发生竞争时返回 `status=conflict, reason=catalog_changed`。本人可保留现状或留待核对，不能强行覆盖。撤权后只允许本人放弃请求。重试业务变更须重新读取、预览和确认并分配新操作号。网页选择器和处理接口仅用于本人会话。
+- 401、403、404 停止该来源并重新自查。409 重新核对基线、操作号或游标。超时保留原请求退避重试，无关项可继续。客户端若无法确认外部账号、完整标签集合或写入前后状态，应保留待核对项。外部重扫、条件写能力及其限制由客户端处理。
