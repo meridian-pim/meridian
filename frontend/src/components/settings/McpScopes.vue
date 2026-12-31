@@ -12,6 +12,7 @@ const plugins = ref<Record<string, string>>({})
 const failed = ref(false)
 const stale = ref(false)
 const categories = [
+  'preferences',
   'calendars',
   'events',
   'tasks',
@@ -41,11 +42,19 @@ onMounted(async () => {
 
 function toggle(scope: string, checked: boolean | 'indeterminate') {
   const next = new Set(selection.value)
+  const paired = (from: string, to: string) =>
+    scope.startsWith('plugin:') && scope.split(':')[2] === from
+      ? scope.replace(':' + from + ':', ':' + to + ':')
+      : undefined
   if (checked === true) {
     next.add(scope)
+    const read = paired('toggle', 'status') ?? paired('configure', 'options')
+    if (read) next.add(read)
     if (scope.endsWith('.write')) next.add(scope.replace('.write', '.read'))
   } else {
     next.delete(scope)
+    const write = paired('status', 'toggle') ?? paired('options', 'configure')
+    if (write) next.delete(write)
     if (scope.endsWith('.read')) next.delete(scope.replace('.read', '.write'))
   }
   selection.value = [...next]
@@ -85,6 +94,9 @@ function toggle(scope: string, checked: boolean | 'indeterminate') {
     <p v-if="stale" class="text-content-muted">
       {{ t('app.settings.credentials.mcpAccess.stale') }}
     </p>
+    <p class="text-content-muted text-xs">
+      {{ t('app.settings.credentials.mcpAccess.personalHint') }}
+    </p>
     <label v-for="scope in groups" :key="scope" class="flex min-w-0 items-start gap-2">
       <Checkbox
         :model-value="selection.includes(scope)"
@@ -93,11 +105,15 @@ function toggle(scope: string, checked: boolean | 'indeterminate') {
       <span class="min-w-0 break-all">
         {{ scope.split(':')[1] }} ·
         {{ t('app.settings.credentials.mcpAccess.' + scope.split(':')[2]) }}
-        <span class="text-content-muted block text-xs">{{
-          Object.keys(plugins)
-            .filter((name) => plugins[name] === scope)
-            .join(', ')
-        }}</span>
+        <span
+          v-if="!['status', 'toggle', 'options', 'configure'].includes(scope.split(':')[2] ?? '')"
+          class="text-content-muted block text-xs"
+          >{{
+            Object.keys(plugins)
+              .filter((name) => plugins[name] === scope)
+              .join(', ')
+          }}</span
+        >
       </span>
     </label>
   </fieldset>

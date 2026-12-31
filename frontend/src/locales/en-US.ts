@@ -691,6 +691,13 @@ const enUS: typeof zhCN = {
         updateClients: 'Key rotated. Save the new key and update all clients.',
         createForPlugin: 'Create a personal access token for this plugin',
         mcpAccess: {
+          preferences: 'Preferences',
+          status: 'View status',
+          toggle: 'Enable or disable',
+          options: 'Read basic settings',
+          configure: 'Edit basic settings',
+          personalHint:
+            'Preferences cover language, time zone, week start, overlapping events and time reminders. Toggling is separate from tool access. After disabling a plugin, grant tool and settings access again.',
           calendars: 'Calendar list',
           events: 'Events',
           tasks: 'Tasks',

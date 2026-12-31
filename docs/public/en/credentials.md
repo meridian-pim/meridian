@@ -18,6 +18,14 @@ Choose categories when creating an MCP token. Write includes read. For events, t
 
 Enable and authorize a plugin first, then select its tools on the token. A forced-on plugin still requires your consent. After withdrawing consent, grant access again on the token. Older clients and the CLI that omit scopes receive the fixed legacy feature set. Select third-party plugin tools again after upgrading.
 
+### Personal preferences and plugins
+
+Select **Preferences**. Read `preferences_get`, then send its `revision` and only the desired `changes` to `preferences_update`. For example, `{"week_start":1}` selects Monday. Available fields cover language, IANA time zone, week start, overlapping events and time reminder lead (0–1440 minutes). On conflict, read again and check the current values. Refresh the web page to see updates.
+
+Choose **View status**, **Enable or disable**, **Read basic settings** and **Edit basic settings** separately for each plugin. Use the revision from `my_plugins` with `my_plugin_toggle`. Read fields and revision with `my_plugin_settings` before sending partial changes to `my_plugin_update`. Reviewed options currently cover the built-in Example badge and the calendar_tools SDK sample’s display mode and page size. The two sample fields demonstrate saving and reading settings. They do not change the calendar list.
+
+After disabling a plugin, the same toggle grant can enable it again. Grant tool and settings access again separately. Forced-on plugins cannot be toggled. After withdrawing SDK consent, authorize the plugin and token again on the web. Use the web for connections, credentials, devices and changes to unreviewed plugins.
+
 ### Business tools
 
 - Select **Projects & hierarchy** for `project_tree`. Add event or task access to filter local resources with `event_projects` or `todo_tree`. Changing membership or parenting requires write access to both categories. Read the version first and refresh on conflicts. Keep IDs and versions as strings. Pass JSON `null` explicitly to detach or move to the root.

@@ -682,6 +682,13 @@ export default {
         updateClients: '已轮换，请保存新密钥并更新所有客户端。',
         createForPlugin: '为此插件创建个人访问令牌',
         mcpAccess: {
+          preferences: '个人偏好',
+          status: '查看启用状态',
+          toggle: '本人启停',
+          options: '读取普通设置',
+          configure: '修改普通设置',
+          personalHint:
+            '偏好仅含语言、时区、周起始、日程重叠显示和工时提醒。插件启停与业务授权分开。关闭后，业务和设置须重新授权。',
           calendars: '日历列表',
           events: '日程',
           tasks: '待办',
