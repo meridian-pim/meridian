@@ -45,3 +45,5 @@ Choose CalDAV for events, a client with CalDAV `VTODO` support for tasks, and Ca
 ## How do I report a problem?
 
 Open a [GitHub issue](https://github.com/meridian-pim/meridian/issues) with the server version, client and OS versions, steps and redacted diagnostics. Leave out passwords, tokens, event content and contact details.
+
+[Plugin permissions and device access](credentials.md)

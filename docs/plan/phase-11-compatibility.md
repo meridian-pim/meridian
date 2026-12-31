@@ -1,11 +1,10 @@
 # Phase 11 · 兼容性测试与发布
 
-**里程碑 M5 —— 第一版发布。**
+[当前验收范围](../current-state.md#待验证) · [公开发布清单](../public/release-checklist.md)
 
 ## 目标
 
-建立客户端测试矩阵并逐格验证，补齐部署、备份、安全，把系统从"我在用"
-推到"可以稳定长期依赖"。
+记录客户端、版本、操作和结果。用隔离实例演练安装、升级、恢复和停服。发布前按目标版本核对下列任务，旧版本号与发布示例只供追溯。
 
 ## 前置
 
@@ -116,22 +115,11 @@ Phase 9 与 Phase 10 完成。
 
 ### 11.7 发布
 
-- [ ] 版本号 `v1.0.0`，打 tag
-- [ ] CHANGELOG
-- [ ] 镜像 `meridian:1.0.0` 与 `meridian:latest`
-- [ ] 在正式环境部署并连续观察两周
+按[发布验收清单](../public/release-checklist.md)核对目标版本、变更记录、许可和镜像。部署观察仍待执行。原始标签与镜像设想见[早期发布记录](../archive/plans/phase-11-release-example.md)。
 
 ## 交付物
 
-```text
-docs/compatibility.md
-docs/deployment.md
-docs/operations.md
-deploy/**（最终版）
-scripts/backup.sh / restore.sh / gen-test-data.py
-Dockerfile / docker-compose.yml（最终版）
-CHANGELOG.md
-```
+把验收记录、已知限制和复现步骤附在目标版本的发布材料里。对照[部署说明](../deployment-operations.md)记录备份、恢复和升级的实际结果。
 
 ## 验收标准
 

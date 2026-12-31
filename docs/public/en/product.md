@@ -4,6 +4,8 @@ English · [简体中文](../product.md) · [User guide](README.md)
 
 Use the web app at `/app` to plan a day, check off a task or [log time](time.md). The current source adds planned and actual tracks, segmented timers and a top bar menu to the basic time records available in `v1.10.0-rc.1`.
 
+[Organize tasks and use Quick create](organize.md) · [Manage credentials and plugins](credentials.md)
+
 ## What you can do
 
 - **Calendar and tasks.** Schedule events, set reminders, repeat events and manage tasks with due dates, priorities and tags. Calendar views include month, week, day and agenda. [Connect a CalDAV client](clients.md) to sync events and tasks. Task support varies by client.

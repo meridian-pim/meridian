@@ -49,3 +49,5 @@ meridian create-dav-password --username "$DAV_USER" --label "calendar-client"
 - 只通过 HTTPS 同步；不要忽略证书错误。
 - 不要把账号密码嵌在公开 URL、截图或日志中。
 - `/compat/` 是为客户端兼容性提供的备用 DAV 路径。只有在常规 `/dav/` 路径有明确兼容问题且运维人员指导时才尝试，不要将其作为默认地址。
+
+[轮换或撤销设备凭证](credentials.md)

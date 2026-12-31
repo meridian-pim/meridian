@@ -1,23 +1,26 @@
 # Meridian 文档索引
 
-本目录包含当前产品边界、工程架构、运行和开发说明、架构决策及历史记录。关于实现状态，请先读[当前状态](current-state.md)；状态结论按当前代码、测试和配置核对，不从旧计划的勾选项推断。
+先看[当前状态](current-state.md)，核对部署版本。默认候选镜像和源码构建支持的功能有差异。
 
-## 使用与搭建
+<a id="使用与搭建"></a>
 
-### 面向公开用户
+<a id="面向公开用户"></a>
 
-[中文用户指南](public/README.md) · [English user guide](public/en/README.md)
+## 用户指南
 
-- [了解功能](public/product.md) · [搭建实例](public/quick-start.md) · [连接设备](public/clients.md)
-- [工时与计时](public/time.md) · [常见问题](public/faq.md)
+[简体中文](public/README.md) · [English](public/en/README.md)
 
-## 运维
+[项目和快速新建](public/organize.md) · [工时](public/time.md) · [凭据和插件](public/credentials.md) · [客户端](public/clients.md) · [常见问题](public/faq.md)
 
-[部署、升级与恢复](deployment-operations.md) · [设置](09-settings.md) · [任务](10-jobs.md) · [插件安装与授权](plugin-sdk-v2.md) · [维护风险](known-issues.md)
+<a id="运维"></a>
+
+## 部署与运维
+
+[部署入门](operations/README.md) · [English](operations/en/README.md) · [首次启动](public/quick-start.md) · [升级、备份与恢复](deployment-operations.md) · [配置](09-settings.md) · [后台任务](10-jobs.md) · [已知问题](known-issues.md)
 
 ## 开发与贡献
 
-[贡献指南](../DEVELOPMENT.md) · [开发环境](07-development-setup.md) · [开发约定](06-conventions.md)
+[插件开发入门](developers/plugins.md) · [English](developers/en/plugins.md) · [SDK 示例](../sdk/README.md) · [贡献指南](../DEVELOPMENT.md) · [本地环境](07-development-setup.md) · [开发约定](06-conventions.md)
 
 ### 产品与架构
 
@@ -50,16 +53,16 @@
 
 ## 计划、问题、决定与归档
 
-### 状态、问题与历史
+<a id="状态问题与历史"></a>
 
-- [计划入口](plan/README.md) · [Phase 11 计划](plan/phase-11-compatibility.md) · [架构决定](adr/README.md)
-- [发布验收清单](public/release-checklist.md) · [候选版说明](release/v1.10.0-rc.1.md)
+### 当前工作
 
-- [当前状态](current-state.md)：产品边界、已实现、待验证、计划中和已废弃 / 待移除能力。
-- [后续代码与架构审查事项](known-issues.md)：源码审查发现的风险和核查方向。
-- [变更记录](../CHANGELOG.md)：版本变更、移除项与数据迁移影响。
-- [缺陷索引](bugs/README.md)：当前缺陷记录与已完成问题归档。
-- [文档归档](archive/README.md)：已完成或被后续方向取代的开发计划，以及工程历史。
-- [研究资料](research)：按原始时间和范围理解的历史资料。
+- [当前实现状态](current-state.md) · [路线图](08-roadmap.md) · [发布兼容性计划](plan/README.md)
+- [架构决策](adr/README.md) · [待验证的插件行为](multiuser-plugin-followup.md) · [缺陷记录](bugs/README.md)
+- [发布验收清单](public/release-checklist.md) · [候选版说明](release/v1.10.0-rc.1.md) · [依赖许可证](release/dependency-license-audit.md)
 
-完成的 Phase 0–10 与功能批次已从活跃计划目录移至 [`archive/plans/`](archive/plans)。计划文档保留历史背景；当前实现状态以源码、测试及[当前状态](current-state.md)为准。
+### 发布与历史
+
+[历史身份整理方案](release/git-identity-history-rewrite.md)记录旧平台迁移过程。发布检查以[当前清单](public/release-checklist.md)为准。
+
+[版本变更](../CHANGELOG.md) · [归档目录](archive/README.md) · [完成的凭据管理计划](archive/plans/credential-management/README.md) · [研究资料](research)

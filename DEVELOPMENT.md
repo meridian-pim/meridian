@@ -2,6 +2,8 @@
 
 从仓库根目录运行以下命令。另见[本地开发环境](docs/07-development-setup.md)和[当前实现状态](docs/current-state.md)。
 
+[开发目录插件](docs/developers/plugins.md) · [Plugin tutorial](docs/developers/en/plugins.md) · [运维入门](docs/operations/README.md)
+
 ## 前置
 
 | 工具 | 说明 |

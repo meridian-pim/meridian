@@ -55,11 +55,13 @@ docker compose -f docker-compose.yml -f docker-compose.dev.yml -f docker-compose
 
 </details>
 
+[升级与回退](../operations/README.md) · [创建第一个项目](organize.md)
+
 ## 部署后必做
 
 1. 在反向代理启用 HTTPS，并只允许可信代理访问应用监听端口。不要直接把应用端口暴露到公网。
 2. 按[备份与恢复说明](../deployment-operations.md#备份与恢复)备份数据库和 `.env`，在独立环境试恢复；`APP_SECRET` 丢失会导致已保存的外部服务凭据无法解密。
-3. 升级前确认备份可恢复。按[升级流程](../deployment-operations.md#升级)停旧服务，使用目标镜像迁移再启动。当前分支需要 `0045`，RC.1 到 `0044`。不要让旧程序连接已升级的新库；回退需匹配备份。
+3. 升级前确认备份可恢复。按[升级流程](../deployment-operations.md#升级)停旧服务，使用目标镜像迁移再启动。当前分支需要 `0050`，RC.1 到 `0044`。不要让旧程序连接已升级的新库；回退需匹配备份。
 4. 不要对含有数据的 Compose 项目运行 `docker compose down -v`；该命令会删除数据库卷。
 
 若连接已有 PostgreSQL，可不使用 `docker-compose.postgres.yml`，并在 `.env` 设置容器可访问的 `DATABASE_URL`。数据库须使用独立账号；不要把 PostgreSQL 端口直接暴露到互联网。其他部署细节仍以[部署与运维](../deployment-operations.md)为准。

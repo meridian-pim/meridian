@@ -52,11 +52,11 @@ docker compose -f docker-compose.yml -f docker-compose.dev.yml -f docker-compose
 
 This builds `meridian:local` with a separate development database. Keep it away from production data. To upgrade an existing source installation, keep the original project, volumes and database settings. Set `MERIDIAN_IMAGE=meridian:local`, build the chosen checkout with `docker build -t meridian:local .` instead of pulling, then migrate. The local development override changes the database connection.
 
+[Upgrade and roll back](../../operations/en/README.md) · [Create your first project](organize.md)
+
 ## Protect your data
 
 1. Terminate HTTPS at a trusted reverse proxy. Keep the application port private.
 2. Back up PostgreSQL and the matching `.env` securely. Keep the original `APP_SECRET` to decrypt stored external credentials. Test recovery in isolation. Never run `docker compose down -v` on an instance whose data you need.
-3. Stop old app processes before migrating an existing database. RC.1 ends at `0044`. This source requires `0045`. An empty database initializes automatically. With automatic upgrades off by default, run the target version’s migration explicitly for an existing database. For rollback, restore a compatible backup and application together.
+3. Stop old app processes before migrating an existing database. RC.1 ends at `0044`. This source requires `0050`. An empty database initializes automatically. With automatic upgrades off by default, run the target version’s migration explicitly for an existing database. For rollback, restore a compatible backup and application together.
 4. With an external PostgreSQL server, omit `docker-compose.postgres.yml` and set a container-reachable `DATABASE_URL` for a dedicated database user. Keep PostgreSQL private.
-
-See the operator’s guide in Chinese for [upgrades](../../deployment-operations.md#升级) and [backup and recovery](../../deployment-operations.md#备份与恢复).

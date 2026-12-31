@@ -9,6 +9,7 @@
 - [了解能做什么](product.md) · [搭建自己的实例](quick-start.md)
 - [在手机或桌面连接日历和通讯录](clients.md)
 - [对照计划和实际工时](time.md) · [排查常见问题](faq.md)
+- [用项目整理待办、快速新建](organize.md) · [管理凭证和插件授权](credentials.md)
 
 ## 版本与部署
 
@@ -16,6 +17,8 @@
 
 - [从源码构建](../../README.zh-CN.md#快速部署) · [部署、升级和备份](../deployment-operations.md)
 - [当前状态](../current-state.md) · [已知问题](../known-issues.md)
+
+[升级现有实例](../operations/README.md) · [开发插件](../developers/plugins.md)
 
 ## 许可
 

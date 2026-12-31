@@ -53,3 +53,5 @@ Web 登录使用 Meridian 账户密码；CalDAV 和 CardDAV 使用独立的 DAV 
 ## 如何报告问题？
 
 **问题跟踪地址：** [GitHub Issues](https://github.com/meridian-pim/meridian/issues)。报告时提供 Meridian 版本、客户端和操作系统版本、复现步骤与脱敏日志；不要提交密码、Token、个人日历或联系人信息。
+
+[插件授权与设备接入](credentials.md)

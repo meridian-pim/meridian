@@ -36,3 +36,5 @@ Confirm that the right calendars or address books appear. Add a test entry to a 
 Use HTTPS and check the certificate. Never put a password in a URL. Try `/compat/` only if the normal `/dav/` path has a specific compatibility issue and your operator recommends it.
 
 Report the client and OS versions, discovery path, sync time and the corresponding HTTP status from the administrator’s DAV logs. Remove credentials, calendar content and contact details. [More help](faq.md)
+
+[Rotate a key or revoke a device](credentials.md)

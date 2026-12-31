@@ -2,6 +2,8 @@
 
 本文描述容器部署、首次初始化、升级和数据库备份恢复流程。源码仓库为 `meridian-pim/meridian`，镜像地址为 `ghcr.io/meridian-pim/meridian`，已发布版本见 [GitHub Releases](https://github.com/meridian-pim/meridian/releases)。
 
+[首次部署](operations/README.md) · [English setup and upgrades](operations/en/README.md)
+
 ## 生产部署选择
 
 推荐使用 Compose 管理的 PostgreSQL，数据库只加入 Compose 内部网络，不向宿主机或公网发布 5432 端口。已有 PostgreSQL 的部署可继续使用基础 Compose 文件，维持原连接方式。
@@ -106,6 +108,12 @@ docker build -t meridian:local .
 </details>
 
 使用外部数据库时去掉 `-f docker-compose.postgres.yml`。如果将 `AUTO_MIGRATE=true` 配入 `.env`，应用会在启动时升级已有数据库；默认值为 `false`，因此推荐使用上述显式迁移步骤。只有 `/ready` 返回成功并完成基本登录检查后，才恢复客户端流量。
+
+本分支的迁移终点是 `0050`。从 `0045` 升级前，停止所有写入并备份数据库和配套密钥。恢复时使用同一备份时点的数据库、密钥及兼容镜像。
+
+- `0050` 在任一个人凭据已轮换时阻止降级，防止旧会话或旧确认重新生效。
+- `0049` 在有项目文件夹、日程或工时关联项目时阻止降级。`0048` 在有联动计时裁决时阻止降级。
+- `0047` 降级会删除联动操作及回执，保留原生工时。先停设备写入并备份日志，丢失回执的队列需逐条核对。`0046` 降级会移除项目及待办归属和父子关系，保留 DAV 原文。
 
 数据库迁移通常不能通过回退应用镜像自动撤销。发生升级问题时，停止应用并按恢复流程从升级前备份还原；先核对当前版本的迁移兼容性，再决定是否回退应用。
 

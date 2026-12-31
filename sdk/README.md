@@ -1,5 +1,7 @@
 # Meridian SDK v2
 
+[中文入门](../docs/developers/plugins.md) · [English tutorial](../docs/developers/en/plugins.md)
+
 这是供可信目录插件使用的 Python 3.13+ 开发包，当前为未发布的本地候选版。无第三方运行依赖。安装后 IDE 使用插件自己的虚拟环境，标准 Python 源码、类型注解、docstring 和 `py.typed` 都在 wheel 中。
 
 支持具名计时写入的宿主可复用 `QueryContext` 解析设备意图。见[设备联动计时的授权、回执与冲突协议](../docs/plugin-sdk-v2.md#设备联动计时)。

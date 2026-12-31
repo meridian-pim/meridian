@@ -6,6 +6,8 @@ Meridian is a self-hosted, extensible, agent-friendly calendar server with a bui
 
 [User guide](docs/public/en/README.md) · [Quick start](#quick-start) · [Sync across devices](#sync-across-devices) · [Track time](docs/public/en/time.md) · [Use an AI agent](#use-an-ai-agent) · [Maintainer docs in Chinese](docs/README.md)
 
+[Projects and Quick create](docs/public/en/organize.md) · [Credentials and plugins](docs/public/en/credentials.md) · [Upgrade a server](docs/operations/en/README.md) · [Build a plugin](docs/developers/en/plugins.md)
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/en/week-dark.png">
   <img alt="Personal events and a school timetable in week view" src="docs/screenshots/en/week-light.png" width="100%">
@@ -32,7 +34,7 @@ Meridian is a self-hosted, extensible, agent-friendly calendar server with a bui
 
 I wanted a free, open-source calendar I could host on its own, with CalDAV support and a web app I enjoyed using. I couldn’t find one that fit, so I built Meridian. [Full story in Chinese](docs/why-meridian.zh-CN.md)
 
-I later added overlays and plugins. For example, a plugin can sync classes and assignments from a school’s learning management system. An overlay lets you shorten a class name without missing room changes. [Write a Python plugin](sdk/README.md)
+I later added overlays and plugins. For example, a plugin can sync classes and assignments from a school’s learning management system. An overlay lets you shorten a class name without missing room changes. [Write a Python plugin](docs/developers/en/plugins.md)
 
 ## Quick start
 

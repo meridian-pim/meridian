@@ -6,6 +6,8 @@ Meridian 是一个自带 Web 界面、可扩展、对 Agent 友好的自托管�
 
 [用户指南](docs/public/README.md) · [快速部署](#快速部署) · [多端同步](#多端同步) · [记录工时](docs/public/time.md) · [使用 Agent 操作](#使用-agent-操作) · [维护与开发](docs/README.md)
 
+[项目与快速新建](docs/public/organize.md) · [凭证与插件](docs/public/credentials.md) · [部署和升级](docs/operations/README.md) · [开发插件](docs/developers/plugins.md)
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/zh/week-dark.png">
   <img alt="周视图中的个人安排和学校课表" src="docs/screenshots/zh/week-light.png" width="100%">
@@ -32,7 +34,7 @@ Meridian 是一个自带 Web 界面、可扩展、对 Agent 友好的自托管�
 
 我想找个免费开源、能独立部署的日历，既支持 CalDAV，又有个好看好用的 Web 界面。找了一圈没找到合适的，干脆自己写了一个。[完整故事](docs/why-meridian.zh-CN.md)
 
-后来我还加了覆盖层和插件。比如用插件从学校教学系统同步课表和作业，再用覆盖层给课程改个简称。学校换了教室，地点照样会更新。[用 Python 写插件](sdk/README.md)
+后来我还加了覆盖层和插件。比如用插件从学校教学系统同步课表和作业，再用覆盖层给课程改个简称。学校换了教室，地点照样会更新。[用 Python 写插件](docs/developers/plugins.md)
 
 ## 快速部署
 

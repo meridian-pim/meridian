@@ -6,6 +6,8 @@ To compare a meeting with the time it actually took, schedule the meeting, then 
 
 **Check your version.** [v1.10.0-rc.1](../../release/v1.10.0-rc.1.md) supports basic time records. The two tracks, segmented timers, top bar menu and motion levels below require the current source. [Choose a build](quick-start.md)
 
+Choose a project when logging time. See [device access](credentials.md) for timer handoffs.
+
 ## Log your first session
 
 1. Go to **Time → Timeline** (`/app/time`) and click **Today**. On a wide screen, read **Planned** on the left and **Actual** on the right. On a phone, use the shared date and time scale to compare the tracks.

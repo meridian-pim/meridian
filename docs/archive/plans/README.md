@@ -4,9 +4,11 @@
 
 | 归档项 | 内容 | 当前处理 |
 |---|---|---|
+| [早期发布目标](phase-11-release-example.md) | 第一版镜像、标签和交付物设想 | 发布验收仍在[当前计划](../../plan/README.md)中。 |
+| [用户访问凭据管理](credential-management/README.md) | 凭据生命周期、自助管理、加密轮换 | 四批已完成。 |
 | [日历总览](calendar-overview/README.md) | 日期导航、筛选、计划和实际工时对照 | 两批已本地验收，实体机与输入法待验证。 |
 | `phase-00`–`phase-10` | 基础架构、DAV、设置、任务、REST、MCP、Web UI 与 Widget 阶段计划 | 对应功能已在当前源码中落地；个别真机、外部客户端和部署验收仍待验证。 |
-| `plugin-support/` | 插件运行时、SDK、管理 UI 与示例插件 | 已实现；插件运行在宿主进程中，第三方代码不隔离。 |
+| `plugin-support/` | 早期同进程插件 | 现行目录插件见 [SDK v2](../../plugin-sdk-v2.md)。 |
 | `plugin-sdk-gaps/` | SDK 通用能力及插件客户端 API | 批次 01–09 已落地；以当前 [`../../14-plugin-api.md`](../../14-plugin-api.md) 和源码为准。 |
 | `readonly-calendar-overlay/` | 只读源覆盖层和删除语义 | 批次 01–12 已完成；少数客户端交互仍列入人工验证。 |
 | `rich-text-details/`、`resource-comments/` | Markdown 详情和资源评论 | 已实现；协议边界见 ADR 0015、0017。 |

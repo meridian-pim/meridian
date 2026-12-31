@@ -4,7 +4,8 @@
 
 | 计划 | 状态 | 说明 |
 |---|---|---|
-| [Phase 11：兼容性测试与发布](phase-11-compatibility.md) | 未开始 | 当前路线图中唯一尚未启动的阶段；完成标准包括兼容性验证、部署文档与备份准备。 |
-| [用户访问凭据管理](credential-management/README.md) | 未开始 | 建立账户与安全自助入口、统一四类访问凭据生命周期，并补齐外部凭据加密轮换覆盖。 |
+| [Phase 11：兼容性测试与发布](phase-11-compatibility.md) | 待验收 | 部署步骤已整理。客户端兼容性、恢复演练和长期运行仍待验证。 |
 
 功能现状与尚待人工验证项见[当前状态](../current-state.md)。已知缺陷见[缺陷索引](../bugs/README.md)。
+
+[用户访问凭据管理](../archive/plans/credential-management/README.md)四批工作已完成。部署时请核对[升级和回退条件](../deployment-operations.md#升级)。
