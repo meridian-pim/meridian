@@ -6,6 +6,7 @@ import { onBeforeRouteUpdate, useRoute } from 'vue-router'
 
 import { fetchPlugins } from '@/api/plugins'
 import { fetchMyPluginApiPermissions } from '@/api/meCredentials'
+import TaskSyncConflicts from '@/components/plugins/TaskSyncConflicts.vue'
 import MyCredentialPanel from '@/components/settings/MyCredentialPanel.vue'
 import { queryKeys } from '@/api/queryKeys'
 import { apiErrorMessage } from '@/components/admin/errors'
@@ -184,6 +185,15 @@ function syncSavedSettings(): void {
         </template>
         <p v-else class="text-content-muted">{{ t('app.settings.plugins.noRuns') }}</p>
       </section>
+      <TaskSyncConflicts
+        v-if="
+          plugin?.enabled &&
+          settingItems.some((i) => i.key === 'sdk_tasks_write' && i.value === true) &&
+          settingItems.some((i) => i.key === 'sdk_tasks_read' && i.value === true)
+        "
+        :key="'tasks-' + pluginId"
+        :plugin="pluginId"
+      />
       <MyCredentialPanel
         v-if="pluginPermissions.length"
         :key="pluginId"
