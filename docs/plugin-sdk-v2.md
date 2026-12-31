@@ -54,6 +54,44 @@
 - 响应 `items` 与输入逐项对应。每项带 `op_id`、`link_id`、`status` 和宿主生成的 `origin`（`plugin_id`、`device_id`、`op_id`）。保存来源用于过滤自身回声，勿将回执当新操作回传。`committed` 和 `duplicate` 带原始 `version`、`record_id`。同用户同插件下操作号唯一。丢确认后同设备原样重试，改变已解析的意图或换设备复用操作号会冲突。
 - `conflict` 带 `conflict_id` 和 `reason`，重试原冲突返回同一结果。乱序、未来时间、争抢、版本漂移和原生修改均不自动覆盖。用同一授权调用 `GET /api/v1/plugins/{plugin_id}/write/conflicts?after=0` 读取本设备待处理项及原始 `intent`，每页最多 100 项，按 `next_after` 继续，直到空值。默认只返回未裁决项。授权交接见下节。宿主不向外部应用推送控制命令。
 
+### 设备 PAT 身份自查
+
+联动设备使用 `GET /api/v1/plugins/{plugin_id}/device/identity`。仅发一个 `Authorization: Bearer …` 请求头，不送 Cookie、查询参数或请求体。必须使用用户确认的 HTTPS 服务地址，校验证书，禁用重定向和缓存，禁止记录请求头、凭据、原始响应及异常请求对象。宿主不会把凭据传给插件。沿用 SDK 2.1.0 和既有授权，旧宿主没有此路由。无需迁移。
+
+仅支持已启用且本人明确授权的 `timer_write = true` 插件。本人还须开启计时写入，选定本人可写且支持待办的本地日历。当前 PAT 必须含本插件的 `timer.write` 权限。纯查询、只读、其他插件、网页会话、Widget 或只有 `timer.state` 的凭据均不可代替。不需要额外申请宿主权限。
+
+成功返回 200 和 `Cache-Control: private, no-store`。示例使用虚构标识。
+
+```json
+{"user_id":"9007199254740993","device_id":"9007199254740995","plugin_id":"example_bridge","scopes":["example_bridge.timer.state","example_bridge.timer.write"],"expires_at":"2027-04-02T12:00:00Z","issuance":"issued"}
+```
+
+- ID 原样按字符串比较，禁止转 JavaScript Number。`user_id` 在该实例内标识本人。`device_id` 标识当前 PAT 签发记录，与计时协议的 `peer_id` 一致。同一 PAT 复制到另一台机器无法区分物理设备，每台设备须独立签发。
+- `scopes` 为这枚 PAT 与当前插件有效登记权限的交集。读取计时状态还要求本人开启 `sdk_timer_state`。不返回其他插件或宿主权限、用户资料、凭据标签和旧授权。此快照不证明任何具体任务映射、连接或计时仍有效，后续业务请求仍逐次鉴权。
+- `expires_at` 为带时区的到期时刻，永久令牌为 null。`issuance` 只描述当前签发记录。本人签发为 `issued`，原子轮换为 `rotated`，无可验证的签发审计为 `unknown`。轮换保留原范围和到期日，旧 PAT 失效，新 PAT 的设备标识改变。重新签发、换设备和轮换均不能证明旧队列属于当前设备。
+- 401 表示凭据缺失、过期、失效、账号不可用或请求混用身份。403 表示缺少权限、撤权或来源不可用。404 可能是插件不可用或宿主版本过旧。遇 400、429、网络异常、非预期响应、重定向、缺字段、授权不符或身份存疑，保留队列并停止补传，恢复后重新自查。自查不更新最近使用、使用历史和业务表。通用限流与安全审计仍适用。
+
+下例仅用于设备客户端。可信基址、插件 ID 和所需作用域由安装配置确定。首次在线核验后才可为新队列持久化绑定，凭据与队列分开。每次重登、换发和恢复离线补传前，比较已保存的可信绑定。服务实例更换、数据库恢复、旧队列缺少绑定、来源无法确认或任一标识变化时先隔离旧队列，提示本人核对，不要用新凭据猜测归属、重签或重放。身份自查不能迁移旧链。
+
+```ts
+// 传入已校验的 HTTPS 基址与本次 PAT。调用方在任何异常时保持队列冻结。
+const response = await fetch(base + "/api/v1/plugins/" + pluginId + "/device/identity", {
+  credentials: "omit", redirect: "error", cache: "no-store",
+  headers: { Authorization: "Bearer " + pat },
+})
+if (response.status !== 200) throw new Error("设备授权不可用")
+const self = await response.json()
+if (!saved || base !== saved.base || pluginId !== saved.pluginId || self.plugin_id !== pluginId ||
+    typeof self.user_id !== "string" || !/^[1-9][0-9]*$/.test(self.user_id) ||
+    typeof self.device_id !== "string" || !/^[1-9][0-9]*$/.test(self.device_id) ||
+    self.user_id !== saved.userId || self.device_id !== saved.deviceId ||
+    !["issued", "rotated"].includes(self.issuance) ||
+    (self.expires_at !== null && !(typeof self.expires_at === "string" && Date.parse(self.expires_at) > Date.now())) ||
+    !Array.isArray(self.scopes) || !self.scopes.includes(pluginId + ".timer.write")) {
+  throw new Error("保留旧队列，需核对授权")
+}
+```
+
 ### 指定联动的状态和交接
 
 沿用 SDK 2.1.0 的 `timer_write = true`，没有新的插件回调。除原写入授权外，本人还须开启个人设置 `sdk_timer_state`（默认关闭），并在开始联动前向同一设备签发同时含 `<plugin_id>.timer.write` 和 `<plugin_id>.timer.state` 的 PAT。设备身份是签发记录，不能拼用两枚 PAT。旧写令牌仍按旧规则补传，不能读取此接口。新令牌不能继承旧链。仅有旧写授权时，应由原设备按原规则正常结束，核对后用新授权开始新链。原设备已失效时保留现场，禁止强行改绑。
