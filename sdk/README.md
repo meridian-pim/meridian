@@ -108,3 +108,5 @@ description = "读取最近一次导入的待办编号"
 [项目看板示例](examples/project_board/meridian.toml) 为同一页面协议添加可选的 `projects.board.read` 和 `projects.task_status.write`。先升级宿主，再由本人重新确认授权和写入日历。详见[项目看板扩展](../docs/plugin-sdk-v2.md#项目看板扩展)。
 
 [项目排期示例](examples/project_timeline/meridian.toml) 在项目页 v1 中声明 `projects.timeline.read` 和可选的 `projects.milestones.write`，均须本人显式授权。接入顺序、日期语义及兼容性见[时间线契约](../docs/plugin-sdk-v2.md#项目时间线与里程碑扩展)。
+
+[设备待办交换示例](examples/task_bridge/meridian.toml) 使用支持 `task_sync` 的宿主和 SDK 2.1.0。本人选择单个本地日历，分别授权待办读取和写入。设备通过 [v1 协议](../docs/plugin-sdk-v2.md#设备待办交换-v1) 自查、预览、确认关联、增量拉取和提交单项变更，无需计时权限。

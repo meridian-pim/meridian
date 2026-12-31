@@ -58,7 +58,7 @@
 
 联动设备使用 `GET /api/v1/plugins/{plugin_id}/device/identity`。仅发一个 `Authorization: Bearer …` 请求头，不送 Cookie、查询参数或请求体。必须使用用户确认的 HTTPS 服务地址，校验证书，禁用重定向和缓存，禁止记录请求头、凭据、原始响应及异常请求对象。宿主不会把凭据传给插件。沿用 SDK 2.1.0 和既有授权，旧宿主没有此路由。无需迁移。
 
-仅支持已启用且本人明确授权的 `timer_write = true` 插件。本人还须开启计时写入，选定本人可写且支持待办的本地日历。当前 PAT 必须含本插件的 `timer.write` 权限。纯查询、只读、其他插件、网页会话、Widget 或只有 `timer.state` 的凭据均不可代替。不需要额外申请宿主权限。
+仅支持已启用且本人明确授权的设备插件，须选定本人可写且支持待办的本地日历。计时要求 `timer_write = true`、个人计时写入开关和本插件的 `timer.write`。待办要求 `task_sync = true`、个人待办读取开关和本插件的 `tasks.read`。满足任一路即可自查。纯查询、其他插件、网页会话、Widget 或只有 `timer.state` 的凭据均不可代替。
 
 成功返回 200 和 `Cache-Control: private, no-store`。示例使用虚构标识。
 
@@ -248,3 +248,39 @@ if (!saved || base !== saved.base || pluginId !== saved.pluginId || self.plugin_
 
 - `project-page` 增加 `timeline` 入口标志。`project-timeline` 请求示例为 `{"project_id":12,"first":"2026-03-01","last":"2026-03-31","view":"scheduled","page":0}`。视图可选 `scheduled`、`milestones`、`unscheduled`、`series`。响应含 `writable/total/page/size/rows`，从第 0 页起，每页最多 25 条。按本次授权后整组计数，翻页重新读取，结果可能随并发操作变化。`start/end` 为图上民用日，`start_at/end_at` 仅供带时刻的记录显示。标识按 `kind` 和字符串 `id` 区分。
 - `project-timeline/milestone` 只接受单条 `{"project_id":12,"id":"1f380c867ccf486890b122e8efcbe512","revision":0,"title":"首轮验收","target":"2026-03-22","done":false}`。新建用随机 32 位小写十六进制 ID 和版本 0，仅插入。改名、改目标日、完成和重开均回传当前版本，保存时比较并递增。成功 204 后回读。撞 ID 或版本过期返回 409，不自动覆盖。断网时先核对最新列表。
+
+### 设备待办交换 v1
+
+[最小清单](../sdk/examples/task_bridge/meridian.toml) 使用 SDK 2.1.0 和支持此声明的宿主，无数据库迁移。旧宿主应先升级，再加载添加了 `task_sync = true` 的插件。可与计时和单项导入共用同一插件 ID 和本地日历。暂不支持多连接、设备快照、项目页或快照导入混用。宿主直接处理协议，插件子进程不接触 PAT。SP 意图转换、确认界面和离线队列由设备客户端实现。
+
+1. 用户在个人插件设置启用插件，重新确认授权并指定一本本人可写的本地日历。单独开启 `sdk_tasks_read`，需要写入再开启 `sdk_tasks_write`，两项默认关闭。给每个设备签发 `<插件ID>.tasks.read`，需要双向时额外签发 `<插件ID>.tasks.write`。计时和已有查询权限不提供待办授权。
+2. 按上方自查规则独立发送 PAT。核实 `user_id`、`plugin_id`、`device_id`、实际生效的 `scopes`，以及有待办读取权限时返回的 `task_scope`。将可信实例地址和这些身份标识、外部账号一起绑定本地队列。变更密钥后重新自查，签发时间和密钥均不作为映射键。任一绑定不符或缺失、撤权、恢复备份或设备未知时隔离旧数据。尤其不能猜测迁移已经变号的旧设备。
+3. 以下均为 `POST /api/v1/plugins/{plugin_id}/tasks/` 下的 JSON 请求。`scope` 原样传 `task_scope`。响应按私有、不缓存处理。各 ID 和版本都是字符串。每个来源仅一个串行拉取者。任何页面和操作都可独立失败，不要据此清空队列。
+
+#### 从宿主拉取
+
+首次 `changes` 发送 `{"scope":"<task_scope>","limit":20}`，仅预览首页，无写入。提示用户核对来源和范围，经确认才回传 `cursor: next_cursor` 从头拉取。每页包含 `preview`、`items`、`skipped`、`has_more` 和 `next_cursor`。按资源 ID 扫描，limit 为 1 至 25 个候选，空页也可能有后续。每轮最后一页保存的游标用于下轮从头查变化。先将整页和下个游标一起持久化，再带下个游标请求以确认上页。丢响应重试原输入，允许数据已变化，按条目 ID 和版本去重。游标过期返回 409，重新预览核对，保留本地基线。服务端在现有用户插件存储中保留确认过的投影摘要、映射、冲突和回执。此协议发送最新可见状态，不保证中间事件逐条送达。
+
+```json
+{"base":{"id":"42","values":{"title":"布展","description":"","done":false},"state":"<状态摘要>","version":"<宿主签名>"},"remote":null,"needs_lookup":false,"origin_op_id":null}
+```
+
+仅交换所选日历中无项目、无父项的本地非重复待办，排除取消、覆盖层和不支持的结构。部分无法保真的候选计入本页 skipped。未出现、越权、转移和删除均不得据此自动删本地记录。返回的 `base` 原样存储。仅本设备最后一次关联操作且资源仍对应时提供 `origin_op_id`，即使匹配也要接收已合并的其他字段。已有映射但无法反查外部 ID 时 `needs_lookup=true`，禁止自动建副本。
+
+#### 首次新增和关联
+
+`remote` 是当前用户、插件和日历下唯一且稳定的外部条目标识，最多 180 字符，包含外部账号范围。沿用旧导入时必须完全复用原值。禁止按标题关联。向 `preview` 发送以下任一单项意图，尖括号需替换，base 用完整对象。
+
+```json
+{"scope":"<task_scope>","action":"create","remote":"demo-1","values":{"title":"布展","description":"","done":false}}
+```
+
+- 已有单项导入或双向映射返回 `plan=mapped` 和 `base`。不可见或不安全返回 `unavailable`，保持待核对。每个设备都须单独确认绑定。核对旧映射或将原生任务与外部条目关联时改发 `action=bind`，携带原样 base，省略 values。对尚无外部条目的任务，客户端先持久化对应关系和外部创建操作号，确保重试可找回。
+- 返回 `plan=create` 或 `bind` 和 `confirmation` 后向用户逐项展示。确认后在相同请求体上增加 confirmation 和稳定的 `op_id`，提交给 `apply`。宿主重新核对，bind 只建立映射，不覆盖内容。只读 PAT 可预览，不能提交。
+
+#### 后续写入与冲突
+
+向 `apply` 逐项提交 `scope,remote,op_id,action="edit",base,values`。values 是基于 base 修改后的完整三字段。标题 1 至 512 字符，避免尾随标签、换行及需要原生清理的内容。描述最多 4096 字符，用空串清空。done 必须是布尔值。按基线差异合并不相交的修改。完成和重开沿用原生状态、完成时刻和百分比。时间、标签、项目、层级、归档、系列与时区不参与交换。外部删除可报 `action="delete"`，携带 base，省略 values，只登记冲突。
+
+- 操作号每设备唯一，1 至 96 位 ASCII 字母、数字或 `_.:-`。提交和回执同事务。成功返回 `op_id,status="committed",duplicate,id,version`，失去可见性后重试不带条目 ID 和版本。重传原请求取回执，勿重新构造基线。成功后用 preview 核对最新映射或继续增量读取。相同操作号换负载、预览或版本无法核实返回 409，停止该项重新核对。400/422 校正输入，401/403/404 暂停对应绑定，网络异常退避重试。
+- `status="conflict"` 的 reason 为 concurrent、delete、mapping 或 unavailable。保留原请求，继续其他项。本人仅在网页插件设置的「待办同步冲突」中决定保留当前，或在映射、版本、设备和权限仍有效时应用传入的修改字段。设备原样重传会拿到原冲突，已处理的附带 `resolution="keep"` 或 `"apply"`。停止该操作并重新读取，不得作为新编辑回送。网页接口 conflicts 和 resolve 不对 PAT 开放。
