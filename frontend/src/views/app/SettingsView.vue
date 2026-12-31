@@ -145,6 +145,11 @@ function setBrandColor(value: unknown): void {
   if (color) ui.setBrandColor(color)
 }
 
+function setTheme(value: unknown): void {
+  const theme = themes.find((item) => item.value === value)
+  if (theme) ui.setTheme(theme.value)
+}
+
 function setMotionLevel(value: unknown): void {
   const level = motionLevels.find((item) => item.value === value)?.value
   if (level) ui.setMotionLevel(level)
@@ -178,30 +183,28 @@ function resetCalendarSnapMinutesDraft(): void {
   <SettingsLayout :section="section">
     <div v-if="section === 'appearance'">
       <h2 class="text-content text-base font-medium">{{ t('app.settings.appearance') }}</h2>
-      <div class="mt-3 flex flex-wrap gap-2">
-        <button
-          v-for="item in themes"
-          :key="item.value"
-          type="button"
-          class="border-border-subtle rounded-md border px-3 py-1.5 text-sm transition-colors"
-          :class="
-            ui.theme === item.value
-              ? 'bg-brand text-brand-contrast border-transparent'
-              : 'text-content-muted hover:text-content'
-          "
-          @click="ui.setTheme(item.value)"
-        >
+      <ToggleGroup
+        type="single"
+        variant="outline"
+        size="sm"
+        :spacing="1"
+        class="mt-3 flex-wrap"
+        :aria-label="t('app.settings.appearance')"
+        :model-value="ui.theme"
+        @update:model-value="setTheme"
+      >
+        <ToggleGroupItem v-for="item in themes" :key="item.value" :value="item.value">
           {{ t(item.labelKey) }}
-        </button>
-      </div>
-      <p class="text-content-muted mt-2 text-xs">{{ t('app.settings.appearanceHint') }}</p>
+        </ToggleGroupItem>
+      </ToggleGroup>
+      <p class="text-content-muted mt-2 text-sm">{{ t('app.settings.appearanceHint') }}</p>
     </div>
 
     <fieldset v-if="section === 'appearance'" class="flex flex-col gap-3">
       <legend class="text-content text-base font-medium">
         {{ t('app.settings.brandColor') }}
       </legend>
-      <p id="settings-brand-color-hint" class="text-content-muted text-xs">
+      <p id="settings-brand-color-hint" class="text-content-muted text-sm">
         {{ t('app.settings.brandColorHint') }}
       </p>
       <ToggleGroup
@@ -237,7 +240,7 @@ function resetCalendarSnapMinutesDraft(): void {
       <legend class="text-content text-base font-medium">
         {{ t('app.settings.motionLevel') }}
       </legend>
-      <p id="settings-motion-level-hint" class="text-content-muted text-xs">
+      <p id="settings-motion-level-hint" class="text-content-muted text-sm">
         {{ t('app.settings.motionLevelHint') }}
       </p>
       <ToggleGroup
@@ -284,10 +287,10 @@ function resetCalendarSnapMinutesDraft(): void {
             </SelectGroup>
           </SelectContent>
         </Select>
-        <p id="settings-locale-preference-hint" class="text-content-muted text-xs">
+        <p id="settings-locale-preference-hint" class="text-content-muted text-sm">
           {{ t('app.settings.localePreferenceHint') }}
         </p>
-        <p v-if="localePreferencePending" class="text-content-muted text-xs" aria-live="polite">
+        <p v-if="localePreferencePending" class="text-content-muted text-sm" aria-live="polite">
           {{ t('app.settings.localeSaving') }}
         </p>
       </div>
@@ -297,7 +300,7 @@ function resetCalendarSnapMinutesDraft(): void {
       <legend class="text-content text-base font-medium">
         {{ t('app.settings.calendarOverlapMode') }}
       </legend>
-      <p id="settings-calendar-overlap-mode-hint" class="text-content-muted text-xs">
+      <p id="settings-calendar-overlap-mode-hint" class="text-content-muted text-sm">
         {{ t('app.settings.calendarOverlapModeHint') }}
       </p>
       <ToggleGroup
@@ -329,7 +332,7 @@ function resetCalendarSnapMinutesDraft(): void {
       <legend class="text-content text-base font-medium">
         {{ t('app.settings.calendarSnapMinutesTitle') }}
       </legend>
-      <p id="settings-calendar-snap-minutes-hint" class="text-content-muted text-xs">
+      <p id="settings-calendar-snap-minutes-hint" class="text-content-muted text-sm">
         {{ t('app.settings.calendarSnapMinutesHint') }}
       </p>
       <div class="flex flex-wrap items-center gap-3">
@@ -359,7 +362,7 @@ function resetCalendarSnapMinutesDraft(): void {
       <legend class="text-content text-base font-medium">
         {{ t('app.settings.tagDisplay.title') }}
       </legend>
-      <p id="settings-tag-display-hint" class="text-content-muted text-xs">
+      <p id="settings-tag-display-hint" class="text-content-muted text-sm">
         {{ t('app.settings.tagDisplay.hint') }}
       </p>
       <div class="flex flex-col gap-3">
@@ -424,7 +427,7 @@ function resetCalendarSnapMinutesDraft(): void {
 
     <div v-if="section === 'appearance'">
       <h2 class="text-content text-base font-medium">{{ t('app.tags.title') }}</h2>
-      <p class="text-content-muted mt-2 text-xs">{{ t('app.tags.settingsHint') }}</p>
+      <p class="text-content-muted mt-2 text-sm">{{ t('app.tags.settingsHint') }}</p>
       <div class="mt-3 flex flex-wrap gap-2">
         <RouterLink :to="{ name: 'app-tags' }">{{ t('app.tags.manage') }}</RouterLink>
         <RouterLink :to="{ name: 'app-calendars' }">{{ t('app.calendar.manage.link') }}</RouterLink>

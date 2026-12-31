@@ -145,6 +145,8 @@ const enUS: typeof zhCN = {
       settings: 'Settings',
     },
     quick: {
+      switchExamples: 'Event /e, task /t, time /w, contact /c',
+      minutes: 'min',
       useCommand: 'Use command',
       title: 'Quick create',
       event: 'Event',
@@ -153,7 +155,7 @@ const enUS: typeof zhCN = {
       contact: 'Contact',
       full: 'Full forms',
       create: 'Create',
-      saved: 'Created',
+      saved: 'Created {kind}',
       start: 'Start',
       end: 'End',
       due: 'Due',
@@ -603,7 +605,7 @@ const enUS: typeof zhCN = {
         plugins: 'Plugins',
       },
       appearance: 'Appearance',
-      appearanceHint: 'Applies immediately',
+      appearanceHint: 'Appearance preferences are saved in this browser.',
       localePreference: 'Interface language',
       localePreferenceHint:
         'This preference syncs to your account and applies to the app and widget. Choose “Follow browser” to use your browser language.',
@@ -640,8 +642,7 @@ const enUS: typeof zhCN = {
         dark: 'Dark',
       },
       brandColor: 'Accent color',
-      brandColorHint:
-        'Choose a preset designed to keep good contrast in light and dark themes. Applies immediately and stays in this browser.',
+      brandColorHint: 'Both light and dark themes use this color.',
       brandColorOption: {
         blue: 'Blue',
         violet: 'Violet',
@@ -651,8 +652,7 @@ const enUS: typeof zhCN = {
         rose: 'Rose',
       },
       motionLevel: 'Interface motion',
-      motionLevelHint:
-        'Applies immediately and stays in this browser. System reduced motion turns animations off.',
+      motionLevelHint: 'Animations turn off when your system requests reduced motion.',
       motionLevelOption: {
         minimal: 'None',
         balanced: 'Balanced',

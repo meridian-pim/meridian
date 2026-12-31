@@ -26,7 +26,7 @@ const forwarded = useForwardPropsEmits(delegatedProps, emits)
     "
   >
     <span class="pointer-events-none absolute left-2 flex size-3.5 items-center justify-center">
-      <ContextMenuItemIndicator>
+      <ContextMenuItemIndicator data-slot="option-indicator" class="grid place-items-center">
         <slot name="indicator-icon">
           <Check class="size-4" />
         </slot>

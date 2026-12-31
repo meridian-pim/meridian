@@ -172,7 +172,7 @@ function onContext(event: MouseEvent): void {
             <Badge
               v-for="name in visibleTags"
               :key="name"
-              class="max-w-16 truncate px-1 py-0 text-[10px] leading-4"
+              class="max-w-16 truncate px-1 py-0 text-xs leading-4"
               :variant="colorForTag(name) ? undefined : 'outline'"
               :style="tagBadgeStyle(colorForTag(name) ?? undefined)"
             >

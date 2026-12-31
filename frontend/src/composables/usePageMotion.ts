@@ -29,7 +29,7 @@ export function usePageMotion() {
     // 主内容只淡入，避免 transform 改变固定定位子元素的包含块。
     const from: Keyframe = { opacity: ui.effectiveMotionLevel === 'expressive' ? 0.78 : 0.9 }
     const to: Keyframe = { opacity: 1 }
-    if (direction) {
+    if (direction && ui.effectiveMotionLevel === 'expressive') {
       const distance = Number.parseFloat(styles.getPropertyValue('--motion-distance'))
       to.transform = 'translateX(0)'
       from.transform = `translateX(${direction * distance}px)`

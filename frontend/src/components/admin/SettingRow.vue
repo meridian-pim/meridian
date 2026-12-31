@@ -212,14 +212,14 @@ function submitCreate(): void {
           <Badge v-if="overridden" variant="secondary">{{ t('admin.settings.overridden') }}</Badge>
           <span
             v-if="setting.restart_required"
-            class="text-warning inline-flex items-center gap-1 text-xs"
+            class="text-warning inline-flex items-center gap-1 text-sm"
           >
             <Lock class="size-3" />
             {{ t('admin.settings.restartRequired') }}
           </span>
         </div>
-        <p :id="descriptionId" class="text-content-muted mt-1 text-xs">{{ setting.description }}</p>
-        <p v-if="setting.notes" class="text-content-muted mt-1 text-xs">{{ setting.notes }}</p>
+        <p :id="descriptionId" class="text-content-muted mt-1 text-sm">{{ setting.description }}</p>
+        <p v-if="setting.notes" class="text-content-muted mt-1 text-sm">{{ setting.notes }}</p>
       </div>
       <div
         ref="controls"

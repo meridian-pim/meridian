@@ -99,6 +99,7 @@ export default {
     none: 'None',
   },
   sort: {
+    remove: 'Remove {name}',
     sort: 'Sort',
     default: 'Default order',
     priority: 'Priority',

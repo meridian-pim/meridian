@@ -80,14 +80,22 @@ const pending = computed(() => detailQuery.isPending.value && queryEnabled.value
 const errored = computed(() => detailQuery.isError.value && queryEnabled.value)
 
 const title = computed(() => {
-  if (queueItem.value) return t('admin.jobs.detailQueueTitle', { name: queueItem.value.job_name, id: queueItem.value.id })
-  if (runItem.value) return t('admin.jobs.detailRunTitle', { name: runItem.value.job_name, id: runItem.value.id })
+  if (queueItem.value)
+    return t('admin.jobs.detailQueueTitle', {
+      name: queueItem.value.job_name,
+      id: queueItem.value.id,
+    })
+  if (runItem.value)
+    return t('admin.jobs.detailRunTitle', { name: runItem.value.job_name, id: runItem.value.id })
   return t('admin.jobs.detailTitle')
 })
 
 const subtitle = computed(() => {
   if (queueItem.value) {
-    return `${queueStateLabel(queueItem.value.state)} · ${formatDateTime(queueItem.value.created_at, locale.value)}`
+    return [
+      queueStateLabel(queueItem.value.state),
+      formatDateTime(queueItem.value.created_at, locale.value),
+    ]
   }
   if (runItem.value) {
     return [
@@ -95,9 +103,9 @@ const subtitle = computed(() => {
       runItem.value.trigger,
       formatDurationMs(runItem.value.duration_ms, locale.value),
       formatDateTime(runItem.value.started_at, locale.value),
-    ].join(' · ')
+    ]
   }
-  return ''
+  return []
 })
 
 const errorText = computed(() => {
@@ -133,7 +141,10 @@ function onOpenChange(open: boolean): void {
     <DialogContent class="z-overlay sm:max-w-3xl max-h-[90dvh] overflow-y-auto">
       <DialogHeader>
         <DialogTitle>{{ title }}</DialogTitle>
-        <DialogDescription>{{ subtitle || t('admin.jobs.detailSubtitle') }}</DialogDescription>
+        <DialogDescription class="flex flex-wrap gap-2">
+          <span v-for="(part, index) in subtitle" :key="index">{{ part }}</span>
+          <span v-if="pending">{{ t('admin.jobs.detailSubtitle') }}</span>
+        </DialogDescription>
       </DialogHeader>
       <ErrorState
         v-if="errored"
@@ -151,17 +162,13 @@ function onOpenChange(open: boolean): void {
         <section class="flex min-h-0 flex-col gap-2">
           <div class="flex items-center justify-between gap-2">
             <h3 class="text-content text-sm font-medium">{{ t('admin.jobs.error') }}</h3>
-            <CopyButton
-              v-if="errorText"
-              :value="errorText"
-              :label="t('admin.action.copy')"
-            />
+            <CopyButton v-if="errorText" :value="errorText" :label="t('admin.action.copy')" />
           </div>
           <p v-if="!errorText" class="text-content-muted text-xs">{{ t('admin.jobs.noError') }}</p>
           <pre
             v-else
             class="bg-surface-sunken text-content max-h-80 overflow-auto rounded-md p-3 font-mono text-xs whitespace-pre-wrap break-all"
-          >{{ errorText }}</pre>
+            >{{ errorText }}</pre>
           <p class="text-content-muted text-xs">{{ t('admin.jobs.errorHint') }}</p>
         </section>
 
@@ -173,7 +180,7 @@ function onOpenChange(open: boolean): void {
             </div>
             <pre
               class="bg-surface-sunken text-content max-h-80 overflow-auto rounded-md p-3 font-mono text-xs whitespace-pre-wrap break-all"
-            >{{ formatJson(runItem.progress) }}</pre>
+              >{{ formatJson(runItem.progress) }}</pre>
           </section>
           <section class="flex min-h-0 flex-col gap-2">
             <div class="flex items-center justify-between gap-2">
@@ -190,7 +197,7 @@ function onOpenChange(open: boolean): void {
             <pre
               v-else
               class="bg-surface-sunken text-content max-h-80 overflow-auto rounded-md p-3 font-mono text-xs whitespace-pre-wrap break-all"
-            >{{ formatJson(runItem.checkpoint) }}</pre>
+              >{{ formatJson(runItem.checkpoint) }}</pre>
           </section>
           <section class="flex min-h-0 flex-col gap-2">
             <div class="flex items-center justify-between gap-2">
@@ -199,7 +206,7 @@ function onOpenChange(open: boolean): void {
             </div>
             <pre
               class="bg-surface-sunken text-content max-h-80 overflow-auto rounded-md p-3 font-mono text-xs whitespace-pre-wrap break-all"
-            >{{ formatJson(runItem.stats) }}</pre>
+              >{{ formatJson(runItem.stats) }}</pre>
           </section>
         </template>
 
@@ -210,7 +217,7 @@ function onOpenChange(open: boolean): void {
           </div>
           <pre
             class="bg-surface-sunken text-content max-h-80 overflow-auto rounded-md p-3 font-mono text-xs whitespace-pre-wrap break-all"
-          >{{ formatJson(queueItem.payload) }}</pre>
+            >{{ formatJson(queueItem.payload) }}</pre>
         </section>
       </div>
     </DialogContent>

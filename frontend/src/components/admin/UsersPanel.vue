@@ -99,10 +99,8 @@ const columns = computed<DataTableColumnDef<AdminUserOut>[]>(() => [
   {
     id: 'edit',
     cell: ({ row }) =>
-      h(
-        Button,
-        { size: 'xs', variant: 'outline', onClick: () => openEdit(row.original) },
-        () => t('admin.action.edit'),
+      h(Button, { size: 'sm', variant: 'outline', onClick: () => openEdit(row.original) }, () =>
+        t('admin.action.edit'),
       ),
   },
 ])
@@ -241,7 +239,9 @@ useHotkeys({ create: () => openCreate() })
 <template>
   <div>
     <div class="mb-3 flex justify-end">
-      <Button type="button" size="sm" @click="openCreate">{{ t('admin.action.createUser') }}</Button>
+      <Button type="button" size="sm" @click="openCreate">{{
+        t('admin.action.createUser')
+      }}</Button>
     </div>
     <ErrorState
       v-if="usersError"
@@ -276,13 +276,22 @@ useHotkeys({ create: () => openCreate() })
       <DialogContent class="z-overlay sm:max-w-xl">
         <DialogHeader>
           <DialogTitle>
-            {{ t('admin.users.resetPasswordTitle', { name: passwordUser?.display_name || passwordUser?.username || '' }) }}
+            {{
+              t('admin.users.resetPasswordTitle', {
+                name: passwordUser?.display_name || passwordUser?.username || '',
+              })
+            }}
           </DialogTitle>
           <DialogDescription>{{ t('admin.users.resetPasswordBody') }}</DialogDescription>
         </DialogHeader>
         <div class="flex flex-col gap-1">
           <Label for="admin-reset-password">{{ t('admin.users.newPassword') }}</Label>
-          <Input id="admin-reset-password" v-model="newPassword" type="password" autocomplete="new-password" />
+          <Input
+            id="admin-reset-password"
+            v-model="newPassword"
+            type="password"
+            autocomplete="new-password"
+          />
         </div>
         <DialogFooter>
           <Button type="button" variant="outline" @click="passwordUser = null">

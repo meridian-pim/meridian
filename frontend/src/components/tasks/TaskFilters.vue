@@ -2,7 +2,7 @@
 import { computed, ref, watch } from 'vue'
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
 import { useI18n } from 'vue-i18n'
-import { ChevronDown, ListFilter } from '@lucide/vue'
+import { ChevronDown, ListFilter, X } from '@lucide/vue'
 
 import { fetchCalendars } from '@/api/collections'
 import { queryKeys } from '@/api/queryKeys'
@@ -358,15 +358,20 @@ async function removePreset(id: number): Promise<void> {
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" class="max-h-[min(70vh,32rem)] overflow-y-auto">
-        <DropdownMenuItem
-          v-for="(key, index) in sortKeys"
-          :key="key.field"
-          class="justify-between gap-2"
-          @select.prevent="setSortDir(index, key.dir === 'asc' ? 'desc' : 'asc')"
-        >
-          <span>{{ t(`app.tasks.sort.${key.field}`) }} · {{ t(`app.tasks.sort.${key.dir}`) }}</span>
-          <button type="button" class="opacity-60" @click.stop="removeSortKey(index)">×</button>
-        </DropdownMenuItem>
+        <div v-for="(key, index) in sortKeys" :key="key.field" class="flex items-center gap-1">
+          <DropdownMenuItem
+            class="flex-1 justify-between"
+            @select.prevent="setSortDir(index, key.dir === 'asc' ? 'desc' : 'asc')"
+          >
+            <span>{{ t(`app.tasks.sort.${key.field}`) }}</span>
+            <span class="text-content-muted">{{ t(`app.tasks.sort.${key.dir}`) }}</span>
+          </DropdownMenuItem>
+          <DropdownMenuItem
+            :aria-label="t('app.tasks.sort.remove', { name: t(`app.tasks.sort.${key.field}`) })"
+            @select.prevent="removeSortKey(index)"
+            ><X
+          /></DropdownMenuItem>
+        </div>
         <DropdownMenuSeparator v-if="sortKeys.length > 0 && unusedSortFields.length > 0" />
         <DropdownMenuItem
           v-for="field in unusedSortFields"
@@ -379,27 +384,23 @@ async function removePreset(id: number): Promise<void> {
         <DropdownMenuItem @select="resetSort">{{ t('app.tasks.sort.reset') }}</DropdownMenuItem>
         <DropdownMenuSeparator />
         <DropdownMenuLabel>{{ t('app.tasks.sort.presets') }}</DropdownMenuLabel>
-        <DropdownMenuItem
-          v-for="preset in presets"
-          :key="preset.id"
-          class="justify-between gap-2"
-          @select.prevent="applyPreset(preset)"
-        >
-          <span class="truncate"
-            >{{ preset.name
-            }}<span v-if="preset.is_default" class="opacity-60">
-              · {{ t('app.tasks.sort.defaultBadge') }}</span
-            ></span
-          >
-          <span class="flex shrink-0 gap-2">
-            <button type="button" class="opacity-60" @click.stop="setDefault(preset.id)">
-              {{ t('app.tasks.sort.setDefault') }}
-            </button>
-            <button type="button" class="opacity-60" @click.stop="removePreset(preset.id)">
-              ×
-            </button>
-          </span>
-        </DropdownMenuItem>
+        <div v-for="preset in presets" :key="preset.id" class="flex items-center gap-1">
+          <DropdownMenuItem class="min-w-0 flex-1" @select.prevent="applyPreset(preset)">
+            <span class="truncate">{{ preset.name }}</span>
+            <span v-if="preset.is_default" class="text-content-muted">{{
+              t('app.tasks.sort.defaultBadge')
+            }}</span>
+          </DropdownMenuItem>
+          <DropdownMenuItem @select.prevent="setDefault(preset.id)">
+            {{ t('app.tasks.sort.setDefault') }}
+          </DropdownMenuItem>
+          <DropdownMenuItem
+            variant="destructive"
+            :aria-label="t('app.tasks.sort.remove', { name: preset.name })"
+            @select.prevent="removePreset(preset.id)"
+            ><X
+          /></DropdownMenuItem>
+        </div>
         <div class="flex items-center gap-1 px-2 py-1" @pointerdown.stop>
           <Input
             v-model="presetName"

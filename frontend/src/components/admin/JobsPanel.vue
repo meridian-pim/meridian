@@ -92,7 +92,6 @@ const queueRows = computed(() => [...(jobsQuery.data.value?.items ?? []), ...ext
 const runRows = computed(() => [...(jobsQuery.data.value?.runs.items ?? []), ...extraRuns.value])
 const descriptors = computed(() => jobsQuery.data.value?.descriptors ?? [])
 const counts = computed(() => jobsQuery.data.value?.queue_counts)
-const waitingCount = computed(() => counts.value?.waiting ?? 0)
 const jobsPending = computed(() => jobsQuery.isPending.value)
 const jobsError = computed(() => jobsQuery.isError.value)
 const jobsFetching = computed(() => jobsQuery.isFetching.value)
@@ -297,7 +296,7 @@ const queueColumns = computed<DataTableColumnDef<AdminJobQueueItemOut>[]>(() => 
         reason
           ? h(
               'p',
-              { class: 'text-content-muted max-w-56 truncate text-xs', title: reason },
+              { class: 'text-content-muted max-w-56 truncate text-sm', title: reason },
               `${t('admin.jobs.waitingReason')}: ${reason}`,
             )
           : null,
@@ -326,7 +325,7 @@ const queueColumns = computed<DataTableColumnDef<AdminJobQueueItemOut>[]>(() => 
     cell: ({ row }) =>
       h(
         Button,
-        { size: 'xs', variant: 'outline', onClick: () => openQueueDetail(row.original) },
+        { size: 'sm', variant: 'outline', onClick: () => openQueueDetail(row.original) },
         () => t('admin.jobs.viewDetail'),
       ),
   },
@@ -383,7 +382,7 @@ const runColumns = computed<DataTableColumnDef<AdminJobRunOut>[]>(() => [
     cell: ({ row }) =>
       h(
         Button,
-        { size: 'xs', variant: 'outline', onClick: () => openRunDetail(row.original) },
+        { size: 'sm', variant: 'outline', onClick: () => openRunDetail(row.original) },
         () => t('admin.jobs.viewDetail'),
       ),
   },
@@ -453,20 +452,14 @@ const runColumns = computed<DataTableColumnDef<AdminJobRunOut>[]>(() => [
       @retry="jobsQuery.refetch()"
     />
     <template v-else>
-      <section v-if="counts" class="text-xs">
+      <section v-if="counts" class="text-sm">
         <h2 class="text-content text-base font-medium">{{ t('admin.jobs.counts') }}</h2>
-        <p class="text-content-muted mt-2 tabular-nums">
-          {{
-            t('admin.jobs.countsLine', {
-              pending: counts.pending,
-              waiting: waitingCount,
-              running: counts.running,
-              done: counts.done,
-              failed: counts.failed,
-              cancelled: counts.cancelled,
-            })
-          }}
-        </p>
+        <dl class="mt-2 flex flex-wrap gap-x-5 gap-y-2 tabular-nums">
+          <div v-for="state in QUEUE_STATES" :key="state" class="flex gap-2">
+            <dt class="text-content-muted">{{ queueStateLabel(state) }}</dt>
+            <dd>{{ counts[state] ?? 0 }}</dd>
+          </div>
+        </dl>
       </section>
       <section>
         <h2 class="text-content text-base font-medium">{{ t('admin.jobs.descriptors') }}</h2>

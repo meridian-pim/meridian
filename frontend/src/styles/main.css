@@ -153,9 +153,8 @@
   --duration-base: 180ms;
   --duration-slow: 240ms;
   --default-transition-duration: var(--duration-fast);
-  --motion-distance: 4px;
-  --motion-scale: 0.98;
-  --motion-panel-offset: 100%;
+  --motion-distance: 0px;
+  --motion-scale: 1;
 
   /* 布局固定尺寸，AppShell / AdminShell 共用 */
   --topbar-height: 3.25rem; /* 52px */
@@ -176,14 +175,13 @@
   --duration-slow: 0ms;
   --motion-distance: 0px;
   --motion-scale: 1;
-  --motion-panel-offset: 0%;
 }
 
 :root[data-motion-level='expressive'] {
   --duration-fast: 160ms;
   --duration-base: 230ms;
   --duration-slow: 290ms;
-  --motion-distance: 8px;
+  --motion-distance: 6px;
   --motion-scale: 0.96;
 }
 
@@ -196,6 +194,17 @@
     [class*='animate-accordion']
   ) {
   --tw-animation-duration: var(--duration-base);
+  /* 只改变动画的起止偏移，保留浮层定位、弹窗居中和拖动使用的坐标。 */
+  &[class*='slide-in'] {
+    --tw-enter-translate-x: 0px;
+    --tw-exit-translate-x: 0px;
+    --tw-enter-translate-y: var(--motion-distance);
+    --tw-exit-translate-y: var(--motion-distance);
+  }
+  &[data-slot='sheet-content'] {
+    --tw-enter-opacity: 0;
+    --tw-exit-opacity: 0;
+  }
   &[class*='zoom-in'] {
     --tw-enter-scale: var(--motion-scale);
     --tw-exit-scale: var(--motion-scale);
@@ -214,6 +223,87 @@
   &[data-slot='tooltip-content'] {
     animation-duration: var(--duration-fast);
   }
+}
+
+/* 自定位菜单和弹层复用同一过渡，不对锚点或拖动容器添加 transform。 */
+.menu-surface-enter-active,
+.menu-surface-leave-active,
+.menu-backdrop-enter-active,
+.menu-backdrop-leave-active {
+  transition-property: opacity, transform;
+  transition-duration: var(--duration-base);
+  transition-timing-function: var(--ease-enter);
+}
+
+.menu-surface-leave-active,
+.menu-backdrop-leave-active {
+  pointer-events: none;
+  transition-timing-function: var(--ease-exit);
+}
+
+.menu-backdrop-enter-from,
+.menu-backdrop-leave-to,
+.menu-surface-enter-from,
+.menu-surface-leave-to {
+  opacity: 0;
+}
+
+.menu-surface-enter-from,
+.menu-surface-leave-to {
+  transform: translateY(var(--motion-distance)) scale(var(--motion-scale));
+}
+
+.menu-action {
+  @apply hover:bg-accent focus-visible:bg-accent focus-visible:ring-ring flex min-h-8 w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left text-sm focus-visible:ring-2 focus-visible:outline-none disabled:opacity-50;
+}
+
+:is(
+    [data-slot='dropdown-menu-content'],
+    [data-slot='dropdown-menu-sub-content'],
+    [data-slot='context-menu-content'],
+    [data-slot='context-menu-sub-content'],
+    [data-slot='select-content']
+  )
+  :is([role^='menuitem'], [role='option']),
+.menu-action {
+  min-height: 2rem;
+  transition:
+    background-color var(--duration-fast),
+    color var(--duration-fast);
+}
+
+:is(
+  [data-slot='toggle-group-item'],
+  [data-slot='tabs-trigger'],
+  [data-slot='checkbox'],
+  [data-slot='radio-group-item'],
+  [data-slot='switch'],
+  [data-slot='select-trigger']
+) {
+  transition-property: background-color, border-color, color, box-shadow;
+  transition-duration: var(--duration-fast);
+}
+
+[data-slot='toggle-group-item'][data-state='on'] {
+  background-color: var(--color-brand);
+  color: var(--color-brand-contrast);
+}
+
+@keyframes option-enter {
+  from {
+    opacity: 0;
+    scale: var(--motion-scale);
+  }
+}
+
+:root:is([data-motion-level='balanced'], [data-motion-level='expressive'])
+  :is(
+    [data-slot='checkbox-indicator'],
+    [data-slot='radio-group-indicator'],
+    [data-slot='option-indicator'],
+    [data-slot='tabs-content'][data-state='active']
+  ) {
+  animation: option-enter var(--duration-fast) var(--ease-enter);
 }
 
 /* Sonner 自带固定时长，提示的可见时间仍由 Toaster 管理。 */

@@ -257,7 +257,7 @@ function isTabular(meta: unknown): boolean {
         :placeholder="t('table.searchPlaceholder')"
         @update:model-value="searchText = String($event)"
       />
-      <span class="text-content-muted text-xs tabular-nums">
+      <span class="text-content-muted text-sm tabular-nums">
         {{ t('table.loadedRows', { count: data.length }) }}
       </span>
     </div>
@@ -269,7 +269,7 @@ function isTabular(meta: unknown): boolean {
     >
       {{ searchText.trim() ? t('table.noMatches') : emptyDescription }}
     </div>
-    <Table v-else class="text-xs">
+    <Table v-else class="text-sm">
       <TableHeader class="bg-surface-sunken sticky top-0 z-sticky">
         <TableRow
           v-for="headerGroup in headerGroups"
@@ -293,7 +293,7 @@ function isTabular(meta: unknown): boolean {
           <TableCell
             v-for="cell in row.getAllCells()"
             :key="cell.id"
-            :class="cn('text-xs', isTabular(cell.column.columnDef.meta) && 'tabular-nums')"
+            :class="cn('text-sm', isTabular(cell.column.columnDef.meta) && 'tabular-nums')"
           >
             <FlexRender :cell="cell" />
           </TableCell>
@@ -329,7 +329,7 @@ function isTabular(meta: unknown): boolean {
     <div
       class="border-border-subtle flex flex-wrap items-center justify-between gap-3 border-t pt-3"
     >
-      <div class="flex flex-wrap items-center gap-3 text-xs">
+      <div class="flex flex-wrap items-center gap-3 text-sm">
         <label class="flex items-center gap-2">
           <span>{{ t('table.pageSize') }}</span>
           <Select :model-value="String(pageSize)" @update:model-value="changePageSize">
@@ -359,7 +359,7 @@ function isTabular(meta: unknown): boolean {
         >
           <ChevronLeft class="size-4" />
         </Button>
-        <span class="text-content-muted text-xs tabular-nums">
+        <span class="text-content-muted text-sm tabular-nums">
           {{ t('table.pageOf', { page: currentPage, count: displayPageCount })
           }}{{ hasMore ? '+' : '' }}
         </span>

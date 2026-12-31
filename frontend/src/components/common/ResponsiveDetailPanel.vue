@@ -129,22 +129,16 @@ function requestClose(): void {
   opacity: 0;
 }
 
-.detail-panel-enter-active {
-  transition:
-    transform var(--duration-slow) var(--ease-enter),
-    max-width var(--duration-slow) var(--ease-enter);
+.detail-panel-enter-active,
+.detail-panel-leave-active {
+  transition: opacity var(--duration-base) var(--ease-enter);
 }
 .detail-panel-leave-active {
-  transition:
-    transform var(--duration-slow) var(--ease-exit),
-    max-width var(--duration-slow) var(--ease-exit);
+  pointer-events: none;
+  transition-timing-function: var(--ease-exit);
 }
-.detail-panel-enter-from:not([data-split='true']),
-.detail-panel-leave-to:not([data-split='true']) {
-  transform: translateX(var(--motion-panel-offset));
-}
-.detail-panel-enter-from[data-split='true'],
-.detail-panel-leave-to[data-split='true'] {
-  max-width: 0;
+.detail-panel-enter-from,
+.detail-panel-leave-to {
+  opacity: 0;
 }
 </style>

@@ -70,7 +70,8 @@ const query = computed<AdminDavRequestsQuery>(() => {
 
 const logQuery = useInfiniteQuery({
   queryKey: computed(() => davRequestLogListKey(filters.value)),
-  queryFn: ({ pageParam, signal }) => fetchAdminDavRequests({ ...query.value, cursor: pageParam }, signal),
+  queryFn: ({ pageParam, signal }) =>
+    fetchAdminDavRequests({ ...query.value, cursor: pageParam }, signal),
   ...cursorPagination<DavRequestLogOut>(),
   enabled: listEnabled,
 })
@@ -174,7 +175,7 @@ const columns = computed<DataTableColumnDef<DavRequestLogOut>[]>(() => [
     cell: ({ row }) =>
       h(
         Button,
-        { size: 'xs', onClick: () => (selected.value = row.original) },
+        { size: 'sm', variant: 'outline', onClick: () => (selected.value = row.original) },
         () => t('admin.debug.viewDetail'),
       ),
   },
@@ -242,7 +243,9 @@ const columns = computed<DataTableColumnDef<DavRequestLogOut>[]>(() => [
         />
       </div>
     </div>
-    <p v-if="rangeInvalid" class="text-danger mb-3 text-xs">{{ t('admin.debug.untilAfterSince') }}</p>
+    <p v-if="rangeInvalid" class="text-danger mb-3 text-xs">
+      {{ t('admin.debug.untilAfterSince') }}
+    </p>
     <ErrorState
       v-else-if="listError"
       :message="apiErrorMessage(logQuery.error.value, t('common.error.generic'))"
@@ -267,8 +270,7 @@ const columns = computed<DataTableColumnDef<DavRequestLogOut>[]>(() => [
         <DialogHeader v-if="selected">
           <DialogTitle>{{ selected.method }} {{ selected.path }}</DialogTitle>
           <DialogDescription>
-            {{ selected.status_code }} ·
-            {{ formatDurationMs(selected.duration_ms, locale) }} ·
+            {{ selected.status_code }} · {{ formatDurationMs(selected.duration_ms, locale) }} ·
             {{ formatDateTime(selected.created_at, locale) }}
           </DialogDescription>
         </DialogHeader>

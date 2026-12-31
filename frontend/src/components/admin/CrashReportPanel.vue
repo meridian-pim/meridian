@@ -68,11 +68,11 @@ const time = computed(
           <div class="flex min-w-0 flex-1 flex-col gap-1.5 text-sm">
             <div class="flex flex-wrap items-baseline gap-x-3 gap-y-1">
               <span class="font-medium">{{ t(`admin.logs.crash.kind.${item.kind}`) }}</span>
-              <code v-if="item.exception_type" class="text-content-muted text-xs break-all">
+              <code v-if="item.exception_type" class="text-content-muted text-sm break-all">
                 {{ item.exception_type }}
               </code>
             </div>
-            <div class="text-content-muted flex flex-wrap gap-x-4 gap-y-1 text-xs tabular-nums">
+            <div class="text-content-muted flex flex-wrap gap-x-4 gap-y-1 text-sm tabular-nums">
               <span>
                 {{
                   t(

@@ -118,6 +118,7 @@ describe('CalendarEventBar', () => {
   })
 
   it('全天单日条上不写日期，跨天有空间时写区间；悬停有日期', () => {
+    vi.setSystemTime(new Date('2026-08-21T01:30:00Z'))
     const single = mountBar({
       allDay: true,
       timeText: '',
@@ -291,6 +292,7 @@ describe('CalendarEventBar', () => {
   })
 
   it('拖或缩放时在块外显示起止，松手后不留', () => {
+    vi.setSystemTime(new Date('2026-08-21T01:30:00Z'))
     const idle = mountBar({ isShort: true, timeText: '' })
     expect(idle.find('[data-testid="event-drag-start"]').exists()).toBe(false)
     expect(idle.get('.relative.flex').classes()).toContain('overflow-hidden')

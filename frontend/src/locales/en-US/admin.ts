@@ -178,11 +178,11 @@ export default {
     restorePending: 'Default restore pending',
     applyTitle: 'Apply “{key}” now?',
     applyBody:
-      'This key’s on_change is not none. Apply runs the action immediately; otherwise wait for the next scheduled job.',
+      'Apply triggers the associated action, such as removing expired data. Cancel saves the settings only.',
     saved: 'Saved {key}',
     restored: 'Restored {key} to default',
     restoreTitle: 'Restore {key} to default?',
-    restoreBody: 'Removes the override so the descriptor default is used again.',
+    restoreBody: 'Save to restore the default value.',
   },
   users: {
     title: 'Users',
@@ -322,7 +322,7 @@ export default {
   },
   jobs: {
     title: 'Jobs',
-    descriptors: 'Job descriptors',
+    descriptors: 'Available jobs',
     queue: 'Queue',
     runs: 'Run history',
     emptyDescriptors: 'No registered background jobs',
@@ -345,8 +345,6 @@ export default {
     retried: 'Re-queued',
     includeHidden: 'Show hidden jobs',
     counts: 'Queue counts',
-    countsLine:
-      'pending {pending} · waiting {waiting} · running {running} · done {done} · failed {failed} · cancelled {cancelled}',
     queueStates: {
       pending: 'Pending',
       waiting: 'Waiting',
@@ -371,9 +369,9 @@ export default {
     reindexOneBody: 'Enqueues system.reindex for this collection only.',
     viewDetail: 'View',
     detailTitle: 'Job detail',
-    detailSubtitle: 'Fetched by id from the admin jobs API.',
-    detailQueueTitle: 'Queue · {name} (#{id})',
-    detailRunTitle: 'Run · {name} (#{id})',
+    detailSubtitle: 'Loading job details…',
+    detailQueueTitle: 'Queue {name} (#{id})',
+    detailRunTitle: 'Run {name} (#{id})',
     noError: 'No error',
     errorHint: 'Tracebacks may include filesystem paths and other host details.',
     progress: 'Progress',
@@ -480,7 +478,7 @@ export default {
   },
   sync: {
     runs: 'Sync history',
-    runsFor: 'Sync history · {name}',
+    runsFor: 'Sync history {name}',
     runsEmpty: 'No sync runs yet',
     started: 'Started',
     finished: 'Finished',

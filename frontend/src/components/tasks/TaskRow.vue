@@ -272,7 +272,7 @@ function onChecked(value: boolean | 'indeterminate'): void {
               <Badge
                 v-for="tag in rowTags"
                 :key="tag.name"
-                class="h-4 max-w-16 shrink-0 truncate px-1 text-[10px]"
+                class="min-h-5 max-w-24 shrink-0 truncate px-1 text-xs"
                 :variant="tag.color ? undefined : 'outline'"
                 :style="tagBadgeStyle(tag.color ?? undefined)"
               >

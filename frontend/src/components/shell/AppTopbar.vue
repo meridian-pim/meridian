@@ -166,7 +166,7 @@ onUnmounted(() => {
         <Button
           size="sm"
           class="gap-1 rounded-r-none"
-          :title="t('app.quick.title') + ' · C'"
+          :title="t('app.quick.title') + ' (C)'"
           :disabled="readOnly"
           @click="ui.quickOpen = true"
         >

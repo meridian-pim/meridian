@@ -150,6 +150,8 @@ export default {
       settings: '设置',
     },
     quick: {
+      switchExamples: '日程 /e，待办 /t，工时 /w，联系人 /c',
+      minutes: '分钟',
       useCommand: '按命令切换',
       title: '快速新建',
       event: '日程',
@@ -158,7 +160,7 @@ export default {
       contact: '联系人',
       full: '完整表单',
       create: '创建',
-      saved: '已创建',
+      saved: '已创建{kind}',
       start: '开始',
       end: '结束',
       due: '截止',
@@ -599,7 +601,7 @@ export default {
         plugins: '插件',
       },
       appearance: '外观',
-      appearanceHint: '立即生效',
+      appearanceHint: '外观设置保存在此浏览器。',
       localePreference: '界面语言',
       localePreferenceHint:
         '语言偏好会同步到你的账号，并应用于应用界面和小组件。选择“跟随浏览器”可沿用浏览器语言。',
@@ -635,7 +637,7 @@ export default {
         dark: '深色',
       },
       brandColor: '主题色',
-      brandColorHint: '选择一组兼顾浅色和深色主题对比度的预设色。立即生效并保存在本机。',
+      brandColorHint: '浅色和深色主题共用此颜色。',
       brandColorOption: {
         blue: '蓝色',
         violet: '紫色',
@@ -645,7 +647,7 @@ export default {
         rose: '玫瑰色',
       },
       motionLevel: '界面动画',
-      motionLevelHint: '立即生效并保存在本机。系统开启“减少动态效果”时，界面会自动关闭动效。',
+      motionLevelHint: '系统开启“减少动态效果”时自动关闭动画。',
       motionLevelOption: {
         minimal: '无',
         balanced: '均衡',

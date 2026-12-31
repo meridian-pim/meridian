@@ -98,6 +98,7 @@ export default {
     none: '无',
   },
   sort: {
+    remove: '移除{name}',
     sort: '排序',
     default: '默认排序',
     priority: '优先级',

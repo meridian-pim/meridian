@@ -209,7 +209,7 @@ useUnsavedGuard({ isDirty, save, discard })
 
 <template>
   <section>
-    <h2 class="text-content text-base font-medium">{{ t('admin.settings.title') }}</h2>
+    <h2 class="sr-only">{{ t('admin.settings.title') }}</h2>
     <ListSkeleton v-if="settingsPending" />
     <ErrorState
       v-else-if="settingsError"

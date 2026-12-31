@@ -10,7 +10,6 @@ import {
   Folder,
   Tags,
   ChevronDown,
-  CornerDownLeft,
   Bell,
   Repeat,
   Undo2,
@@ -252,7 +251,7 @@ async function submit(again = false) {
     const key = { task: 'tasks', contact: 'contacts', time: 'time', event: 'events' } as const
     for (const group of [key[d.kind], 'search', 'tags', 'collections'])
       void client.invalidateQueries({ queryKey: [group] })
-    toasts.success(tr('saved') + ' · ' + tr(d.kind))
+    toasts.success(t('app.quick.saved', { kind: tr(d.kind) }))
     if (again) reset()
     else ui.quickOpen = false
   } catch (e) {
@@ -291,7 +290,7 @@ const rows = computed(() => {
     ...(kind.value !== 'contact' ? [['project', '+ ＋', '+物理']] : []),
     ...(kind.value !== 'time' ? [['tags', '# ＃', '#学习']] : []),
     ['mention', '@ ＠', '@名称'],
-    ['switch', '/ ／', '/日程 /e · /待办 /t · /工时 /w · /联系人 /c'],
+    ['switch', '/ ／', tr('switchExamples')],
     ['again', 'Ctrl / ⌘', 'Enter'],
   ]
   return entries
@@ -338,7 +337,7 @@ const selectStyle = 'h-9 w-full min-w-0 truncate rounded-md border bg-background
             :variant="k === kind ? 'secondary' : 'ghost'"
             :aria-pressed="kind === k"
             class="shrink px-2"
-            :title="tr(k) + ' · Alt+' + (i + 1)"
+            :title="tr(k) + ' Alt+' + (i + 1)"
             :aria-keyshortcuts="'Alt+' + (i + 1)"
             @click="choose(k)"
             >{{ tr(k) }}</Button
@@ -360,7 +359,7 @@ const selectStyle = 'h-9 w-full min-w-0 truncate rounded-md border bg-background
             size="sm"
             variant="outline"
             @click="override = false"
-            >{{ tr('useCommand') }} · {{ tr(command) }}</Button
+            >{{ tr('useCommand') }} <span>{{ tr(command) }}</span></Button
           >
           <template v-if="kind !== 'contact'">
             <template v-for="key in dates" :key="key">
@@ -408,7 +407,7 @@ const selectStyle = 'h-9 w-full min-w-0 truncate rounded-md border bg-background
               size="sm"
               variant="secondary"
               @click="toggle('reminder')"
-              ><Bell />{{ draft.reminder }} min</Button
+              ><Bell />{{ draft.reminder }} {{ tr('minutes') }}</Button
             >
             <Button
               v-if="schedule && draft.repeat"
@@ -424,7 +423,7 @@ const selectStyle = 'h-9 w-full min-w-0 truncate rounded-md border bg-background
             variant="secondary"
             class="max-w-full"
             @click="toggle('tags')"
-            ><Tags /><span class="truncate">{{ draft.tags.join(' · ') }}</span></Button
+            ><Tags /><span class="truncate">{{ draft.tags.join('  ') }}</span></Button
           >
         </div>
         <div class="flex flex-wrap gap-1">
@@ -450,13 +449,15 @@ const selectStyle = 'h-9 w-full min-w-0 truncate rounded-md border bg-background
             >{{ tr('more') }}<ChevronDown :class="{ 'rotate-180': more }"
           /></Button>
         </div>
-        <div v-if="more || section || kind === 'time'" class="grid min-w-0 gap-2 text-xs">
+        <div v-if="more || section || kind === 'time'" class="grid min-w-0 gap-2 text-sm">
           <div
             v-if="kind === 'time' || (schedule && (more || section === 'date'))"
             class="grid min-w-0 gap-2 sm:grid-cols-2"
           >
             <label v-for="key in dates" :key="key" class="grid min-w-0 gap-1">
-              <span>{{ tr(key) }} · {{ zone }}</span>
+              <span class="flex flex-wrap gap-2"
+                >{{ tr(key) }} <span class="text-content-muted">{{ zone }}</span></span
+              >
               <input
                 :type="draft[key] && !draft[key].includes('T') ? 'date' : 'datetime-local'"
                 :value="draft[key]"
@@ -493,7 +494,7 @@ const selectStyle = 'h-9 w-full min-w-0 truncate rounded-md border bg-background
               </select></label
             >
             <label v-if="more || section === 'reminder'" class="grid gap-1"
-              >{{ tr('reminder') }} · min<Input
+              >{{ tr('reminder') }} ({{ tr('minutes') }})<Input
                 type="number"
                 min="0"
                 :model-value="draft.reminder"
@@ -531,7 +532,7 @@ const selectStyle = 'h-9 w-full min-w-0 truncate rounded-md border bg-background
                 #{{ draft.parent.id }}
               </option>
               <option v-for="p in candidates" :key="p.id" :value="p.id">
-                {{ p.summary }} · #{{ p.id }}
+                {{ p.summary }} #{{ p.id }}
               </option>
             </select>
           </template>
@@ -559,7 +560,7 @@ const selectStyle = 'h-9 w-full min-w-0 truncate rounded-md border bg-background
             ><Undo2 />{{ tr('resetManual') }}</Button
           >
         </div>
-        <p v-if="draft.parent" class="text-xs">{{ tr('parent') }} · #{{ draft.parent.id }}</p>
+        <p v-if="draft.parent" class="text-sm">{{ tr('parent') }} #{{ draft.parent.id }}</p>
         <p v-if="error" role="alert" class="text-destructive text-sm">{{ error }}</p>
         <div class="flex min-w-0 items-center justify-between gap-2">
           <div v-if="kind !== 'time'" class="flex min-w-0 items-center gap-1.5">
@@ -580,24 +581,18 @@ const selectStyle = 'h-9 w-full min-w-0 truncate rounded-md border bg-background
           <span v-else />
           <Button
             :disabled="!draft.title.trim() || (!target && kind !== 'time')"
-            :title="tr('again') + ' · Ctrl+Enter'"
+            :title="tr('again') + ' Ctrl+Enter'"
             @click="submit(false)"
-            >{{ tr('create') }}<span class="hidden text-xs opacity-80 sm:inline">Enter</span
-            ><CornerDownLeft
-          /></Button>
+            >{{ tr('create') }}<kbd class="hidden text-sm opacity-80 sm:inline">Enter</kbd></Button
+          >
         </div>
-        <div class="flex items-center justify-between border-t pt-2 text-xs">
+        <div class="flex items-center justify-between border-t pt-2 text-sm">
           <label class="flex min-h-8 items-center gap-2"
             ><input v-model="literal" type="checkbox" class="size-4 accent-primary" />{{
               tr('literal')
             }}</label
           >
-          <Button
-            variant="ghost"
-            size="sm"
-            class="px-1 text-xs"
-            :aria-expanded="help"
-            @click="help = !help"
+          <Button variant="ghost" size="sm" class="px-1" :aria-expanded="help" @click="help = !help"
             >{{ tr('help') }}<ChevronDown :class="{ 'rotate-180': help }"
           /></Button>
         </div>

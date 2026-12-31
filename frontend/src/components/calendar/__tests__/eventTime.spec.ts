@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import {
   convertDateTimeLocalBetweenZones,
@@ -121,7 +121,18 @@ describe('zoned datetime-local conversion', () => {
   })
 })
 
+// 固定同年日期省略年份的前提，避免测试随运行年份改变。
+function useFixtureYear() {
+  beforeEach(() => {
+    vi.setSystemTime(new Date('2026-08-21T01:30:00Z'))
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+}
+
 describe('formatDragEdge', () => {
+  useFixtureYear()
   const shanghai = 'Asia/Shanghai'
 
   it('timed uses default_tzid clock', () => {
@@ -141,6 +152,7 @@ describe('formatDragEdge', () => {
 })
 
 describe('formatCalendarRange', () => {
+  useFixtureYear()
   const shanghai = 'Asia/Shanghai'
 
   it('all-day single day is start date only', () => {
