@@ -12,6 +12,12 @@ Choose **Rotate** on the existing entry to replace its key. Confirm once, copy t
 
 To retire a device, choose **Revoke**. Check its name and type, then choose **Continue revocation**. Type the last four digits of the public ID shown in the dialog and select **Confirm revocation**. A replacement credential gets a new identity. Keep queued changes from the previous device separate.
 
+## Limit MCP access
+
+Choose categories when creating an MCP token. Write includes read and delete. Open **Granted scopes** from the token menu to review or change permissions. Clear all selections and save to disable every tool. Reconnect the client and refresh its tool list after changes.
+
+Enable and authorize a plugin first, then select its tools on the token. A forced-on plugin still requires your consent. After withdrawing consent, grant access again on the token. Older clients and the CLI that omit scopes receive the fixed legacy feature set. Select third-party plugin tools again after upgrading.
+
 ## Connect a plugin
 
 Open **Settings → Plugins**, select the installed plugin and review its grants. To exchange tasks, select a writable local calendar and save. Issue a PAT for the plugin under **Settings → Password & credentials**. Start with read access. Enable each write operation separately when needed. Select the projects and tags the device may read. After approving a new name, select the new object and save before the device can read it.

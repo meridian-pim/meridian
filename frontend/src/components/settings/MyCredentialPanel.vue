@@ -5,6 +5,7 @@ import { useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/vue-que
 
 import {
   createMyCredential,
+  updateMcpScopes,
   fetchMyCredentials,
   fetchMyTokenUsage,
   rotateMyToken,
@@ -17,6 +18,8 @@ import {
 } from '@/api/meCredentials'
 import { cursorPagination, flattenPages } from '@/api/client'
 import { queryKeys } from '@/api/queryKeys'
+import McpScopes from './McpScopes.vue'
+import { readOnly } from '@/lib/offlineAccess'
 import RevokeCredentialDialog from '@/components/settings/RevokeCredentialDialog.vue'
 import SecretOnceDialog from '@/components/admin/SecretOnceDialog.vue'
 import { apiErrorMessage } from '@/components/admin/errors'
@@ -130,7 +133,47 @@ const form = reactive({
   allowedCidrs: '',
   scopes: [] as string[],
 })
+const scopesReady = ref(false)
+const scopeTarget = ref<MeCredentialOut>()
+const selectedScopes = ref<string[]>([])
+const savingScopes = ref(false)
+function editScopes(row: MeCredentialOut) {
+  scopesReady.value = false
+  selectedScopes.value = [...(row.scopes ?? [])]
+  scopeTarget.value = row
+}
+async function saveScopes() {
+  const target = scopeTarget.value
+  if (
+    !target ||
+    readOnly.value ||
+    !scopesReady.value ||
+    savingScopes.value ||
+    !stillCurrent(target) ||
+    !sessionIsCurrent() ||
+    props.kind !== 'mcp'
+  )
+    return
+  const session = sessionToken()
+  savingScopes.value = true
+  try {
+    await updateMcpScopes(target, [...selectedScopes.value])
+    credentialChanges?.postMessage('mcp')
+    if (!disposed && session === sessionToken())
+      toasts.success(t('app.settings.credentials.mcpAccess.saved'))
+  } catch (error) {
+    if (!disposed && session === sessionToken())
+      toasts.error(apiErrorMessage(error, t('app.settings.credentials.changed')))
+  } finally {
+    savingScopes.value = false
+    if (scopeTarget.value === target) scopeTarget.value = undefined
+    invalidate()
+  }
+}
+
 function clearSensitiveState(): void {
+  scopeTarget.value = undefined
+  selectedScopes.value = []
   cancelRevoke()
   issued.value = null
   issueOpen.value = false
@@ -304,7 +347,7 @@ function credentialBody() {
             .join(', '),
         }
       : {}),
-    ...(props.kind === 'pluginApi' ? { scopes: [...form.scopes] } : {}),
+    ...(props.kind === 'pluginApi' || props.kind === 'mcp' ? { scopes: [...form.scopes] } : {}),
   }
   return body
 }
@@ -346,6 +389,13 @@ function rowActions(row: MeCredentialOut): DataTableRowAction[] {
     })
   }
   if (!row.revoked_at && (!row.expires_at || Date.parse(row.expires_at) > Date.now())) {
+    if (props.kind === 'mcp') {
+      actions.push({
+        id: 'scopes',
+        label: t('app.settings.credentials.scopes'),
+        onSelect: () => editScopes(row),
+      })
+    }
     actions.push({
       id: 'rotate',
       label: t('app.settings.credentials.rotate'),
@@ -490,6 +540,19 @@ function cancelRevoke() {
   releaseSecretOperation()
 }
 watch([rows, () => props.kind], () => {
+  const editing = scopeTarget.value
+  if (
+    editing &&
+    !savingScopes.value &&
+    (props.kind !== 'mcp' ||
+      !stillCurrent(editing) ||
+      !rows.value.some(
+        (row) => row.public_id === editing.public_id && row.scope_version === editing.scope_version,
+      ))
+  ) {
+    scopeTarget.value = undefined
+    toasts.error(t('app.settings.credentials.changed'))
+  }
   const target = revokeTarget.value
   if (target && (target.kind !== props.kind || !stillCurrent(target.row))) cancelRevoke()
 })
@@ -526,6 +589,7 @@ function openIssue(): void {
   fieldErrors.label = ''
   fieldErrors.expiry = ''
   fieldErrors.scopes = ''
+  scopesReady.value = false
   form.scopes = presetPluginScopes(props.permissions ?? [], props.presetPluginId)
   if (props.kind === 'dav') form.expiry = 'never'
   else form.expiry = '90'
@@ -545,7 +609,9 @@ function submitIssue(): void {
       )
       .map((item) => item.scope),
   )
-  form.scopes = form.scopes.filter((scope) => allowedScopes.has(scope))
+  if (props.kind === 'mcp' && (!scopesReady.value || !form.scopes.length || readOnly.value)) return
+  if (props.kind === 'pluginApi')
+    form.scopes = form.scopes.filter((scope) => allowedScopes.has(scope))
   fieldErrors.label = form.label.trim() ? '' : t('app.settings.credentials.labelRequired')
   const expiresAt = expiryDate()
   fieldErrors.expiry = expiresAt === undefined ? t('app.settings.credentials.invalidExpiry') : ''
@@ -588,7 +654,7 @@ function toggleScope(scope: string, value: boolean | 'indeterminate'): void {
         <Button
           type="button"
           size="sm"
-          :disabled="Boolean(activeSecretOperation) || Boolean(issued)"
+          :disabled="readOnly || Boolean(activeSecretOperation) || Boolean(issued)"
           @click="openIssue"
         >
           {{
@@ -696,6 +762,7 @@ function toggleScope(scope: string, value: boolean | 'indeterminate'): void {
             />
             <p class="text-content-muted text-xs">{{ t('admin.credentials.allowedCidrsHint') }}</p>
           </div>
+          <McpScopes v-if="kind === 'mcp'" v-model="form.scopes" @ready="scopesReady = true" />
           <fieldset v-if="kind === 'pluginApi'" class="flex flex-col gap-2">
             <legend class="text-sm font-medium">{{ t('app.settings.credentials.scopes') }}</legend>
             <p v-if="permissionsLoading" class="text-content-muted text-xs">
@@ -745,6 +812,8 @@ function toggleScope(scope: string, value: boolean | 'indeterminate'): void {
           <Button
             type="button"
             :disabled="
+              readOnly ||
+              (kind === 'mcp' && (!scopesReady || !form.scopes.length)) ||
               issueMutation.isPending.value ||
               Boolean(activeSecretOperation) ||
               Boolean(issued) ||
@@ -754,6 +823,36 @@ function toggleScope(scope: string, value: boolean | 'indeterminate'): void {
           >
             {{ t('app.settings.credentials.create') }}
           </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+    <Dialog
+      :open="Boolean(scopeTarget)"
+      @update:open="
+        (open) => {
+          if (!open) scopeTarget = undefined
+        }
+      "
+    >
+      <DialogContent v-if="scopeTarget" class="sm:max-w-xl">
+        <DialogHeader>
+          <DialogTitle class="break-all">{{ scopeTarget.label }}</DialogTitle>
+          <DialogDescription>{{
+            t(
+              scopeTarget.legacy
+                ? 'app.settings.credentials.mcpAccess.legacy'
+                : 'app.settings.credentials.mcpAccess.edit',
+            )
+          }}</DialogDescription>
+        </DialogHeader>
+        <McpScopes v-model="selectedScopes" @ready="scopesReady = true" />
+        <DialogFooter>
+          <Button variant="outline" @click="scopeTarget = undefined">{{
+            t('common.action.cancel')
+          }}</Button>
+          <Button :disabled="!scopesReady || readOnly || savingScopes" @click="saveScopes">{{
+            t('common.action.save')
+          }}</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

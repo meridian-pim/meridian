@@ -690,6 +690,21 @@ const enUS: typeof zhCN = {
           'Rotation unconfirmed. The old key may have expired. Refresh to check the version. If the new key is lost, rotate again and update clients.',
         updateClients: 'Key rotated. Save the new key and update all clients.',
         createForPlugin: 'Create a personal access token for this plugin',
+        mcpAccess: {
+          calendars: 'Calendar list',
+          events: 'Events',
+          tasks: 'Tasks',
+          contacts: 'Contacts',
+          comments: 'Comments',
+          read: 'Read',
+          write: 'Write',
+          saved: 'Access updated',
+          hint: 'Write includes reading, editing and deleting. Search and tag counts require reading events, tasks and contacts. Calendar projections also need calendar list access.',
+          edit: 'Clear all to disable every tool. Changes apply immediately.',
+          stale: 'Expired plugin grants were removed. Only checked permissions will be saved.',
+          legacy:
+            'Legacy access includes the built-in example ping when enabled. Only checked permissions will be saved.',
+        },
         hostPermissions: {
           calendar: {
             read: 'Read events',

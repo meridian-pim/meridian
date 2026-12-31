@@ -681,6 +681,20 @@ export default {
           '未能确认轮换结果。旧密钥可能已失效，请刷新核对版本。若未保存新密钥，请再次轮换并更新客户端。',
         updateClients: '已轮换，请保存新密钥并更新所有客户端。',
         createForPlugin: '为此插件创建个人访问令牌',
+        mcpAccess: {
+          calendars: '日历列表',
+          events: '日程',
+          tasks: '待办',
+          contacts: '联系人',
+          comments: '评论',
+          read: '读取',
+          write: '写入',
+          saved: '授权已更新',
+          hint: '写入包含读取、修改和删除。跨类型搜索和标签统计需要同时读取日程、待办和联系人。日历投影插件还需读取日历列表。',
+          edit: '取消全部勾选可停用所有工具。保存后立即生效。',
+          stale: '已移除失效的插件授权，保存后仅保留勾选项。',
+          legacy: '旧版范围含内置示例的只读 ping（启用时）。保存后仅保留勾选项。',
+        },
         hostPermissions: {
           calendar: {
             read: '读取日程',

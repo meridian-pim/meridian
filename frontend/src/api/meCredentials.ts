@@ -16,6 +16,8 @@ export interface MeCredentialOut {
   prefix?: string | null
   show_original?: boolean
   allowed_cidrs?: string
+  scope_version?: number
+  legacy?: boolean
   scopes?: string[]
   last_used_ip?: string | null
   last_used_user_agent?: string | null
@@ -124,4 +126,16 @@ export function rotateMyToken(
     ifMatch: `"${version}"`,
     networkOnly: true,
   })
+}
+
+export function fetchMcpPermissions(): Promise<Record<string, string>> {
+  return api.get('/me/mcp-permissions', { networkOnly: true })
+}
+
+export function updateMcpScopes(row: MeCredentialOut, scopes: string[]): Promise<void> {
+  return api.put(
+    '/me/mcp-tokens/' + row.public_id + '/scopes',
+    { scopes, scope_version: row.scope_version },
+    { ifMatch: '"' + row.key_version + '"', networkOnly: true },
+  )
 }
