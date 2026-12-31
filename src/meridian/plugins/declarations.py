@@ -88,9 +88,11 @@ class ProjectPage(_Item):
             "projects.summary.read",
             "projects.detail.read",
             "projects.board.read",
+            "projects.timeline.read",
+            "projects.milestones.write",
             "projects.task_status.write",
         ]
-    ] = Field(min_length=1, max_length=4)
+    ] = Field(min_length=1, max_length=6)
     progress: Literal["leaves", "all"]
     sections: list[Literal["tasks", "events", "time"]] = Field(min_length=1, max_length=3)
 
@@ -211,6 +213,17 @@ def read_declaration(root: Path) -> Declaration:
         or (
             "projects.task_status.write" in page.capabilities
             and "projects.board.read" not in page.capabilities
+        )
+        or (
+            "projects.timeline.read" in page.capabilities
+            and (
+                "projects.detail.read" not in page.capabilities
+                or not {"events", "tasks"}.intersection(page.sections)
+            )
+        )
+        or (
+            "projects.milestones.write" in page.capabilities
+            and "projects.timeline.read" not in page.capabilities
         )
         or not page.title.strip()
     ):
@@ -450,6 +463,16 @@ def register_settings(ctx: PluginContext, item: Declaration) -> None:
             add("sdk_page_summary", "允许显示项目汇总", False)
             if "projects.detail.read" in page.capabilities:
                 add("sdk_page_detail", "允许显示明细并跳转原生记录", False)
+            if "projects.timeline.read" in page.capabilities:
+                add(
+                    "sdk_timeline_read", "允许查看所选项目的里程碑和已授权待办、日程的时间线", False
+                )
+            if "projects.milestones.write" in page.capabilities:
+                add(
+                    "sdk_milestones_write",
+                    "允许本人新增和修改所选项目的里程碑（不改待办和日程）",
+                    False,
+                )
             if "projects.task_status.write" in page.capabilities:
                 add(
                     "sdk_board_write",

@@ -7,6 +7,7 @@ from fastapi import APIRouter, Request, Response
 from meridian.api.deps import ApiSession, ApiUser, rest_write_meta
 from meridian.api.schemas.plugins import (
     BoardMove,
+    MilestoneIn,
     PluginEnabledPatchIn,
     PluginListOut,
     PluginRunStateOut,
@@ -17,6 +18,8 @@ from meridian.api.schemas.plugins import (
     ProjectBoardOut,
     ProjectPageIn,
     ProjectPageOut,
+    TimelineIn,
+    TimelineOut,
 )
 from meridian.api.v1.admin_plugins import _patch_tuples, _setting_out
 from meridian.core.errors import NotFoundError, PermissionDeniedError
@@ -25,7 +28,13 @@ from meridian.domain.plugin_settings.service import PluginSettingsService, Plugi
 from meridian.domain.plugin_settings.storage import PluginStorageService
 from meridian.plugins.declarations import Declaration
 from meridian.plugins.loader import get_loaded_plugins
-from meridian.plugins.project_page import move_board_task, read_board, read_project_page
+from meridian.plugins.project_page import (
+    move_board_task,
+    read_board,
+    read_project_page,
+    read_timeline,
+    save_milestone,
+)
 from meridian.plugins.sdk import PluginUserContext
 
 router = APIRouter(prefix="/plugins", tags=["plugins"])
@@ -157,3 +166,20 @@ async def board_status(
     await move_board_task(
         session, user.id, plugin_id, body, request.state.runtime, rest_write_meta(request, user)
     )
+
+
+@router.post("/{plugin_id}/project-timeline", summary="读取项目排期")
+async def project_timeline(
+    plugin_id: str, body: TimelineIn, response: Response, session: ApiSession, user: ApiUser
+) -> TimelineOut:
+    """仅供授权网页展示，逐页核验当前范围。"""
+    response.headers["Cache-Control"] = "private, no-store"
+    return await read_timeline(session, user.id, plugin_id, body)
+
+
+@router.post(
+    "/{plugin_id}/project-timeline/milestone", summary="保存单个项目里程碑", status_code=204
+)
+async def milestone(plugin_id: str, body: MilestoneIn, session: ApiSession, user: ApiUser) -> None:
+    """仅本人网页可保存扩展记录。"""
+    await save_milestone(session, user.id, plugin_id, body)

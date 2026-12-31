@@ -6,7 +6,8 @@ from datetime import UTC, timedelta
 from hashlib import sha256
 from typing import Any
 
-from sqlalchemy import select, text
+from sqlalchemy import select, text, update
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from meridian.api.schemas.plugins import (
@@ -15,6 +16,7 @@ from meridian.api.schemas.plugins import (
     BoardMove,
     BoardStatus,
     BoardTarget,
+    MilestoneIn,
     PageSection,
     ProjectBoardIn,
     ProjectBoardOut,
@@ -22,6 +24,9 @@ from meridian.api.schemas.plugins import (
     ProjectMetric,
     ProjectPageIn,
     ProjectPageOut,
+    TimelineIn,
+    TimelineOut,
+    TimelineRow,
 )
 from meridian.api.v1.typed_resources import lock_owned_resource
 from meridian.core.clock import get_clock
@@ -32,7 +37,10 @@ from meridian.core.errors import (
     PermissionDeniedError,
 )
 from meridian.core.settings_registry import SettingValue
+from meridian.db.models.plugin_storage import UserPluginStorage
 from meridian.db.models.resource import DavResource
+from meridian.db.models.task_organization import TaskProject
+from meridian.db.models.user import User
 from meridian.domain.app_settings.runtime import RuntimeSettings
 from meridian.domain.plugin_settings.service import lock_plugin_settings
 from meridian.domain.resources.schemas import WriteMeta
@@ -54,7 +62,7 @@ WITH projects AS (
            r.generation, r.etag, r.updated_at, c.id AS calendar_id, c.name AS calendar,
            (r.source_type = 'local' AND r.external_source_id IS NULL AND
             'VTODO' = ANY(c.supported_components)) AS writable, i.completed_utc,
-           i.is_recurring, i.status, i.percent_complete, i.dtstart_utc, i.due_utc,
+           i.is_recurring, i.status, i.percent_complete, i.dtstart_utc, i.due_utc, i.dtend_utc, i.dtstart_local, i.dtend_local,
            i.is_all_day, left(i.summary, 240) AS title, length(i.summary)>240 AS long_title
     FROM dav_resources r
     JOIN dav_collections c ON c.id = r.collection_id
@@ -139,6 +147,22 @@ class _PageAccess:
     values: dict[str, SettingValue]
 
     @property
+    def timeline(self) -> bool:
+        return (
+            "projects.timeline.read" in self.page.capabilities
+            and self.values.get("sdk_timeline_read") is True
+            and bool({"tasks", "events"}.intersection(self.sections))
+        )
+
+    @property
+    def milestones_writable(self) -> bool:
+        return (
+            self.timeline
+            and "projects.milestones.write" in self.page.capabilities
+            and self.values.get("sdk_milestones_write") is True
+        )
+
+    @property
     def board(self) -> bool:
         return "tasks" in self.sections and "projects.board.read" in self.page.capabilities
 
@@ -212,6 +236,7 @@ async def read_project_page(
         title=page.title,
         progress=page.progress,
         board=access.board,
+        timeline=access.timeline,
         sections=sections,
         projects=[],
         section=section,
@@ -428,3 +453,149 @@ async def move_board_task(
             else PartialTaskFields(status=body.target)
         )
         await writer.update(session, uid, rid, fields, guarded)
+
+
+async def _timeline_access(
+    session: AsyncSession, uid: int, plugin_id: str, project: int
+) -> _PageAccess:
+    access = await _page_access(session, uid, plugin_id)
+    if (
+        not access.timeline
+        or project not in access.projects
+        or not await session.scalar(
+            select(TaskProject.id)
+            .where(TaskProject.user_id == uid, TaskProject.id == project)
+            .with_for_update(read=True)
+        )
+    ):
+        raise PermissionDeniedError("未授权此项目时间线")
+    return access
+
+
+# 冒号不在插件 SDK 可写的键字符集内。用户与插件由复合主键隔离。
+def _prefix(project: int) -> str:
+    return f":milestone:v1:{project}:"
+
+
+async def save_milestone(
+    session: AsyncSession, uid: int, plugin_id: str, body: MilestoneIn
+) -> None:
+    """仅写宿主保留键。版本 0 仅插入，其余版本在同一条 UPDATE 中比较并递增。"""
+    access = await _timeline_access(session, uid, plugin_id, body.project_id)
+    if not access.milestones_writable:
+        raise PermissionDeniedError("里程碑写入未授权")
+    if not body.title.strip():
+        raise InvalidPayloadError("里程碑名称不能为空")
+    key = _prefix(body.project_id) + body.id
+    data = {
+        "title": body.title.strip(),
+        "target": body.target.isoformat(),
+        "done": body.done,
+        "revision": body.revision + 1,
+    }
+    table = UserPluginStorage
+    if not body.revision:
+        stmt = (
+            insert(table)
+            .values(plugin_id=plugin_id, user_id=uid, key=key, value=data)
+            .on_conflict_do_nothing()
+            .returning(table.key)
+        )
+        result = await session.scalar(stmt)
+    else:
+        result = await session.scalar(
+            update(table)
+            .where(
+                table.plugin_id == plugin_id,
+                table.user_id == uid,
+                table.key == key,
+                table.value["revision"].as_integer() == body.revision,
+            )
+            .values(value=data, updated_at=get_clock().now())
+            .returning(table.key)
+        )
+    if result is None:
+        raise ConflictError("里程碑已变化，请重新读取")
+
+
+_TIMELINE_SIZE = 25
+# 图以民用日为单位。事件的结束时间为开区间，待办到期日则包含当天。
+# 仅有 DUE 的原生索引也会将 DUE 填入 DTSTART，同一时刻保守显示为节点。
+_SCHEDULE_ROWS = """
+, spans AS (
+    SELECT v.*,
+      CASE WHEN kind='VTODO' AND dtstart_utc=due_utc THEN NULL
+           WHEN is_all_day THEN dtstart_local::date
+           ELSE (dtstart_utc AT TIME ZONE :zone)::date END AS first_day,
+      -- DATE 的原始民用日起点在索引里。DUE 单独存在时两者相同；跨日时
+      -- 按两个本地午夜的日差取整，吸收夏令时偏差，不套用用户后来更换的时区。
+      CASE WHEN kind='VTODO' AND is_all_day THEN
+              dtstart_local::date + round(extract(epoch FROM due_utc-dtstart_utc)/86400)::int
+           WHEN kind='VTODO' THEN (due_utc AT TIME ZONE :zone)::date
+           WHEN dtend_utc>dtstart_utc AND is_all_day THEN dtend_local::date-1
+           WHEN dtend_utc>dtstart_utc THEN ((dtend_utc-interval '1 microsecond') AT TIME ZONE :zone)::date
+      END AS last_day
+    FROM visible v JOIN projects p ON p.id=v.project_id
+    WHERE upper(coalesce(status,'')) <> 'CANCELLED'
+), items AS (
+    SELECT CASE WHEN kind='VTODO' THEN 'tasks' ELSE 'events' END AS kind,
+        id::text AS id, coalesce(title,'') || CASE WHEN long_title THEN '…' ELSE '' END AS title,
+        calendar, first_day AS start, last_day AS "end",
+        CASE WHEN NOT is_all_day AND first_day IS NOT NULL THEN dtstart_utc END AS start_at,
+        CASE WHEN NOT is_all_day AND last_day IS NOT NULL
+            THEN CASE WHEN kind='VTODO' THEN due_utc ELSE dtend_utc END END AS end_at,
+        is_all_day AS all_day,
+        (upper(coalesce(status,''))='COMPLETED' OR coalesce(percent_complete,0)=100) AS done,
+        NULL::bigint AS revision, is_recurring AS series
+    FROM spans
+    UNION ALL
+    SELECT 'milestones', right(key,32), value->>'title', NULL, NULL,
+        (value->>'target')::date, NULL, NULL, false, (value->>'done')::boolean,
+        (value->>'revision')::bigint, false
+    FROM user_plugin_storage
+    WHERE user_id=:uid AND plugin_id=:plugin AND starts_with(key,:prefix)
+), filtered AS (
+    SELECT *,row_number() OVER (ORDER BY coalesce(start,"end"),kind,id) AS pos,
+        count(*) OVER () AS total
+    FROM items
+    WHERE CASE CAST(:view AS text)
+        WHEN 'series' THEN series
+        WHEN 'milestones' THEN kind='milestones'
+        WHEN 'unscheduled' THEN NOT series AND start IS NULL AND "end" IS NULL
+        ELSE NOT series AND coalesce(start,"end")<=:last AND coalesce("end",start)>=:first END
+), paged AS (
+    SELECT *,least((total-1)/:size,CAST(:page AS bigint)) AS page FROM filtered
+)
+SELECT * FROM paged WHERE pos>page*:size AND pos<=(page+1)*:size ORDER BY pos
+"""
+
+
+async def read_timeline(
+    session: AsyncSession, uid: int, plugin_id: str, body: TimelineIn
+) -> TimelineOut:
+    """按授权后整组计数。重复系列不推算实例或日期。"""
+    access = await _timeline_access(session, uid, plugin_id, body.project_id)
+    if not 0 <= (body.last - body.first).days < 366:
+        raise InvalidPayloadError("请选择不超过 366 天的范围")
+    params = {
+        "uid": uid,
+        "projects": [body.project_id],
+        "calendars": access.calendars,
+        "tasks": "tasks" in access.sections,
+        "events": "events" in access.sections,
+        "zone": await session.scalar(select(User.default_tzid).where(User.id == uid)),
+        "plugin": plugin_id,
+        "prefix": _prefix(body.project_id),
+        "size": _TIMELINE_SIZE,
+        **body.model_dump(),
+    }
+    result = TimelineOut(
+        writable=access.milestones_writable, total=0, page=0, size=_TIMELINE_SIZE, rows=[]
+    )
+    for row in (await session.execute(text(_SOURCES + _SCHEDULE_ROWS), params)).mappings():
+        result.total, result.page = row.total, row.page
+        entry = TimelineRow.model_validate(row)
+        if row.series:
+            entry.start = entry.end = entry.start_at = entry.end_at = None
+        result.rows.append(entry)
+    return result

@@ -34,7 +34,7 @@ from meridian.plugins.loader import load_plugins, reset_loaded_plugins
 from meridian.plugins.operations import PluginInstanceStorage, PluginUserOperations
 from meridian.plugins.sdk import PluginHost
 from meridian.plugins.worker import invoke
-from tests.integration.conftest import login
+from tests.integration.conftest import csrf_headers, login
 from tests.integration.test_plugin_settings import admin_account as admin_account
 from tests.integration.test_plugin_worker import make_env
 
@@ -1739,3 +1739,200 @@ def test_project_board(
         assert c.post(write, headers=h, json=moved).status_code == 403
         other = login(c, other_api_account)
         assert c.post(write, headers=other, json=move).status_code in (403, 404)
+
+
+def test_project_timeline(
+    agenda: Path,
+    integration_settings: Settings,
+    api_account: tuple[str, str],
+    other_api_account: tuple[str, str],
+) -> None:
+    """项目时间线按用户时区划日，里程碑跨重启保留，撤权和旧版本拒写。"""
+    from concurrent.futures import ThreadPoolExecutor
+
+    shutil.copytree(SDK / "examples/project_timeline", agenda, dirs_exist_ok=True)
+    metadata = next(agenda.glob(".venv/lib/python*/site-packages/*.dist-info/METADATA"))
+    metadata.write_text("Name: meridian-sdk\nVersion: 2.1.0\n")
+    manifest = agenda / "meridian.toml"
+    original_manifest = manifest.read_text()
+    manifest.write_text(original_manifest.replace('"projects.timeline.read", ', ""))
+    with pytest.raises(ValueError, match="能力依赖"):
+        read_declaration(agenda)
+    manifest.write_text(original_manifest)
+    conf = integration_settings.model_copy(update={"meridian_plugins_dir": agenda.parent})
+    base = "/api/v1/"
+    plugin = base + "plugins/" + agenda.name
+    url = plugin + "/project-timeline"
+    write = url + "/milestone"
+    with TestClient(create_app(conf)) as c:
+        h = login(c, api_account)
+
+        def enabled(on: bool) -> None:
+            c.patch(plugin + "/enabled", headers=h, json={"enabled": on}).raise_for_status()
+
+        enabled(True)
+        grant = next(
+            i["key"]
+            for i in c.get(plugin + "/settings").json()["items"]
+            if i["key"].startswith("sdk_grant_")
+        )
+
+        def settings(**values: Any) -> None:
+            c.patch(
+                plugin + "/settings",
+                headers=h,
+                json={"items": [{"key": k, "value": v} for k, v in values.items()]},
+            ).raise_for_status()
+
+        def create(path: str, **values: Any) -> int:
+            r = c.post(base + path, headers=h, json=values)
+            assert r.status_code == 201, r.text
+            return int(r.json()["id"])
+
+        a, b, hidden = [create("calendars", name=s) for s in ("A", "B", "secret")]
+        pid = create("tasks/projects", name="Plan")
+        second = create("tasks/projects", name="Other")
+        day = "2026-03-02"
+        body = {"project_id": pid, "first": day, "last": day, "view": "scheduled", "page": 0}
+
+        def read(**options: Any) -> dict[str, Any]:
+            r = c.post(url, headers=h, json={**body, **options})
+            assert r.status_code == 200, r.text
+            assert "secret" not in r.text and "no-store" in r.headers["cache-control"]
+            return dict(r.json())
+
+        def tasks(name: str, **fields: Any) -> int:
+            return create(
+                "tasks", calendar_id=a, summary=name, organization={"project_id": pid}, **fields
+            )
+
+        root = tasks("span", dtstart="2026-03-01", due=day, time_type="date")
+        original = c.get(base + f"tasks/{root}").json()
+        tasks("due", due=day, time_type="date")
+        tasks("open", dtstart=day, time_type="date")
+        tasks("none")
+        tasks("weekly", dtstart=day, time_type="date", rrule="FREQ=WEEKLY;COUNT=5")
+        for cal, name in ((hidden, "secret"), (b, "trip")):
+            create(
+                "events",
+                calendar_id=cal,
+                summary=name,
+                project_id=pid,
+                time_type="date",
+                dtstart="2026-03-01",
+                dtend="2026-03-03",
+            )
+        for name, start, end in (
+            ("night", "2026-03-01T15:00:00", "2026-03-01T17:00:00"),
+            ("before", "2026-03-01T14:00:00", "2026-03-01T16:00:00"),
+            ("after", "2026-03-02T16:00:00", "2026-03-02T17:00:00"),
+        ):
+            create(
+                "events",
+                calendar_id=b,
+                summary=name,
+                project_id=pid,
+                time_type="zoned",
+                tzid="UTC",
+                dtstart=start + "+00:00",
+                dtend=end + "+00:00",
+            )
+        item = {
+            "id": uuid.uuid4().hex,
+            "title": "Alpha",
+            "target": day,
+            "done": False,
+            "revision": 0,
+            "project_id": pid,
+        }
+
+        def save(**values: Any) -> int:
+            return c.post(write, headers=h, json={**item, **values}).status_code
+
+        settings(
+            **{grant: True},
+            sdk_page_projects=str(pid),
+            sdk_page_calendars=[a, b],
+            sdk_page_tasks=True,
+            sdk_page_events=True,
+            sdk_page_detail=True,
+            sdk_page_summary=True,
+        )
+        assert c.post(url, headers=h, json=body).status_code == 403
+        settings(sdk_timeline_read=True)
+        assert save() == 403
+        data = read()
+        assert not data["writable"]
+        rows = {row["title"]: row for row in data["rows"]}
+        assert set(rows) == {"span", "due", "open", "trip", "night"}
+        assert rows["night"]["start"] == "2026-03-01" and rows["night"]["end"] == day
+        assert rows["trip"]["end"] == day and rows["trip"]["start_at"] is None
+        assert rows["due"]["start"] is None and rows["due"]["end"] == day
+        assert rows["open"]["end"] is None and rows["span"]["end"] == day
+        assert read(view="unscheduled")["rows"][0]["title"] == "none"
+        series = read(view="series")["rows"][0]
+        assert series["title"] == "weekly" and not series["start"]
+
+        def zone(name: str) -> None:
+            c.patch(base + "me", headers=h, json={"default_tzid": name}).raise_for_status()
+            h.update(csrf_headers(c))
+
+        zone("America/Los_Angeles")
+        shifted = {row["title"]: row for row in read()["rows"]}
+        assert shifted["due"]["end"] == shifted["span"]["end"] == day
+        assert shifted["trip"]["end"] == day and "night" not in shifted
+        tasks("dst", dtstart="2026-03-07", due="2026-03-10", time_type="date")
+        zone("Asia/Shanghai")
+        dst = read(first="2026-03-10", last="2026-03-10")["rows"]
+        assert len(dst) == 1 and dst[0]["end"] == "2026-03-10"
+        settings(sdk_page_events=False)
+        assert read()["total"] == 3
+        settings(sdk_page_tasks=False, sdk_page_events=True)
+        assert read()["total"] == 2 and read(view="series")["total"] == 0
+        settings(sdk_milestones_write=True, sdk_page_calendars=[a], sdk_page_tasks=True)
+        assert read()["total"] == 3
+        assert save(project_id=second) == 403
+        assert save(title="  ") >= 400
+        assert save(target="2026-02-30") >= 400
+        assert save(target=0) >= 400
+        assert save(task_id=root) >= 400
+        assert save() == 204 and save() == 409
+        assert (
+            c.post(write, headers={**h, "Authorization": "Bearer denied"}, json=item).status_code
+            == 401
+        )
+        assert save(revision=1, title="Beta", target="2026-03-03") == 204
+        assert read()["total"] == 3
+        assert save(revision=1) == 409
+        with ThreadPoolExecutor(2) as pool:
+            writes = [pool.submit(save, revision=2, done=True) for _ in range(2)]
+            assert sorted(t.result(timeout=10) for t in writes) == [204, 409]
+        assert read(view="milestones")["rows"][0]["done"]
+        assert save(revision=3, done=False) == 204
+        assert c.get(base + f"tasks/{root}").json() == original
+        for index in range(25):
+            assert save(id=uuid.uuid4().hex, title=str(index), target="2026-04-01") == 204
+        first = read(view="milestones")
+        last = read(view="milestones", page=1)
+        assert first["total"] == last["total"] == 26
+        assert len({r["id"] for r in first["rows"] + last["rows"]}) == 26
+        settings(sdk_page_projects=str(second))
+        assert read(project_id=second, view="milestones")["total"] == 0
+        assert save(revision=4) == 403
+        settings(sdk_page_projects=str(pid), sdk_milestones_write=False)
+        assert save(revision=4) == 403
+        settings(sdk_milestones_write=True, sdk_timeline_read=False)
+        assert save(revision=4) == 403
+        settings(sdk_timeline_read=True)
+        enabled(False)
+        assert c.post(url, headers=h, json=body).status_code == 404
+    clear_plugin_enabled_cache()
+    reset_loaded_plugins()
+    with TestClient(create_app(conf)) as c:
+        h = login(c, api_account)
+        enabled(True)
+        saved = read(view="milestones")["rows"][0]
+        assert saved["id"] == item["id"] and saved["revision"] == 4 and not saved["done"]
+        h = login(c, other_api_account)
+        assert c.post(url, headers=h, json=body).status_code in (403, 404)
+        assert save(revision=4) in (403, 404)

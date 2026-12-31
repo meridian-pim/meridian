@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-from datetime import datetime
-from typing import Literal
+from datetime import date, datetime
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, Field, StrictInt
+from pydantic import BaseModel, BeforeValidator, Field, StrictBool, StrictInt
 
 from meridian.api.schemas.admin import SettingScalar
 
@@ -137,6 +137,7 @@ class ProjectPageOut(BaseModel):
     entries: list[ProjectEntry] = Field(default_factory=list)
     next_after: str | None = None
     board: bool = False
+    timeline: bool = False
 
 
 type BoardTarget = Literal["NEEDS-ACTION", "IN-PROCESS", "COMPLETED"]
@@ -189,3 +190,59 @@ class BoardMove(BaseModel, extra="forbid"):
     id: str = Field(pattern=r"^[1-9][0-9]{0,18}$")
     revision: str = Field(pattern=r"^[0-9a-f]{64}$")
     target: BoardTarget
+
+
+def _civil_day(value: object) -> date:
+    if isinstance(value, str) and len(value) == 10 and value[4] == value[7] == "-":
+        return date.fromisoformat(value)
+    raise ValueError("请使用 YYYY-MM-DD 日期")
+
+
+_CivilDay = Annotated[date, BeforeValidator(_civil_day)]
+
+
+class TimelineIn(BaseModel, extra="forbid"):
+    """按用户民用日读取一个项目的一页数据。"""
+
+    project_id: StrictInt = Field(gt=0, lt=2**53)
+    first: _CivilDay
+    last: _CivilDay
+    view: Literal["scheduled", "milestones", "unscheduled", "series"]
+    page: StrictInt = Field(ge=0, le=2**31 - 1)
+
+
+class TimelineRow(BaseModel):
+    """以日期作为图的粒度，精确时刻仅用于非全天的原生记录。"""
+
+    kind: Literal["tasks", "events", "milestones"]
+    id: str
+    title: str
+    calendar: str | None
+    start: date | None
+    end: date | None
+    start_at: datetime | None
+    end_at: datetime | None
+    all_day: bool
+    done: bool
+    revision: StrictInt | None
+
+
+class TimelineOut(BaseModel):
+    """排期快照，里程碑写入能力独立于看板权限。"""
+
+    writable: bool
+    total: int
+    size: int
+    page: int
+    rows: list[TimelineRow]
+
+
+class MilestoneIn(BaseModel, extra="forbid"):
+    """客户端为新节点分配随机标识，更新必须携带当前版本。"""
+
+    project_id: StrictInt = Field(gt=0, lt=2**53)
+    id: str = Field(pattern=r"^[a-f0-9]{32}$")
+    revision: StrictInt = Field(ge=0, lt=2**53)
+    title: str = Field(min_length=1, max_length=160, pattern=r"^[^\x00-\x1f\x7f]+$")
+    target: _CivilDay
+    done: StrictBool
