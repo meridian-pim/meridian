@@ -2,6 +2,7 @@ import type { EventOccurrenceOut } from '@/api/events'
 import type { TimeRecordSummaryOut } from '@/api/time'
 import type { TaskOccurrenceOut } from '@/api/tasks'
 import { dayBoundsIso, formatYmdInZone, todayInZone } from '@/lib/datetime'
+import { readDirectory } from '@/lib/offlineResources'
 import type { OfflineSnapshot } from '@/lib/offlineStore'
 import { normalizeTagName } from '@/lib/tags'
 import { tagsFromDescription } from '@/lib/timeTags'
@@ -156,9 +157,8 @@ export function readOfflineRequest(url: URL, snapshot: OfflineSnapshot): Offline
   const params = url.searchParams
   if (params.has('cursor')) return MISSING
   const zone = snapshot.user.default_tzid
-  if (path === '/calendars') return { found: true, value: snapshot.calendars }
-  if (path === '/addressbooks') return { found: true, value: snapshot.addressbooks }
-  if (path === '/tags') return { found: true, value: snapshot.tags }
+  const directory = readDirectory(url, snapshot)
+  if (directory) return { found: true, value: directory }
   if (path === '/events') {
     if (!rangeIsCached(params.get('start'), params.get('end'), snapshot.eventWindow)) return MISSING
     return page(snapshot.events.filter((item) => occurrenceMatches(item, params, zone)))

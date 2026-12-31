@@ -8,11 +8,16 @@ import DevWatermark from '@/components/common/DevWatermark.vue'
 import { Toaster } from '@/components/ui/sonner'
 import { resolveConfirm, resolveUnsaved } from '@/composables/useConfirm'
 import { resolveLocalePreference } from '@/i18n'
+import { startupFailure } from '@/lib/offlineAccess'
+import { Button } from '@/components/ui/button'
 import { useAuthStore } from '@/stores/auth'
 import { useUiStore } from '@/stores/ui'
 
 const { t, locale } = useI18n()
 const auth = useAuthStore()
+function retry() {
+  window.location.reload()
+}
 const ui = useUiStore()
 
 watch(
@@ -64,8 +69,17 @@ const toasterTheme = computed(() => {
   <ConfirmDialog />
   <DevWatermark />
   <!-- 失去身份时立即卸载受保护的页面，避免草稿守卫阻止退出后仍显示原账号内容。 -->
+  <main
+    v-if="startupFailure && !auth.isAuthenticated"
+    class="mx-auto mt-20 max-w-md space-y-4 px-5"
+    role="alert"
+  >
+    <h1 class="font-medium">{{ t('app.settings.section.sync.title') }}</h1>
+    <p>{{ t('app.shell.sync.' + startupFailure) }}</p>
+    <Button @click="retry">{{ t('common.action.retry') }}</Button>
+  </main>
   <RouterView
-    v-if="!$route.meta.requiresAuth || auth.isAuthenticated"
+    v-else-if="!$route.meta.requiresAuth || auth.isAuthenticated"
     :key="$route.meta.requiresAuth ? auth.user?.id : undefined"
   />
 </template>

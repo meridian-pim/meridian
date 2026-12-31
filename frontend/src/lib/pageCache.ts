@@ -1,26 +1,12 @@
-import { fetchVersion } from '@/api/system'
+import { ref } from 'vue'
+
+export const pagesReady = ref(false)
 
 const WORKER_PATH = '/meridian-sw.js'
 const CACHE_PREFIX = 'meridian-pages-'
-const VERSION_KEY = 'meridian.pages.server-version'
 let updateTimer: number | undefined
 let controllerListenerInstalled = false
 let enablePromise: Promise<void> | undefined
-let checkingVersion = false
-let enabledLocally = false
-
-window.addEventListener('storage', (event) => {
-  if (
-    !enabledLocally ||
-    event.key !== VERSION_KEY ||
-    !event.oldValue ||
-    !event.newValue ||
-    event.oldValue === event.newValue
-  )
-    return
-  void removePageResources().then(() => window.location.reload())
-})
-
 /** 启用本应用的静态页面缓存；新版本接管后刷新页面。 */
 export function enablePageCache(): Promise<void> {
   if (!enablePromise) {
@@ -64,33 +50,11 @@ async function installPageCache(): Promise<void> {
       onStateChange()
     })
   }
-  enabledLocally = true
-  await checkServerVersion().catch((error: unknown) => console.debug('无法检查服务器版本', error))
+  pagesReady.value = true
   if (updateTimer == null) {
     updateTimer = window.setInterval(() => {
-      void registration.update().catch((error: unknown) => console.error('页面缓存更新失败', error))
-      void checkServerVersion().catch((error: unknown) =>
-        console.debug('无法检查服务器版本', error),
-      )
+      void registration.update().catch(() => undefined)
     }, 60_000)
-  }
-}
-
-async function checkServerVersion(): Promise<void> {
-  if (checkingVersion) return
-  checkingVersion = true
-  try {
-    const info = await fetchVersion()
-    const version = JSON.stringify([info.version, info.git_commit ?? null])
-    const previous = localStorage.getItem(VERSION_KEY)
-    localStorage.setItem(VERSION_KEY, version)
-    if (previous && previous !== version) {
-      // 避免等待正在调用本函数的 enablePromise，直接清理资源后重新加载。
-      await removePageResources()
-      window.location.reload()
-    }
-  } finally {
-    checkingVersion = false
   }
 }
 
@@ -102,7 +66,7 @@ export async function clearPageCache(shouldClear: () => boolean = () => true): P
 
 async function removePageResources(shouldClear: () => boolean = () => true): Promise<void> {
   if (!shouldClear()) return
-  enabledLocally = false
+  pagesReady.value = false
   if (updateTimer != null) window.clearInterval(updateTimer)
   updateTimer = undefined
   if ('serviceWorker' in navigator) {

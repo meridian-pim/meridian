@@ -11,6 +11,7 @@
  */
 
 import { i18n } from '@/i18n'
+import { isQueryPost, lockWrites, readOnly } from '@/lib/offlineAccess'
 import { offlineTaskWindowUrl, readOfflineRequest } from '@/lib/offlineRead'
 import { markOfflineDataUsed, offlineState } from '@/lib/offlineState'
 import { activeOfflineUser, announceSessionChange } from '@/lib/offlineStore'
@@ -338,7 +339,7 @@ function notifyAuthHandlers(
   skipUnauthorizedHandler?: boolean,
   skipForbiddenHandler?: boolean,
 ): void {
-  if (error.isUnauthorized) {
+  if (error.isUnauthorized || (path === '/auth/me' && error.isForbidden)) {
     csrfToken = undefined
     if (!shouldSkipUnauthorizedHandler(path, skipUnauthorizedHandler)) {
       unauthorizedHandler?.()
@@ -348,6 +349,22 @@ function notifyAuthHandlers(
   if (error.isForbidden && isAdminApiPath(path) && !skipForbiddenHandler) {
     forbiddenHandler?.()
   }
+}
+
+export function assertWritable(): void {
+  if (readOnly.value || navigator.onLine === false)
+    throw new ApiError(0, 'offline_readonly', i18n.global.t('app.shell.sync.readOnly'))
+}
+
+function checkWrite(path: string, verb: string): void {
+  if (
+    SAFE_METHODS.has(verb) ||
+    isAnonymousApiPath(path) ||
+    isWidgetApiPath(path) ||
+    (verb === 'POST' && (isQueryPost(path) || path === '/auth/logout'))
+  )
+    return
+  assertWritable()
 }
 
 export async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
@@ -365,6 +382,7 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
     expectedUser: explicitExpectedUser,
   } = options
   const verb = method.toUpperCase()
+  checkWrite(path, verb)
   const guarded =
     explicitExpectedUser != null ||
     (path !== '/auth/login' && path !== '/auth/me' && path !== '/setup' && !isWidgetApiPath(path))
@@ -396,7 +414,7 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
     }
     return readOfflineRequest(cacheUrl, offlineState.snapshot)
   }
-  if (offlineState.preferCache && !signal?.aborted) {
+  if ((readOnly.value || offlineState.preferCache) && !signal?.aborted) {
     const cached = readCached()
     if (cached.found) {
       markOfflineDataUsed()
@@ -419,12 +437,14 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
   let response: Response
   try {
     // nosemgrep: nodejs_scan.javascript-ssrf-rule-node_ssrf
+    const bounded =
+      path === '/setup' || path === '/auth/me' || path === '/auth/login' || path === '/auth/logout'
     response = await fetch(url, {
       method: verb,
       headers,
       body: body === undefined ? undefined : raw ? body : JSON.stringify(body),
       credentials: 'same-origin',
-      signal,
+      signal: bounded && !signal ? AbortSignal.timeout(6000) : signal,
     })
   } catch (error) {
     if (guarded && (revision !== sessionToken() || !sessionIsCurrent())) {
@@ -432,6 +452,16 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
     }
     if (!(error instanceof Error && error.name === 'AbortError') && !signal?.aborted) {
       const cached = readCached()
+      // 单个辅助查询失败不意味着整个客户端断网。使用快照或会话不可达时才切换。
+      if (
+        !isWidgetApiPath(path) &&
+        expectedUser != null &&
+        (cached.found ||
+          path === '/auth/me' ||
+          !SAFE_METHODS.has(verb) ||
+          navigator.onLine === false)
+      )
+        lockWrites()
       if (cached.found) {
         markOfflineDataUsed()
         return cached.value as T
@@ -494,6 +524,7 @@ async function requestBlob(
     csrfRetried = false,
   } = options
   const verb = method.toUpperCase()
+  checkWrite(path, verb)
   const guarded =
     path !== '/auth/login' && path !== '/auth/me' && path !== '/setup' && !isWidgetApiPath(path)
   const revision = sessionToken()

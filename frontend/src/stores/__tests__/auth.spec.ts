@@ -2,6 +2,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { api, ApiError } from '@/api/client'
+import { readOnly } from '@/lib/offlineAccess'
 import { useAuthStore } from '@/stores/auth'
 import { SESSION_CHANGED_KEY } from '@/lib/sessionGuard'
 
@@ -143,4 +144,38 @@ describe('auth store', () => {
     await expect(store.login('loong', 'secret')).rejects.toThrow('会话已变化')
     expect(store.user).toBeNull()
   })
+})
+
+it('离线退出后即使服务端 cookie 未失效也要本人重新登录', async () => {
+  setActivePinia(createPinia())
+  const auth = useAuthStore()
+  const session = { user, csrf_token: 'test' }
+  auth.establishSession(session)
+  mockedApi.post.mockRejectedValueOnce(new ApiError(0, 'network_error', 'offline'))
+  await auth.logout()
+  setActivePinia(createPinia())
+  const next = useAuthStore()
+  mockedApi.get.mockResolvedValue(session)
+  await next.hydrate()
+  expect(next.isAuthenticated).toBe(false)
+  expect(await next.restoreLocal()).toBe(false)
+  mockedApi.post.mockResolvedValueOnce(session)
+  await next.login('test', 'synthetic')
+  expect(next.isAuthenticated).toBe(true)
+})
+
+it('管理页重新核验后只有仍是管理员才能解除断网锁', async () => {
+  setActivePinia(createPinia())
+  const auth = useAuthStore()
+  const session = { user, csrf_token: 'test' }
+  auth.establishSession(session)
+  readOnly.value = true
+  mockedApi.get.mockResolvedValueOnce({ ...session, user: { ...user, is_admin: false } })
+  await auth.fetchMe(true)
+  expect(auth.isAdmin).toBe(false)
+  expect(readOnly.value).toBe(true)
+  mockedApi.get.mockResolvedValueOnce(session)
+  await auth.fetchMe(true)
+  expect(auth.isAdmin).toBe(true)
+  expect(readOnly.value).toBe(false)
 })

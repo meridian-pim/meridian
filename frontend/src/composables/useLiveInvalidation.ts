@@ -2,6 +2,7 @@ import { onMounted, onUnmounted, reactive } from 'vue'
 import { focusManager, type QueryClient, useQueryClient } from '@tanstack/vue-query'
 import { toast } from 'vue-sonner'
 
+import { readOnly, lockWrites } from '@/lib/offlineAccess'
 import { api, ApiError } from '@/api/client'
 import { queryKeys } from '@/api/queryKeys'
 import type { AuthSession } from '@/api/types'
@@ -100,27 +101,43 @@ export function refreshSync(queryClient: QueryClient, repeatIfRunning = false): 
 
   beginSync()
   syncStatus.lastError = null
-  offlineState.preferCache = false
   const fallbacks = offlineState.fallbackCount
   const auth = useAuthStore()
   const initialUser = auth.user
   const initialSessionToken = sessionToken()
   manualSyncPromise = (async () => {
-    if (initialUser && syncStatus.connection === 'connected') {
+    if (initialUser) {
       const session = await api.get<AuthSession>('/auth/me', {
         expectedUser: initialUser.id,
         networkOnly: true,
       })
       if (auth.user !== initialUser) throw new Error('账号或同步设置已变化，请重新同步')
+      if (session.user.id !== initialUser.id) {
+        auth.clear()
+        throw new Error('会话已变化')
+      }
+      if (readOnly.value) {
+        auth.applySession(session)
+        readOnly.value = false
+      }
       const previousSettings = JSON.stringify(initialUser.sync_settings)
       if (previousSettings !== JSON.stringify(session.user.sync_settings)) {
         auth.applySession(session)
-        await clearOfflineSnapshot(initialUser.id)
-        resetOfflineState()
+        if (
+          !session.user.sync_settings?.data_cache ||
+          (initialUser.sync_settings?.contact_details &&
+            !session.user.sync_settings.contact_details)
+        ) {
+          await clearOfflineSnapshot(initialUser.id)
+          resetOfflineState()
+          await queryClient.resetQueries()
+        }
         if (!session.user.sync_settings?.page_cache) await clearPageCache()
         else await enablePageCache()
       }
     }
+    if (generation !== syncGeneration || initialSessionToken !== sessionToken()) return
+    offlineState.preferCache = false
     await queryClient.invalidateQueries({}, { throwOnError: true })
     // 只重放明确保证从 queryKey 读取参数的非活跃查询；其他查询保持过期，待打开页面时刷新。
     const fixedKeys = [
@@ -170,13 +187,13 @@ export function refreshSync(queryClient: QueryClient, repeatIfRunning = false): 
         }),
       )
     }
-    if (offlineState.fallbackCount !== fallbacks || syncStatus.connection !== 'connected') return
+    if (offlineState.fallbackCount !== fallbacks || readOnly.value) return
     const user = auth.user
     if (user?.sync_settings?.data_cache && user.sync_settings.page_cache) {
       if (auth.user?.id !== user.id) return
       await enablePageCache()
       if (auth.user?.id !== user.id || !auth.user.sync_settings?.data_cache) return
-      await downloadOfflineData(user, user.sync_settings)
+      await downloadOfflineData(user, user.sync_settings, AbortSignal.timeout(120000))
       if (auth.user?.id !== user.id || !auth.user.sync_settings?.data_cache) return
       const snapshot = await readOfflineSnapshot(user.id)
       if (
@@ -209,6 +226,7 @@ export function refreshSync(queryClient: QueryClient, repeatIfRunning = false): 
   })()
     .catch((error: unknown) => {
       if (generation === syncGeneration && sessionToken() === initialSessionToken) {
+        if (readOnly.value && offlineState.snapshot) offlineState.preferCache = true
         syncStatus.lastError = describeSyncError(error)
       }
     })
@@ -304,7 +322,7 @@ export function useLiveInvalidation(): void {
         await router.replace({ name: 'login' })
       }
     } catch {
-      // 服务器不可达时保留此前已启用的离线身份。
+      if (generation === syncGeneration) lockWrites()
     } finally {
       checkingSession = false
     }
@@ -327,7 +345,8 @@ export function useLiveInvalidation(): void {
       syncStatus.retryAt = null
       toast.dismiss(CONNECTION_TOAST_ID)
       ignoredDisconnect = false
-      if (auth.offlineSession) {
+      if (checkingSession) return
+      if (readOnly.value || auth.offlineSession) {
         try {
           if (!(await auth.fetchMe())) {
             await router.replace({ name: 'login' })
@@ -341,10 +360,11 @@ export function useLiveInvalidation(): void {
       if (generation === syncGeneration) void refreshSync(queryClient, true)
     }
     source.onerror = () => {
+      if (!navigator.onLine) lockWrites()
       disconnect()
       syncStatus.connection = 'disconnected'
       syncStatus.retryAt = Date.now() + RETRY_MS
-      if (!ignoredDisconnect) {
+      if (!ignoredDisconnect && !offlineState.snapshot) {
         toasts.warning(i18n.global.t('app.shell.sync.connectionError'), {
           id: CONNECTION_TOAST_ID,
           duration: Infinity,
@@ -418,7 +438,16 @@ export function useLiveInvalidation(): void {
     if (document.visibilityState === 'visible') flush()
   }
 
+  async function recover(): Promise<void> {
+    if (!readOnly.value) return
+    await checkSessionAfterDisconnect()
+    if (generation === syncGeneration && !readOnly.value && auth.isAuthenticated)
+      void refreshSync(queryClient)
+  }
+
   onMounted(() => {
+    window.addEventListener('online', recover)
+    void recover()
     syncStatus.lastSyncedAt = null
     syncStatus.lastFullSyncedAt = null
     syncStatus.lastError = null
@@ -436,13 +465,15 @@ export function useLiveInvalidation(): void {
     connect()
     fullSyncTimer = window.setInterval(() => {
       if (!syncStatus.paused && document.visibilityState === 'visible') {
-        void refreshSync(queryClient)
+        if (readOnly.value) void recover()
+        else void refreshSync(queryClient)
       }
     }, FULL_SYNC_INTERVAL_MS)
     document.addEventListener('visibilitychange', onVisible)
   })
 
   onUnmounted(() => {
+    window.removeEventListener('online', recover)
     syncGeneration += 1
     manualSyncPromise = undefined
     syncStatus.connection = 'connecting'

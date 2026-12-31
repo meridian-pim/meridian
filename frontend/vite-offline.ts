@@ -29,7 +29,7 @@ export function offlinePagePlugin(): Plugin {
       if (!html || html.type !== 'asset') throw new Error('缺少离线页面入口 index.html')
       // 缓存协议变化时更新修订号，让新旧 worker 在安装和清理时使用独立缓存。
       const hash = createHash('sha256')
-        .update('page-cache-v2')
+        .update('page-cache-v3')
         .update(String(html.source))
         .update(JSON.stringify(assets))
       for (const file of vditorFiles) hash.update(file).update(readFileSync(join(vditorRoot, file)))
@@ -41,14 +41,14 @@ export function offlinePagePlugin(): Plugin {
           (name) => `/assets/vditor/dist/${name.split('/').map(encodeURIComponent).join('/')}`,
         ),
       ]
-      const worker = renderPageCacheWorker(`meridian-pages-${version}`, urls)
+      const worker = renderPageCacheWorker(`meridian-pages-${version}`, urls, String(html.source))
       this.emitFile({ type: 'asset', fileName: 'meridian-sw.js', source: worker })
     },
   }
 }
 
 /** 生成供浏览器执行的页面缓存脚本。 */
-export function renderPageCacheWorker(cacheName: string, urls: string[]): string {
+export function renderPageCacheWorker(cacheName: string, urls: string[], html?: string): string {
   return `
 const CACHE = ${JSON.stringify(cacheName)};
 const URLS = ${JSON.stringify(urls)};
@@ -56,7 +56,10 @@ self.addEventListener('install', event => {
   event.waitUntil((async () => {
     const cache = await caches.open(CACHE);
     try {
-      await cache.addAll(URLS);
+      // 入口和资源清单同一次构建生成，切换版本时不读取另一版 HTML。
+      const html = ${JSON.stringify(html ?? null)};
+      await cache.addAll(URLS.map(url => new Request(url, {cache:'reload', redirect:'error'})));
+      if (html && await (await cache.match('/app/')).text() !== html) throw new Error('Build changed');
       await self.skipWaiting();
     } catch (error) {
       await caches.delete(CACHE);
@@ -76,7 +79,7 @@ self.addEventListener('fetch', event => {
   const url = new URL(request.url);
   if (request.method !== 'GET' || url.origin !== self.location.origin) return;
   if (request.mode === 'navigate' && (['/', '/login', '/setup', '/forbidden', '/app'].includes(url.pathname) || url.pathname.startsWith('/app/'))) {
-    event.respondWith(fetch(request).catch(async () => (await caches.open(CACHE)).match('/app/')));
+    event.respondWith((async () => (await (await caches.open(CACHE)).match('/app/')) ?? fetch(request))());
   } else if (url.pathname.startsWith('/assets/')) {
     event.respondWith((async () => {
       const cache = await caches.open(CACHE);

@@ -56,6 +56,11 @@ window.addEventListener('storage', (event) => {
     event.oldValue === String(auth.user.id) &&
     event.oldValue !== event.newValue
   ) {
+    if (auth.offlineSession) {
+      auth.clear()
+      void router.replace({ name: 'login' })
+      return
+    }
     offlineState.snapshot = null
     offlineState.preferCache = false
     offlineState.displayingStale = false

@@ -1,9 +1,8 @@
 import { api, type Page } from '@/api/client'
-import { fetchAddressbooks, fetchCalendars } from '@/api/collections'
+import { loadDirectories } from '@/lib/offlineResources'
 import { fetchContact, fetchContacts } from '@/api/contacts'
 import { fetchEvent, fetchEventOccurrences } from '@/api/events'
 import { fetchHighlights } from '@/api/highlights'
-import { fetchTags } from '@/api/tags'
 import { fetchTask, fetchTasks } from '@/api/tasks'
 import { fetchTimeRecords } from '@/api/time'
 import type { AuthSession, CurrentUser, SyncSettings } from '@/api/types'
@@ -79,11 +78,9 @@ export async function downloadOfflineData(
     taskPages(taskWindow),
     allPages((cursor) => fetchContacts({ limit: 200, cursor }, signal, true)),
   ])
-  const [calendars, addressbooks, tags] = await Promise.all([
-    fetchCalendars(signal, true),
-    fetchAddressbooks(signal, true),
-    fetchTags(signal, true),
-  ])
+  const directories = await loadDirectories((path) =>
+    api.get(path, { signal, networkOnly: true, expectedUser: user.id }),
+  )
   const [highlights, timeRecords] = await Promise.all([
     allPages((cursor) => fetchHighlights({ ...eventWindow, limit: 200, cursor }, signal, true)),
     fetchTimeRecords(timeWindow, signal, true),
@@ -107,7 +104,18 @@ export async function downloadOfflineData(
       )
     : {}
   const snapshot: OfflineSnapshot = {
-    user: JSON.parse(JSON.stringify(user)) as CurrentUser,
+    user: {
+      id: user.id,
+      username: user.username,
+      display_name: user.display_name,
+      email: null,
+      is_admin: false,
+      week_start: user.week_start,
+      default_tzid: user.default_tzid,
+      locale_preference: user.locale_preference,
+      calendar_overlap_mode: user.calendar_overlap_mode,
+      sync_settings: JSON.parse(JSON.stringify(settings)),
+    },
     savedAt: Date.now(),
     eventWindow,
     taskWindow,
@@ -115,9 +123,7 @@ export async function downloadOfflineData(
     events,
     tasks,
     contacts,
-    calendars,
-    addressbooks,
-    tags,
+    ...directories,
     highlights,
     timeRecords,
     eventDetails,
@@ -129,7 +135,6 @@ export async function downloadOfflineData(
   const session = await api.get<AuthSession>('/auth/me', {
     signal,
     networkOnly: true,
-    skipUnauthorizedHandler: true,
     expectedUser: user.id,
   })
   if (

@@ -12,9 +12,11 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { refreshSync, syncStatus } from '@/composables/useLiveInvalidation'
 import { useToast } from '@/composables/useToast'
-import { resetOfflineState } from '@/lib/offlineState'
+import { readOnly } from '@/lib/offlineAccess'
+import { formatYmdInZone } from '@/lib/datetime'
+import { offlineState, resetOfflineState } from '@/lib/offlineState'
 import { clearOfflineSnapshot, clearOfflineSnapshots } from '@/lib/offlineStore'
-import { clearPageCache, enablePageCache } from '@/lib/pageCache'
+import { clearPageCache, enablePageCache, pagesReady } from '@/lib/pageCache'
 import { sessionIsCurrent, sessionToken } from '@/lib/sessionGuard'
 import { useAuthStore } from '@/stores/auth'
 
@@ -72,13 +74,45 @@ const valid = computed(() =>
   ),
 )
 
-function setPageCache(value: boolean | 'indeterminate'): void {
+const snapshot = computed(() => offlineState.snapshot)
+const configured = computed(() => auth.user?.sync_settings?.data_cache)
+const failed = ref(false)
+const status = computed(() => {
+  if (syncStatus.isSyncing || busy.value) return 'downloading'
+  if (failed.value || syncStatus.lastError) return 'failed'
+  if (
+    snapshot.value &&
+    pagesReady.value &&
+    JSON.stringify(snapshot.value.user.sync_settings) === JSON.stringify(auth.user?.sync_settings)
+  )
+    return 'ready'
+  return 'pending'
+})
+function rangeLabel(range: { start: string; end: string }) {
+  const zone = snapshot.value?.user.default_tzid ?? 'UTC'
+  return t('app.settings.section.sync.range', {
+    start: formatYmdInZone(new Date(range.start), zone),
+    end: formatYmdInZone(new Date(Date.parse(range.end) - 1), zone),
+  })
+}
+function setAccess(value: boolean | 'indeterminate'): void {
   draft.value.page_cache = value === true
-  if (!draft.value.page_cache) draft.value.data_cache = false
+  draft.value.data_cache = value === true
+}
+async function disableLegacyPages(): Promise<void> {
+  setAccess(false)
+  await save()
+}
+
+async function refresh(): Promise<void> {
+  failed.value = false
+  await refreshSync(queryClient, true)
+  if (syncStatus.lastError) toasts.error(syncStatus.lastError)
 }
 
 async function save(): Promise<void> {
-  if (!valid.value || busy.value || !auth.user || !sessionIsCurrent()) return
+  if (readOnly.value || !valid.value || busy.value || !auth.user || !sessionIsCurrent()) return
+  failed.value = false
   busy.value = true
   const initialUser = auth.user
   const initialSession = sessionToken()
@@ -108,7 +142,11 @@ async function save(): Promise<void> {
     auth.applySession(session)
     const appliedUser = auth.user
     const saved = session.user.sync_settings
-    if (previous !== JSON.stringify(saved) || !saved?.data_cache) {
+    if (
+      !initialUser.sync_settings?.data_cache ||
+      !saved?.data_cache ||
+      (initialUser.sync_settings.contact_details && !saved.contact_details)
+    ) {
       await clearOfflineSnapshot(session.user.id)
       if (!isCurrent() || auth.user !== appliedUser) return
       resetOfflineState()
@@ -126,6 +164,7 @@ async function save(): Promise<void> {
     }
   } catch (error) {
     if (!isCurrent()) return
+    failed.value = true
     if (!settingsSaved && canCleanAbandonedInstall()) {
       await clearPageCache(canCleanAbandonedInstall).catch((cleanupError: unknown) => {
         toasts.error(errorMessage(cleanupError, t('common.error.generic')))
@@ -171,27 +210,64 @@ async function clearPages(): Promise<void> {
       <h2 class="text-content text-base font-medium">{{ t('app.settings.section.sync.title') }}</h2>
       <p class="text-content-muted text-sm">{{ t('app.settings.section.sync.hint') }}</p>
     </div>
-    <div class="flex items-center gap-2">
-      <Checkbox
-        id="sync-page-cache"
-        :aria-label="t('app.settings.section.sync.pageCache')"
-        :model-value="draft.page_cache"
-        :disabled="busy"
-        @update:model-value="setPageCache"
-      />
-      <Label for="sync-page-cache">{{ t('app.settings.section.sync.pageCache') }}</Label>
-    </div>
-    <div class="flex items-center gap-2">
+    <div class="flex flex-wrap items-center gap-2">
       <Checkbox
         id="sync-data-cache"
         :aria-label="t('app.settings.section.sync.dataCache')"
-        v-model="draft.data_cache"
-        :disabled="busy || !draft.page_cache"
+        :model-value="draft.data_cache"
+        :disabled="busy || readOnly"
+        @update:model-value="setAccess"
       />
       <Label for="sync-data-cache">{{ t('app.settings.section.sync.dataCache') }}</Label>
+      <span v-if="configured || busy || failed" role="status" class="text-sm">{{
+        t('app.settings.section.sync.' + status)
+      }}</span>
+      <Button
+        v-if="configured"
+        type="button"
+        size="sm"
+        variant="outline"
+        :disabled="busy || syncStatus.isSyncing"
+        @click="refresh"
+        >{{
+          status === 'failed' ? t('common.action.retry') : t('app.settings.section.sync.update')
+        }}</Button
+      >
     </div>
-    <p class="text-content-muted text-xs">{{ t('app.settings.section.sync.cacheHint') }}</p>
-    <fieldset :disabled="busy || !draft.data_cache" class="flex flex-col gap-3">
+    <p v-if="!configured && auth.user?.sync_settings?.page_cache" class="text-sm">
+      {{ t('app.settings.section.sync.legacy') }}
+      <Button
+        v-if="!draft.data_cache"
+        type="button"
+        variant="outline"
+        size="sm"
+        :disabled="busy || readOnly"
+        @click="disableLegacyPages"
+        >{{ t('app.settings.section.sync.disablePages') }}</Button
+      >
+    </p>
+    <div v-if="snapshot" class="bg-surface-sunken grid gap-1 rounded-md p-3 text-sm">
+      <p>
+        {{
+          t('app.settings.section.sync.updated', {
+            time: new Date(snapshot.savedAt).toLocaleString(),
+          })
+        }}
+      </p>
+      <p
+        v-for="(range, key) in {
+          events: snapshot.eventWindow,
+          tasks: snapshot.taskWindow,
+          time_records: snapshot.timeWindow,
+        }"
+        :key="key"
+        class="flex flex-wrap justify-between gap-x-2"
+      >
+        <span>{{ t('app.settings.section.sync.ranges.' + key) }}</span
+        ><span>{{ rangeLabel(range) }}</span>
+      </p>
+    </div>
+    <fieldset :disabled="busy || readOnly || !draft.data_cache" class="flex flex-col gap-3">
       <legend class="text-sm font-medium">
         {{ t('app.settings.section.sync.downloadRange') }}
       </legend>
@@ -248,7 +324,7 @@ async function clearPages(): Promise<void> {
       {{ t('app.settings.section.sync.invalidRange') }}
     </p>
     <div class="flex flex-wrap gap-2">
-      <Button type="submit" :disabled="busy || !valid">{{
+      <Button type="submit" :disabled="busy || readOnly || !valid">{{
         t('app.settings.section.sync.save')
       }}</Button>
       <Button type="button" variant="outline" :disabled="busy" @click="clearData">{{

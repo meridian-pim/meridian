@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { readOnly } from '@/lib/offlineAccess'
 import { useMediaQuery } from '@vueuse/core'
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -21,6 +22,7 @@ import { reconnectSync, refreshSync, syncStatus } from '@/composables/useLiveInv
 import { useUiStore } from '@/stores/ui'
 import { offlineState } from '@/lib/offlineState'
 
+const emit = defineEmits<{ adminRefresh: [] }>()
 const props = defineProps<{
   variant: 'app' | 'admin'
 }>()
@@ -85,7 +87,8 @@ function onTopQuery(event: Event): void {
 }
 
 function refresh(): void {
-  if (props.variant === 'app' && syncStatus.connection !== 'connected') reconnectSync()
+  if (props.variant === 'admin') return emit('adminRefresh')
+  if (syncStatus.connection !== 'connected') reconnectSync()
   void refreshSync(queryClient)
 }
 
@@ -164,6 +167,7 @@ onUnmounted(() => {
           size="sm"
           class="gap-1 rounded-r-none"
           :title="t('app.quick.title') + ' · C'"
+          :disabled="readOnly"
           @click="ui.quickOpen = true"
         >
           <Plus class="size-4" /> {{ t('app.shell.new') }}
@@ -172,6 +176,7 @@ onUnmounted(() => {
           <Button
             size="sm"
             class="rounded-l-none border-l border-current/20 px-1"
+            :disabled="readOnly"
             :aria-label="t('app.quick.full')"
             :title="t('app.quick.full')"
             ><ChevronDown

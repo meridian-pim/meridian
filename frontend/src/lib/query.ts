@@ -1,6 +1,7 @@
 import { QueryCache, QueryClient, type QueryKey } from '@tanstack/vue-query'
 
 import { isApiError, isNetworkError } from '@/api/client'
+import { readOnly } from '@/lib/offlineAccess'
 import { showNetworkErrorToast } from '@/composables/useToast'
 
 export const QUERY_STALE_TIME_MS = 30_000
@@ -45,7 +46,7 @@ export function createQueryClient(): QueryClient {
   return new QueryClient({
     queryCache: new QueryCache({
       onError: (error) => {
-        if (isNetworkError(error)) showNetworkErrorToast(error.message)
+        if (!readOnly.value && isNetworkError(error)) showNetworkErrorToast(error.message)
       },
     }),
     defaultOptions: {

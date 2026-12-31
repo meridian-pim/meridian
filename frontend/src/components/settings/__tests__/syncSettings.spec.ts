@@ -12,7 +12,11 @@ import { createQueryClient } from '@/lib/query'
 import { useAuthStore } from '@/stores/auth'
 
 vi.mock('@/api/me', () => ({ updateMe: vi.fn() }))
-vi.mock('@/lib/pageCache', () => ({ enablePageCache: vi.fn(), clearPageCache: vi.fn() }))
+vi.mock('@/lib/pageCache', () => ({
+  pagesReady: false,
+  enablePageCache: vi.fn(),
+  clearPageCache: vi.fn(),
+}))
 vi.mock('@/lib/offlineStore', () => ({
   activeOfflineUser: vi.fn(),
   announceSessionChange: vi.fn(),
@@ -59,7 +63,7 @@ async function setup(initial = disabled) {
 }
 
 async function enableBoth(wrapper: Awaited<ReturnType<typeof setup>>['wrapper']) {
-  await wrapper.get('#sync-page-cache').trigger('click')
+  expect(wrapper.find('#sync-page-cache').exists()).toBe(false)
   await wrapper.get('#sync-data-cache').trigger('click')
 }
 
@@ -83,7 +87,7 @@ describe('同步设置保存', () => {
   it('服务端确认关闭页面缓存后才清理缓存', async () => {
     vi.mocked(updateMe).mockResolvedValue(session(disabled) as never)
     const { auth, wrapper } = await setup(enabled)
-    await wrapper.get('#sync-page-cache').trigger('click')
+    await wrapper.get('#sync-data-cache').trigger('click')
     await wrapper.get('form').trigger('submit')
     await flushPromises()
     expect(updateMe).toHaveBeenCalledWith({ sync_settings: disabled })
@@ -227,4 +231,39 @@ describe('同步设置保存', () => {
     expect(clearPageCache).not.toHaveBeenCalled()
     wrapper.unmount()
   })
+})
+
+it('旧页面缓存不会自动开启数据下载', async () => {
+  const initial = { ...disabled, page_cache: true }
+  vi.mocked(updateMe)
+    .mockClear()
+    .mockResolvedValue(session(initial) as never)
+  vi.mocked(refreshSync).mockClear()
+  const { wrapper } = await setup(initial)
+  expect(wrapper.get('#sync-data-cache').attributes('aria-checked')).toBe('false')
+  await wrapper.get('form').trigger('submit')
+  await flushPromises()
+  expect(updateMe).toHaveBeenCalledWith({ sync_settings: initial })
+  expect(refreshSync).not.toHaveBeenCalled()
+  vi.mocked(updateMe).mockResolvedValue(session(disabled) as never)
+  const turnOff = wrapper.findAll('button').find((b) => b.text() === '关闭页面缓存')
+  expect(turnOff).toBeDefined()
+  await turnOff!.trigger('click')
+  await flushPromises()
+  expect(updateMe).toHaveBeenLastCalledWith({ sync_settings: disabled })
+  expect(refreshSync).not.toHaveBeenCalled()
+  wrapper.unmount()
+})
+
+it('调整下载时段不提前删除上一份完整快照', async () => {
+  vi.mocked(clearOfflineSnapshot).mockClear()
+  const revised = { ...enabled, tasks: { before: 7, after: 5 } }
+  vi.mocked(updateMe).mockResolvedValue(session(revised) as never)
+  const { wrapper } = await setup(enabled)
+  await wrapper.get('#sync-tasks-before').setValue('7')
+  await wrapper.get('form').trigger('submit')
+  await flushPromises()
+  expect(updateMe).toHaveBeenCalledWith({ sync_settings: revised })
+  expect(clearOfflineSnapshot).not.toHaveBeenCalled()
+  wrapper.unmount()
 })

@@ -38,8 +38,11 @@ function onThemeChange(value: AcceptableValue): void {
 }
 
 async function onLogout(): Promise<void> {
-  await auth.logout()
-  await router.replace({ name: 'login' })
+  try {
+    await auth.logout()
+  } finally {
+    await router.replace({ name: 'login' })
+  }
 }
 </script>
 
@@ -73,9 +76,15 @@ async function onLogout(): Promise<void> {
         {{ t('app.shell.theme') }}
       </DropdownMenuLabel>
       <DropdownMenuRadioGroup :model-value="ui.theme" @update:model-value="onThemeChange">
-        <DropdownMenuRadioItem value="auto">{{ t('app.settings.theme.auto') }}</DropdownMenuRadioItem>
-        <DropdownMenuRadioItem value="light">{{ t('app.settings.theme.light') }}</DropdownMenuRadioItem>
-        <DropdownMenuRadioItem value="dark">{{ t('app.settings.theme.dark') }}</DropdownMenuRadioItem>
+        <DropdownMenuRadioItem value="auto">{{
+          t('app.settings.theme.auto')
+        }}</DropdownMenuRadioItem>
+        <DropdownMenuRadioItem value="light">{{
+          t('app.settings.theme.light')
+        }}</DropdownMenuRadioItem>
+        <DropdownMenuRadioItem value="dark">{{
+          t('app.settings.theme.dark')
+        }}</DropdownMenuRadioItem>
       </DropdownMenuRadioGroup>
       <DropdownMenuSeparator />
       <DropdownMenuItem variant="destructive" @select="onLogout">

@@ -31,7 +31,8 @@ export async function loadOfflineSnapshot(
     snapshot &&
     expectedSettings !== undefined &&
     (!expectedSettings?.data_cache ||
-      JSON.stringify(snapshot.user.sync_settings) !== JSON.stringify(expectedSettings))
+      !expectedSettings.page_cache ||
+      (snapshot.user.sync_settings?.contact_details && !expectedSettings.contact_details))
   ) {
     await clearOfflineSnapshot(userId)
     offlineState.snapshot = null
@@ -39,7 +40,11 @@ export async function loadOfflineSnapshot(
     offlineState.preferCache = false
     return null
   }
-  if (snapshot?.user.id !== userId || !snapshot.user.sync_settings?.data_cache) {
+  if (
+    snapshot?.user.id !== userId ||
+    !snapshot.user.sync_settings?.data_cache ||
+    !snapshot.user.sync_settings.page_cache
+  ) {
     offlineState.snapshot = null
     offlineState.displayingStale = false
     offlineState.preferCache = false

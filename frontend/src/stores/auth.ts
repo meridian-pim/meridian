@@ -3,6 +3,7 @@ import { computed, ref } from 'vue'
 
 import { api, ApiError, clearCsrfToken, isNetworkError } from '@/api/client'
 import type { AuthSession, CurrentUser } from '@/api/types'
+import { lockWrites, readOnly, startupFailure } from '@/lib/offlineAccess'
 import { loadOfflineSnapshot, resetOfflineState } from '@/lib/offlineState'
 import { activeOfflineUser, announceSessionChange } from '@/lib/offlineStore'
 import { queryClient } from '@/lib/query'
@@ -13,6 +14,7 @@ import { bindSessionRevision, clearSessionRevision, sessionRevision } from '@/li
  * 业务数据走 vue-query。
  */
 export const useAuthStore = defineStore('auth', () => {
+  const signedOutKey = 'meridian.session.local-signout'
   const user = ref<CurrentUser | null>(null)
   const hydrated = ref(false)
   const offlineSession = ref(false)
@@ -34,7 +36,31 @@ export const useAuthStore = defineStore('auth', () => {
     hydrated.value = true
   }
 
+  async function restoreLocal(): Promise<boolean> {
+    if (localStorage.getItem(signedOutKey)) return false
+    if (hydrated.value) return offlineSession.value
+    const revision = sessionRevision()
+    const version = identityVersion
+    const id = activeOfflineUser()
+    if (id == null) return false
+    try {
+      const snapshot = await loadOfflineSnapshot(id)
+      if (!snapshot || revision !== sessionRevision() || version !== identityVersion) return false
+      identityVersion += 1
+      bindSessionRevision(id)
+      lockWrites()
+      user.value = { ...snapshot.user, is_admin: false }
+      offlineSession.value = true
+      hydrated.value = true
+      return true
+    } catch {
+      startupFailure.value = 'storage'
+      return false
+    }
+  }
+
   function clear(): void {
+    lockWrites()
     identityVersion += 1
     clearSessionRevision()
     user.value = null
@@ -56,6 +82,8 @@ export const useAuthStore = defineStore('auth', () => {
     queryClient.clear()
     resetOfflineState()
     applySession(session)
+    readOnly.value = false
+    localStorage.removeItem(signedOutKey)
     announceSessionChange(session.user.id)
     bindSessionRevision(session.user.id)
   }
@@ -91,6 +119,10 @@ export const useAuthStore = defineStore('auth', () => {
   async function logout(): Promise<void> {
     try {
       await api.post('/auth/logout')
+    } catch (error) {
+      // 即使服务端未收到退出请求，本机也必须重新登录。
+      localStorage.setItem(signedOutKey, '1')
+      if (!isNetworkError(error)) throw error
     } finally {
       clear()
       announceSessionChange(null)
@@ -98,7 +130,7 @@ export const useAuthStore = defineStore('auth', () => {
     }
   }
 
-  async function fetchMe(): Promise<CurrentUser | null> {
+  async function fetchMe(requireAdmin = false): Promise<CurrentUser | null> {
     const revision = sessionRevision()
     const version = identityVersion
     const expectedUser = user.value?.id
@@ -120,15 +152,20 @@ export const useAuthStore = defineStore('auth', () => {
       applySession(session)
       appliedVersion = identityVersion
       if (activeOfflineUser() === session.user.id) {
-        await loadOfflineSnapshot(session.user.id, session.user.sync_settings)
+        const snapshot = await loadOfflineSnapshot(
+          session.user.id,
+          session.user.sync_settings ?? null,
+        )
+        if (!snapshot) await queryClient.resetQueries()
       } else if (!session.user.sync_settings?.data_cache) resetOfflineState()
       if (revision !== sessionRevision() || appliedVersion !== identityVersion)
         throw new Error('会话已变化，请重试')
+      readOnly.value = requireAdmin && !session.user.is_admin
       return session.user
     } catch (error) {
       if (revision !== sessionRevision() || (appliedVersion ?? version) !== identityVersion)
         throw error
-      if (error instanceof ApiError && error.isUnauthorized) {
+      if (error instanceof ApiError && (error.isUnauthorized || error.isForbidden)) {
         clear()
         hydrated.value = true
         return null
@@ -139,7 +176,7 @@ export const useAuthStore = defineStore('auth', () => {
 
   /** 首次导航时调一次 /auth/me。401 视为未登录；其它错误不把 hydrated 钉死，以便重试。 */
   async function hydrate(): Promise<void> {
-    if (hydrated.value) return
+    if (hydrated.value || localStorage.getItem(signedOutKey)) return
     if (!hydrateInflight) {
       const revision = sessionRevision()
       const version = identityVersion
@@ -147,18 +184,8 @@ export const useAuthStore = defineStore('auth', () => {
         .then(() => undefined)
         .catch(async (error: unknown) => {
           if (revision !== sessionRevision() || version !== identityVersion) return
-          const id = activeOfflineUser()
-          if (isNetworkError(error) && id != null) {
-            const snapshot = await loadOfflineSnapshot(id)
-            if (snapshot && revision === sessionRevision() && version === identityVersion) {
-              identityVersion += 1
-              bindSessionRevision(snapshot.user.id)
-              user.value = { ...snapshot.user, is_admin: false }
-              offlineSession.value = true
-              hydrated.value = true
-              return
-            }
-          }
+          if (isNetworkError(error) && (await restoreLocal())) return
+          startupFailure.value ??= 'session'
           if (revision === sessionRevision() && version === identityVersion) user.value = null
         })
         .finally(() => {
@@ -177,6 +204,7 @@ export const useAuthStore = defineStore('auth', () => {
     login,
     logout,
     fetchMe,
+    restoreLocal,
     hydrate,
     applySession,
     establishSession,

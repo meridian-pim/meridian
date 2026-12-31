@@ -448,8 +448,8 @@ describe('user plugin settings entry', { timeout: 15_000 }, () => {
     const originalLocale = i18n.global.locale.value
     try {
       for (const [locale, label] of [
-        ['zh-CN', '同步与离线'],
-        ['en-US', 'Sync and offline'],
+        ['zh-CN', '离线访问'],
+        ['en-US', 'Offline access'],
       ] as const) {
         i18n.global.locale.value = locale
         const settings = await mountSettings([])

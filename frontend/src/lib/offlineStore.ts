@@ -1,16 +1,14 @@
-import type { Page } from '@/api/client'
-import type { Collection } from '@/api/collections'
+import type { Directories } from '@/lib/offlineResources'
 import type { ContactListItemOut, ContactOut } from '@/api/contacts'
 import type { EventOccurrenceOut, EventOut } from '@/api/events'
 import type { HighlightOccurrenceOut } from '@/api/highlights'
-import type { Tag } from '@/api/tags'
 import type { TaskOccurrenceOut, TaskOut } from '@/api/tasks'
 import type { TimeRecordOut } from '@/api/time'
 import type { CurrentUser } from '@/api/types'
 import { SESSION_CHANGED_KEY } from '@/lib/sessionGuard'
 
 /** 一次完整下载的用户数据，写入 IndexedDB 时整体替换，避免混合不同下载批次。 */
-export interface OfflineSnapshot {
+export interface OfflineSnapshot extends Directories {
   user: CurrentUser
   savedAt: number
   eventWindow: { start: string; end: string }
@@ -22,9 +20,6 @@ export interface OfflineSnapshot {
   eventDetails: Record<string, EventOut>
   taskDetails: Record<string, TaskOut>
   contactDetails: Record<string, ContactOut>
-  calendars: Page<Collection>
-  addressbooks: Page<Collection>
-  tags: Page<Tag>
   highlights: HighlightOccurrenceOut[]
   timeRecords: TimeRecordOut[]
 }
@@ -79,7 +74,16 @@ export function activeOfflineUser(): number | null {
   const raw = localStorage.getItem(ACTIVE_USER_KEY)
   if (!raw || !/^[1-9]\d*$/.test(raw)) return null
   const id = Number(raw)
-  return Number.isSafeInteger(id) ? id : null
+  if (!Number.isSafeInteger(id)) return null
+  const revision = localStorage.getItem(SESSION_CHANGED_KEY)
+  if (revision) {
+    try {
+      if (JSON.parse(revision)?.userId !== id) return null
+    } catch {
+      return null
+    }
+  }
+  return id
 }
 
 /** 注销或切换账号时撤销离线入口；不删除用户主动保存的数据。 */

@@ -6,8 +6,7 @@ import {
 } from 'vue-router'
 
 import { queryKeys } from '@/api/queryKeys'
-import { isNetworkError } from '@/api/client'
-import { showNetworkErrorToast } from '@/composables/useToast'
+import { startupFailure } from '@/lib/offlineAccess'
 import { queryClient } from '@/lib/query'
 import { getNeedsSetup } from '@/api/setup'
 import { adminRoutes } from '@/router/admin.routes'
@@ -74,11 +73,20 @@ function needsAdmin(to: RouteLocationNormalized): boolean {
 }
 
 router.beforeEach(async (to) => {
+  const auth = useAuthStore()
+  startupFailure.value = null
+  if (
+    (to.matched.some((record) => record.name === 'app-overview' || record.path === '/app') ||
+      to.name === 'login') &&
+    (await auth.restoreLocal())
+  ) {
+    return to.name === 'login' ? safeRedirectPath(to.query.redirect) : true
+  }
   let needsSetup: boolean
   try {
     needsSetup = await getNeedsSetup()
-  } catch (error) {
-    if (isNetworkError(error)) showNetworkErrorToast(error.message)
+  } catch {
+    startupFailure.value ??= 'missing'
     return false
   }
   if (needsSetup) {
@@ -89,13 +97,13 @@ router.beforeEach(async (to) => {
     return { name: 'login' }
   }
 
-  const auth = useAuthStore()
-
   if (isPublic(to) && to.name !== 'login') {
     return true
   }
 
   await auth.hydrate()
+  if (startupFailure.value && !auth.isAuthenticated) return to.name === 'login'
+  startupFailure.value = null
 
   if (to.name === 'login') {
     if (auth.isAuthenticated) return safeRedirectPath(to.query.redirect)

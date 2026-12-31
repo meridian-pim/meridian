@@ -1,5 +1,16 @@
 <script setup lang="ts">
-import { provide, shallowRef, defineAsyncComponent, computed, ref, toRef, watch } from 'vue'
+import { readOnly } from '@/lib/offlineAccess'
+import {
+  onMounted,
+  onUnmounted,
+  provide,
+  shallowRef,
+  defineAsyncComponent,
+  computed,
+  ref,
+  toRef,
+  watch,
+} from 'vue'
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
 import { useRoute, useRouter } from 'vue-router'
 import { ArrowLeft } from '@lucide/vue'
@@ -67,6 +78,25 @@ watch(
 
 const isAdmin = toRef(() => props.variant === 'admin')
 
+async function recheckAdmin(): Promise<void> {
+  if (!isAdmin.value) return
+  try {
+    const user = await auth.fetchMe(true)
+    if (!user?.is_admin) {
+      queryClient.removeQueries({ queryKey: queryKeys.admin.all })
+      await router.replace({ name: user ? 'forbidden' : 'login' })
+      return
+    }
+    await queryClient.invalidateQueries({ queryKey: queryKeys.admin.all })
+  } catch {
+    // 暂时不可达，保留只读提示与手动重试。
+  }
+}
+onMounted(() => {
+  if (isAdmin.value) window.addEventListener('online', recheckAdmin)
+})
+onUnmounted(() => window.removeEventListener('online', recheckAdmin))
+
 const settingsQuery = useQuery({
   queryKey: queryKeys.admin.settings,
   queryFn: ({ signal }) => fetchAdminSettings(signal),
@@ -132,7 +162,7 @@ useHotkeys(
       return false
     },
     create: () => {
-      if (props.variant !== 'app') return
+      if (props.variant !== 'app' || readOnly.value) return
       if (document.querySelector('[role="menu"]')) return
       ui.quickOpen = true
     },
@@ -145,7 +175,8 @@ useHotkeys(
       void router.push({ name: 'app-calendar', query: view ? { date, view } : { date } })
     },
     refresh: () => {
-      void refreshSync(queryClient)
+      if (isAdmin.value) void recheckAdmin()
+      else void refreshSync(queryClient)
     },
   },
   { asDefault: true },
@@ -164,7 +195,22 @@ useHotkeys(
       stays full-width; sidebar + inset stay a row underneath.
     -->
     <ShellSidebarProvider v-model:open="sidebarOpen" class="flex min-h-0 flex-1 flex-col">
-      <AppTopbar :variant="variant" />
+      <AppTopbar :variant="variant" @admin-refresh="recheckAdmin" />
+      <div
+        v-if="readOnly"
+        role="status"
+        data-testid="offline-banner"
+        class="bg-surface-sunken text-content flex shrink-0 flex-wrap items-center justify-center gap-x-3 px-3 py-1 text-sm"
+      >
+        {{ $t('app.shell.sync.readOnly') }}
+        <button
+          type="button"
+          class="underline"
+          @click="isAdmin ? recheckAdmin() : refreshSync(queryClient)"
+        >
+          {{ $t('common.action.retry') }}
+        </button>
+      </div>
       <PendingRestartBanner v-if="variant === 'admin'" />
       <div class="flex min-h-0 min-w-0 flex-1">
         <AppSidebar

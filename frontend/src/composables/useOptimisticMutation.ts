@@ -2,7 +2,7 @@ import { useMutation, useQueryClient, type QueryKey } from '@tanstack/vue-query'
 import { toValue, type MaybeRefOrGetter } from 'vue'
 import { useI18n } from 'vue-i18n'
 
-import { ApiError } from '@/api/client'
+import { ApiError, assertWritable } from '@/api/client'
 import { useToast } from '@/composables/useToast'
 
 export interface OptimisticMutationOptions<TData, TVariables, TQueryData> {
@@ -31,6 +31,7 @@ export function useOptimisticMutation<TData, TVariables, TQueryData = unknown>(
     onMutate: async (variables) => {
       const queryKey = toValue(options.queryKey)
       await queryClient.cancelQueries({ queryKey })
+      assertWritable()
       const previous = queryClient.getQueryData<TQueryData>(queryKey)
       queryClient.setQueryData<TQueryData>(queryKey, (current) =>
         options.updater(current, variables),
