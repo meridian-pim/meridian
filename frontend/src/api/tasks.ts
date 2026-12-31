@@ -104,3 +104,19 @@ export function restoreTaskFromTrash(id: string | number): Promise<ResourceAckOu
 export function clearTaskOverlay(id: string | number, body?: OverlayClearIn | null): Promise<void> {
   return api.post<void>(`${taskResourcePath(id)}/overlay/clear`, body ?? null)
 }
+
+export type TaskOrganization = components['schemas']['TaskOrganizationOut']
+export type TaskLink = components['schemas']['TaskLinkOut']
+export type TaskLinkPatch = components['schemas']['TaskLinkIn']
+
+export function fetchTaskOrganization(signal?: AbortSignal) {
+  return api.get<TaskOrganization>('/tasks/organization', { signal, networkOnly: true })
+}
+
+export function createTaskProject(name: string) {
+  return api.post<components['schemas']['ProjectOut']>('/tasks/projects', { name })
+}
+
+export function organizeTask(id: number, changes: components['schemas']['TaskLinkUpdateIn']) {
+  return api.patch<void>(`${taskResourcePath(id)}/organization`, changes)
+}

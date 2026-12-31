@@ -42,6 +42,7 @@ const open = defineModel<boolean>('open', { default: false })
 
 const props = withDefaults(
   defineProps<{
+    projectId?: number
     taskId: number | string | null
     occurrence: TaskOccurrenceOut | null
     writable: boolean
@@ -406,7 +407,9 @@ function draftToCreate(draft: Omit<TaskPatchDraft, 'scope'>): TaskCreateIn {
 
 const createMutation = useMutation({
   mutationFn: async (draft: Omit<TaskPatchDraft, 'scope'>) => {
-    const created = await createTask(draftToCreate(draft))
+    const body = draftToCreate(draft)
+    if (props.projectId) body.organization = { project_id: props.projectId }
+    const created = await createTask(body)
     return { id: created.id, due: draft.due }
   },
   onSuccess: async (result) => {

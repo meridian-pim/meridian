@@ -8,6 +8,7 @@ import type { TaskOccurrenceOut } from '@/api/tasks'
 import { canOverlayEdit } from '@/components/calendar/occurrence'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import TaskRow from '@/components/tasks/TaskRow.vue'
+import type { TreeRow } from './tree'
 import type { TaskGroup } from '@/components/tasks/grouping'
 import { occurrenceRowKey } from '@/components/tasks/complete'
 import { addDaysYmd, todayInZone, formatCivilDateLabel } from '@/lib/datetime'
@@ -15,6 +16,7 @@ import { useAuthStore } from '@/stores/auth'
 
 const props = withDefaults(
   defineProps<{
+    treeRows?: Map<number, TreeRow>
     group: TaskGroup
     showCount?: boolean
     readonlyIds: Set<number>
@@ -27,6 +29,7 @@ const props = withDefaults(
 )
 
 const emit = defineEmits<{
+  branch: [id: number]
   completedToggled: [open: boolean]
   toggle: [item: TaskOccurrenceOut, completed: boolean]
   open: [item: TaskOccurrenceOut]
@@ -86,6 +89,8 @@ const label = computed(() => {
           v-for="item in group.items"
           :key="`${item.id}:${item.recurrence_id ?? ''}`"
           :item="item"
+          :branch="treeRows?.get(Number(item.id))"
+          @branch="emit('branch', Number(item.id))"
           :source-readonly="readonlyIds.has(item.collection_id)"
           :can-overlay-edit="canOverlayEdit(item, collectionsById.get(item.collection_id))"
           :now="now"

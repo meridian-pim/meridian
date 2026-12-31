@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, shallowRef, watch } from 'vue'
+import { computed, inject, ref, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { SquareCheckBig } from '@lucide/vue'
 
@@ -16,6 +16,7 @@ import { groupTasks } from '@/components/tasks/grouping'
 import type { TaskSortKey } from '@/components/tasks/sort'
 import type { TaskView } from '@/components/tasks/urlState'
 import { dayBoundsIso, todayInZone } from '@/lib/datetime'
+import { taskTree, taskOrganizationKey } from './tree'
 import { deadlineMs, useTaskClock } from './deadline'
 import { useAuthStore } from '@/stores/auth'
 import { usePoliteAppend } from '@/composables/usePoliteAppend'
@@ -87,7 +88,7 @@ watch([clock, zone, () => props.items], ([now, currentZone, items], [, oldZone, 
   }
   if (now.getTime() >= nextBoundary.value || now < groupTime.value) groupTime.value = now
 })
-const groups = computed(() =>
+const flatGroups = computed(() =>
   withCompletedPlaceholder(
     groupTasks(props.items, {
       view: props.view,
@@ -100,6 +101,18 @@ const groups = computed(() =>
     props.view,
   ),
 )
+
+const organization = inject(taskOrganizationKey, null)
+const collapsed = ref(new Set<number>())
+const tree = computed(() =>
+  taskTree(flatGroups.value, organization?.links.value ?? new Map(), collapsed.value),
+)
+const groups = computed(() => tree.value.groups)
+function toggleBranch(id: number) {
+  if (collapsed.value.has(id)) collapsed.value.delete(id)
+  else collapsed.value.add(id)
+}
+defineExpose({ expand: (id: number) => collapsed.value.delete(id) })
 
 function withCompletedPlaceholder(
   groups: ReturnType<typeof groupTasks>,
@@ -155,6 +168,8 @@ watch(
       v-for="group in groups"
       :key="group.id"
       :group="group"
+      :tree-rows="tree.rows"
+      @branch="toggleBranch"
       :show-count="
         group.kind !== 'completed' || view !== 'all' || (completedLoaded && !completedHasMore)
       "

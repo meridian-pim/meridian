@@ -6,6 +6,7 @@ export type TaskView = (typeof TASK_VIEWS)[number]
 
 export interface TaskUrlState {
   view: TaskView
+  projectId?: number
   calendarIds: number[]
   tags: string[]
   priorities: PriorityBand[]
@@ -81,7 +82,9 @@ export function parseTaskSearch(query: Record<string, unknown>): TaskUrlState {
   const viewRaw = firstQueryValue(query.view)
   const overdueRaw = firstQueryValue(query.overdue)
   const newRaw = firstQueryValue(query.new)
+  const project = parsePositiveInt(firstQueryValue(query.project) ?? '')
   return {
+    ...(project && Number.isSafeInteger(project) ? { projectId: project } : {}),
     view: viewRaw && VIEWS.has(viewRaw) ? (viewRaw as TaskView) : 'all',
     calendarIds: uniqueSortedInts(allQueryValues(query.calendar)),
     tags: uniqueSortedTags(allQueryValues(query.tag)),
@@ -100,6 +103,7 @@ export function parseTaskSearch(query: Record<string, unknown>): TaskUrlState {
 
 export function serializeTaskSearch(state: TaskUrlState): Record<string, string | string[]> {
   const query: Record<string, string | string[]> = { view: state.view }
+  if (state.projectId) query.project = String(state.projectId)
   if (state.calendarIds.length > 0) {
     query.calendar = uniqueSortedInts(state.calendarIds.map(String)).map(String)
   }
@@ -156,6 +160,7 @@ export function taskListFilters(
 /** 列表请求的筛选字段。空选择省略参数，由服务端过滤，不要再对已取页做 .filter()。 */
 export function taskApiQuery(state: TaskUrlState): {
   view: TaskView
+  project_id?: number
   calendars?: number[]
   tags_any?: string[]
   priority?: PriorityBand[]
@@ -167,6 +172,7 @@ export function taskApiQuery(state: TaskUrlState): {
 } {
   return {
     view: state.view,
+    ...(state.projectId ? { project_id: state.projectId } : {}),
     ...(state.calendarIds.length > 0 ? { calendars: [...state.calendarIds] } : {}),
     ...(state.tags.length > 0 ? { tags_any: [...state.tags] } : {}),
     ...(state.priorities.length > 0 ? { priority: [...state.priorities] } : {}),

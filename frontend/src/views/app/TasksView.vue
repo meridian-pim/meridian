@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, nextTick, onUnmounted, ref, watch } from 'vue'
-import { useInfiniteQuery, useQuery } from '@tanstack/vue-query'
+import { reactive, computed, provide, nextTick, onUnmounted, ref, watch } from 'vue'
+import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/vue-query'
 import { useElementSize } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
@@ -10,17 +10,22 @@ import { ApiError, cursorPagination, flattenPages } from '@/api/client'
 import { queryKeys } from '@/api/queryKeys'
 import {
   completeTask,
+  createTask,
   fetchTasks,
+  fetchTaskOrganization,
   patchTask,
   type TaskListQuery,
   type TaskOccurrenceOut,
 } from '@/api/tasks'
 import { canOverlayEdit } from '@/components/calendar/occurrence'
 import { omitNewQuery } from '@/components/shell/createNav'
+import { Button } from '@/components/ui/button'
 import ContentToolbar from '@/components/shell/ContentToolbar.vue'
 import RecurrenceScopeDialog from '@/components/tasks/RecurrenceScopeDialog.vue'
 import TaskEditPanel from '@/components/tasks/TaskEditPanel.vue'
 import TaskFilters from '@/components/tasks/TaskFilters.vue'
+import TaskOrganizationBar from '@/components/tasks/TaskOrganizationBar.vue'
+import { taskOrganizationKey } from '@/components/tasks/tree'
 import TaskList from '@/components/tasks/TaskList.vue'
 import {
   applyCompleteOptimistic,
@@ -76,6 +81,48 @@ const { width: layoutWidth } = useElementSize(layoutRef)
 const useSplitDetail = computed(() => layoutWidth.value >= 1200)
 
 const urlState = computed(() => parseTaskSearch(route.query))
+const orgBar = ref<InstanceType<typeof TaskOrganizationBar> | null>(null)
+const taskList = ref<InstanceType<typeof TaskList> | null>(null)
+const organization = useQuery({
+  queryKey: ['tasks', 'organization'],
+  queryFn: ({ signal }) => fetchTaskOrganization(signal),
+  retry: false,
+})
+const links = computed(
+  () => new Map(organization.data.value?.links.map((link) => [link.resource_id, link])),
+)
+const projects = computed(
+  () => new Map(organization.data.value?.projects.map((p) => [p.id, p.name])),
+)
+const queryClient = useQueryClient()
+provide(taskOrganizationKey, {
+  ready: computed(() => !!organization.data.value),
+  drafts: reactive(new Map()),
+  async add(item, summary) {
+    const id = Number(item.id)
+    try {
+      await createTask({
+        calendar_id: item.collection_id,
+        summary,
+        organization: {
+          parent_id: id,
+          parent_revision: item.resource_revision,
+          project_id: links.value.get(id)?.project_id ?? null,
+        },
+      })
+      taskList.value?.expand(id)
+      toasts.success(t('app.tasks.toast.created'))
+      await queryClient.invalidateQueries({ queryKey: queryKeys.tasks.all })
+      return true
+    } catch (error) {
+      toasts.error(error instanceof ApiError ? error.message : t('common.error.generic'))
+      return false
+    }
+  },
+  links,
+  projects,
+  edit: (item) => orgBar.value?.edit(item),
+})
 const sortConfig = ref(readTaskSort())
 
 function onSortKeys(keys: TaskSortKey[]): void {
@@ -198,11 +245,13 @@ const listQuery = useInfiniteQuery({
     fetchTasks(
       { ...(queryKey[1].filters?.request as TaskListQuery), cursor: pageParam },
       signal,
-      false,
+      Boolean((queryKey[1].filters?.request as TaskListQuery | undefined)?.project_id),
       { offlineTaskWindow: true },
     ),
   placeholderData: keepPreviousDataWhen((previousQueryKey) => {
     const params = previousQueryKey[1]
+    const previous = params as { filters?: { request?: TaskListQuery } } | undefined
+    if (previous?.filters?.request?.project_id !== urlState.value.projectId) return false
     return (
       typeof params === 'object' &&
       params !== null &&
@@ -233,7 +282,7 @@ const completedQuery = useInfiniteQuery({
     fetchTasks(
       { ...(queryKey[1].filters?.request as TaskListQuery), cursor: pageParam },
       signal,
-      false,
+      Boolean((queryKey[1].filters?.request as TaskListQuery | undefined)?.project_id),
       { offlineTaskWindow: true },
     ),
   ...cursorPagination<TaskOccurrenceOut>(),
@@ -297,7 +346,10 @@ const items = computed(() => {
   for (const key of heldKeys.value) {
     if (seen.has(key)) continue
     const snapshot = heldSnapshots.value.get(key)
-    if (snapshot && filter.isVisible(snapshot.collection_id)) extras.push(snapshot)
+    if (!snapshot || !filter.isVisible(snapshot.collection_id)) continue
+    const project = urlState.value.projectId
+    if (!project || links.value.get(Number(snapshot.id))?.project_id === project)
+      extras.push(snapshot)
   }
   return extras.length === 0 ? allFetched : [...allFetched, ...extras]
 })
@@ -310,6 +362,7 @@ const listError = computed(() => {
 const hasActiveFilters = computed(() => {
   const state = urlState.value
   return (
+    !!state.projectId ||
     overlayConstrains.value ||
     state.calendarIds.length > 0 ||
     state.tags.length > 0 ||
@@ -490,9 +543,10 @@ watch(
 <template>
   <div ref="layoutRef" class="flex h-full min-h-0 min-w-0 flex-1 flex-col">
     <ContentToolbar
-      class="h-auto min-h-(--toolbar-height) flex-col items-stretch overflow-visible py-2"
+      class="h-auto min-h-(--toolbar-height) flex-col items-stretch overflow-visible py-2 lg:flex-row lg:items-center"
     >
       <TaskFilters
+        class="lg:flex-1"
         :view="urlState.view"
         :calendar-ids="urlState.calendarIds"
         :tags="urlState.tags"
@@ -509,6 +563,20 @@ watch(
         @update:sort-keys="onSortKeys"
         @select-preset="onSelectPreset"
       />
+      <TaskOrganizationBar
+        v-if="organization.data.value"
+        ref="orgBar"
+        :project-id="urlState.projectId"
+        :items="items.filter((item) => collectionsById.get(item.collection_id)?.writable)"
+        @filter="replaceState({ projectId: $event })"
+      />
+      <Button
+        v-else-if="organization.isError.value"
+        variant="ghost"
+        size="sm"
+        @click="organization.refetch()"
+        >{{ t('app.tasks.org.retry') }}</Button
+      >
     </ContentToolbar>
     <p
       v-if="offlineState.displayingStale && offlineState.snapshot"
@@ -530,6 +598,7 @@ watch(
         tabindex="0"
       >
         <TaskList
+          ref="taskList"
           :items="items"
           :view="urlState.view"
           :pending="listPending"
@@ -566,6 +635,7 @@ watch(
       </div>
       <TaskEditPanel
         ref="panelRef"
+        :project-id="urlState.projectId"
         v-model:open="panelOpen"
         :task-id="createOpen ? null : urlState.taskId"
         :occurrence="createOpen ? null : selectedOccurrence"

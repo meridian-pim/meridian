@@ -1,11 +1,14 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { computed, inject, nextTick, onMounted, onUnmounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { Bell, Lock, LockOpen } from '@lucide/vue'
+import { Bell, ChevronRight, FolderInput, Lock, LockOpen, Plus, X } from '@lucide/vue'
 
 import type { TaskOccurrenceOut } from '@/api/tasks'
 import ItemContextMenu from '@/components/common/ItemContextMenu.vue'
 import FollowCursorInfo from '@/components/common/FollowCursorInfo.vue'
+import { taskOrganizationKey, type TreeRow } from './tree'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
 import { Badge } from '@/components/ui/badge'
 import { Checkbox } from '@/components/ui/checkbox'
 import { isTaskCompleted, occurrenceDueIso, occurrenceDueKey } from '@/components/tasks/grouping'
@@ -26,6 +29,7 @@ const STATUS_I18N = {
 
 const props = withDefaults(
   defineProps<{
+    branch?: TreeRow
     item: TaskOccurrenceOut
     sourceReadonly: boolean
     canOverlayEdit: boolean
@@ -37,6 +41,7 @@ const props = withDefaults(
 )
 
 const emit = defineEmits<{
+  branch: []
   toggle: [completed: boolean]
   open: []
   edit: []
@@ -45,6 +50,40 @@ const emit = defineEmits<{
 }>()
 
 const { t, locale } = useI18n()
+const org = inject(taskOrganizationKey, null)
+const canOrganize = computed(
+  () =>
+    org?.ready.value &&
+    !props.sourceReadonly &&
+    typeof props.item.id === 'number' &&
+    !!props.item.resource_revision,
+)
+const project = computed(() =>
+  org?.projects.value.get(org.links.value.get(Number(props.item.id))?.project_id ?? 0),
+)
+// 行会随折叠和分页卸载，草稿及开始编辑时的父项版本随当前页面保留。
+const draft = computed(() => org?.drafts.get(Number(props.item.id)))
+const input = ref<InstanceType<typeof Input> | null>(null)
+async function startChild() {
+  if (!draft.value)
+    org?.drafts.set(Number(props.item.id), { parent: props.item, summary: '', busy: false })
+  await nextTick()
+  input.value?.$el.focus()
+}
+function cancelChild() {
+  if (!draft.value?.busy) org?.drafts.delete(Number(props.item.id))
+}
+async function submit() {
+  const current = draft.value
+  if (!current?.summary.trim() || current.busy || !org) return
+  current.busy = true
+  try {
+    if (await org.add(current.parent, current.summary.trim()))
+      org.drafts.delete(Number(current.parent.id))
+  } finally {
+    current.busy = false
+  }
+}
 const { colorFor } = useTagColors()
 const auth = useAuthStore()
 const timeZone = computed(() => auth.user?.default_tzid ?? 'UTC')
@@ -151,9 +190,32 @@ function onChecked(value: boolean | 'indeterminate'): void {
     >
       <FollowCursorInfo :disabled="contextMenuOpen">
         <div
-          class="flex min-h-10 items-center gap-3 px-4 transition-opacity duration-fast"
+          class="flex min-h-10 items-center gap-1.5 px-2 transition-opacity duration-fast sm:gap-2 sm:px-4"
+          :style="
+            branch?.depth ? { marginInlineStart: `min(${branch.depth * 16}px, 15%)` } : undefined
+          "
           @contextmenu="onContextMenu"
         >
+          <Button
+            v-if="branch?.count"
+            size="icon-sm"
+            variant="ghost"
+            :aria-label="
+              t(branch.collapsed ? 'app.tasks.org.expand' : 'app.tasks.org.collapse', {
+                count: branch.count,
+              })
+            "
+            :aria-expanded="!branch.collapsed"
+            @click="emit('branch')"
+          >
+            <ChevronRight :class="!branch.collapsed && 'rotate-90'" />
+          </Button>
+          <span
+            v-else-if="branch?.depth"
+            class="text-content-muted w-8 shrink-0 text-center text-xs"
+            aria-hidden="true"
+            >↳</span
+          >
           <span
             class="size-2 shrink-0 rounded-full"
             :class="sourceReadonly && 'readonly-stripe'"
@@ -186,16 +248,22 @@ function onChecked(value: boolean | 'indeterminate'): void {
           />
           <button
             type="button"
-            class="flex min-w-0 flex-1 items-center gap-2 py-1 text-left"
+            class="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-0.5 py-1 text-left"
             @click="emit('open')"
           >
             <span
-              class="text-content min-w-0 flex-1 truncate text-sm"
+              class="text-content min-w-0 flex-[1_1_6rem] truncate text-sm"
               :class="completed && 'text-content-muted line-through'"
               :title="item.summary || undefined"
             >
               {{ titleText }}
             </span>
+            <span
+              v-if="project"
+              class="text-content-muted max-w-28 truncate text-xs"
+              :title="project"
+              >{{ project }}</span
+            >
             <span
               :class="rowTags.length > 2 ? 'flex min-w-0 max-w-[45%] flex-wrap gap-1' : 'contents'"
             >
@@ -226,6 +294,25 @@ function onChecked(value: boolean | 'indeterminate'): void {
               {{ dueLabel }} {{ overdue }}
             </span>
           </button>
+          <template v-if="canOrganize">
+            <Button
+              v-if="!item.is_recurring"
+              size="icon-sm"
+              variant="ghost"
+              :aria-label="t('app.tasks.org.add')"
+              :title="t('app.tasks.org.add')"
+              @click="startChild"
+              ><Plus
+            /></Button>
+            <Button
+              size="icon-sm"
+              variant="ghost"
+              :aria-label="t('app.tasks.org.edit')"
+              :title="t('app.tasks.org.edit')"
+              @click="org?.edit(item)"
+              ><FolderInput
+            /></Button>
+          </template>
         </div>
         <template #content>
           <div class="flex flex-col gap-0.5 text-left">
@@ -244,5 +331,31 @@ function onChecked(value: boolean | 'indeterminate'): void {
         </template>
       </FollowCursorInfo>
     </ItemContextMenu>
+    <form
+      v-if="draft"
+      class="flex items-center gap-1 pb-2 pl-9 pr-2"
+      @submit.prevent="submit"
+      @keydown.esc.stop.prevent="cancelChild"
+    >
+      <Input
+        ref="input"
+        v-model="draft.summary"
+        :disabled="draft.busy"
+        :aria-label="t('app.tasks.org.child')"
+        :placeholder="t('app.tasks.org.child')"
+      />
+      <Button type="submit" size="sm" :disabled="draft.busy || !draft.summary.trim()">{{
+        t('app.tasks.org.add')
+      }}</Button>
+      <Button
+        type="button"
+        size="icon-sm"
+        variant="ghost"
+        :disabled="draft.busy"
+        :aria-label="t('common.action.cancel')"
+        @click="cancelChild"
+        ><X
+      /></Button>
+    </form>
   </li>
 </template>

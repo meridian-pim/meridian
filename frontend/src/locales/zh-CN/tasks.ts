@@ -1,6 +1,29 @@
 /** 待办页文案，挂在 `app.tasks.*` 下。只有待办相关的键放这里。 */
 
 export default {
+  org: {
+    filter: '项目筛选',
+    all: '全部项目',
+    new: '新建项目',
+    edit: '项目与父项',
+    project: '项目',
+    none: '无项目',
+    parent: '父项',
+    root: '顶层待办',
+    outside: '当前列表外的父项',
+    name: '项目名称',
+    save: '保存',
+    saved: '已更新归属',
+    created: '已创建项目',
+    hint: '项目可跨日历使用，标签保持独立。',
+    visible: '可选择当前列表中已加载的非重复待办。调整归属仅影响这一项。',
+    series: '项目适用于整个重复系列。',
+    add: '添加子项',
+    child: '子项标题，回车保存',
+    expand: '展开 {count} 个子项',
+    collapse: '收起 {count} 个子项',
+    retry: '重新加载项目和子项',
+  },
   title: '待办',
   view: {
     today: '今天',

@@ -1,3 +1,4 @@
+import { taskTree } from '../tree'
 import { overdueMs } from '@/components/tasks/deadline'
 import { describe, expect, it } from 'vitest'
 
@@ -386,6 +387,35 @@ describe('账号时区截止边界', () => {
       expect(isTaskOverdue({ ...timed, ...patch }, new Date('2026-03-09T07:00:00Z'), zone)).toBe(
         false,
       )
+    }
+  })
+})
+
+describe('项目中的多级待办', () => {
+  const links = new Map([
+    [2, { resource_id: 2, project_id: null, parent_id: 1 }],
+    [3, { resource_id: 3, project_id: null, parent_id: 2 }],
+  ])
+  const root = task({ id: 1 })
+  const child = task({ id: 2, due: null, undated: true })
+  const leaf = task({ id: 3 })
+  const groups = (items: TaskOccurrenceOut[]) => groupTasks(items, { view: 'all', now })
+  it('跨日期组展开，收起后不重复显示', () => {
+    const all = groups([leaf, child, root])
+    const tree = taskTree(all, links, new Set())
+    expect(tree.groups.flatMap((g) => g.items.map((item) => item.id))).toEqual([1, 2, 3])
+    expect(tree.rows.get(3)?.depth).toBe(2)
+    expect(taskTree(all, links, new Set([1])).groups.flatMap((g) => g.items)).toEqual([root])
+  })
+  it('父项不在当前页或已完成时，子项仍可独立显示', () => {
+    const completed = { ...root, status: 'COMPLETED' }
+    for (const items of [
+      [leaf, child],
+      [leaf, child, completed],
+    ]) {
+      const tree = taskTree(groups(items), links, new Set([1]))
+      expect(tree.rows.get(2)?.depth).toBe(0)
+      expect(tree.rows.get(3)?.depth).toBe(1)
     }
   })
 })

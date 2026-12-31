@@ -1,6 +1,29 @@
 /** Tasks strings, mounted under `app.tasks.*`. */
 
 export default {
+  org: {
+    filter: 'Filter by project',
+    all: 'All projects',
+    new: 'New project',
+    edit: 'Project and parent',
+    project: 'Project',
+    none: 'No project',
+    parent: 'Parent',
+    root: 'Top-level task',
+    outside: 'Parent outside this list',
+    name: 'Project name',
+    save: 'Save',
+    saved: 'Task updated',
+    created: 'Project created',
+    hint: 'Projects span calendars and are independent of tags.',
+    visible: 'Choose a loaded, non-recurring task in this list. Changes apply only to this task.',
+    series: 'The project applies to the entire series.',
+    add: 'Add subtask',
+    child: 'Subtask title, Enter to save',
+    expand: 'Expand {count} subtasks',
+    collapse: 'Collapse {count} subtasks',
+    retry: 'Retry loading projects and subtasks',
+  },
   title: 'Tasks',
   view: {
     today: 'Today',
