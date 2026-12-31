@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, toRef, watch } from 'vue'
+import { provide, shallowRef, defineAsyncComponent, computed, ref, toRef, watch } from 'vue'
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
 import { useRoute, useRouter } from 'vue-router'
 import { ArrowLeft } from '@lucide/vue'
@@ -11,7 +11,7 @@ import AppSidebar from '@/components/shell/AppSidebar.vue'
 import AppTopbar from '@/components/shell/AppTopbar.vue'
 import CommandPalette from '@/components/shell/CommandPalette.vue'
 import CreateFab from '@/components/shell/CreateFab.vue'
-import { isCreatePageRoute } from '@/components/shell/createNav'
+import { quickSource, type QuickContext } from './quickContext'
 import MobileTabBar from '@/components/shell/MobileTabBar.vue'
 import PendingRestartBanner from '@/components/shell/PendingRestartBanner.vue'
 import ShellSidebarProvider from '@/components/shell/ShellSidebarProvider.vue'
@@ -38,7 +38,18 @@ const props = defineProps<{
   collectionsLabelKey?: string
 }>()
 
+const QuickCreate = defineAsyncComponent(() => import('./QuickCreate.vue'))
+const source = shallowRef<() => QuickContext>()
+provide(quickSource, source)
 const ui = useUiStore()
+const initialContext = shallowRef<QuickContext>({})
+watch(
+  () => ui.quickOpen,
+  (open) => {
+    if (open) initialContext.value = source.value?.() ?? {}
+  },
+  { flush: 'sync' },
+)
 const auth = useAuthStore()
 const route = useRoute()
 const router = useRouter()
@@ -122,9 +133,8 @@ useHotkeys(
     },
     create: () => {
       if (props.variant !== 'app') return
-      // 日历 / 待办 / 联系人由页面覆盖 create，直接建当前类型。
-      if (isCreatePageRoute(route.name)) return
-      ui.createMenuOpen = true
+      if (document.querySelector('[role="menu"]')) return
+      ui.quickOpen = true
     },
     today: () => {
       const date = todayInZone(auth.user?.default_tzid ?? 'UTC')
@@ -197,6 +207,7 @@ useHotkeys(
         />
       </div>
     </ShellSidebarProvider>
+    <QuickCreate v-if="variant === 'app' && ui.quickOpen" :context="initialContext" />
     <CommandPalette />
     <FocusModeOverlay v-if="variant === 'app'" />
   </div>

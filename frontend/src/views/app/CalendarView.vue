@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useQuickSource } from '@/components/shell/quickContext'
 import { computed, defineAsyncComponent, nextTick, onMounted, ref, watch } from 'vue'
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
 import { useElementSize, useNow } from '@vueuse/core'
@@ -860,6 +861,12 @@ function onDateJump(nextDate: string): void {
   date.value = nextDate
 }
 
+useQuickSource(() => ({
+  ...defaultCreateTimes(),
+  calendar:
+    selectedCalendars.value.length === 1 ? selectedCalendars.value[0] : defaultCreateCalendarId(),
+  project: projectId.value,
+}))
 useHotkeys({
   viewMonth: () => {
     if (!calendarNavLocked()) setView('month')
@@ -882,7 +889,6 @@ useHotkeys({
   today: () => {
     if (!calendarNavLocked()) onToday()
   },
-  create: () => void openCreate(),
   escape: () => {
     if (!(editorOpen.value || detailOpen.value)) return false
     void onPanelOpenChange(false)
@@ -1700,7 +1706,7 @@ const showEmpty = computed(
         </div>
         <EmptyState
           v-if="showEmpty"
-          class="absolute inset-0"
+          class="pointer-events-none absolute inset-0 [&_button]:pointer-events-auto"
           :icon="CalendarDays"
           :description="emptyDescription"
           :action-label="t('app.calendar.empty.action')"

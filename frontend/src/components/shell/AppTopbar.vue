@@ -1,8 +1,9 @@
 <script setup lang="ts">
+import { useMediaQuery } from '@vueuse/core'
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useIsFetching, useQuery, useQueryClient } from '@tanstack/vue-query'
-import { Monitor, Moon, PanelLeft, Plus, RefreshCw, Search, Sun } from '@lucide/vue'
+import { ChevronDown, Monitor, Moon, PanelLeft, Plus, RefreshCw, Search, Sun } from '@lucide/vue'
 
 import { fetchHealth } from '@/api/system'
 import { queryKeys } from '@/api/queryKeys'
@@ -25,6 +26,7 @@ const props = defineProps<{
 }>()
 
 const { t } = useI18n()
+const desktop = useMediaQuery('(min-width: 768px)')
 const ui = useUiStore()
 const queryClient = useQueryClient()
 const { toggleSidebar, isMobile } = useSidebar()
@@ -157,12 +159,25 @@ onUnmounted(() => {
         <Search class="size-4" />
       </Button>
 
-      <CreateMenu v-if="variant === 'app'" surface="desktop">
-        <Button size="sm" class="gap-1">
-          <Plus class="size-4" />
-          {{ t('app.shell.new') }}
+      <div v-if="variant === 'app' && desktop" class="hidden md:flex">
+        <Button
+          size="sm"
+          class="gap-1 rounded-r-none"
+          :title="t('app.quick.title') + ' · C'"
+          @click="ui.quickOpen = true"
+        >
+          <Plus class="size-4" /> {{ t('app.shell.new') }}
         </Button>
-      </CreateMenu>
+        <CreateMenu surface="desktop">
+          <Button
+            size="sm"
+            class="rounded-l-none border-l border-current/20 px-1"
+            :aria-label="t('app.quick.full')"
+            :title="t('app.quick.full')"
+            ><ChevronDown
+          /></Button>
+        </CreateMenu>
+      </div>
 
       <FocusModeButton v-if="variant === 'app'" />
 
@@ -221,10 +236,7 @@ onUnmounted(() => {
             </div>
 
             <div
-              v-if="
-                variant === 'app' &&
-                syncStatus.connection === 'disconnected'
-              "
+              v-if="variant === 'app' && syncStatus.connection === 'disconnected'"
               class="border-destructive/30 bg-destructive/5 text-destructive rounded-md border p-2 text-xs"
               role="status"
               data-testid="sync-error"

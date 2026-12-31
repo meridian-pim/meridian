@@ -10,16 +10,6 @@ export const CREATE_ROUTE_BY_KIND = {
 
 export type CreateRouteName = (typeof CREATE_ROUTE_BY_KIND)[CreateKind]
 
-/** 这些页的 `c` 由页面自己建当前类型，外壳不要再开新建菜单。 */
-export function isCreatePageRoute(name: RouteLocationNormalizedLoaded['name']): boolean {
-  return (
-    name === 'app-calendar' ||
-    name === 'app-tasks' ||
-    name === 'app-contacts' ||
-    name === 'app-time'
-  )
-}
-
 /**
  * 已在目标页则合并当前 query 并 replace，只加 `new=1`。
  * 跨页只带 `{ new: '1' }`，不要把搜索的 `q`、日历的 view 带到另一页。

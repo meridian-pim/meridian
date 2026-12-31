@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useQuickSource } from '@/components/shell/quickContext'
 import { computed, ref, watch } from 'vue'
 import { useElementSize } from '@vueuse/core'
 import { keepPreviousData, useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/vue-query'
@@ -380,10 +381,8 @@ function onRestored(): void {
   void queryClient.invalidateQueries({ queryKey: queryKeys.contacts.all })
 }
 
+useQuickSource(() => ({ book: defaultAddressbookId.value }))
 useHotkeys({
-  create: () => {
-    void openCreate()
-  },
   escape: () => {
     if (!(editorOpen.value || selectedId.value != null)) return false
     onDetailOpenChange(false)

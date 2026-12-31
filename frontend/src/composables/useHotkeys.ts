@@ -23,8 +23,7 @@ export type HotkeyId =
 /** 返回 `false` 表示没处理，Escape 不要 preventDefault。其它键忽略返回值。 */
 export type HotkeyHandler = (event: KeyboardEvent) => boolean | void
 
-const TYPING_SELECTOR =
-  'input, textarea, select, [contenteditable]:not([contenteditable="false"])'
+const TYPING_SELECTOR = 'input, textarea, select, [contenteditable]:not([contenteditable="false"])'
 
 const defaults = new Map<HotkeyId, HotkeyHandler>()
 const overrides = new Map<HotkeyId, HotkeyHandler>()
@@ -105,7 +104,7 @@ function matchHotkey(event: KeyboardEvent): HotkeyId | null {
 }
 
 function onKeyDown(event: KeyboardEvent): void {
-  if (event.defaultPrevented) return
+  if (event.defaultPrevented || event.isComposing || event.keyCode === 229) return
   if (shouldIgnoreHotkey(event)) return
   const id = matchHotkey(event)
   if (!id) return

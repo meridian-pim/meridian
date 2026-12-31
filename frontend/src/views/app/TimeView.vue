@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useQuickSource } from '@/components/shell/quickContext'
 import ProjectPicker from '@/components/tasks/ProjectPicker.vue'
 import { computed, ref, watch } from 'vue'
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
@@ -414,8 +415,8 @@ watch(
   { immediate: true },
 )
 
+useQuickSource(() => ({ project: projectId.value }))
 useHotkeys({
-  create: () => void openCreateRunning(),
   escape: () => {
     if (!selected.value && !draft.value && (plan.value || overview.value)) {
       closePanel()

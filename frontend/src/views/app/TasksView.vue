@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useQuickSource } from '@/components/shell/quickContext'
 import { reactive, computed, provide, nextTick, onUnmounted, ref, watch } from 'vue'
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/vue-query'
 import { useElementSize } from '@vueuse/core'
@@ -485,8 +486,14 @@ function onFilterTag(tag: string): void {
   replaceState({ tags: [...current, tag] })
 }
 
+useQuickSource(() => ({
+  project: urlState.value.projectId,
+  calendar:
+    urlState.value.calendarIds.length === 1
+      ? urlState.value.calendarIds[0]
+      : visibleTodoIds.value[0],
+}))
 useHotkeys({
-  create: () => void openCreate(),
   today: () => replaceState({ view: 'today' }),
   escape: () => {
     if (!panelOpen.value) return false

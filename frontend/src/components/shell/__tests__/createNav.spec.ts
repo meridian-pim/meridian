@@ -1,13 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { createMemoryHistory, createRouter } from 'vue-router'
 
-import {
-  goNewItem,
-  goNewTimer,
-  isCreatePageRoute,
-  newItemTarget,
-  omitNewQuery,
-} from '@/components/shell/createNav'
+import { goNewItem, goNewTimer, newItemTarget, omitNewQuery } from '@/components/shell/createNav'
 
 describe('newItemTarget', () => {
   it('已在目标页则合并 query 并 replace，只加 new', () => {
@@ -66,17 +60,6 @@ describe('omitNewQuery', () => {
       tag: 'study',
     })
     expect(omitNewQuery({ view: 'month' })).toEqual({ view: 'month' })
-  })
-})
-
-describe('isCreatePageRoute', () => {
-  it('日历 / 待办 / 联系人 / 工时由页面自己处理 c', () => {
-    expect(isCreatePageRoute('app-calendar')).toBe(true)
-    expect(isCreatePageRoute('app-tasks')).toBe(true)
-    expect(isCreatePageRoute('app-contacts')).toBe(true)
-    expect(isCreatePageRoute('app-time')).toBe(true)
-    expect(isCreatePageRoute('app-overview')).toBe(false)
-    expect(isCreatePageRoute('app-search')).toBe(false)
   })
 })
 
