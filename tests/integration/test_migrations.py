@@ -7,6 +7,7 @@ import os
 import pytest
 from alembic import command
 from sqlalchemy.engine.url import make_url
+from sqlalchemy.exc import DBAPIError
 
 from meridian.core.config import get_settings
 from meridian.db.migrate import alembic_config, downgrade_base, upgrade_head
@@ -159,21 +160,16 @@ def test_alembic_upgrade_downgrade_upgrade(integration_settings: object) -> None
 
 
 def test_access_credential_expiry_migration_preserves_existing_rows(
-    integration_settings: object,
+    migration_database: str,
 ) -> None:
-    """验证0040只增加期限元数据，不改变旧凭据或降级删除凭据。"""
+    """校验旧凭据的期限默认值、授权回退保护和往返后的数据完整性。"""
     import asyncio
 
-    url = make_url(os.environ["DATABASE_URL"])
-    migrate_url = url.set(database="meridian_access_credential_migration_test").render_as_string(
-        hide_password=False
-    )
-    asyncio.run(ensure_database(migrate_url))
+    migrate_url = migration_database
     previous = os.environ["DATABASE_URL"]
     os.environ["DATABASE_URL"] = migrate_url
     get_settings.cache_clear()
     try:
-        downgrade_base()
         command.upgrade(alembic_config(sqlalchemy_url=migrate_url), "0039")
 
         async def _seed() -> None:
@@ -249,6 +245,37 @@ def test_access_credential_expiry_migration_preserves_existing_rows(
         upgrade_head()
         assert asyncio.run(_snapshots()) == before
 
+        async def _execute_sql(statement: str) -> None:
+            from sqlalchemy import text
+            from sqlalchemy.ext.asyncio import create_async_engine
+
+            engine = create_async_engine(migrate_url)
+            try:
+                async with engine.begin() as connection:
+                    await connection.execute(text(statement))
+            finally:
+                await engine.dispose()
+
+        # 有效凭据跨越授权模型会产生风险。先逐级验证拒绝，再清理本用例的阻塞条件。
+        config = alembic_config(sqlalchemy_url=migrate_url)
+        asyncio.run(_execute_sql("UPDATE mcp_tokens SET scopes = ARRAY['plugin:demo:status:read']"))
+        with pytest.raises(DBAPIError, match="active plugin management grants"):
+            command.downgrade(config, "0051")
+        asyncio.run(_execute_sql("UPDATE mcp_tokens SET scopes = NULL"))
+        command.downgrade(config, "0051")
+        with pytest.raises(DBAPIError, match="active MCP credentials exist"):
+            command.downgrade(config, "0050")
+        asyncio.run(_execute_sql("UPDATE mcp_tokens SET revoked_at = now()"))
+        command.downgrade(config, "0050")
+        asyncio.run(
+            _execute_sql(
+                "INSERT INTO dav_credentials (user_id, label, password_hash, key_version) "
+                "SELECT user_id, 'rotated', 'test-only', 2 FROM dav_credentials"
+            )
+        )
+        with pytest.raises(DBAPIError, match="rotated credential exists"):
+            command.downgrade(config, "0049")
+        asyncio.run(_execute_sql("DELETE FROM dav_credentials WHERE key_version = 2"))
         command.downgrade(alembic_config(sqlalchemy_url=migrate_url), "0039")
         assert asyncio.run(_snapshots()) == before
         upgrade_head()

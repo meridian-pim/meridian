@@ -120,9 +120,15 @@ def test_mcp_list_item_omits_token_and_hash() -> None:
     assert dumped["prefix"] == "mrd_1a"
     assert "token" not in dumped
     assert "token_hash" not in dumped
-    owner_item = MyMcpTokenOut.model_validate({**dumped, "expires_at": None}).model_dump()
+    # 本人列表额外包含权限范围，管理员列表只提供凭据元数据。
+    assert "scopes" not in dumped
+    owner_fields = {**dumped, "expires_at": None, "scopes": ["preferences.read"]}
+    owner_item = MyMcpTokenOut.model_validate(owner_fields).model_dump()
+    assert owner_item["scopes"] == owner_fields["scopes"]
     assert "token" not in owner_item
-    created = MyMcpTokenCreatedOut.model_validate({**dumped, "token": "mrd_1a_secret"}).model_dump()
+    created = MyMcpTokenCreatedOut.model_validate(
+        {**owner_fields, "token": "mrd_1a_secret"}
+    ).model_dump()
     assert created["token"] == "mrd_1a_secret"
     assert dumped["show_original"] is False
     with pytest.raises(ValidationError):

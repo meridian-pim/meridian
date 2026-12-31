@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import uuid
 from collections.abc import Iterator
@@ -10,6 +11,9 @@ from typing import Any
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from sqlalchemy import text
+from sqlalchemy.engine.url import make_url
+from sqlalchemy.ext.asyncio import create_async_engine
 
 from meridian.core.config import Settings
 from meridian.core.rate_limit import reset_limiter
@@ -209,3 +213,27 @@ def mcp_structured(response: Any) -> dict[str, Any]:
     if isinstance(structured, dict):
         return structured
     return result
+
+
+@pytest.fixture
+def migration_database(integration_settings: Settings) -> Iterator[str]:
+    """创建随机名称的独立数据库，测试结束只删除本次创建的数据库。"""
+    url = make_url(str(integration_settings.database_url))
+    name = f"meridian_migration_{uuid.uuid4().hex}"
+    admin_url = url.set(database="postgres").render_as_string(hide_password=False)
+    test_url = url.set(database=name).render_as_string(hide_password=False)
+
+    async def execute_admin(sql: str) -> None:
+        engine = create_async_engine(admin_url, isolation_level="AUTOCOMMIT")
+        try:
+            async with engine.connect() as connection:
+                await connection.execute(text(sql))
+        finally:
+            await engine.dispose()
+
+    # 不复用已有数据库：名称冲突时 CREATE 失败，绝不删除或修改现有库。
+    asyncio.run(execute_admin(f'CREATE DATABASE "{name}"'))
+    try:
+        yield test_url
+    finally:
+        asyncio.run(execute_admin(f'DROP DATABASE "{name}"'))
