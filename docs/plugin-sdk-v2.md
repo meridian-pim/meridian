@@ -320,6 +320,19 @@ if (!saved || base !== saved.base || pluginId !== saved.pluginId || self.plugin_
 
 调用原 `tasks/changes`、`tasks/preview`、`tasks/apply` 时保留原 `scope=task_scope`，另带 `catalog_scope` 即启用扩展。项目读取使已有待办权限覆盖所选日历内已勾选项目的普通待办及无项目待办。标签读取只增加已勾选标签投影。此模式排除父项和子项。变化行增加 `links`，例如 `{"project_id":"42","tag_ids":["5"],"version":"<签名>"}`。无对应权限时省略相应字段。缺失字段、空数组或未出现的对象均不能推断外部完整状态。不要混用基础和扩展签名，不要向已持久化的旧请求补字段。
 
+#### 按编号定点复核
+
+`POST /api/v1/plugins/{plugin_id}/catalog/lookup` 是目录 v1 的可选只读扩展。使用原设备 PAT、自查得到的 `catalog_scope` 和对应的 `catalog.projects.read` 或 `catalog.tags.read`。清单、SDK 环境、授权、每类 50 项范围和每页 25 项上限不变。请求只含以下三个字段，标签使用 `kind="tags"`。
+
+```json
+{"scope":"<catalog_scope>","kind":"projects","id":"9007199254740993"}
+```
+
+`id` 使用宿主 `base.id` 的原始十进制字符串。成功返回 200，正文直接是上方目录流的一行。服务端逐次检查当前账号、设备、插件、来源日历、种类权限和勾选范围。只返回该来源的 `remote`，没有对应绑定时为 null。`origin_op_id` 仅在原操作对应当前版本时可能有值。查询不登记令牌使用、不建绑定、不确认页面、不推进游标。按 `private, no-store` 处理，禁止缓存响应或记录请求正文。
+
+- 404 可能是未勾选、已失权、对象不可用，也可能是旧宿主缺少此入口。保留本地数据，暂停依赖该复核的操作并核对宿主支持情况。不要当作删除、未绑定或可以新建的依据。401 或 403 停止此来源并重新自查。422 检查字段与字符串 ID。
+- [设备端示例](../sdk/examples/task_catalog/README.md) 演示写前对照。即使复核成功也须沿用原预览确认、映射和版本校验流程。若复核与预期不符，保留原意图交本人核对。不得替换旧基线后自动提交。对已发出但丢失回执的操作，仍按原号原包查询结果。
+
 #### 逐项预览和确认
 
 将 `scope=catalog_scope`、`kind`、`action` 和对应字段发到 `catalog/preview`。预览要求该操作的权限，不写入。只有 `plan` 等于请求动作且收到 `confirmation` 时才展示给本人逐项确认。确认后原包附加 `confirmation` 和稳定的 `op_id` 发到 `catalog/apply`。目录和待办在同一设备共用操作号空间。
