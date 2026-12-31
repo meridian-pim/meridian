@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ProjectPicker from '@/components/tasks/ProjectPicker.vue'
 import { computed, defineAsyncComponent, nextTick, ref, useId, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ChevronDown } from '@lucide/vue'
@@ -50,6 +51,7 @@ const props = withDefaults(
     occurrence?: TaskOccurrenceOut | null
     writable?: boolean
     submitting?: boolean
+    defaultProjectId?: number
     defaultCalendarId?: number | null
     recurrenceId?: string | null
     yourChanges?: Omit<TaskPatchDraft, 'scope'> | null
@@ -93,6 +95,9 @@ const due = ref<string | null>(null)
 const allDay = ref(true)
 const tzid = ref('UTC')
 const tags = ref<string[]>([])
+const projectId = ref<number | null>(null)
+const projectBase = ref<number | null>(null)
+const projectRevision = ref<string | null>(null)
 const calendarId = ref<number | null>(null)
 const rrule = ref<string | null>(null)
 const reminderMinutes = ref<number | null>(null)
@@ -226,6 +231,10 @@ function resetFromTask(task: TaskOut): void {
 watch(
   () => [props.mode, props.task?.id, props.createDefaults] as const,
   () => {
+    projectId.value = projectBase.value = isCreate.value
+      ? (props.defaultProjectId ?? null)
+      : (props.task?.project_id ?? null)
+    projectRevision.value = props.task?.project_revision ?? null
     if (isCreate.value || !props.task) {
       resetCreate()
       return
@@ -248,6 +257,9 @@ function getDraft(): Omit<TaskPatchDraft, 'scope'> {
   return {
     summary: summary.value,
     originalSummary: original.value.summary,
+    projectId: projectId.value,
+    originalProjectId: projectBase.value,
+    projectRevision: projectRevision.value,
     description: description.value,
     originalDescription: original.value.description,
     dtstart: dtstart.value,
@@ -283,6 +295,7 @@ function getDraft(): Omit<TaskPatchDraft, 'scope'> {
 }
 
 function isDirty(): boolean {
+  if (projectId.value !== projectBase.value) return true
   if (isCreate.value) {
     return Boolean(
       summary.value.trim() ||
@@ -500,6 +513,12 @@ function onKeydown(event: KeyboardEvent): void {
         data-testid="task-tzid"
         @update:model-value="onTzidChange"
       />
+      <label v-if="isCreate || projectRevision" class="grid min-w-0 gap-1 text-sm"
+        >{{ t('app.tasks.org.project') }}<ProjectPicker v-model="projectId" :disabled="!canEdit" />
+        <span v-if="task?.is_recurring" class="text-muted-foreground text-xs">{{
+          t('app.tasks.org.wholeSeries')
+        }}</span>
+      </label>
       <Collapsible v-model:open="moreOpen">
         <CollapsibleTrigger as-child>
           <Button type="button" variant="ghost" size="sm" class="px-0" data-testid="task-more">

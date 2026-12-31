@@ -14,10 +14,7 @@ import {
 } from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
-import {
-  recurrenceScopeState,
-  resolveRecurrenceScope,
-} from '@/components/tasks/useRecurrenceScope'
+import { recurrenceScopeState, resolveRecurrenceScope } from '@/components/tasks/useRecurrenceScope'
 
 const { t } = useI18n()
 const selected = ref<RecurrenceScope>('this')
@@ -47,9 +44,11 @@ function confirm(): void {
         <AlertDialogTitle>{{ t('app.tasks.scope.title') }}</AlertDialogTitle>
         <AlertDialogDescription>{{
           t(
-            recurrenceScopeState.hasRecurrenceId
-              ? 'app.tasks.scope.description'
-              : 'app.tasks.scope.noRecurrenceId',
+            recurrenceScopeState.projectSeriesOnly
+              ? 'app.tasks.org.confirmSeries'
+              : recurrenceScopeState.hasRecurrenceId
+                ? 'app.tasks.scope.description'
+                : 'app.tasks.scope.noRecurrenceId',
           )
         }}</AlertDialogDescription>
       </AlertDialogHeader>
@@ -59,7 +58,10 @@ function confirm(): void {
           <span>{{ t('app.tasks.scope.this') }}</span>
         </label>
         <label class="flex items-center gap-2 text-sm">
-          <RadioGroupItem value="this_and_future" :disabled="!recurrenceScopeState.hasRecurrenceId" />
+          <RadioGroupItem
+            value="this_and_future"
+            :disabled="!recurrenceScopeState.hasRecurrenceId"
+          />
           <span>{{ t('app.tasks.scope.thisAndFuture') }}</span>
         </label>
         <label class="flex items-center gap-2 text-sm">

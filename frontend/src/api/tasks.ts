@@ -38,7 +38,7 @@ export function fetchTasks(
     .get<TaskListPage>('/tasks', {
       query,
       signal,
-      networkOnly,
+      networkOnly: networkOnly || !!query.project_id,
       offlineTaskWindow: options.offlineTaskWindow,
     })
     .then((page) => ({

@@ -2,6 +2,22 @@
 
 export default {
   org: {
+    manage: '项目目录',
+    folderNew: '新建文件夹',
+    sub: '新建子文件夹',
+    folderName: '文件夹名称',
+    move: '重命名或移动',
+    remove: '删除文件夹',
+    emptyOnly: '只能删除空文件夹，删除后无法撤销。',
+    destination: '所属文件夹',
+    top: '根目录',
+    search: '搜索文件夹或项目',
+    treeHint: '选择项目筛选待办。点击路径定位到上级文件夹。',
+    empty: '未找到文件夹或项目',
+    unavailable: '项目暂不可用',
+    catalogChanged: '目录已变化，请重新选择项目或文件夹。',
+    confirmSeries: '项目及本次其他修改将应用到整个系列。要单独修改某次，请取消并分开保存。',
+    wholeSeries: '项目适用于整个系列',
     filter: '项目筛选',
     all: '全部项目',
     new: '新建项目',

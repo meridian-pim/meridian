@@ -223,18 +223,30 @@ async function openHistory(): Promise<void> {
 
 defineExpose({ maybeClose, isDirty, save, openEdit, requestDelete, openHistory })
 
-async function resolveScope(isRecurring: boolean, recurrenceId: string | null) {
+async function resolveScope(
+  isRecurring: boolean,
+  recurrenceId: string | null,
+  projectChanged = false,
+) {
   if (!isRecurring) return 'all' as const
-  return askRecurrenceScope(Boolean(recurrenceId))
+  return askRecurrenceScope(Boolean(recurrenceId), projectChanged)
 }
 
 const saveMutation = useMutation({
   mutationFn: async (draft: Omit<TaskPatchDraft, 'scope'>) => {
     const task = taskQuery.data.value
     if (!task || props.taskId == null) throw new Error('missing task')
-    const scope = await resolveScope(task.is_recurring, draft.recurrenceId)
+    const scope = await resolveScope(
+      task.is_recurring,
+      draft.recurrenceId,
+      draft.projectId !== draft.originalProjectId,
+    )
     if (scope == null) return null
     const body = buildTaskPatch({ ...draft, scope })
+    if (draft.projectId !== draft.originalProjectId) {
+      body.project_id = draft.projectId
+      body.project_revision = draft.projectRevision
+    }
     if (!patchHasWritableFields(body)) return { skipped: true as const }
     return patchTask(props.taskId, body, task.etag)
   },
@@ -408,7 +420,7 @@ function draftToCreate(draft: Omit<TaskPatchDraft, 'scope'>): TaskCreateIn {
 const createMutation = useMutation({
   mutationFn: async (draft: Omit<TaskPatchDraft, 'scope'>) => {
     const body = draftToCreate(draft)
-    if (props.projectId) body.organization = { project_id: props.projectId }
+    if (draft.projectId) body.organization = { project_id: draft.projectId }
     const created = await createTask(body)
     return { id: created.id, due: draft.due }
   },
@@ -455,6 +467,7 @@ const createMutation = useMutation({
           <TaskEditForm
             ref="formRef"
             mode="create"
+            :default-project-id="projectId"
             :writable="true"
             :submitting="saving"
             :default-calendar-id="defaultCalendarId"

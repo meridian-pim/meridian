@@ -5,6 +5,9 @@ import { reminderPatchField } from '@/lib/reminder'
 import type { AlarmSpec } from '@/lib/alarms'
 
 export interface TaskPatchDraft {
+  projectId?: number | null
+  originalProjectId?: number | null
+  projectRevision?: string | null
   summary: string
   originalSummary: string | null
   description: string

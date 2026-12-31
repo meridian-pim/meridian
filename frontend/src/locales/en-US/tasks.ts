@@ -2,6 +2,23 @@
 
 export default {
   org: {
+    manage: 'Project directory',
+    folderNew: 'New folder',
+    sub: 'New subfolder',
+    folderName: 'Folder name',
+    move: 'Rename or move',
+    remove: 'Delete folder',
+    emptyOnly: 'Only empty folders can be deleted. This cannot be undone.',
+    destination: 'Parent folder',
+    top: 'Root',
+    search: 'Find folder or project',
+    treeHint: 'Select a project to filter tasks. Select a path to locate its folder.',
+    empty: 'No folders or projects found',
+    unavailable: 'Projects unavailable',
+    catalogChanged: 'The catalog changed. Select the project or folder again.',
+    confirmSeries:
+      'The project and all other edits will apply to the entire series. Cancel and save occurrence edits separately if needed.',
+    wholeSeries: 'Project applies to the full series',
     filter: 'Filter by project',
     all: 'All projects',
     new: 'New project',

@@ -22,12 +22,15 @@ import {
 } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { useToast } from '@/composables/useToast'
+import ProjectManager from './ProjectManager.vue'
+import ProjectPicker from './ProjectPicker.vue'
+import { catalogKey } from './projectCatalog'
 import { taskOrganizationKey } from './tree'
 
 const props = defineProps<{ projectId?: number; items: TaskOccurrenceOut[] }>()
 const emit = defineEmits<{ filter: [id: number | undefined] }>()
 const { t } = useI18n()
-const { links, projects } = inject(taskOrganizationKey)!
+const { links } = inject(taskOrganizationKey)!
 const client = useQueryClient()
 const toast = useToast()
 const active = ref<TaskOccurrenceOut | null>(null)
@@ -81,11 +84,15 @@ async function save() {
       if (Object.keys(changes).length && active.value.resource_revision) {
         await organizeTask(Number(active.value.id), {
           ...changes,
+          ...(changes.project_id !== undefined
+            ? { expected_project_id: original.value.project_id }
+            : {}),
           resource_revision: active.value.resource_revision,
         })
       }
     } else {
       await createTaskProject(name.value.trim())
+      await client.invalidateQueries({ queryKey: catalogKey })
     }
     open.value = false
     toast.success(t(active.value ? 'app.tasks.org.saved' : 'app.tasks.org.created'))
@@ -100,18 +107,12 @@ async function save() {
 
 <template>
   <div class="flex min-w-0 items-center gap-2">
-    <select
-      class="bg-background h-8 min-w-0 max-w-52 rounded-md border px-2 text-sm"
-      :aria-label="t('app.tasks.org.filter')"
-      :value="projectId ?? ''"
-      @change="emit('filter', Number(($event.target as HTMLSelectElement).value) || undefined)"
-    >
-      <option value="">{{ t('app.tasks.org.all') }}</option>
-      <option v-if="projectId && !projects.has(projectId)" :value="projectId" disabled>
-        {{ t('app.tasks.org.project') }} #{{ projectId }}
-      </option>
-      <option v-for="[id, label] of projects" :key="id" :value="id">{{ label }}</option>
-    </select>
+    <ProjectPicker
+      filter
+      :model-value="projectId"
+      @update:model-value="emit('filter', $event ?? undefined)"
+    />
+    <ProjectManager @filter="emit('filter', $event)" />
     <Button variant="ghost" size="sm" :disabled="saving" @click="edit(null)">
       <FolderPlus />{{ t('app.tasks.org.new') }}
     </Button>
@@ -128,10 +129,7 @@ async function save() {
         <template v-if="active">
           <label class="grid min-w-0 gap-1 text-sm">
             {{ t('app.tasks.org.project') }}
-            <select v-model="project" class="bg-background h-9 min-w-0 rounded-md border px-2">
-              <option :value="null">{{ t('app.tasks.org.none') }}</option>
-              <option v-for="[id, label] of projects" :key="id" :value="id">{{ label }}</option>
-            </select>
+            <ProjectPicker v-model="project" />
           </label>
           <label v-if="!active.is_recurring" class="grid min-w-0 gap-1 text-sm">
             {{ t('app.tasks.org.parent') }}
