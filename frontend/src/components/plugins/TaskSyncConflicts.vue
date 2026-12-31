@@ -18,14 +18,20 @@ type Conflict = {
   conflict_id: string
   device: string
   remote: string | null
-  reason: 'unavailable' | 'mapping' | 'delete' | 'concurrent'
+  reason: 'unavailable' | 'mapping' | 'delete' | 'concurrent' | 'catalog_changed' | 'catalog_review'
+  kind?: 'projects' | 'tags'
+  action?: string
+  op_id?: string
+  proposed?: string
+  previous?: string
   expected: string
   current: Values | null
   incoming: Partial<Values> | null
   can_apply: boolean
 }
 type Page = { items: Conflict[]; next: string | null }
-const props = defineProps<{ plugin: string }>()
+const props = defineProps<{ plugin: string; catalog?: boolean; disabled?: boolean }>()
+const emit = defineEmits<{ changed: [] }>()
 const client = useQueryClient()
 const { t } = useI18n()
 const tr = (key: string) => t('app.taskBridge.' + key)
@@ -71,6 +77,7 @@ async function resolve() {
       { networkOnly: true, signal: AbortSignal.timeout(20000) },
     )
     invalidatePersonalData(client)
+    if (item.kind) emit('changed')
     if (id === generation) notice.value = tr('saved')
   } catch {
     if (id === generation) notice.value = tr('failure')
@@ -103,11 +110,13 @@ onUnmounted(() => {
 })
 </script>
 <template>
-  <Button variant="outline" class="w-fit" @click="open = true">{{ tr('title') }}</Button>
+  <Button variant="outline" class="w-fit" :disabled="disabled" @click="open = true">{{
+    tr(catalog ? 'catalogTitle' : 'title')
+  }}</Button>
   <Dialog v-model:open="open">
     <DialogContent class="max-h-[85dvh] overflow-y-auto">
-      <DialogTitle>{{ tr('title') }}</DialogTitle>
-      <DialogDescription>{{ tr('hint') }}</DialogDescription>
+      <DialogTitle>{{ tr(catalog ? 'catalogTitle' : 'title') }}</DialogTitle>
+      <DialogDescription>{{ tr(catalog ? 'catalogHint' : 'hint') }}</DialogDescription>
       <p role="status" class="text-sm">{{ busy ? tr('busy') : notice }}</p>
       <template v-if="page">
         <p v-if="!page.items.length">{{ page.next ? tr('skip') : tr('none') }}</p>
@@ -119,6 +128,13 @@ onUnmounted(() => {
           <h3 class="font-semibold">
             {{ tr(item.reason) }} · {{ tr('device') }} {{ item.device }}
           </h3>
+          <template v-if="item.kind">
+            <p>{{ tr(item.kind) }} · {{ tr('operation_' + item.action) }} · {{ item.op_id }}</p>
+            <p v-if="item.proposed" class="text-base font-medium">
+              {{ item.previous ? item.previous + ' → ' : '' }}{{ item.proposed }}
+            </p>
+            <p v-else class="text-content-muted">{{ tr('blocked') }}</p>
+          </template>
           <p v-if="item.remote" class="text-content-muted">{{ tr('remote') }} {{ item.remote }}</p>
           <template v-if="item.current">
             <strong>{{ tr('current') }}</strong>
@@ -135,7 +151,19 @@ onUnmounted(() => {
             </template>
           </template>
           <div v-if="selection?.item.conflict_id === item.conflict_id" class="space-y-2">
-            <p>{{ tr(selection.choice + 'Hint') }}</p>
+            <p>
+              {{
+                tr(
+                  item.kind
+                    ? selection.choice === 'keep'
+                      ? 'discardHint'
+                      : item.action === 'create'
+                        ? 'createHint'
+                        : 'renameHint'
+                    : selection.choice + 'Hint',
+                )
+              }}
+            </p>
             <div class="flex flex-wrap gap-2">
               <Button variant="outline" :disabled="busy" @click="selection = undefined">{{
                 tr('cancel')
@@ -148,14 +176,14 @@ onUnmounted(() => {
               variant="outline"
               :disabled="busy"
               @click="selection = { item, choice: 'keep' }"
-              >{{ tr('keep') }}</Button
+              >{{ tr(item.kind ? 'discard' : 'keep') }}</Button
             >
             <Button
               v-if="item.can_apply"
               variant="outline"
               :disabled="busy"
               @click="selection = { item, choice: 'apply' }"
-              >{{ tr('apply') }}</Button
+              >{{ tr(item.kind ? 'approve' : 'apply') }}</Button
             >
           </div>
         </article>

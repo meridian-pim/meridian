@@ -8,6 +8,7 @@ import type {
   PluginSettingWriteIn,
   SettingScalar,
 } from '@/api/plugins'
+import CatalogGrant from './CatalogGrant.vue'
 import ProjectGrant from './ProjectGrant.vue'
 import SettingRow from '@/components/admin/SettingRow.vue'
 import OrderedCollectionSettingRow from '@/components/plugins/OrderedCollectionSettingRow.vue'
@@ -23,6 +24,8 @@ import { useConfirm } from '@/composables/useConfirm'
 
 const props = withDefaults(
   defineProps<{
+    catalogPlugin?: string
+    catalogVersion?: number
     items: readonly PluginSettingOut[]
     saving?: boolean
     emptyDescription: string
@@ -245,8 +248,24 @@ defineExpose({ isDirty, save, discard })
         :value="String(draftValues[setting.key] ?? '')"
         @draft="onDraft(setting.key, $event)"
       />
+      <p
+        v-else-if="catalogPlugin === '' && setting.key === 'sdk_catalog_projects'"
+        class="text-content-muted text-sm"
+      >
+        {{ t('app.taskBridge.inactive') }}
+      </p>
+      <CatalogGrant
+        v-else-if="catalogPlugin && setting.key === 'sdk_catalog_projects'"
+        :key="catalogPlugin"
+        :plugin="catalogPlugin"
+        :version="catalogVersion ?? 0"
+        :disabled="saving"
+        :projects="String(draftValues.sdk_catalog_projects ?? '')"
+        :tags="String(draftValues.sdk_catalog_tags ?? '')"
+        @draft="(kind, value) => onDraft('sdk_catalog_' + kind, value)"
+      />
       <SettingRow
-        v-else
+        v-else-if="catalogPlugin === undefined || setting.key !== 'sdk_catalog_tags'"
         :setting="pluginSettingToRow(settingWithDraft(setting))"
         :field-error="saveError?.field === setting.key ? saveError.message : undefined"
         :secret-draft="setting.secret ? String(draftValues[setting.key] ?? '') : undefined"
@@ -263,7 +282,11 @@ defineExpose({ isDirty, save, discard })
       {{ saveError.message }}
     </p>
     <p
-      v-if="saveError && !scalarItems.some((item) => item.key === saveError?.field)"
+      v-if="
+        saveError &&
+        (saveError.field?.startsWith('sdk_catalog_') ||
+          !scalarItems.some((item) => item.key === saveError?.field))
+      "
       ref="errorSummary"
       tabindex="-1"
       role="alert"

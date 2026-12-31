@@ -319,6 +319,35 @@ const enUS: typeof zhCN = {
       },
     },
     taskBridge: {
+      range: 'Device exchange scope',
+      reload: 'Reload options',
+      scopeHint:
+        'Select only the objects to exchange and save. Select new objects separately. Enable the required permissions and issue a matching personal token.',
+      projects: 'Projects',
+      tags: 'Tags',
+      filter: 'Search ',
+      noOptions: 'No matching entries',
+      catalogTitle: 'Sync requests and conflicts',
+      catalogHint:
+        'Check the device and source. Approve valid naming requests individually or close to decide later.',
+      catalog_review: 'Pending approval',
+      catalog_changed: 'Review required',
+      operation_create: 'Create',
+      operation_rename: 'Rename',
+      operation_bind: 'Bind',
+      operation_assign: 'Add or move',
+      operation_unassign: 'Remove link',
+      blocked:
+        'Check for duplicate names, tags in use, permission or version changes. Discard and preview again on the device.',
+      approve: 'Approve request',
+      discard: 'Discard request',
+      discardHint: 'Keep current records. The device will receive a discarded result on retry.',
+
+      createHint:
+        'Create and bind this object to the source. Select it and save the exchange scope before the device can read it.',
+      renameHint:
+        'Rename this object. All linked records will show the new name. Existing links stay unchanged.',
+      inactive: 'Enable the plugin to select the device exchange scope.',
       title: 'Task sync conflicts',
       hint: 'Only currently authorized conflicts appear. Close to decide later.',
       done: 'Completed',

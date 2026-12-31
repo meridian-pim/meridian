@@ -49,6 +49,8 @@ const busy = computed(() => pendingIds.value.includes(pluginId.value))
 const syncing = computed(() => syncingIds.value.includes(pluginId.value))
 const runState = computed(() => plugin.value?.run_state)
 const counts = computed(() => Object.entries(runState.value?.counts ?? {}))
+const catalogVersion = ref(0)
+const hasCatalog = computed(() => settingItems.value.some((i) => i.key === 'sdk_catalog_projects'))
 const formRef = ref<{
   isDirty: () => boolean
   save: () => Promise<boolean>
@@ -188,11 +190,15 @@ function syncSavedSettings(): void {
       <TaskSyncConflicts
         v-if="
           plugin?.enabled &&
-          settingItems.some((i) => i.key === 'sdk_tasks_write' && i.value === true) &&
-          settingItems.some((i) => i.key === 'sdk_tasks_read' && i.value === true)
+          (hasCatalog ||
+            (settingItems.some((i) => i.key === 'sdk_tasks_write' && i.value === true) &&
+              settingItems.some((i) => i.key === 'sdk_tasks_read' && i.value === true)))
         "
         :key="'tasks-' + pluginId"
         :plugin="pluginId"
+        :catalog="hasCatalog"
+        :disabled="settingsSyncBlocked"
+        @changed="catalogVersion++"
       />
       <MyCredentialPanel
         v-if="pluginPermissions.length"
@@ -211,6 +217,8 @@ function syncSavedSettings(): void {
       <PluginSettingsForm
         v-else
         :items="hasSettings ? settingItems : []"
+        :catalog-plugin="hasCatalog ? (plugin.enabled ? pluginId : '') : undefined"
+        :catalog-version="catalogVersion"
         ref="formRef"
         :saving="saving"
         variant="user"
