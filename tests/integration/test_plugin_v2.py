@@ -2081,6 +2081,11 @@ def test_device_tasks(
     manifest.write_text(
         "task_sync=true\ntimer_write=true\n" + manifest.read_text().replace("2.0.0", "2.1.0")
     )
+    with (agenda / "plugin.py").open("a") as entry:
+        entry.write("""
+def timer_batch(ctx,payload):
+    return {"items":payload["operations"]}
+""")
     app = create_app(
         integration_settings.model_copy(update={"meridian_plugins_dir": agenda.parent})
     )
@@ -2223,6 +2228,72 @@ def test_device_tasks(
         )
         assert linked["id"] == str(old["id"])
         assert scan()[0]["remote"] == "demo-1"
+        # 模拟修复前已运行的链，只有双向来源保留了已确认的最新内容版本。
+        c.cookies = web
+        settings(sdk_timer_write=True)
+        c.cookies = {}
+        assert (
+            _send_timer(c, agenda, timer, _intent("joint-start", "start", 0, 1))[0]["status"]
+            == "committed"
+        )
+
+        async def before_upgrade() -> None:
+            engine = create_engine(integration_settings)
+            try:
+                async with session_scope(create_session_factory(engine)) as session:
+                    await session.execute(
+                        delete(UserPluginStorage).where(
+                            UserPluginStorage.plugin_id == p,
+                            UserPluginStorage.key.startswith("timer.v1.source."),
+                        )
+                    )
+            finally:
+                await engine.dispose()
+
+        asyncio.run(before_upgrade())
+        note = {
+            **legacy,
+            "action": "edit",
+            "op_id": "note",
+            "values": {**imported["base"]["values"], "description": "new note"},
+        }
+        assert send("apply", note)["status"] == "committed"
+        latest_note = scan()[0]["base"]
+        assert latest_note["values"]["description"] == "new note"
+        # 无链快照且两条内容基线都过期时，不能仅凭行号认领。
+        c.cookies = web
+        c.patch(
+            tasks + "/" + str(old["id"]), headers=h, json={"description": "web note"}
+        ).raise_for_status()
+        c.cookies = {}
+        blocked = _intent("unverified", "pause", 1, 2)
+        assert _send_timer(c, agenda, timer, blocked)[0]["reason"] == "mapping_unavailable"
+        fresh = scan()[0]["base"]
+        assert fresh["values"]["description"] == "web note"
+        assert (
+            send(
+                "apply",
+                {
+                    **note,
+                    "op_id": "note2",
+                    "base": fresh,
+                    "values": {**fresh["values"], "description": "confirmed"},
+                },
+            )["status"]
+            == "committed"
+        )
+        assert scan()[0]["base"]["values"]["description"] == "confirmed"
+        paused = _intent("joint-pause", "pause", 1, 2)
+        assert _send_timer(c, agenda, timer, paused)[0]["status"] == "committed"
+        assert _send_timer(c, agenda, timer, paused)[0]["status"] == "duplicate"
+        resumed, finished = _send_timer(
+            c,
+            agenda,
+            timer,
+            _intent("joint-resume", "resume", 2, 3),
+            _intent("joint-finish", "finish", 3, 4),
+        )
+        assert (resumed["version"], finished["version"]) == (3, 4)
         bind = {"action": "bind", "remote": "native", "base": found[str(local)]["base"]}
         send("apply", {**bind, "op_id": "b", "confirmation": send("preview", bind)["confirmation"]})
         assert scan()[0]["remote"] == "native"
@@ -2330,3 +2401,78 @@ def test_device_tasks(
         assert c.get(identity, headers=second).json()["user_id"] != self["user_id"]
         send("changes", {}, 403, second)
         send("apply", cmd, 403, second)
+
+
+@pytest.mark.parametrize("change", ["generation", "old_generation", "uid", "mapping"])
+def test_timer_pins_task_identity(
+    timer_client: TestClient,
+    agenda: Path,
+    api_account: tuple[str, str],
+    integration_settings: Settings,
+    runtime_settings: RuntimeSettings,
+    change: str,
+) -> None:
+    """内容修改可继续；同路径重建、原位替换 UID 或切换目标均不能继承旧链。"""
+    from meridian.domain.resources.service import ResourceService
+
+    c = timer_client
+    h, token = _authorize_timer(c, agenda, api_account)
+    (start,) = _send_timer(c, agenda, token, _intent("open", "start", 0, 1))
+    task = c.get("/api/v1/tasks").json()["items"][0]
+    c.patch(
+        "/api/v1/tasks/" + str(task["id"]), headers=h, json={"summary": "ordinary edit"}
+    ).raise_for_status()
+    (pause,) = _send_timer(c, agenda, token, _intent("pause", "pause", 1, 2))
+    assert pause["version"] == 2
+
+    async def substitute() -> None:
+        engine = create_engine(integration_settings)
+        try:
+            async with session_scope(create_session_factory(engine)) as db:
+                service = ResourceService(runtime_settings)
+                mapping = (
+                    await db.scalars(
+                        select(UserPluginStorage).where(
+                            UserPluginStorage.plugin_id == agenda.name,
+                            UserPluginStorage.key.startswith("mapping."),
+                        )
+                    )
+                ).one()
+                r = await db.get(DavResource, int(task["id"]))
+                assert r and r.uid and isinstance(mapping.value, dict)
+                data = r.raw_data
+                original = r.generation
+                href = r.href
+                if change == "old_generation":
+                    await db.execute(
+                        delete(UserPluginStorage).where(
+                            UserPluginStorage.plugin_id == agenda.name,
+                            UserPluginStorage.key.startswith("timer.v1.source."),
+                        )
+                    )
+                if change.endswith("generation"):
+                    await service.delete(db, resource_id=r.id)
+                else:
+                    data = data.replace(r.uid, "substitute-task")
+                    if change == "mapping":
+                        href = "other.ics"
+                result = await service.put(
+                    db, collection_id=r.collection_id, href=href, raw_data=data
+                )
+                current = await db.get(DavResource, result.resource_id, populate_existing=True)
+                assert current and current.uid
+                assert (current.id != int(task["id"])) == (change == "mapping")
+                assert (current.generation != original) == change.endswith("generation")
+                # 即使当前映射和新内容 ETag 一致，也不能覆盖计时开始时的身份。
+                mapping.value = {
+                    "id": current.id,
+                    "etag": current.etag,
+                    "generation": current.generation,
+                }
+        finally:
+            await engine.dispose()
+
+    asyncio.run(substitute())
+    (rejected,) = _send_timer(c, agenda, token, _intent("late", "resume", 2, 3))
+    assert rejected["reason"] == "mapping_unavailable"
+    assert c.get(f"/api/v1/time-records/{start['record_id']}").json()["paused"]

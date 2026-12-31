@@ -108,6 +108,11 @@ def mapping_key(item: Declaration, access: _Access, kind: str, conn: object, rem
     return "mapping." + hashlib.sha256(json.dumps(identity).encode()).hexdigest()
 
 
+def task_source_key(calendar: int, resource: int, generation: int) -> str:
+    """本人插件空间内已确认的待办来源，按具体日历和资源代次隔离。"""
+    return f"bridge.v1.source.{calendar}.{resource}.{generation}"
+
+
 async def timer_access(
     session: AsyncSession, info: PluginInfo, item: Declaration, user: PluginUserContext
 ) -> _Access:

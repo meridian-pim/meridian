@@ -40,7 +40,7 @@ from meridian.domain.tasks.write import TaskWriteService
 from meridian.formats.ical.from_fields import extract_hashtags
 from meridian.formats.ical.structure import find_main_components, parse_tree
 from meridian.plugins.declarations import Declaration
-from meridian.plugins.execution import _access, mapping_key
+from meridian.plugins.execution import _access, mapping_key, task_source_key
 from meridian.plugins.loader import get_loaded_plugins
 from meridian.plugins.sdk import PluginUserContext
 
@@ -190,7 +190,7 @@ class Exchange:
         )
 
     def _source_key(self, r: DavResource) -> str:
-        return f"bridge.v1.source.{self.cal}.{r.id}.{r.generation}"
+        return task_source_key(self.cal, r.id, r.generation)
 
     def _binding(self, key: str) -> str:
         return "bridge.v1.binding." + _hash([self.scope, key])

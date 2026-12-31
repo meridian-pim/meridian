@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from hashlib import sha256
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, Query, Request
 from pydantic import BaseModel, Field, field_validator
-from sqlalchemy import func, or_, select, text, tuple_
+from sqlalchemy import any_, func, or_, select, text, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm.attributes import flag_modified
 
@@ -43,10 +44,18 @@ from meridian.db.models.time_record import TimeRecord, TimerOperation
 from meridian.db.models.user import User
 from meridian.domain.plugin_api_tokens.service import PluginApiTokenService, VerifiedPluginApiToken
 from meridian.domain.plugin_settings.service import lock_plugin_settings
+from meridian.domain.plugin_settings.storage import PluginStorageService
 from meridian.domain.time_records.service import TimeRecordService
 from meridian.plugins.context import PluginContext
 from meridian.plugins.declarations import Declaration
-from meridian.plugins.execution import _Access, _access, execute, mapping_key, timer_access
+from meridian.plugins.execution import (
+    _Access,
+    _access,
+    execute,
+    mapping_key,
+    task_source_key,
+    timer_access,
+)
 from meridian.plugins.loader import get_loaded_plugins
 from meridian.plugins.sdk import PluginUserContext
 from meridian.plugins.worker import WorkerError
@@ -118,42 +127,101 @@ def _reject_identity(value: object) -> None:
             _reject_identity(item)
 
 
+@dataclass(frozen=True)
+class _TimerSource:
+    resource_id: int
+    storage_key: str
+    identity: dict[str, object]
+    persisted: bool
+
+
 async def _mapped_task(
-    session: AsyncSession, user: PluginUserContext, calendar: int, key: str, *, lock: bool = True
-) -> int | None:
+    session: AsyncSession,
+    user: PluginUserContext,
+    calendar: int,
+    key: str,
+    link_id: str,
+    *,
+    lock: bool = True,
+) -> _TimerSource | None:
+    """联动链校验资源身份，导入写入仍单独校验原内容 ETag。"""
     mapping = select(UserPluginStorage.value).where(
         UserPluginStorage.user_id == user.user_id,
         UserPluginStorage.plugin_id == user.plugin_id,
         UserPluginStorage.key == key,
     )
     prior = await session.scalar(mapping)
-    if not isinstance(prior, dict):
+    if (
+        not isinstance(prior, dict)
+        or type(prior.get("id")) is not int
+        or type(prior.get("generation")) is not int
+        or not prior.get("etag")
+    ):
         return None
-    # import_task 的映射只由宿主写入。普通插件存储强制带 user. 前缀。
     stmt = (
-        select(DavResource.id)
+        select(DavResource.id, DavResource.generation, DavResource.uid, DavResource.etag)
         .join(DavCollection, DavCollection.id == DavResource.collection_id)
         .where(
             DavCollection.user_id == user.user_id,
             DavCollection.id == calendar,
             DavCollection.deleted_at.is_(None),
             DavCollection.source_type == "local",
+            DavCollection.type == "calendar",
+            any_(DavCollection.supported_components) == "VTODO",
             DavResource.component_type == "VTODO",
+            DavResource.source_type == "local",
+            DavResource.external_source_id.is_(None),
+            DavResource.generated_kind.is_(None),
+            DavResource.generated_from_id.is_(None),
             DavResource.deleted_at.is_(None),
             DavResource.id == prior["id"],
             DavResource.generation == prior["generation"],
-            DavResource.etag == prior["etag"],
         )
     )
-    resource_id = await session.scalar(stmt.with_for_update(read=True) if lock else stmt)
-    # 与导入更新相同，先锁资源再复核映射，避免与重命名/删除反向等锁。
-    if (
-        lock
-        and resource_id is not None
-        and await session.scalar(mapping.with_for_update(read=True)) != prior
-    ):
+    row = (await session.execute(stmt.with_for_update(read=True) if lock else stmt)).one_or_none()
+    if not row or not row.uid:
         return None
-    return int(resource_id) if resource_id is not None else None
+    # 先锁定资源再复核宿主映射，保持与旧导入重命名和删除相同的加锁顺序。
+    if lock and await session.scalar(mapping.with_for_update(read=True)) != prior:
+        return None
+    store = PluginStorageService(user.plugin_id)
+    storage_key = "timer.v1.source." + sha256(link_id.encode()).hexdigest()
+    identity = {
+        "key": key,
+        "calendar": calendar,
+        "id": row.id,
+        "generation": row.generation,
+        "uid": row.uid,
+    }
+    pinned = await store.get_user(session, user.user_id, storage_key)
+    if pinned is not None:
+        if pinned != identity:
+            return None
+    elif row.generation and await session.scalar(
+        select(TimerOperation.id)
+        .where(
+            TimerOperation.user_id == user.user_id,
+            TimerOperation.plugin_id == user.plugin_id,
+            TimerOperation.link_id == link_id,
+            TimerOperation.version.is_not(None),
+        )
+        .limit(1)
+    ):
+        # 升级前的链没有保存开始代次。资源曾被删除时，当前映射也不能证明旧链归属。
+        return None
+    elif row.etag != prior["etag"]:
+        # 新链和升级前尚无身份快照的链，只接受可验证的旧导入或已确认双向来源。
+        # 双向编辑不会推进旧导入的覆盖基线。来源缺失时不猜测归属。
+        source = await store.get_user(
+            session, user.user_id, task_source_key(calendar, row.id, row.generation)
+        )
+        if (
+            not isinstance(source, dict)
+            or source.get("key") != key
+            or source.get("etag") != row.etag
+        ):
+            return None
+    return _TimerSource(row.id, storage_key, identity, pinned is not None)
 
 
 def _resolution(row: TimerOperation) -> TimerResolutionOut | None:
@@ -385,6 +453,7 @@ async def _write(
     # 先识别本批中对同一版本的竞争，不能由列表顺序决定暂停还是结束。
     pending: dict[tuple[str, int, str], tuple[_Command, TimerOperation]] = {}
     first: dict[str, TimerOperation] = {}
+    sources: dict[str, _TimerSource] = {}
     for cmd, ref in zip(commands, refs, strict=True):
         if ref in known or ref in pending:
             continue
@@ -410,10 +479,13 @@ async def _write(
         except (PermissionDeniedError, InvalidPayloadError):
             op.reason = "source_unavailable"
             continue
-        op.resource_id = await _mapped_task(session, user, access.calendar, op.mapping_key)
-        if op.resource_id is None:
+        source = await _mapped_task(session, user, access.calendar, op.mapping_key, op.link_id)
+        if not source:
             op.reason = "mapping_unavailable"
-        elif cmd.action == "stop":
+            continue
+        op.resource_id = source.resource_id
+        sources[op.op_id] = source
+        if cmd.action == "stop":
             op.reason = "ambiguous_stop"
         elif op.occurred_at > get_clock().now():
             op.reason = "future_time"
@@ -447,6 +519,12 @@ async def _write(
         await session.flush()
         known[ref] = op
         if op.reason is None:
+            source = sources[op.op_id]
+            # 仅在合法操作落库时保存身份，失败、查询和重试不建立或改变绑定。
+            if not source.persisted:
+                await PluginStorageService(user.plugin_id).set_user(
+                    session, user.user_id, source.storage_key, source.identity
+                )
             head = op
             if cmd.action == "start":
                 for later, candidate in pending.values():
@@ -651,7 +729,10 @@ async def _blocked(
     if (
         not op.resource_id
         or key != op.mapping_key
-        or await _mapped_task(session, user, access.calendar, key, lock=lock) != op.resource_id
+        or not (
+            source := await _mapped_task(session, user, access.calendar, key, op.link_id, lock=lock)
+        )
+        or source.resource_id != op.resource_id
     ):
         return "mapping_unavailable"
     return await _apply(session, op, cmd, head, preview=True)
@@ -824,7 +905,8 @@ async def _verify_source(
     key = mapping_key(item, access, "tasks", op.intent.get("connection"), op.intent["remote"])
     if (
         key != op.mapping_key
-        or await _mapped_task(session, user, access.calendar, key) != op.resource_id
+        or not (source := await _mapped_task(session, user, access.calendar, key, op.link_id))
+        or source.resource_id != op.resource_id
     ):
         raise NotFoundError("联动映射不可用")
 
