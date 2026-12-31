@@ -315,6 +315,11 @@ async function refetchAll(): Promise<void> {
           {{ t('admin.siteInfo.registryConfiguration') }}
         </h2>
         <p class="text-content-muted mt-1 text-sm">{{ t('admin.siteInfo.registryDescription') }}</p>
+        <Button as-child variant="outline" size="sm" class="mt-2">
+          <RouterLink :to="{ name: 'admin-settings' }">{{
+            t('admin.siteInfo.editSettings')
+          }}</RouterLink>
+        </Button>
         <Accordion class="mt-3" type="multiple">
           <AccordionItem v-for="group in settingsGroups" :key="group.group" :value="group.group">
             <AccordionTrigger>{{ group.group }}</AccordionTrigger>

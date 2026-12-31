@@ -1,8 +1,16 @@
-export function formatDateTime(value: string | null | undefined, locale: string): string {
+export function formatDateTime(
+  value: string | null | undefined,
+  locale: string,
+  timeZone?: string,
+): string {
   if (!value) return '—'
   const date = new Date(value)
   if (Number.isNaN(date.getTime())) return '—'
-  return new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short' }).format(date)
+  return new Intl.DateTimeFormat(locale, {
+    dateStyle: 'medium',
+    timeStyle: 'short',
+    timeZone,
+  }).format(date)
 }
 
 export function formatUnknown(value: string | null | undefined, unknownLabel: string): string {

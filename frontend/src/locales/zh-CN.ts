@@ -99,6 +99,15 @@ export default {
   },
   app: {
     filters: {
+      dateRange: '日期范围',
+      range: {
+        week: '近七天',
+        all: '全部',
+        custom: '自定义',
+        from: '开始日期',
+        to: '结束日期',
+        invalid: '请检查日期，结束日期不能早于开始日期。',
+      },
       selectedCount: '已选 {n} 项',
       searchOptions: '搜索选项',
       text: '关键词',
@@ -315,7 +324,8 @@ export default {
       unknownTime: '删除时间未知',
       deletedAt: '删除时间',
       restoreTitle: '恢复「{title}」？',
-      restoreBody: '会从回收站还原这条资源。日记和其它客户端写入的类型同样可以恢复。',
+      unsupported: '暂不支持恢复',
+      restoreBody: '将恢复到原来的集合。',
       restored: '已恢复',
       typeFilter: '按类型筛选',
       allTypes: '全部',

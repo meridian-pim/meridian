@@ -2,6 +2,7 @@
 
 export default {
   nav: {
+    settings: '系统配置',
     system: '系统状态',
     siteInfo: '全站信息',
     users: '用户与凭证',
@@ -106,6 +107,7 @@ export default {
     poolUsage: '{checked} / {size}',
   },
   siteInfo: {
+    editSettings: '编辑系统配置',
     title: '全站信息',
     description: '查看服务运行状态、全站数据统计和当前配置。此页面只读。',
     refresh: '刷新信息',
@@ -379,7 +381,7 @@ export default {
       kind: { startup: '启动失败', runtime: '运行中崩溃', unknown: '异常退出，原因未知' },
       empty: '还没有崩溃记录。服务异常退出后，可在下次启动时查看记录。',
       unavailable: '当前无法记录服务崩溃。请检查服务启动方式和记录目录的写入权限。',
-      retention: '本机保留最近 50 条记录，时间按浏览器所在时区显示。',
+      retention: '崩溃记录保存在服务器上，最多保留 50 条。',
       occurred: '发生时间',
       detected: '发现时间',
       confirmed: '最后确认运行',

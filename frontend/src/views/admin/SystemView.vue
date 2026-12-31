@@ -5,7 +5,6 @@ import { useMutation, useQuery } from '@tanstack/vue-query'
 import { enqueueAdminRestart, fetchAdminSystem } from '@/api/admin'
 import { queryKeys } from '@/api/queryKeys'
 import AdminPage from '@/components/admin/AdminPage.vue'
-import SettingsRegistry from '@/components/admin/SettingsRegistry.vue'
 import { apiErrorMessage } from '@/components/admin/errors'
 import { formatBytes, formatInteger, formatUnknown } from '@/components/admin/format'
 import ErrorState from '@/components/common/ErrorState.vue'
@@ -139,11 +138,7 @@ async function onRestart(): Promise<void> {
           <div class="flex justify-between gap-4 px-4 py-3">
             <dt class="text-content-muted">{{ t('admin.system.migrations') }}</dt>
             <dd :class="system.migrations.behind ? 'text-warning' : 'text-success'">
-              {{
-                system.migrations.behind
-                  ? t('admin.system.behind')
-                  : t('admin.system.upToDate')
-              }}
+              {{ system.migrations.behind ? t('admin.system.behind') : t('admin.system.upToDate') }}
             </dd>
           </div>
         </dl>
@@ -151,7 +146,9 @@ async function onRestart(): Promise<void> {
 
       <section>
         <h2 class="text-content text-base font-medium">{{ t('admin.system.counts') }}</h2>
-        <dl class="border-border-subtle mt-3 grid grid-cols-2 divide-y overflow-hidden rounded-lg border text-sm md:grid-cols-4">
+        <dl
+          class="border-border-subtle mt-3 grid grid-cols-2 divide-y overflow-hidden rounded-lg border text-sm md:grid-cols-4"
+        >
           <div class="flex justify-between gap-2 px-4 py-3">
             <dt class="text-content-muted">{{ t('admin.system.resources') }}</dt>
             <dd class="tabular-nums">{{ formatInteger(system.counts.resources, locale) }}</dd>
@@ -162,7 +159,9 @@ async function onRestart(): Promise<void> {
           </div>
           <div class="flex justify-between gap-2 px-4 py-3">
             <dt class="text-content-muted">{{ t('admin.system.versions') }}</dt>
-            <dd class="tabular-nums">{{ formatInteger(system.counts.resource_versions, locale) }}</dd>
+            <dd class="tabular-nums">
+              {{ formatInteger(system.counts.resource_versions, locale) }}
+            </dd>
           </div>
           <div class="flex justify-between gap-2 px-4 py-3">
             <dt class="text-content-muted">{{ t('admin.system.collections') }}</dt>
@@ -188,6 +187,8 @@ async function onRestart(): Promise<void> {
       </section>
     </template>
 
-    <SettingsRegistry />
+    <Button as-child variant="outline" class="self-start" id="settings">
+      <RouterLink :to="{ name: 'admin-settings' }">{{ t('admin.nav.settings') }}</RouterLink>
+    </Button>
   </AdminPage>
 </template>

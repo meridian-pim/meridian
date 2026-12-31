@@ -42,15 +42,10 @@ watch(settingsEnabled, (on) => {
       <EmptyState
         :description="t('admin.debug.disabledBody')"
         :action-label="t('admin.debug.openSettings')"
-        @action="router.push({ name: 'admin-system' })"
+        @action="router.push({ name: 'admin-settings' })"
       />
       <p class="text-content-muted text-xs">{{ t('admin.debug.disabledHint') }}</p>
     </template>
-    <DavRequestLogPanel
-      v-else
-      :enabled="enabled"
-      class="mt-3"
-      @debug-off="listDisabled = true"
-    />
+    <DavRequestLogPanel v-else :enabled="enabled" class="mt-3" @debug-off="listDisabled = true" />
   </AdminPage>
 </template>

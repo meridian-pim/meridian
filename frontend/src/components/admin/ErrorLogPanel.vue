@@ -13,7 +13,9 @@ import {
 import { cursorPagination, flattenPages } from '@/api/client'
 import { queryKeys } from '@/api/queryKeys'
 import CopyButton from '@/components/admin/CopyButton.vue'
-import { datetimeLocalToIso, isoToDatetimeLocal } from '@/components/admin/debug'
+import DateRangeFilter from '@/components/common/DateRangeFilter.vue'
+import { invalidRange, useDateRange, type DateRange } from '@/composables/useDateRange'
+import { dayBoundsIso } from '@/lib/datetime'
 import { apiErrorMessage } from '@/components/admin/errors'
 import { formatDateTime, formatUnknown } from '@/components/admin/format'
 import type { DataTableColumnDef } from '@/components/common/dataTable'
@@ -46,34 +48,24 @@ const { t, locale } = useI18n()
 const levelFilter = ref('all')
 const sourceFilter = ref('all')
 const pluginId = ref('')
-const since = ref<string | undefined>(initialSince())
-const until = ref<string | undefined>()
+const range = ref<DateRange>({ mode: 'week', from: '', to: '' })
+const { days, zone } = useDateRange(() => range.value)
+const rangeInvalid = computed(() => invalidRange(range.value))
 const q = ref('')
 
 const selected = ref<ErrorLogOut | null>(null)
 
-function initialSince(): string {
-  const date = new Date()
-  date.setDate(date.getDate() - 2)
-  return date.toISOString()
-}
-
-const rangeInvalid = computed(() => {
-  if (!since.value || !until.value) return false
-  const a = Date.parse(since.value)
-  const b = Date.parse(until.value)
-  if (Number.isNaN(a) || Number.isNaN(b)) return false
-  return b <= a
-})
-
 const filters = computed<AdminErrorLogsQuery>(() => {
-  const query: AdminErrorLogsQuery = {}
+  // 每批取表格可选页长（10、20、50、100）的公倍数，跨游标时不会先显示半页。
+  const query: AdminErrorLogsQuery = { limit: 100 }
   if (levelFilter.value !== 'all') query.level = levelFilter.value as ErrorLogLevel
   if (sourceFilter.value !== 'all') query.source = sourceFilter.value as ErrorLogSource
   const plugin = pluginId.value.trim()
   if (plugin) query.plugin_id = plugin
-  if (since.value) query.since = since.value
-  if (until.value) query.until = until.value
+  if (!rangeInvalid.value) {
+    if (days.value.from) query.since = dayBoundsIso(days.value.from, zone.value).start
+    if (days.value.to) query.until = dayBoundsIso(days.value.to, zone.value).end
+  }
   const search = q.value.trim()
   if (search) query.q = search
   return query
@@ -87,6 +79,7 @@ const listQuery = useInfiniteQuery({
     fetchAdminErrorLogs({ ...filters.value, cursor: pageParam }, signal),
   ...cursorPagination<ErrorLogOut>(),
   enabled: listEnabled,
+  gcTime: 0,
 })
 
 const rows = computed(() => flattenPages(listQuery.data.value?.pages))
@@ -96,10 +89,12 @@ const listFetching = computed(() => listQuery.isFetching.value)
 const listHasMore = computed(() => Boolean(listQuery.hasNextPage.value))
 const listLoadingMore = computed(() => listQuery.isFetchingNextPage.value)
 
-function onTimeFilter(key: 'since' | 'until', raw: string | number): void {
-  const iso = datetimeLocalToIso(String(raw))
-  if (key === 'since') since.value = iso
-  else until.value = iso
+function clearFilters() {
+  levelFilter.value = 'all'
+  sourceFilter.value = 'all'
+  q.value = ''
+  pluginId.value = ''
+  range.value = { mode: 'all', from: '', to: '' }
 }
 
 function closeDetail(open: boolean): void {
@@ -121,7 +116,7 @@ const columns = computed<DataTableColumnDef<ErrorLogOut>[]>(() => [
     accessorKey: 'created_at',
     header: t('admin.common.time'),
     meta: { tabular: true },
-    cell: ({ row }) => formatDateTime(row.original.created_at, locale.value),
+    cell: ({ row }) => formatDateTime(row.original.created_at, locale.value, zone.value),
   },
   {
     accessorKey: 'level',
@@ -171,8 +166,10 @@ const columns = computed<DataTableColumnDef<ErrorLogOut>[]>(() => [
   {
     id: 'detail',
     cell: ({ row }) =>
-      h(Button, { size: 'xs', onClick: () => (selected.value = row.original) }, () =>
-        t('admin.logs.viewDetail'),
+      h(
+        Button,
+        { size: 'sm', variant: 'outline', onClick: () => (selected.value = row.original) },
+        () => t('admin.logs.viewDetail'),
       ),
   },
 ])
@@ -180,7 +177,7 @@ const columns = computed<DataTableColumnDef<ErrorLogOut>[]>(() => [
 
 <template>
   <div>
-    <div class="mb-3 flex flex-wrap gap-3">
+    <div class="mb-3 flex flex-wrap items-end gap-3">
       <div class="flex flex-col gap-1">
         <Label for="error-log-level">{{ t('admin.logs.level') }}</Label>
         <Select
@@ -222,66 +219,54 @@ const columns = computed<DataTableColumnDef<ErrorLogOut>[]>(() => [
           @update:model-value="pluginId = String($event)"
         />
       </div>
-      <div class="flex flex-col gap-1">
-        <Label for="error-log-since">{{ t('admin.logs.since') }}</Label>
-        <Input
-          id="error-log-since"
-          type="datetime-local"
-          :model-value="isoToDatetimeLocal(since)"
-          @update:model-value="onTimeFilter('since', $event)"
-        />
-      </div>
-      <div class="flex flex-col gap-1">
-        <Label for="error-log-until">{{ t('admin.logs.until') }}</Label>
-        <Input
-          id="error-log-until"
-          type="datetime-local"
-          :model-value="isoToDatetimeLocal(until)"
-          @update:model-value="onTimeFilter('until', $event)"
-        />
-      </div>
+      <DateRangeFilter v-model="range" />
       <div class="flex flex-col gap-1">
         <Label for="error-log-q">{{ t('admin.logs.search') }}</Label>
         <Input
           id="error-log-q"
           :model-value="q"
-          class="w-56"
+          class="w-48"
           :placeholder="t('admin.logs.searchPlaceholder')"
           @update:model-value="q = String($event)"
         />
       </div>
+      <Button variant="outline" size="sm" @click="clearFilters">{{
+        t('app.filters.clearAll')
+      }}</Button>
     </div>
-    <p v-if="rangeInvalid" class="text-danger mb-3 text-xs">
-      {{ t('admin.logs.untilAfterSince') }}
-    </p>
-    <ErrorState
-      v-else-if="listError"
-      :message="apiErrorMessage(listQuery.error.value, t('common.error.generic'))"
-      @retry="listQuery.refetch()"
-    />
-    <RefreshingFrame v-else :refreshing="listFetching && !listPending">
-      <DataTable
-        :columns="columns"
-        :data="rows"
-        :searchable="false"
-        :get-row-id="(row) => String(row.id)"
-        :has-more="listHasMore"
-        :loading-more="listLoadingMore"
-        :loading="listPending && listEnabled"
-        :empty-description="t('admin.logs.empty')"
-        :empty-action-label="t('admin.common.emptyRefresh')"
-        @load-more="listQuery.fetchNextPage()"
-        @empty-action="listQuery.refetch()"
+    <template v-if="!rangeInvalid">
+      <ErrorState
+        v-if="listError"
+        :message="apiErrorMessage(listQuery.error.value, t('common.error.generic'))"
+        @retry="listQuery.refetch()"
       />
-    </RefreshingFrame>
+      <RefreshingFrame v-else :refreshing="listFetching && !listPending">
+        <DataTable
+          :columns="columns"
+          :data="rows"
+          :searchable="false"
+          :get-row-id="(row) => String(row.id)"
+          :has-more="listHasMore"
+          :loading-more="listLoadingMore"
+          :loading="listPending && listEnabled"
+          :empty-description="t('admin.logs.empty')"
+          :empty-action-label="t('admin.common.emptyRefresh')"
+          @load-more="listQuery.fetchNextPage({ cancelRefetch: false })"
+          @empty-action="listQuery.refetch()"
+        />
+      </RefreshingFrame>
+    </template>
     <Dialog :open="selected != null" @update:open="closeDetail">
       <DialogContent class="sm:max-w-3xl max-h-[90dvh] overflow-y-auto">
         <DialogHeader v-if="selected">
-          <DialogTitle> {{ selected.level }} · {{ selected.event }} </DialogTitle>
-          <DialogDescription>
-            {{ formatDateTime(selected.created_at, locale) }} ·
-            {{ t(`admin.logs.sourceValue.${selected.source}`) }}
-            <template v-if="selected.plugin_id"> · {{ selected.plugin_id }}</template>
+          <DialogTitle class="flex flex-wrap gap-2"
+            ><span>{{ selected.level }}</span
+            ><span class="break-all">{{ selected.event }}</span></DialogTitle
+          >
+          <DialogDescription class="flex flex-wrap gap-2">
+            <span>{{ formatDateTime(selected.created_at, locale, zone) }}</span>
+            <span>{{ t(`admin.logs.sourceValue.${selected.source}`) }}</span>
+            <span v-if="selected.plugin_id">{{ selected.plugin_id }}</span>
           </DialogDescription>
         </DialogHeader>
         <template v-if="selected">

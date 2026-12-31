@@ -9,6 +9,7 @@ const props = withDefaults(
     title: string
     active?: boolean
     canClear?: boolean
+    applyDisabled?: boolean
     contentClass?: string
   }>(),
   { active: false, canClear: false, contentClass: '' },
@@ -66,7 +67,7 @@ function clear(): void {
           <Button type="button" size="sm" variant="outline" @click="cancel">
             {{ t('common.action.cancel') }}
           </Button>
-          <Button type="button" size="sm" @click="apply">
+          <Button type="button" size="sm" :disabled="applyDisabled" @click="apply">
             {{ t('common.action.done') }}
           </Button>
         </div>

@@ -2,6 +2,7 @@
 
 export default {
   nav: {
+    settings: 'System settings',
     system: 'System',
     siteInfo: 'Site information',
     users: 'Users & credentials',
@@ -107,6 +108,7 @@ export default {
     poolUsage: '{checked} / {size}',
   },
   siteInfo: {
+    editSettings: 'Edit system settings',
     title: 'Site information',
     description: 'Read the server status, site-wide data counts, and active configuration.',
     refresh: 'Refresh information',
@@ -394,7 +396,7 @@ export default {
         'No crash reports yet. Check here after the service restarts following an unexpected exit.',
       unavailable:
         'Crash reporting is unavailable. Check how the server was started and whether it can write to the report directory.',
-      retention: 'The latest 50 reports are kept locally. Times use your browser’s time zone.',
+      retention: 'The server stores up to 50 crash reports.',
       occurred: 'Occurred',
       detected: 'Detected',
       confirmed: 'Last confirmed running',

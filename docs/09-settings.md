@@ -17,7 +17,7 @@
 | 层 | 存放 | 谁改 | 何时生效 |
 |---|---|---|---|
 | Tier 0 | `.env` / bootstrap `Settings` | 部署时改 | 改完必须重启；读库之前就需要 |
-| Tier 1.5 | `app_settings` + `restart_required` | 这个实例的使用者（现在 `meridian config`，以后 `/admin`） | 写库后当前进程仍按启动指纹跑；等优雅重启 |
+| Tier 1.5 | `app_settings` + `restart_required` | 这个实例的使用者（`meridian config` 或 `/admin/settings`） | 写库后当前进程仍按启动指纹跑；等优雅重启 |
 | Tier 2 | `app_settings` + 描述符默认值 | 同上 | 下一个 HTTP 请求 / 下一个 job tick；部分键要 `--apply` 才跑 `on_change` |
 
 多账号下注册表仍全局一份，表上**没有** `user_id`，不为每个用户复制。
@@ -95,6 +95,8 @@ uv run meridian config unset KEY [--apply]
 跨键约束：`retention.tombstone_days` 必须 ≥ `retention.sync_journal_days`。
 
 布尔接受 `true`/`false`、`1`/`0`、`yes`/`no`、`on`/`off`（大小写不敏感）。
+
+管理员可在「系统配置」(`/admin/settings`) 批量保存设置或恢复默认。「系统状态」和「全站信息」均提供编辑入口。CLI 和网页共用实例配置，应用清理操作会把 `cleanup` 加入队列。回收站和错误日志默认显示用户时区最近七个自然日，可切换到全部或自定义日期。修改筛选只影响显示范围。
 
 ## 5. 注册表（78 项）
 

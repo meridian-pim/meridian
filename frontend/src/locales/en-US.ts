@@ -94,6 +94,15 @@ const enUS: typeof zhCN = {
   },
   app: {
     filters: {
+      dateRange: 'Date range',
+      range: {
+        week: 'Last 7 days',
+        all: 'All',
+        custom: 'Custom',
+        from: 'From',
+        to: 'Through',
+        invalid: 'Check the dates. The end date must be on or after the start date.',
+      },
       selectedCount: '{n} selected',
       searchOptions: 'Search options',
       text: 'Keywords',
@@ -311,8 +320,8 @@ const enUS: typeof zhCN = {
       unknownTime: 'Deleted time unknown',
       deletedAt: 'Deleted at',
       restoreTitle: 'Restore “{title}”?',
-      restoreBody:
-        'This resource will be restored from trash. Journal and other client-stored types can be restored too.',
+      unsupported: 'Restore unavailable',
+      restoreBody: 'This item will return to its original collection.',
       restored: 'Restored',
       typeFilter: 'Filter by type',
       allTypes: 'All',

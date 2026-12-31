@@ -1,11 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import {
-  keepPreviousData,
-  useInfiniteQuery,
-  useMutation,
-  useQueryClient,
-} from '@tanstack/vue-query'
+import { useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/vue-query'
 import { Search, Trash2 } from '@lucide/vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
@@ -13,6 +8,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { ApiError, cursorPagination, flattenPages } from '@/api/client'
 import { queryKeys } from '@/api/queryKeys'
 import { fetchTrash, restoreTrashEntry, type TrashEntryKind, type TrashEntryOut } from '@/api/trash'
+import DateRangeFilter from '@/components/common/DateRangeFilter.vue'
 import EmptyState from '@/components/common/EmptyState.vue'
 import ErrorState from '@/components/common/ErrorState.vue'
 import FilterPopover from '@/components/common/FilterPopover.vue'
@@ -38,11 +34,13 @@ import { useConfirm } from '@/composables/useConfirm'
 import { usePoliteAppend } from '@/composables/usePoliteAppend'
 import { useToast } from '@/composables/useToast'
 
+import { invalidRange, useDateRange, validDay, type DateRange } from '@/composables/useDateRange'
+import { readOnly } from '@/lib/offlineAccess'
+
 type TrashFilters = {
   types: TrashEntryKind[]
   q: string
-  deletedAfter: string
-  deletedBefore: string
+  range: DateRange
   order: 'desc' | 'asc'
 }
 
@@ -69,16 +67,22 @@ const filters = computed<TrashFilters>(() => {
   const types = (rawTypes.length > 0 ? rawTypes : legacyType ? [legacyType] : []).filter(
     isTrashKind,
   )
+  const from = validDay(first(route.query.deleted_after))
+  const to = validDay(first(route.query.deleted_before))
   const rawOrder = first(route.query.order)
   return {
     types: [...new Set(types)],
     q: first(route.query.q).trim(),
-    deletedAfter: /^\d{4}-\d{2}-\d{2}$/.test(first(route.query.deleted_after))
-      ? first(route.query.deleted_after)
-      : '',
-    deletedBefore: /^\d{4}-\d{2}-\d{2}$/.test(first(route.query.deleted_before))
-      ? first(route.query.deleted_before)
-      : '',
+    range: {
+      mode:
+        from || to || route.query.range === 'custom'
+          ? 'custom'
+          : route.query.range === 'all'
+            ? 'all'
+            : 'week',
+      from,
+      to,
+    },
     order: rawOrder === 'asc' ? 'asc' : 'desc',
   }
 })
@@ -95,12 +99,11 @@ watch(filtersOpen, (open) => {
 
 const hasFilterCriteria = computed(
   () =>
-    filters.value.types.length > 0 ||
-    filters.value.q !== '' ||
-    filters.value.deletedAfter !== '' ||
-    filters.value.deletedBefore !== '',
+    filters.value.types.length > 0 || filters.value.q !== '' || filters.value.range.mode !== 'all',
 )
-const hasFilters = computed(() => hasFilterCriteria.value || filters.value.order !== 'desc')
+const hasFilters = computed(
+  () => filters.value.q !== '' || filters.value.types.length > 0 || filters.value.order !== 'desc',
+)
 
 function applyFilters(next: TrashFilters): void {
   void router.replace({
@@ -109,15 +112,16 @@ function applyFilters(next: TrashFilters): void {
       type: undefined,
       types: next.types.length > 0 ? next.types : undefined,
       q: next.q.trim() || undefined,
-      deleted_after: next.deletedAfter || undefined,
-      deleted_before: next.deletedBefore || undefined,
+      range: next.range.mode === 'week' ? undefined : next.range.mode,
+      deleted_after: next.range.from || undefined,
+      deleted_before: next.range.to || undefined,
       order: next.order === 'desc' ? undefined : next.order,
     },
   })
 }
 
 function clearFilters(): void {
-  draft.value = { types: [], q: '', deletedAfter: '', deletedBefore: '', order: 'desc' }
+  draft.value = { types: [], q: '', range: { mode: 'all', from: '', to: '' }, order: 'desc' }
   applyFilters(draft.value)
 }
 
@@ -129,27 +133,27 @@ function cancelDraft(): void {
   draft.value = { ...filters.value, types: [...filters.value.types] }
 }
 
-const listKey = computed(() => queryKeys.trash.list(filters.value))
+const { days, zone } = useDateRange(() => filters.value.range)
+const params = computed(() => ({
+  types: filters.value.types.length ? filters.value.types : undefined,
+  q: filters.value.q || undefined,
+  deleted_after: days.value.from || undefined,
+  deleted_before: days.value.to || undefined,
+  order: filters.value.order,
+}))
 
 const listQuery = useInfiniteQuery({
-  queryKey: listKey,
-  queryFn: ({ pageParam, signal }) =>
-    fetchTrash(
-      {
-        ...(filters.value.types.length > 0 ? { types: filters.value.types } : {}),
-        ...(filters.value.q ? { q: filters.value.q } : {}),
-        ...(filters.value.deletedAfter ? { deleted_after: filters.value.deletedAfter } : {}),
-        ...(filters.value.deletedBefore ? { deleted_before: filters.value.deletedBefore } : {}),
-        order: filters.value.order,
-        cursor: pageParam,
-      },
-      signal,
-    ),
-  placeholderData: keepPreviousData,
+  queryKey: computed(() => queryKeys.trash.list({ ...params.value, zone: zone.value })),
+  queryFn: ({ pageParam, signal }) => fetchTrash({ ...params.value, cursor: pageParam }, signal),
+  enabled: computed(() => !invalidRange(filters.value.range)),
+  gcTime: 0,
   ...cursorPagination<TrashEntryOut>(),
 })
 
-const items = computed(() => flattenPages(listQuery.data.value?.pages))
+const items = computed(() => {
+  const rows = flattenPages(listQuery.data.value?.pages)
+  return [...new Map(rows.map((row) => [row.id, row])).values()]
+})
 const errorMessage = computed(() => {
   if (!listQuery.isError.value) return null
   const err = listQuery.error.value
@@ -180,6 +184,7 @@ const restoreMutation = useMutation({
 })
 
 async function onRestore(entry: TrashEntryOut): Promise<void> {
+  if (readOnly.value || restoreMutation.isPending.value) return
   const title = entry.title?.trim() || t('app.trash.untitled')
   const ok = await confirm({
     title: t('app.trash.restoreTitle', { title }),
@@ -187,7 +192,7 @@ async function onRestore(entry: TrashEntryOut): Promise<void> {
     confirmLabel: t('common.action.restore'),
     destructive: false,
   })
-  if (ok) restoreMutation.mutate(entry)
+  if (ok && !readOnly.value) restoreMutation.mutate(entry)
 }
 </script>
 
@@ -198,19 +203,16 @@ async function onRestore(entry: TrashEntryOut): Promise<void> {
         v-model:open="filtersOpen"
         :title="t('app.trash.filterTitle')"
         :active="hasFilters"
+        :apply-disabled="invalidRange(draft.range)"
         can-clear
         @apply="applyDraft"
         @cancel="cancelDraft"
         @clear="clearFilters"
       >
         <template #trigger>
-          <Button type="button" size="sm" variant="outline" class="relative">
-            <Search class="mr-2 size-4" />
+          <Button type="button" size="sm" :variant="hasFilters ? 'secondary' : 'outline'">
+            <Search />
             {{ t('app.trash.filterTitle') }}
-            <span
-              v-if="hasFilters"
-              class="bg-danger absolute -top-0.5 -right-0.5 size-1.5 rounded-full"
-            />
           </Button>
         </template>
         <div class="grid gap-3 pb-3">
@@ -224,16 +226,7 @@ async function onRestore(entry: TrashEntryOut): Promise<void> {
             :label="t('app.trash.typeFilter')"
             :all-label="t('app.trash.allTypes')"
           />
-          <div class="grid grid-cols-2 gap-2">
-            <label class="grid gap-1.5 text-sm">
-              <span>{{ t('app.filters.deletedFrom') }}</span>
-              <Input v-model="draft.deletedAfter" type="date" />
-            </label>
-            <label class="grid gap-1.5 text-sm">
-              <span>{{ t('app.filters.deletedTo') }}</span>
-              <Input v-model="draft.deletedBefore" type="date" />
-            </label>
-          </div>
+          <DateRangeFilter v-model="draft.range" />
           <label class="grid gap-1.5 text-sm">
             <span>{{ t('app.filters.sort') }}</span>
             <Select v-model="draft.order">
@@ -246,10 +239,16 @@ async function onRestore(entry: TrashEntryOut): Promise<void> {
           </label>
         </div>
       </FilterPopover>
+      <span class="text-content-muted text-sm">{{
+        t('app.filters.range.' + filters.range.mode)
+      }}</span>
     </ContentToolbar>
 
     <div class="min-h-0 flex-1 overflow-y-auto">
-      <ListSkeleton v-if="pending" />
+      <p v-if="invalidRange(filters.range)" role="alert" class="text-danger p-4">
+        {{ t('app.filters.range.invalid') }}
+      </p>
+      <ListSkeleton v-else-if="pending" />
       <ErrorState
         v-else-if="errorMessage && items.length === 0"
         :message="errorMessage"
@@ -272,14 +271,18 @@ async function onRestore(entry: TrashEntryOut): Promise<void> {
         />
         <div v-else>
           <p class="sr-only" aria-live="polite">{{ appendMessage }}</p>
-          <TrashList :items="items" @restore="onRestore" />
+          <TrashList
+            :items="items"
+            :restoring="restoreMutation.isPending.value"
+            @restore="onRestore"
+          />
           <div v-if="hasMore" class="flex justify-center py-4">
             <Button
               type="button"
               variant="outline"
-              :disabled="loadingMore"
+              :disabled="refreshing"
               :aria-busy="loadingMore"
-              @click="() => listQuery.fetchNextPage()"
+              @click="() => listQuery.fetchNextPage({ cancelRefetch: false })"
             >
               <Spinner v-if="loadingMore" class="size-4" />
               {{ t('common.action.loadMore') }}

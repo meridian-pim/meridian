@@ -42,3 +42,18 @@ test.describe('管理端冒烟', () => {
     await expect(writable.getByRole('button', { name: '删除' })).toBeVisible()
   })
 })
+
+test('系统配置可以从原入口和只读全站信息打开，也可以直接刷新', async ({ page }) => {
+  await loginViaUi(page)
+  await page.goto('/admin')
+  await expect(page.getByTestId('settings-save-all')).toHaveCount(0)
+  await page.locator('main').getByRole('link', { name: '系统配置' }).click()
+  await expect(page).toHaveURL(/\/admin\/settings$/)
+  await page.reload()
+  await expect(page.getByRole('heading', { name: '系统配置' })).toBeVisible()
+  await expect(page.getByTestId('settings-save-all')).toBeDisabled()
+  await page.goto('/admin/site-info')
+  await expect(page.getByTestId('settings-save-all')).toHaveCount(0)
+  await page.getByRole('link', { name: '编辑系统配置' }).click()
+  await expect(page.getByTestId('settings-save-all')).toBeDisabled()
+})

@@ -34,6 +34,11 @@ test('非管理员访问 /admin 被拒绝', async ({ page, browser }) => {
     await expect(guestPage.locator('#sync-url')).toBeVisible()
     expect(adminRequests).toEqual([])
 
+    await guestPage.goto('/admin/settings')
+    await expect(guestPage).toHaveURL(/\/forbidden/)
+    await expect(guestPage.getByTestId('settings-save-all')).toHaveCount(0)
+    expect(adminRequests).toEqual([])
+
     await guestPage.goto('/admin')
     await expect(guestPage).toHaveURL(/\/forbidden/, { timeout: 15_000 })
     await expect(guestPage.getByRole('heading', { name: '没有管理权限' })).toBeVisible()

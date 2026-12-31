@@ -47,15 +47,20 @@ describe('TrashView unusual types', () => {
     confirmFn.mockResolvedValue(true)
   })
 
-  it('渲染 journal/other 条目，确认后可以恢复', async () => {
-    fetchTrashMock.mockResolvedValue({
-      items: [
-        entry({ id: 11, type: 'journal', title: '日记草稿' }),
-        entry({ id: 12, type: 'other', title: null }),
-      ],
-      next_cursor: null,
-    })
-    restoreMock.mockResolvedValue({ id: 11, href: '/dav/x/11', etag: '"n"', uid: 'u' })
+  it('跨页合并同日，禁止恢复 journal/other，保留事件恢复', async () => {
+    fetchTrashMock
+      .mockResolvedValueOnce({
+        items: [
+          entry({ id: 11, type: 'journal', title: '日记草稿' }),
+          entry({ id: 12, type: 'other', title: null }),
+        ],
+        next_cursor: 'page2',
+      })
+      .mockResolvedValue({
+        items: [entry({ id: 12, type: 'other' }), entry({ id: 13, type: 'event', title: '会议' })],
+        next_cursor: null,
+      })
+    restoreMock.mockResolvedValue({ id: 13, href: '/dav/x/13', etag: '"n"', uid: 'u' })
 
     const pinia = createPinia()
     setActivePinia(pinia)
@@ -76,17 +81,29 @@ describe('TrashView unusual types', () => {
     expect(wrapper.get('[data-kind="journal"]').text()).toContain('日记草稿')
     expect(wrapper.get('[data-kind="other"]').text()).toContain('无标题')
 
-    await wrapper.get('[data-kind="journal"]').get('button').trigger('click')
+    expect(wrapper.find('[data-kind="journal"] button').exists()).toBe(false)
+    expect(wrapper.find('[data-kind="other"] button').exists()).toBe(false)
+    expect(confirmFn).not.toHaveBeenCalled()
+    const firstQuery = fetchTrashMock.mock.calls[0]![0]!
+    expect(firstQuery.deleted_after).toBeTruthy()
+    expect(firstQuery.deleted_before).toBeTruthy()
+    await wrapper.get('button[aria-busy]').trigger('click')
     await flushPromises()
-
-    expect(confirmFn).toHaveBeenCalled()
-    const confirmArg = confirmFn.mock.calls[0]?.[0] as { title?: string }
-    expect(confirmArg.title).toContain('日记草稿')
-    expect(restoreMock).toHaveBeenCalledWith('journal', 11)
-
-    await wrapper.get('[data-kind="other"]').get('button').trigger('click')
+    expect(fetchTrashMock.mock.calls[1]![0]).toEqual({ ...firstQuery, cursor: 'page2' })
+    expect(wrapper.findAll('[data-kind]')).toHaveLength(3)
+    expect(wrapper.findAll('section h2')).toHaveLength(1)
+    await wrapper.get('[data-kind="event"] button').trigger('click')
     await flushPromises()
-    expect(restoreMock).toHaveBeenCalledWith('other', 12)
+    expect(confirmFn).toHaveBeenCalledWith(
+      expect.objectContaining({ title: expect.stringContaining('会议') }),
+    )
+    expect(restoreMock).toHaveBeenCalledExactlyOnceWith('event', 13)
+    await router.replace('/app/trash?range=all')
+    await flushPromises()
+    const query = fetchTrashMock.mock.calls.at(-1)![0]!
+    expect(query.cursor).toBeUndefined()
+    expect(query.deleted_before).toBeUndefined()
+    expect(query.deleted_after).toBeUndefined()
     wrapper.unmount()
   })
 })

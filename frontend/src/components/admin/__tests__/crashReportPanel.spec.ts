@@ -33,6 +33,7 @@ describe('CrashReportPanel', () => {
       await vi.waitFor(() => {
         expect(wrapper.text()).toContain(available ? '还没有崩溃记录' : '当前无法记录服务崩溃')
       })
+      expect(wrapper.text()).toContain('崩溃记录保存在服务器上，最多保留 50 条')
       expect(fetchAdminCrashReport).not.toHaveBeenCalled()
     } finally {
       wrapper.unmount()
@@ -57,6 +58,7 @@ describe('CrashReportPanel', () => {
     const wrapper = panel()
     try {
       await vi.waitFor(() => expect(wrapper.find('li button').exists()).toBe(true))
+      expect(wrapper.text()).toContain('崩溃记录保存在服务器上，最多保留 50 条')
       expect(fetchAdminCrashReport).not.toHaveBeenCalled()
       await wrapper.get('li button').trigger('click')
       await vi.waitFor(() => {
