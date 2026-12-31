@@ -1,3 +1,4 @@
+import { readOnly } from '@/lib/offlineAccess'
 import { computed, toValue, type MaybeRefOrGetter } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useMutation, useMutationState, useQuery, useQueryClient } from '@tanstack/vue-query'
@@ -212,12 +213,13 @@ export function useUserPluginActions() {
   })
 
   function onToggle(plugin: PluginSummaryOut, enabled: boolean): void {
-    if (plugin.enabled === enabled || pendingIds.value.includes(plugin.id)) return
+    if (readOnly.value || plugin.enabled === enabled || pendingIds.value.includes(plugin.id)) return
     mutation.mutate({ id: plugin.id, enabled })
   }
 
   function canSync(plugin: PluginSummaryOut): boolean {
     return (
+      !readOnly.value &&
       plugin.can_sync &&
       !plugin.requires_authorization &&
       plugin.enabled &&

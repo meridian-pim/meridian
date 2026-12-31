@@ -187,6 +187,15 @@ test('下载数据后断网重开页面，恢复连接后隐藏旧信息提示',
         { timeout: 60_000 },
       )
       .toBe(true)
+    // 观察发送和重连阶段，防止按钮禁用后快捷键仍排队写回。
+    const writes: string[] = []
+    page.on('request', (request) => {
+      if (
+        request.url().includes('/api/v1/') &&
+        ['POST', 'PUT', 'PATCH', 'DELETE'].includes(request.method())
+      )
+        writes.push(request.method())
+    })
     await context.setOffline(true)
     await page.goto('/app/tasks?view=all')
     await expect(page.getByRole('listitem').filter({ hasText: title })).toBeVisible()
@@ -202,9 +211,12 @@ test('下载数据后断网重开页面，恢复连接后隐藏旧信息提示',
     await page.goto('/app/time?tab=report')
     await expect(page.getByRole('heading', { name: '按标签' })).toBeVisible()
     await expect(page.getByText(`#${timeTag}`, { exact: true })).toBeVisible()
+    expect(writes).toEqual([])
     await context.setOffline(false)
     await page.getByRole('button', { name: '同步状态和操作' }).click()
     await expect(page.getByTestId('sync-stale-hint')).toBeHidden({ timeout: 30_000 })
+    await expect(page.getByTestId('offline-banner')).toBeHidden()
+    expect(writes).toEqual([])
     await page.goto('/app/settings/sync')
     await page.getByRole('button', { name: '清空本地数据' }).click()
     await expect(page.getByText('本地数据已清空')).toBeVisible()

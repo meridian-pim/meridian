@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { readOnly } from '@/lib/offlineAccess'
 import { computed, h } from 'vue'
 import { Puzzle } from '@lucide/vue'
 import { useI18n } from 'vue-i18n'
@@ -74,7 +75,7 @@ const columns = computed<DataTableColumnDef<PluginSummaryOut>[]>(() => {
       cell: ({ row }) =>
         h(Switch, {
           modelValue: row.original.enabled,
-          disabled: row.original.forced || props.togglingId === row.original.id,
+          disabled: readOnly.value || row.original.forced || props.togglingId === row.original.id,
           'aria-label': `${row.original.name} · ${t('admin.plugins.enabled')}`,
           'onUpdate:modelValue': (enabled: unknown) =>
             emit('toggleEnabled', row.original, enabled === true),
@@ -144,7 +145,9 @@ function settingsTo(plugin: PluginSummaryOut): RouteLocationRaw {
       >
         <Switch
           :model-value="plugin.enabled"
-          :disabled="plugin.forced || togglingId === plugin.id || pendingIds?.includes(plugin.id)"
+          :disabled="
+            readOnly || plugin.forced || togglingId === plugin.id || pendingIds?.includes(plugin.id)
+          "
           :aria-label="`${plugin.name} · ${enabledLabel ?? t('admin.plugins.enabled')}`"
           @update:model-value="emit('toggleEnabled', plugin, $event === true)"
         />

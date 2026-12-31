@@ -1,3 +1,4 @@
+import { readOnly } from '@/lib/offlineAccess'
 import { flushPromises, mount } from '@vue/test-utils'
 import { VueQueryPlugin } from '@tanstack/vue-query'
 import { createPinia, setActivePinia } from 'pinia'
@@ -382,6 +383,37 @@ describe('user plugin settings entry', { timeout: 15_000 }, () => {
     await flushPromises()
     return { wrapper, router }
   }
+
+  it('断网前打开的列表立即锁定启停和同步，恢复后不重放', async () => {
+    const plugin = summary({
+      enabled: true,
+      forced: false,
+      can_sync: true,
+      requires_authorization: false,
+    })
+    const { wrapper } = await mountUserList([plugin])
+    try {
+      const toggle = wrapper.get('[role="switch"]')
+      const sync = wrapper.get('button[aria-label^="立即同步"]')
+      expect(toggle.attributes('disabled')).toBeUndefined()
+      expect(sync.attributes('disabled')).toBeUndefined()
+      readOnly.value = true
+      await flushPromises()
+      expect(toggle.attributes('disabled')).toBeDefined()
+      expect(sync.attributes('disabled')).toBeDefined()
+      await toggle.trigger('click')
+      await sync.trigger('click')
+      readOnly.value = false
+      await flushPromises()
+      expect(toggle.attributes('disabled')).toBeUndefined()
+      expect(sync.attributes('disabled')).toBeUndefined()
+      expect(patchPluginEnabledMock).not.toHaveBeenCalled()
+      expect(syncPluginMock).not.toHaveBeenCalled()
+    } finally {
+      readOnly.value = false
+      wrapper.unmount()
+    }
+  })
 
   it('强制启用保留个人设置入口，列表和详情禁用开关', async () => {
     const plugin = summary({
