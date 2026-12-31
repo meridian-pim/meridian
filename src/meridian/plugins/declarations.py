@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Literal
 from urllib.parse import urlsplit
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from meridian.core.errors import InvalidSettingError
 from meridian.core.settings_registry import OnChange, SettingDescriptor, SettingType, SettingValue
@@ -135,6 +135,25 @@ def catalog_ids(value: object) -> tuple[int, ...]:
     return ids
 
 
+class McpTool(_Item):
+    """首版仅允许宿主实现的个人日历投影，无回调或网络参数。"""
+
+    name: str = Field(pattern=r"^[a-z][a-z0-9_]{0,39}$")
+    action: Literal["calendar.list"]
+    parameters: list[Literal["limit"]] = Field(min_length=1, max_length=1)
+    output: list[Literal["id", "name", "color"]] = Field(min_length=1, max_length=3)
+    mode: Literal["read"]
+    authorization_version: int = Field(ge=1, le=65535)
+
+    @field_validator("output")
+    @classmethod
+    def unique_output(cls, fields: list[str]) -> list[str]:
+        """拒绝重复列。"""
+        if len(set(fields)) != len(fields):
+            raise ValueError("重复输出字段")
+        return fields
+
+
 class Declaration(_Item):
     """目录即插件身份，所有能力必须在执行 Python 之前声明。"""
 
@@ -164,6 +183,7 @@ class Declaration(_Item):
     settings: list[_Setting] = []
     connections: list[_Connection] = []
     routes: list[_Route] = []
+    mcp_tools: list[McpTool] = Field(default_factory=list, max_length=16)
     interval: int | None = Field(default=None, ge=60, le=31536000)
     timeout: int = Field(default=30, ge=1, le=120)
 
@@ -209,6 +229,17 @@ def read_declaration(root: Path) -> Declaration:
         raise ValueError("作用域或权限重复")
     if "user" not in item.scopes and (item.permissions or item.routes or item.connections):
         raise ValueError("个人能力需要用户作用域")
+    if item.mcp_tools and (
+        installed != [SDK_VERSION]
+        or low < (2, 1, 0)
+        or item.scopes != ["user"]
+        or len({t.name for t in item.mcp_tools}) != len(item.mcp_tools)
+        or any(
+            t.name.startswith("plugin_") or len(root.name) + len(t.name) > 56
+            for t in item.mcp_tools
+        )
+    ):
+        raise ValueError("MCP 工具声明无效")
     if "global" in item.scopes and item.interval is None:
         raise ValueError("全局任务需要执行间隔")
     if len({c.name for c in item.connections}) != len(item.connections):
@@ -348,6 +379,8 @@ def grant_key(item: Declaration) -> str:
         data += ".catalog.v1"
     if item.project_page:
         data += item.project_page.model_dump_json()
+    if item.mcp_tools:
+        data += repr([tool.model_dump_json() for tool in item.mcp_tools])
     return "sdk_grant_" + hashlib.sha256(data.encode()).hexdigest()[:20]
 
 
@@ -468,6 +501,10 @@ def register_settings(ctx: PluginContext, item: Declaration) -> None:
                 ", ".join(
                     [
                         *item.permissions,
+                        *(
+                            f"MCP {tool.name} 读取日历（{', '.join(tool.output)}）"
+                            for tool in item.mcp_tools
+                        ),
                         *(["设备待办同步（需另行授权）"] if item.task_sync else []),
                         *(
                             ["项目和标签交换（须单独勾选范围并签发权限）"]

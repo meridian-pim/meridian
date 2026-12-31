@@ -1,0 +1,13 @@
+name = "Calendar tools"
+version = "1.0.0"
+sdk = ">=2.1.0,<3.0.0"
+scopes = ["user"]
+sync = false
+
+[[mcp_tools]]
+name = "calendars"
+action = "calendar.list"
+parameters = ["limit"]
+output = ["id", "name"]
+mode = "read"
+authorization_version = 1

@@ -39,6 +39,7 @@ class McpTokenInfo:
 
 @dataclass(frozen=True)
 class VerifiedMcpToken:
+    scope_version: int
     key_version: int
     token_id: int
     user_id: int

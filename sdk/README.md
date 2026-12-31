@@ -114,3 +114,11 @@ description = "读取最近一次导入的待办编号"
 [设备待办交换示例](examples/task_bridge/meridian.toml) 使用支持 `task_sync` 的宿主和 SDK 2.1.0。本人选择单个本地日历，分别授权待办读取和写入。设备通过 [v1 协议](../docs/plugin-sdk-v2.md#设备待办交换-v1) 自查、预览、确认关联、增量拉取和提交单项变更，无需计时权限。
 
 [待办项目与标签示例](examples/task_catalog/meridian.toml) 在待办交换基础上声明 `task_catalog = true`。须使用支持[目录交换 v1](../docs/plugin-sdk-v2.md#待办项目与标签交换-v1) 的宿主。本人分别授权两类对象的读取、写入、单条关联，创建和改名需本人网页核准。SDK 运行环境仍为 2.1.0。
+
+## 声明 MCP 工具
+
+[日历示例](examples/calendar_tools/meridian.toml) 适用于支持此声明的宿主和 SDK 2.1.0。按上面的目录安装步骤加载示例。本人启用并授权后，在「密码与凭证」创建 MCP 令牌，同时勾选日历列表读取与插件读取。调用 `plugin_calendar_tools_calendars`，传入 `{"limit": 1}`，应只得到本人日历的编号和名称。
+
+`[[mcp_tools]]` 仅用于个人作用域。宿主按 `calendar.list` 生成只读工具，参数固定为 `limit`，整数 1 至 100，默认 20。输出从 `id`、`name`、`color` 中选取。权限契约变化时递增 `authorization_version`。声明参与个人授权和令牌范围校验。写动作、额外参数、回调和 URL 均拒绝。插件代码无法通过此声明获取数据或密钥。
+
+旧进程内注册仅供可信代码使用，插件作者须在行为或依赖变化时更新版本。宿主能在事务提交前阻止越权写入，插件自行提交的事务及外部副作用由插件负责。

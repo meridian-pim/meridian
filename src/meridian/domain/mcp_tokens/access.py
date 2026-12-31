@@ -1,0 +1,214 @@
+"""MCP 授权清单。新增工具、数据种类或投影须分配新权限，禁止通配符。"""
+
+from __future__ import annotations
+
+import hashlib
+from dataclasses import dataclass
+
+from sqlalchemy import select, text
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from meridian.core.clock import get_clock
+from meridian.core.errors import InvalidPayloadError, NotFoundError
+from meridian.db.models.app_settings import AppSetting
+from meridian.db.models.mcp_token import McpPolicyVersion, McpToken
+from meridian.db.models.user import User
+from meridian.domain.mcp_tokens.schemas import VerifiedMcpToken
+from meridian.domain.plugin_settings.service import PluginSettingsService
+from meridian.plugins.loader import get_loaded_plugins
+from meridian.plugins.names import mcp_tool_name
+
+# 原版契约固定在此。跨类型工具必须同时拥有各类型读取权限。
+LEGACY = frozenset(
+    {
+        "calendars.read",
+        "events.read",
+        "events.write",
+        "tasks.read",
+        "tasks.write",
+        "contacts.read",
+        "contacts.write",
+        "comments.read",
+        "comments.write",
+    }
+)
+ALL_READ = frozenset({"events.read", "tasks.read", "contacts.read"})
+SYSTEM: dict[str, frozenset[str]] = {
+    "calendar_list": frozenset({"calendars.read"}),
+    "search": ALL_READ,
+    "tag_list": ALL_READ,
+    "highlights": frozenset({"events.read", "contacts.read"}),
+    "overlay_status": frozenset({"events.read", "tasks.read"}),
+    "overlay_search_original": frozenset({"events.read", "tasks.read"}),
+    "overlay_upsert": frozenset({"events.write", "tasks.write"}),
+    "overlay_clear": frozenset({"events.write", "tasks.write"}),
+    "todo_complete": frozenset({"tasks.write"}),
+}
+for prefix, category in (
+    ("event", "events"),
+    ("todo", "tasks"),
+    ("contact", "contacts"),
+    ("comment", "comments"),
+):
+    reads = ("list",) if prefix == "comment" else ("get", "search", "history")
+    writes = (
+        ("create", "update", "delete")
+        if prefix == "comment"
+        else ("create", "update", "delete", "restore")
+    )
+    for action in reads:
+        SYSTEM[f"{prefix}_{action}"] = frozenset({f"{category}.read"})
+    for action in writes:
+        SYSTEM[f"{prefix}_{action}"] = frozenset({f"{category}.write"})
+
+
+@dataclass(frozen=True)
+class Access:
+    """单次请求判定，用版本隔离在途调用。"""
+
+    allowed: frozenset[str]
+    projections: frozenset[str]
+    contacts: bool
+    policy: int
+    writes: bool
+
+
+async def _versions(session: AsyncSession, keys: list[str], *, lock: bool) -> dict[str, int]:
+    if lock:
+        for key in sorted(keys):
+            await session.execute(
+                text(
+                    "SELECT pg_advisory_xact_lock_shared(hashtextextended('mcp.policy.' || :key, 0))"
+                ),
+                {"key": key},
+            )
+    rows = await session.execute(
+        select(McpPolicyVersion.key, McpPolicyVersion.version).where(McpPolicyVersion.key.in_(keys))
+    )
+    return dict(rows.tuples().all())
+
+
+async def plugin_scopes(
+    session: AsyncSession, user_id: int, *, lock: bool = False
+) -> dict[str, str]:
+    """每个插件的读、写分别绑定本次工具集合、代码版本及管理员和本人授权代次。"""
+    result: dict[str, str] = {}
+    service = PluginSettingsService()
+    for pid, plugin in sorted(get_loaded_plugins().plugins.items()):
+        tools = plugin.context.mcp_tools
+        if not tools:
+            continue
+        personal = f"{pid}:{user_id}"
+        versions = await _versions(session, [pid, personal], lock=lock)
+        enabled = await session.scalar(
+            select(AppSetting.value).where(AppSetting.key == f"plugin.{pid}.enabled")
+        )
+        if enabled is False or not await service.is_user_authorized(session, pid, user_id):
+            continue
+        contract = (
+            user_id,
+            plugin.info.version,
+            plugin.info.origin,
+            plugin.context.mcp_revision,
+            sorted((t.name, t.write) for t in tools),
+            versions.get(pid, 0),
+            versions.get(personal, 0),
+        )
+        digest = hashlib.sha256(repr(contract).encode()).hexdigest()[:32]
+        for tool in tools:
+            mode = "write" if tool.write else "read"
+            result[mcp_tool_name(pid, tool.name)] = f"plugin:{pid}:{mode}:{digest}"
+    return result
+
+
+async def validate_scopes(session: AsyncSession, user_id: int, scopes: list[str]) -> None:
+    """只接受本人的有效授权。写操作会返回对象，须同时勾选读取。"""
+    allowed = set(LEGACY)
+    if any(s.startswith("plugin:") for s in scopes):
+        allowed.update((await plugin_scopes(session, user_id, lock=True)).values())
+    if len(set(scopes)) != len(scopes) or not set(scopes) <= allowed:
+        raise InvalidPayloadError("MCP 授权不可用，请刷新后重新选择")
+    for scope in scopes:
+        if scope.endswith(".write") and scope.removesuffix(".write") + ".read" not in scopes:
+            raise InvalidPayloadError("写入需要对应的读取权限")
+        if scope.startswith("plugin:"):
+            loaded = get_loaded_plugins().plugins[scope.split(":")[1]]
+            if loaded.context.v2_scopes and "calendars.read" not in scopes:
+                raise InvalidPayloadError("日历工具需要日历读取权限")
+
+
+async def authorize(
+    session: AsyncSession, verified: VerifiedMcpToken, *, tool: str | None, lock: bool = False
+) -> Access:
+    """按数据库当前状态裁决。提交时锁住账号、令牌和相关策略直至事务结束。"""
+    owner = select(User.id).where(
+        User.id == verified.user_id, User.is_active, User.deleted_at.is_(None)
+    )
+    query = (
+        select(McpToken)
+        .where(
+            McpToken.id == verified.token_id,
+            McpToken.user_id == verified.user_id,
+            McpToken.revoked_at.is_(None),
+            McpToken.key_version == verified.key_version,
+            McpToken.scope_version == verified.scope_version,
+            McpToken.show_original == verified.show_original,
+        )
+        .execution_options(populate_existing=True)
+    )
+    if lock:
+        owner = owner.with_for_update(read=True)
+        query = query.with_for_update(read=True)
+    if not await session.scalar(owner):
+        raise NotFoundError("授权已失效")
+    row = await session.scalar(query)
+    if not row or (row.expires_at and row.expires_at <= get_clock().now()):
+        raise NotFoundError("授权已失效")
+    version = (await _versions(session, ["*"], lock=lock)).get("*", 0)
+    settings = dict(
+        (
+            await session.execute(
+                select(AppSetting.key, AppSetting.value).where(
+                    AppSetting.key.in_(
+                        ("mcp.enabled", "mcp.write_enabled", "mcp.overlay_tools_enabled")
+                    )
+                )
+            )
+        )
+        .tuples()
+        .all()
+    )
+    if settings.get("mcp.enabled", True) is not True:
+        raise NotFoundError("授权已失效")
+    scopes = LEGACY if row.scopes is None else frozenset(row.scopes)
+    projections: set[str] = set()
+    allowed = {name for name, required in SYSTEM.items() if required <= scopes}
+    if verified.show_original or not settings.get("mcp.overlay_tools_enabled", True):
+        allowed = {name for name in allowed if not name.startswith("overlay_")}
+    if tool is None or tool.startswith("plugin_"):
+        for name, scope in (await plugin_scopes(session, verified.user_id, lock=lock)).items():
+            pid = scope.split(":")[1]
+            plugin = get_loaded_plugins().plugins[pid]
+            if plugin.context.v2_scopes:
+                if "calendars.read" not in scopes:
+                    continue
+                projections.add(name)
+            if scope in scopes or (
+                row.scopes is None
+                and name == "plugin_example_ping"
+                and plugin.info.origin == "in-tree"
+                and plugin.info.version == "0.1.0"
+                and plugin.context.mcp_revision
+                == "f926927dae5f7652c98b3824ce039291ed7a43f6f9eda8b94bdbc828bac2f24d"
+                and not (await _versions(session, [pid, f"{pid}:{verified.user_id}"], lock=False))
+            ):
+                allowed.add(name)
+    if row.expires_at and row.expires_at <= get_clock().now():
+        raise NotFoundError("授权已失效")
+    return Access(
+        frozenset(allowed),
+        frozenset(projections),
+        "contacts.read" in scopes,
+        version,
+        settings.get("mcp.write_enabled", True) is True,
+    )

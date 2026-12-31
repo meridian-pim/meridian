@@ -20,12 +20,14 @@ from meridian.api.schemas.auth import (
     AuthSessionOut,
     ChangePasswordIn,
     LoginIn,
+    McpScopesIn,
     MeUpdateIn,
     MyCredentialCreateIn,
     MyCredentialPatchIn,
     MyDavCredentialCreatedOut,
     MyDavCredentialOut,
     MyMcpTokenCreatedOut,
+    MyMcpTokenCreateIn,
     MyMcpTokenOut,
     MyPluginApiPermissionOut,
     MyPluginApiPermissionsOut,
@@ -56,6 +58,7 @@ from meridian.db.models.widget_token import WidgetToken
 from meridian.domain.app_settings.runtime import RuntimeSettings
 from meridian.domain.app_settings.service import AppSettingsService
 from meridian.domain.audit.service import AuditService
+from meridian.domain.mcp_tokens.access import LEGACY, plugin_scopes, validate_scopes
 from meridian.domain.mcp_tokens.schemas import encode_crockford, mcp_token_prefix
 from meridian.domain.mcp_tokens.service import McpTokenService
 from meridian.domain.plugin_api_tokens.permissions import HOST_SCOPES
@@ -613,6 +616,48 @@ async def patch_my_dav_credential(
     )
 
 
+@router.get("/me/mcp-permissions")
+async def mcp_permissions(session: ApiSession, user: ApiUser) -> dict[str, str]:
+    """返回本人可委托的插件工具及其版本化权限，不返回插件设置。"""
+    return await plugin_scopes(session, user.id)
+
+
+@router.put("/me/mcp-tokens/{token_id}/scopes", status_code=204)
+async def replace_mcp_scopes(
+    token_id: PluginApiTokenId,
+    body: McpScopesIn,
+    request: Request,
+    session: ApiSession,
+    user: ApiUser,
+) -> Response:
+    """比较密钥和授权版本，防止旧网页覆盖刚收窄的范围。"""
+    row = await lock_personal_credential(
+        session,
+        McpToken,
+        user.id,
+        token_id,
+        await _expected_key(request, session, user),
+        rotating=True,
+    )
+    if row.scope_version != body.scope_version:
+        raise InvalidPayloadError("授权已经变更，请刷新")
+    await validate_scopes(session, user.id, body.scopes)
+    row.scopes = body.scopes
+    row.scope_version += 1
+    await AuditService().record(
+        session,
+        action="mcp_tokens.scopes",
+        actor_type="user",
+        user_id=user.id,
+        source="rest",
+        ip=client_ip(request),
+        target_type="mcp_token",
+        target_id=row.id,
+        detail={"scope_version": row.scope_version},
+    )
+    return Response(status_code=204)
+
+
 @router.get("/me/mcp-tokens", summary="我的 MCP Token", response_model=PageOut[MyMcpTokenOut])
 async def list_my_mcp_tokens(
     session: ApiSession,
@@ -634,6 +679,9 @@ async def list_my_mcp_tokens(
         items=[
             MyMcpTokenOut(
                 id=token.id,
+                scopes=sorted(LEGACY) if token.scopes is None else token.scopes,
+                scope_version=token.scope_version,
+                legacy=token.scopes is None,
                 key_version=token.key_version,
                 label=token.label,
                 prefix=mcp_token_prefix(token.id),
@@ -656,16 +704,23 @@ async def list_my_mcp_tokens(
     status_code=201,
 )
 async def create_my_mcp_token(
-    body: MyCredentialCreateIn,
+    body: MyMcpTokenCreateIn,
+    response: Response,
     request: Request,
     session: ApiSession,
     user: ApiUser,
 ) -> MyMcpTokenCreatedOut:
     expires_at = body.expires_at if "expires_at" in body.model_fields_set else UNSET
+    await _expected_key(request, session, user)
+    scopes = body.scopes if "scopes" in body.model_fields_set else None
+    if scopes is not None:
+        await validate_scopes(session, user.id, scopes)
+    response.headers["Cache-Control"] = "private, no-store"
     issued = await McpTokenService().issue_for_user(
         session,
         user_id=user.id,
         label=body.label,
+        scopes=scopes,
         show_original=body.show_original,
         expires_at=expires_at,
     )
@@ -676,16 +731,16 @@ async def create_my_mcp_token(
         user_id=user.id,
         source="rest",
         ip=client_ip(request),
-        user_agent=request.headers.get("user-agent"),
         target_type="mcp_token",
         target_id=issued.token_id,
         detail={
-            "label": issued.label,
             "expires_at": issued.expires_at.isoformat() if issued.expires_at else None,
         },
     )
     return MyMcpTokenCreatedOut(
         id=issued.token_id,
+        scopes=sorted(LEGACY) if scopes is None else scopes,
+        legacy=scopes is None,
         label=issued.label,
         prefix=mcp_token_prefix(issued.token_id),
         created_at=issued.created_at,
@@ -715,6 +770,9 @@ async def rotate_my_mcp_token(
     response.headers["Cache-Control"] = "private, no-store"
     return MyMcpTokenCreatedOut(
         id=row.id,
+        scopes=sorted(LEGACY) if row.scopes is None else row.scopes,
+        scope_version=row.scope_version,
+        legacy=row.scopes is None,
         key_version=row.key_version,
         label=row.label,
         created_at=row.created_at,
@@ -747,7 +805,6 @@ async def revoke_my_mcp_token(
         user_id=user.id,
         source="rest",
         ip=client_ip(request),
-        user_agent=request.headers.get("user-agent"),
         target_type="mcp_token",
         target_id=token_id,
     )
@@ -775,13 +832,15 @@ async def patch_my_mcp_token(
         user_id=user.id,
         source="rest",
         ip=client_ip(request),
-        user_agent=request.headers.get("user-agent"),
         target_type="mcp_token",
         target_id=row.id,
         detail={"show_original": body.show_original},
     )
     return MyMcpTokenOut(
         id=row.id,
+        scopes=sorted(LEGACY) if row.scopes is None else row.scopes,
+        scope_version=row.scope_version,
+        legacy=row.scopes is None,
         key_version=row.key_version,
         label=row.label,
         prefix=mcp_token_prefix(row.id),

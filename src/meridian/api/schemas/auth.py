@@ -116,6 +116,10 @@ class MyDavCredentialCreatedOut(MyDavCredentialOut):
 class MyMcpTokenOut(PersonalCredential):
     """当前用户 MCP Token 的安全元数据。"""
 
+    scopes: list[str]
+    scope_version: int = 1
+    legacy: bool = False
+
     label: str
     prefix: str
     created_at: datetime
@@ -208,6 +212,20 @@ class MyCredentialCreateIn(BaseModel):
     label: str = Field(min_length=1, max_length=120)
     expires_at: datetime | None = None
     show_original: bool = False
+
+
+class MyMcpTokenCreateIn(MyCredentialCreateIn):
+    """旧网页省略 scopes 时只授予固定的旧版功能。"""
+
+    scopes: list[str] = Field(default_factory=list, max_length=200)
+
+
+class McpScopesIn(BaseModel):
+    """本人明确替换权限，空数组表示关闭全部。"""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+    scopes: list[str] = Field(max_length=200)
+    scope_version: int = Field(ge=1, le=2**53 - 1)
 
 
 class MyWidgetTokenCreateIn(BaseModel):

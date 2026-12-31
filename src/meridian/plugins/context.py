@@ -93,6 +93,7 @@ class PluginContext:
         self.jobs: list[JobRegistration] = []
         self.routers: list[APIRouter] = []
         self.api_permissions: list[PluginApiPermission] = []
+        self.mcp_revision = ""
         self.mcp_tools: list[McpToolRegistration] = []
         self.search_kinds: list[SearchKindRegistration] = []
         self.live_kinds: list[str] = []

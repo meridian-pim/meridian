@@ -125,6 +125,9 @@ def register(server: MCPServer[Any]) -> None:
         principal = current_principal()
         runtime = current_runtime()
         try:
+            supported = {"event", "task", "contact"}
+            if kinds and not set(kinds) <= supported:
+                raise InvalidPayloadError("不支持的搜索类型")
             range_start, range_end = parse_optional_range(
                 start, end, principal.tzid, week_start=principal.week_start
             )
@@ -133,7 +136,7 @@ def register(server: MCPServer[Any]) -> None:
                     session,
                     principal.user_id,
                     query=query,
-                    kinds=set(kinds) if kinds else None,
+                    kinds=set(kinds) if kinds else supported,
                     start=range_start,
                     end=range_end,
                     calendars=calendars or None,

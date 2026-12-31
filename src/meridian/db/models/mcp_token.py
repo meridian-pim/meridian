@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import TYPE_CHECKING
 
-from sqlalchemy import BigInteger, Boolean, DateTime, ForeignKey, Integer, Text, func, text
+from sqlalchemy import ARRAY, BigInteger, Boolean, DateTime, ForeignKey, Integer, Text, func, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from meridian.db.base import Base
@@ -16,6 +16,8 @@ if TYPE_CHECKING:
 
 class McpToken(Base):
     __tablename__ = "mcp_tokens"
+    scopes: Mapped[list[str] | None] = mapped_column(ARRAY(Text))
+    scope_version: Mapped[int] = mapped_column(BigInteger, server_default=text("1"))
     key_version: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("1"))
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
@@ -35,3 +37,11 @@ class McpToken(Base):
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     user: Mapped[User] = relationship(back_populates="mcp_tokens")
+
+
+class McpPolicyVersion(Base):
+    """按全局、插件和插件用户记录授权变化代次，由数据库触发器推进。"""
+
+    __tablename__ = "mcp_policy_versions"
+    key: Mapped[str] = mapped_column(Text, primary_key=True)
+    version: Mapped[int] = mapped_column(BigInteger)

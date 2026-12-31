@@ -16,6 +16,7 @@ from meridian.api.ids import parse_resource_ref
 from meridian.core.errors import NotFoundError
 from meridian.domain.app_settings.runtime import RuntimeSettings
 from meridian.domain.app_settings.service import load_live_snapshot
+from meridian.domain.collections.service import CollectionService
 from meridian.domain.idempotency.service import IdempotencyService
 from meridian.domain.overlay.resolve import CalendarTarget, resolve_calendar_target
 from meridian.domain.resources.schemas import PutResult, WriteMeta
@@ -44,6 +45,8 @@ class McpPrincipal:
     client_ip: str | None
     user_agent: str | None
     show_original: bool
+    contacts: bool = False
+    recheck: Callable[[Any], Awaitable[None]] | None = None
 
 
 _principal: ContextVar[McpPrincipal | None] = ContextVar("mcp_principal", default=None)
@@ -103,6 +106,9 @@ async def mcp_session() -> AsyncIterator[Any]:
     async with factory() as session:
         try:
             yield session
+            check = current_principal().recheck
+            if check:
+                await check(session)
             await session.commit()
         except Exception:
             await session.rollback()
@@ -132,6 +138,11 @@ async def load_live_runtime() -> RuntimeSettings:
     return await load_live_snapshot(get_session_factory())
 
 
+def calendar_visible(collection: Any) -> bool:
+    """生成日历含联系人的生日和纪念日，所有查询和覆盖写入均需联系人读取权限。"""
+    return collection.source_type != "generated" or current_principal().contacts
+
+
 async def load_owned_resource(
     session: Any,
     kind: str,
@@ -156,6 +167,12 @@ async def load_owned_resource(
         )
     if resource.component_type != expected:
         raise NotFoundError("资源不存在", type=kind, resource_id=resource.id)
+    if kind == "event" and not principal.contacts:
+        collection = await CollectionService().get_owned(
+            session, principal.user_id, resource.collection_id, include_deleted=include_deleted
+        )
+        if not calendar_visible(collection):
+            raise NotFoundError("资源不存在")
     return resource
 
 
@@ -165,13 +182,16 @@ async def load_calendar_target(session: Any, kind: str, ref: str | int) -> Calen
     if expected is None:
         raise NotFoundError("资源不存在", type=kind)
     principal = current_principal()
-    return await resolve_calendar_target(
+    target = await resolve_calendar_target(
         session,
         principal.user_id,
         ref,
         expected,
         resources=ResourceService(current_runtime()),
     )
+    if not calendar_visible(target.collection):
+        raise NotFoundError("资源不存在")
+    return target
 
 
 async def create_with_client_token(

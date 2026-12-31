@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
-from typing import Any
+from collections.abc import Awaitable, Callable
+from typing import Annotated, Any
 
 from mcp.server import MCPServer
+from pydantic import Field
 
 from meridian.domain.collections.service import CollectionService
-from meridian.mcp.context import apply_overlay_view, current_principal, mcp_session
+from meridian.mcp.context import apply_overlay_view, current_principal, current_runtime, mcp_session
 from meridian.mcp.errors import wrap_domain
+from meridian.mcp.limits import clamp_limit
 from meridian.mcp.serialize import calendar_summary
 
 
@@ -23,13 +26,32 @@ def register(server: MCPServer[Any]) -> None:
         ),
     )
     async def calendar_list() -> dict[str, Any]:
-        principal = current_principal()
-        try:
-            overlay_view = apply_overlay_view()
-            async with mcp_session() as session:
-                rows = await CollectionService().list_calendars(session, principal.user_id)
-                return {
-                    "calendars": [calendar_summary(row, overlay_view=overlay_view) for row in rows]
-                }
-        except Exception as exc:
-            wrap_domain(exc)
+        return await _calendars()
+
+
+async def _calendars(
+    fields: tuple[str, ...] | None = None, limit: int | None = None
+) -> dict[str, Any]:
+    principal = current_principal()
+    try:
+        async with mcp_session() as session:
+            rows = await CollectionService().list_calendars(session, principal.user_id)
+            summaries = [
+                calendar_summary(row, overlay_view=apply_overlay_view()) for row in rows[:limit]
+            ]
+            if fields is not None:
+                summaries = [{key: item[key] for key in fields} for item in summaries]
+            return {"calendars": summaries}
+    except Exception as exc:
+        wrap_domain(exc)
+
+
+def calendar_projection(fields: tuple[str, ...]) -> Callable[..., Awaitable[dict[str, Any]]]:
+    """由宿主生成受限工具，投影列在装配时固定。"""
+
+    async def project(
+        limit: Annotated[int, Field(strict=True, ge=1, le=100)] = 20,
+    ) -> dict[str, Any]:
+        return await _calendars(fields, clamp_limit(limit, current_runtime()))
+
+    return project

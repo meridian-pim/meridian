@@ -210,6 +210,17 @@ def load_isolated(root: Path) -> LoadedPlugin:
         id=root.name, name=item.name, version=item.version, origin="dir", path=root.resolve()
     )
     ctx = PluginContext(info)
+    if item.mcp_tools:
+        from meridian.mcp.tools.calendars import calendar_projection
+
+        ctx.mcp_revision = grant_key(item)
+        for tool in item.mcp_tools:
+            ctx.register_mcp_tool(
+                tool.name,
+                calendar_projection(tuple(tool.output)),
+                description="读取本人日历：" + ", ".join(tool.output),
+                write=False,
+            )
     register_settings(ctx, item)
     validate_visible_when_references(ctx.user_settings, info.id)
     validate_visible_when_references(ctx.admin_settings, info.id)

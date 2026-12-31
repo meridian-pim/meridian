@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import importlib.util
 import sys
 from collections.abc import Iterator
@@ -271,6 +272,8 @@ def _load_candidate(
         )
         context = PluginContext(info)
         register(context)
+        if context.mcp_tools:
+            context.mcp_revision = hashlib.sha256((path / "__init__.py").read_bytes()).hexdigest()
         validate_visible_when_references(context.user_settings, plugin_id)
         validate_visible_when_references(context.admin_settings, plugin_id)
     except (Exception, SystemExit) as exc:

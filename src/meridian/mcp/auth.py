@@ -11,17 +11,20 @@ import json
 from collections.abc import Sequence
 from typing import Any, cast
 
+from mcp.server.auth.middleware.bearer_auth import AuthenticatedUser
+from mcp.server.auth.provider import AccessToken
 from mcp.server.context import CallNext, HandlerResult, ServerRequestContext
 from starlette.types import Receive, Scope, Send
 
-from meridian.core.errors import RateLimitedError
+from meridian.core.errors import NotFoundError, RateLimitedError
 from meridian.core.logging import get_logger
 from meridian.core.rate_limit import AuthRateLimiter
 from meridian.domain.app_settings.service import load_live_snapshot
 from meridian.domain.audit.service import AuditService
 from meridian.domain.audit.throttle import try_record_rate_limited
+from meridian.domain.mcp_tokens.access import SYSTEM, authorize
 from meridian.domain.mcp_tokens.service import McpTokenService
-from meridian.domain.plugin_settings.service import PluginSettingsService
+from meridian.domain.plugin_api_tokens.service import token_audit_user_agent
 from meridian.domain.users.service import UserService
 from meridian.mcp.context import (
     McpPrincipal,
@@ -31,32 +34,11 @@ from meridian.mcp.context import (
 )
 from meridian.mcp.errors import WRITE_DISABLED_MESSAGE, tool_error_result, unknown_tool_result
 from meridian.mcp.settings import effective_mcp_enabled
-from meridian.plugins.loader import get_loaded_plugins
-from meridian.plugins.names import mcp_tool_name
 
 log = get_logger("meridian.mcp.auth")
 
-WRITE_TOOLS: frozenset[str] = frozenset(
-    {
-        "event_create",
-        "event_update",
-        "event_delete",
-        "event_restore",
-        "todo_create",
-        "todo_update",
-        "todo_complete",
-        "todo_delete",
-        "todo_restore",
-        "contact_create",
-        "contact_update",
-        "contact_delete",
-        "contact_restore",
-        "comment_create",
-        "comment_update",
-        "comment_delete",
-        "overlay_upsert",
-        "overlay_clear",
-    }
+WRITE_TOOLS = frozenset(
+    name for name, scopes in SYSTEM.items() if any(scope.endswith(".write") for scope in scopes)
 )
 OVERLAY_TOOLS: frozenset[str] = frozenset(
     {
@@ -104,14 +86,6 @@ def _filter_hidden_tools(result: HandlerResult, hidden: frozenset[str]) -> Handl
                     kept_list.append(tool)
             return {**result, "tools": kept_list}
     return result
-
-
-def _plugin_tool_owners() -> dict[str, str]:
-    return {
-        mcp_tool_name(plugin_id, tool.name): plugin_id
-        for plugin_id, item in get_loaded_plugins().plugins.items()
-        for tool in item.context.mcp_tools
-    }
 
 
 _JSON_404: dict[str, object] = {"detail": "Not Found"}
@@ -266,7 +240,7 @@ class McpHttpGuard:
                 exc,
                 source="mcp",
                 ip=_as_inet(None if ip == "unknown" else ip),
-                user_agent=_header(scope, "user-agent"),
+                user_agent=token_audit_user_agent(_header(scope, "user-agent")),
             )
             await _send_json(
                 send,
@@ -319,7 +293,7 @@ class McpHttpGuard:
                 exc,
                 source="mcp",
                 ip=_as_inet(None if ip == "unknown" else ip),
-                user_agent=_header(scope, "user-agent"),
+                user_agent=token_audit_user_agent(_header(scope, "user-agent")),
             )
             await _send_json(
                 send,
@@ -329,6 +303,20 @@ class McpHttpGuard:
             return
         limiter.record_success(ip_key)
         limiter.record_success(token_key)
+        # 仅用公开编号及代次绑定 SDK 会话，避免同一长连接换号或换密。
+        scope["user"] = AuthenticatedUser(
+            AccessToken(
+                token="",
+                client_id=f"{verified.token_id}:{verified.key_version}:{verified.scope_version}",
+                subject=str(verified.user_id),
+                scopes=[],
+            )
+        )
+        scope["meridian.mcp_version"] = (
+            verified.token_id,
+            verified.key_version,
+            verified.scope_version,
+        )
         await self.inner(scope, receive, send)
 
 
@@ -345,7 +333,7 @@ class McpProtocolMiddleware:
         user_agent = None
         if headers is not None:
             authorization = headers.get("authorization")
-            user_agent = headers.get("user-agent")
+            user_agent = token_audit_user_agent(headers.get("user-agent"))
         token = _extract_bearer(authorization)
         if token is None:
             return tool_error_result("需要 Authorization: Bearer <token>", "authentication_failed")
@@ -355,8 +343,8 @@ class McpProtocolMiddleware:
             params = ctx.params or {}
             raw_name = params.get("name")
             tool_name = raw_name if isinstance(raw_name, str) else None
-        tool_owners = _plugin_tool_owners() if ctx.method in {"tools/list", "tools/call"} else {}
-        hidden_tools: frozenset[str] = frozenset()
+        if ctx.method == "tools/call" and not tool_name:
+            return unknown_tool_result("")
 
         factory = get_session_factory()
         async with factory() as session:
@@ -364,18 +352,23 @@ class McpProtocolMiddleware:
             if verified is None:
                 await session.rollback()
                 return tool_error_result("MCP token 无效或已吊销", "authentication_failed")
+            bound = getattr(ctx.request, "scope", {}).get("meridian.mcp_version")
+            if bound != (verified.token_id, verified.key_version, verified.scope_version):
+                return tool_error_result("授权已变更", "authentication_failed")
             user = await UserService().get_active(session, verified.user_id)
             from meridian.domain.app_settings.service import AppSettingsService
 
             runtime = await AppSettingsService().get_snapshot(session)
-            if tool_owners and (ctx.method == "tools/list" or tool_name in tool_owners):
-                enabled = await PluginSettingsService().enabled_plugin_ids_for_user(
-                    session, user.id
-                )
-                hidden_tools = frozenset(
-                    name for name, plugin_id in tool_owners.items() if plugin_id not in enabled
-                )
+            try:
+                access = await authorize(session, verified, tool=tool_name)
+            except NotFoundError:
+                return tool_error_result("授权已失效", "authentication_failed")
             await session.commit()
+
+        async def recheck(session: Any) -> None:
+            latest = await authorize(session, verified, tool=tool_name, lock=True)
+            if latest != access or (tool_name and tool_name not in latest.allowed):
+                raise NotFoundError("授权已变更")
 
         ip = None
         request = ctx.request
@@ -394,21 +387,27 @@ class McpProtocolMiddleware:
             client_ip=_as_inet(ip),
             user_agent=user_agent,
             show_original=verified.show_original,
+            recheck=recheck,
+            contacts=access.contacts,
         )
         tokens = set_request_context(principal, runtime)
         try:
             if tool_name is not None and (
-                tool_name in hidden_tools
+                tool_name not in access.allowed
                 or (tool_name in OVERLAY_TOOLS and not overlay_tools_exposed(principal, runtime))
             ):
                 await _audit_standalone(
                     principal,
-                    action=f"mcp.{tool_name}",
+                    action="mcp.denied",
                     ok=False,
                     detail={"reason": "unknown_tool"},
                 )
                 return unknown_tool_result(tool_name)
-            if tool_name is not None and is_write_tool(tool_name) and not runtime.mcp.write_enabled:
+            if (
+                tool_name is not None
+                and is_write_tool(tool_name)
+                and not (access.writes and runtime.mcp.write_enabled)
+            ):
                 await _audit_standalone(
                     principal,
                     action=f"mcp.{tool_name}",
@@ -416,25 +415,55 @@ class McpProtocolMiddleware:
                     detail={"reason": "mcp_write_disabled"},
                 )
                 return tool_error_result(WRITE_DISABLED_MESSAGE, "mcp_write_disabled")
+            if tool_name in access.projections:
+                # SDK 默认忽略未知参数。先按声明拒绝，避免拼错或夹带其它目标。
+                arguments = (ctx.params or {}).get("arguments", {})
+                if (
+                    not isinstance(arguments, dict)
+                    or set(arguments) - {"limit"}
+                    or type(arguments.get("limit", 20)) is not int
+                    or not 1 <= arguments.get("limit", 20) <= 100
+                ):
+                    return tool_error_result("参数无效", "invalid_payload")
             try:
                 result = await call_next(ctx)
+                # 内置写工具已在 mcp_session 持锁复验并提交，不能再将成功写入报作失败。
+                if ctx.method == "tools/list" or (
+                    ctx.method == "tools/call" and tool_name not in WRITE_TOOLS
+                ):
+                    async with factory() as final:
+                        await recheck(final)
+            except NotFoundError:
+                return tool_error_result("授权已变更", "authentication_failed")
             except Exception as exc:
                 await _audit_standalone(
                     principal,
                     action=f"mcp.{tool_name or ctx.method}",
                     ok=False,
-                    detail={"error": str(exc)[:500]},
+                    detail={"error": type(exc).__name__},
                 )
                 raise
             if ctx.method == "tools/list":
+                available = access.allowed
                 if not overlay_tools_exposed(principal, runtime):
-                    hidden_tools |= OVERLAY_TOOLS
-                if hidden_tools:
-                    result = _filter_hidden_tools(result, hidden_tools)
+                    available -= OVERLAY_TOOLS
+                tools = (
+                    result.get("tools", [])
+                    if isinstance(result, dict)
+                    else getattr(result, "tools", [])
+                )
+                names = {t["name"] if isinstance(t, dict) else t.name for t in tools}
+                hidden = frozenset(
+                    name
+                    for name in names
+                    if name not in available
+                    or (is_write_tool(name) and not (access.writes and runtime.mcp.write_enabled))
+                )
+                result = _filter_hidden_tools(result, hidden)
             await _audit_standalone(
                 principal,
                 action=f"mcp.{tool_name or ctx.method}",
-                ok=True,
+                ok=not getattr(result, "is_error", False),
             )
             return result
         finally:

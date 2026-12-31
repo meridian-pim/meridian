@@ -103,6 +103,7 @@ class McpTokenService:
         user_id: int,
         label: str,
         show_original: bool = False,
+        scopes: list[str] | None = None,
         expires_at: AccessTokenExpiration = UNSET,
     ) -> IssuedMcpToken:
         """按 user_id 签发 MCP token。明文只在返回值里出现一次。只 flush。"""
@@ -111,6 +112,7 @@ class McpTokenService:
             session,
             user=user,
             label=label,
+            scopes=scopes,
             show_original=show_original,
             expires_at=expires_at,
         )
@@ -136,6 +138,7 @@ class McpTokenService:
         user: User,
         label: str,
         show_original: bool = False,
+        scopes: list[str] | None = None,
         expires_at: AccessTokenExpiration = UNSET,
     ) -> IssuedMcpToken:
         stripped = label.strip()
@@ -148,6 +151,7 @@ class McpTokenService:
             user_id=user.id,
             label=stripped,
             token_hash=_PLACEHOLDER_HASH,
+            scopes=scopes,
             show_original=show_original,
             created_at=now,
             expires_at=resolved_expiry,
@@ -211,13 +215,19 @@ class McpTokenService:
         user_id: int | None = None,
     ) -> McpToken:
         """创建后改覆盖层视图开关。已吊销或不存在时抛 NotFoundError。只 flush。"""
-        row = await self._repo.get(session, token_id)
+        row = await session.scalar(
+            select(McpToken)
+            .where(McpToken.id == token_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
         if (
             row is None
             or row.revoked_at is not None
             or (user_id is not None and row.user_id != user_id)
         ):
             raise NotFoundError("MCP token 不存在", token_id=token_id)
+        row.scope_version += 1
         row.show_original = show_original
         await session.flush()
         _invalidate_cache_for_token(token_id)
@@ -264,6 +274,7 @@ class McpTokenService:
             except NotFoundError:
                 return None
             return VerifiedMcpToken(
+                scope_version=row.scope_version,
                 key_version=row.key_version,
                 token_id=row.id,
                 user_id=user.id,
@@ -297,6 +308,7 @@ class McpTokenService:
         if not active or (active.expires_at is not None and active.expires_at <= get_clock().now()):
             return None
         verified = VerifiedMcpToken(
+            scope_version=row.scope_version,
             key_version=row.key_version,
             token_id=row.id,
             user_id=user.id,

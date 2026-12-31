@@ -444,6 +444,18 @@ def _register_exception_handlers(app: FastAPI) -> None:
         """
         if _is_dav_path(request.url.path):
             return exception_to_response(InvalidPayloadError("请求体不合法"))
+        if request.url.path.startswith("/api/v1/me/mcp-tokens"):
+            # FastAPI 默认校验错误含原始输入，凭据请求不能回显未知键或值。
+            return JSONResponse(
+                status_code=422,
+                content={
+                    "error": {
+                        "code": "validation_error",
+                        "message": "MCP 凭据参数无效",
+                        "detail": {},
+                    }
+                },
+            )
         errors = jsonable_encoder(exc.errors())
         fields: dict[str, str] = {}
         for issue in errors:

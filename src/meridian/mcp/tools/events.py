@@ -24,6 +24,7 @@ from meridian.formats.ical.alarms import parse_alarm_specs
 from meridian.formats.ical.from_fields import PartialFields
 from meridian.mcp.context import (
     apply_overlay_view,
+    calendar_visible,
     create_with_client_token,
     current_principal,
     current_runtime,
@@ -107,7 +108,11 @@ async def _resolve_calendar_ids(
     *,
     source: str | None = None,
 ) -> list[int]:
-    rows = await CollectionService().list_calendars(session, user_id)
+    rows = [
+        row
+        for row in await CollectionService().list_calendars(session, user_id)
+        if calendar_visible(row)
+    ]
     owned = {int(row.id): row for row in rows}
     if requested is not None:
         selected = []
@@ -126,7 +131,11 @@ async def _resolve_calendar_ids(
 async def _resolve_create_calendar(
     session: Any, user_id: int, calendar_id: int | None, *, overlay_view: bool
 ) -> Any:
-    rows = await CollectionService().list_calendars(session, user_id)
+    rows = [
+        row
+        for row in await CollectionService().list_calendars(session, user_id)
+        if calendar_visible(row)
+    ]
     if calendar_id is None:
         vevent_rows = [row for row in rows if _VEVENT in row.supported_components]
         for row in vevent_rows:
@@ -235,7 +244,7 @@ async def event_search_payload(
                 include_overlay=include_overlay,
             )
             return {"items": items}
-        if source_value is not None and not calendar_ids:
+        if not calendar_ids:
             return {"items": []}
         result = await SearchService(runtime).search(
             session,
@@ -244,7 +253,7 @@ async def event_search_payload(
             kinds={"event"},
             start=start_at,
             end=end_at,
-            calendars=(calendar_ids if calendars is not None or source_value is not None else None),
+            calendars=calendar_ids,
             addressbooks=None,
             tags_any=tags_any,
             tags_all=tags_all,

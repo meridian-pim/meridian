@@ -17,6 +17,7 @@ from meridian.domain.tasks.write import TaskWriteService
 from meridian.mcp.auth import overlay_tools_exposed
 from meridian.mcp.context import (
     apply_overlay_view,
+    calendar_visible,
     create_with_client_token,
     current_principal,
     current_runtime,
@@ -99,9 +100,11 @@ def register(server: MCPServer[Any]) -> None:
                     component_type = target.component_type
                 if resolved_uid is None or resolved_collection is None:
                     raise InvalidPayloadError("需要 id，或同时提供 uid 与 collection_id")
-                await CollectionService().get_owned(
+                collection = await CollectionService().get_owned(
                     session, principal.user_id, int(resolved_collection)
                 )
+                if not calendar_visible(collection):
+                    raise NotFoundError("日历不存在")
                 rows = await OverlayService().list_for_uid(
                     session, principal.user_id, int(resolved_collection), resolved_uid
                 )
@@ -370,6 +373,8 @@ async def _upsert_add(
         raise InvalidPayloadError("add 需要 dtstart")
     kind = component_type or "VEVENT"
     collection = await CollectionService().get_owned(session, principal.user_id, calendar_id)
+    if not calendar_visible(collection):
+        raise NotFoundError("日历不存在")
     if collection.is_writable:
         raise InvalidPayloadError("overlay_upsert add 只用于只读日历，本地日历请用 event_create")
     if kind == "VTODO":
