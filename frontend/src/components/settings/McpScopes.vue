@@ -11,7 +11,18 @@ const { t } = useI18n()
 const plugins = ref<Record<string, string>>({})
 const failed = ref(false)
 const stale = ref(false)
-const categories = ['calendars', 'events', 'tasks', 'contacts', 'comments']
+const categories = [
+  'calendars',
+  'events',
+  'tasks',
+  'contacts',
+  'comments',
+  'projects',
+  'time',
+  'tags',
+  'trash',
+  'search',
+]
 const groups = computed(() => [...new Set(Object.values(plugins.value))])
 
 onMounted(async () => {
@@ -51,7 +62,9 @@ function toggle(scope: string, checked: boolean | 'indeterminate') {
     >
       <span>{{ t('app.settings.credentials.mcpAccess.' + category) }}</span>
       <label
-        v-for="mode in category === 'calendars' ? ['read'] : ['read', 'write']"
+        v-for="mode in ['calendars', 'trash', 'search'].includes(category)
+          ? ['read']
+          : ['read', 'write']"
         :key="mode"
         class="inline-flex items-center gap-2"
       >

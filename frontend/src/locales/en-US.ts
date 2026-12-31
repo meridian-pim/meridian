@@ -699,7 +699,12 @@ const enUS: typeof zhCN = {
           read: 'Read',
           write: 'Write',
           saved: 'Access updated',
-          hint: 'Write includes reading, editing and deleting. Search and tag counts require reading events, tasks and contacts. Calendar projections also need calendar list access.',
+          projects: 'Projects & hierarchy',
+          time: 'Time & timers',
+          tags: 'Manage tags',
+          trash: 'Trash',
+          search: 'Extended search',
+          hint: 'Write includes read and allows deleting events, tasks, contacts and comments in the selected categories. Project links and subtasks also need matching event or task access. Trash, tags and cross-type search require reading events, tasks and contacts. Select time and plugins separately for extended search. Calendar projections require calendar list access.',
           edit: 'Clear all to disable every tool. Changes apply immediately.',
           stale: 'Expired plugin grants were removed. Only checked permissions will be saved.',
           legacy:

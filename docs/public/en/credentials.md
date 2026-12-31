@@ -14,9 +14,16 @@ To retire a device, choose **Revoke**. Check its name and type, then choose **Co
 
 ## Limit MCP access
 
-Choose categories when creating an MCP token. Write includes read and delete. Open **Granted scopes** from the token menu to review or change permissions. Clear all selections and save to disable every tool. Reconnect the client and refresh its tool list after changes.
+Choose categories when creating an MCP token. Write includes read. For events, tasks and contacts it also allows deletion. Open **Granted scopes** from the token menu to review or change permissions. Clear all selections and save to disable every tool. Reconnect the client and refresh its tool list after changes.
 
 Enable and authorize a plugin first, then select its tools on the token. A forced-on plugin still requires your consent. After withdrawing consent, grant access again on the token. Older clients and the CLI that omit scopes receive the fixed legacy feature set. Select third-party plugin tools again after upgrading.
+
+### Business tools
+
+- Select **Projects & hierarchy** for `project_tree`. Add event or task access to filter local resources with `event_projects` or `todo_tree`. Changing membership or parenting requires write access to both categories. Read the version first and refresh on conflicts. Keep IDs and versions as strings. Pass JSON `null` explicitly to detach or move to the root.
+- **Time & timers** enables `time_list` and `time_summary`. For example, `{"start":"2026-12-31"}` covers one day in your time zone. An explicit `end` is exclusive. Check `timer_status` for the segment ID and version before pausing, resuming or finishing. Resume returns a new segment. Confirm handoffs on the web. Use a unique `client_token` for each new subtask, manual entry or timer start. Check the result before retrying.
+- Trash, tag management and extended search also require reading events, tasks and contacts. Page through `trash_list` by date and use the returned restore tool for one item at a time. Read `tag_catalog` before edits. Renaming requires write access to all three resource types and supports up to 50 writable local resources. Confirm merges, deletions and larger jobs on the web. Check progress with `tag_operation`.
+- `search_extended` covers authorized types. Select time read separately to match descriptions. Plugin search requires a separate per-plugin search grant. Only the built-in Example ping is supported, with kind, ID and title on the first page. Reuse the filters with `next_cursor`.
 
 ## Connect a plugin
 
