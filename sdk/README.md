@@ -100,3 +100,7 @@ description = "读取最近一次导入的待办编号"
 - `[reminder]` 指定 `name`、`title`、`description`。默认调用 `send_reminder(ctx: UserContext, message: Reminder)`，仅提供本人的设置和提醒，失败抛出异常交由 outbox 处理。可选 `priorities = true` 登记每种提醒的整型优先级。秘密设置可以用 `bound_to = ["server_url"]` 绑定默认值为空的个人字符串字段，地址变更同时重填秘密。
 - `[[snapshots]]` 声明 `stream`、`prefix` 和 `kind`（`events` 或 `tasks`），申请对应写入和删除权限。声明布尔设置 `writable_calendars`、可写日历设置 `calendar_<stream>` 与名称设置 `calendar_<stream>_name`。先验证数据完整性和 UID 唯一性，再用 `ctx.apply_snapshot(stream, source, rows)` 独立提交一路。来源以稳定账号摘要开头，用冒号分隔后续范围，行是 UID 到 `EventFields` 或 `TaskFields` 的映射。返回冲突数。具体保护见[迁移说明](../docs/plugin-sdk-v2.md)。
 - `device_sync = true` 使用固定的[设备读取协议](../docs/14-plugin-api.md)。`device(ctx: DeviceContext)` 按操作返回 JSON 对象。宿主过滤数据并维护 SSE 连接。提醒 `transport = "sse"` 由宿主直接投递并等待 ACK，不执行自定义发送回调。
+
+## 声明式业务页
+
+[项目页 v1 示例](examples/project_digest/meridian.toml) 使用 SDK 2.1.0 的目录环境和支持页面协议 v1 的宿主。通过清单选择个人只读能力、统计口径和栏目，宿主完成授权、查询、渲染和原生跳转。见[页面契约与接续步骤](../docs/plugin-sdk-v2.md#声明式项目页-v1)。
