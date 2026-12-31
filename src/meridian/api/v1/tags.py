@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 from fastapi import APIRouter, Response
+from sqlalchemy import select
 
 from meridian.api.deps import ApiSession, ApiUser
 from meridian.api.schemas.common import PageOut
 from meridian.api.schemas.misc import TagCountsOut, TagOperationOut, TagOrderIn, TagOut, TagPatchIn
 from meridian.core.errors import InvalidPayloadError, NotFoundError
+from meridian.db.models.user import User
 from meridian.domain.jobs.service import JobService
 from meridian.domain.tags.schemas import normalize_tag_name
 from meridian.domain.tags.service import UNSET, TagService, normalize_color
@@ -91,6 +93,8 @@ async def _enqueue_rewrite(
     apply_color: bool,
     color: str | None,
 ) -> TagOperationOut:
+    # 与设备目录写入按同一账号串行，防止校验后还未入队时空标签被改名。
+    await session.execute(select(User.id).where(User.id == user.id).with_for_update(key_share=True))
     tags = TagService()
     tag = await tags.require(session, user.id, name)
     target_existed = False

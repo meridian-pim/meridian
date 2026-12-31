@@ -1,0 +1,7 @@
+name = "待办项目与标签交换示例"
+version = "1.0.0"
+sdk = ">=2.1.0,<3.0.0"
+scopes = ["user"]
+sync = false
+task_sync = true
+task_catalog = true

@@ -25,6 +25,7 @@ from meridian.domain.reminders.registry import ReminderProviderContext, register
 from meridian.jobs.context import JobContext
 from meridian.plugins.context import LoadedPlugin, PluginContext, validate_visible_when_references
 from meridian.plugins.declarations import (
+    CATALOG_PERMISSIONS,
     Declaration,
     grant_key,
     read_declaration,
@@ -213,6 +214,9 @@ def load_isolated(root: Path) -> LoadedPlugin:
     validate_visible_when_references(ctx.user_settings, info.id)
     validate_visible_when_references(ctx.admin_settings, info.id)
     _register_provider(ctx, item)
+    if item.task_catalog:
+        for key, description in CATALOG_PERMISSIONS.items():
+            ctx.register_api_permission(key=key, title=description, description=description)
     if item.task_sync:
         ctx.register_api_permission(
             key="tasks.read",

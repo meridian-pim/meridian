@@ -274,6 +274,7 @@ async def _verify_api_token(
     session: Session,
     *,
     introspection: bool = False,
+    lock_organization: bool = False,
 ) -> tuple[VerifiedPluginApiToken, User]:
     authorizations = request.headers.getlist("authorization")
     bearer = _extract_bearer(authorizations[0]) if len(authorizations) == 1 else None
@@ -288,7 +289,9 @@ async def _verify_api_token(
         lockout_seconds=runtime.auth.login_lockout_seconds,
     )
     limiter.check(f"plugin-api|{ip or 'unknown'}")
-    verified = await PluginApiTokenService().verify(session, bearer, touch=not introspection)
+    verified = await PluginApiTokenService().verify(
+        session, bearer, touch=not introspection, lock_organization=lock_organization
+    )
     if verified is None:
         raise AuthenticationError("个人访问令牌无效或已失效")
     limiter.check(f"plugin-api-token|{verified.token_id}")
@@ -305,17 +308,27 @@ async def verify_device_pat(
     plugin_id: str,
     *,
     tasks: bool = False,
+    catalog: bool = False,
     write: bool = False,
     record: bool = False,
 ) -> VerifiedPluginApiToken:
     """校验设备专用 PAT。自查和预览不写入，业务请求仍登记使用，调用方复核个人授权。"""
     if request.headers.getlist("cookie") or request.scope.get("query_string"):
         raise AuthenticationError("设备自查仅接受独立的 Bearer 令牌")
-    token, _ = await _verify_api_token(request, session, introspection=True)
+    token, _ = await _verify_api_token(
+        request, session, introspection=True, lock_organization=catalog and write
+    )
     permitted = f"{plugin_id}.tasks.read" in token.scopes
-    if write and f"{plugin_id}.tasks.write" not in token.scopes:
+    if write and not catalog and f"{plugin_id}.tasks.write" not in token.scopes:
         raise PermissionDeniedError("缺少设备待办写入权限")
-    if not permitted and (tasks or f"{plugin_id}.timer.write" not in token.scopes):
+    objects = any(
+        f"{plugin_id}.catalog.{kind}.read" in token.scopes for kind in ("projects", "tags")
+    )
+    if (
+        (catalog and not objects)
+        or (tasks and not permitted)
+        or not (objects or permitted or f"{plugin_id}.timer.write" in token.scopes)
+    ):
         raise PermissionDeniedError("缺少当前插件设备权限")
     if record:
         await _record_api_token_usage(

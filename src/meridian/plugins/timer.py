@@ -1184,7 +1184,8 @@ async def device_identity(
         raise PermissionDeniedError("设备来源不可用")
     can_tasks = access.tasks_read and f"{plugin_id}.tasks.read" in token.scopes
     can_timer = access.timer_write and f"{plugin_id}.timer.write" in token.scopes
-    if not (can_timer or can_tasks):
+    catalog = access.effective_catalog(plugin_id, token.scopes)
+    if not (can_timer or can_tasks or catalog):
         raise PermissionDeniedError("设备未授权")
     required = {
         "timer.state": can_timer and access.timer_state,
@@ -1195,7 +1196,8 @@ async def device_identity(
     scopes = sorted(
         p.scope
         for p in plugin.context.api_permissions
-        if p.scope in token.scopes and required.get(p.key, True)
+        if p.scope in token.scopes
+        and (p.key in catalog if p.key.startswith("catalog.") else required.get(p.key, True))
     )
     # 仅判断本次签发类型，不返回旧令牌 ID。审计可能已清理，不能将缺失推断为首次签发。
     action = await session.scalar(
@@ -1233,6 +1235,10 @@ async def device_identity(
         if action == "plugin_api_tokens.issue"
         else "unknown",
     )
+    if catalog:
+        from meridian.plugins.task_sync import catalog_scope
+
+        result.catalog_scope = catalog_scope(plugin_id, uid, token.token_id, access.calendar)
     if can_tasks:
         from meridian.plugins.task_sync import task_scope
 

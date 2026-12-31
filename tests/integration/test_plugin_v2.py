@@ -2476,3 +2476,363 @@ def test_timer_pins_task_identity(
     (rejected,) = _send_timer(c, agenda, token, _intent("late", "resume", 2, 3))
     assert rejected["reason"] == "mapping_unavailable"
     assert c.get(f"/api/v1/time-records/{start['record_id']}").json()["paused"]
+
+
+def test_device_catalog(
+    agenda: Path,
+    integration_settings: Settings,
+    api_account: tuple[str, str],
+    other_api_account: tuple[str, str],
+    runtime_settings: RuntimeSettings,
+) -> None:
+    """加载示例，逐条交换。验证不可见内容保留、个人授权、CAS、游标和回执。"""
+    from concurrent.futures import ThreadPoolExecutor
+    from datetime import UTC, datetime, timedelta
+
+    from sqlalchemy import event
+
+    from meridian.domain.resources.service import ResourceService
+    from meridian.plugins.declarations import CATALOG_PERMISSIONS
+
+    metadata = next(agenda.glob(".venv/lib/python*/site-packages/*.dist-info/METADATA"))
+    metadata.write_text("Name: meridian-sdk\nVersion: 2.1.0\n")
+    for f in ("plugin.py", "meridian.toml"):
+        shutil.copyfile(SDK / "examples/task_catalog" / f, agenda / f)
+    app = create_app(
+        integration_settings.model_copy(update={"meridian_plugins_dir": agenda.parent})
+    )
+    p = agenda.name
+    root = "/api/v1/plugins/" + p
+    tasks = "/api/v1/tasks"
+    identity = root + "/device/identity"
+    with TestClient(app) as c:
+        h = login(c, api_account)
+
+        def setup() -> int:
+            c.patch(root + "/enabled", headers=h, json={"enabled": True}).raise_for_status()
+            grant = next(
+                i["key"]
+                for i in c.get(root + "/settings").json()["items"]
+                if i["key"].startswith("sdk_grant_")
+            )
+            cal = int(c.post("/api/v1/calendars", headers=h, json={"name": "Sync"}).json()["id"])
+            settings(**{grant: True, "sdk_calendar": cal})
+            return cal
+
+        def settings(**values: Any) -> None:
+            c.patch(
+                root + "/settings",
+                headers=h,
+                json={"items": [{"key": k, "value": v} for k, v in values.items()]},
+            ).raise_for_status()
+
+        def issue(*keys: str) -> dict[str, str]:
+            res = c.post(
+                "/api/v1/me/plugin-api-tokens",
+                headers=h,
+                json={
+                    "label": "synthetic",
+                    "scopes": [p + "." + k for k in keys],
+                    "expires_at": (datetime.now(UTC) + timedelta(minutes=5)).isoformat(),
+                },
+            )
+            assert res.status_code == 201
+            return {"Authorization": "Bearer " + res.json()["token"]}
+
+        def native(title: str, **fields: Any) -> str:
+            return str(
+                c.post(
+                    tasks, headers=h, json={"summary": title, "calendar_id": cal, **fields}
+                ).json()["id"]
+            )
+
+        cal = setup()
+        keys = ["tasks.read", "tasks.write", *CATALOG_PERMISSIONS]
+        device = issue(*keys)
+        readonly = issue("catalog.projects.read", "catalog.projects.write", "catalog.tags.read")
+        other = issue(*keys)
+        legacy = issue("tasks.read", "tasks.write")
+        web = c.cookies
+        c.cookies = {}
+        assert c.get(identity, headers=device).status_code == 403
+        c.cookies = web
+        projects = [
+            str(c.post(tasks + "/projects", headers=h, json={"name": n}).json()["id"])
+            for n in ("first", "second", "hidden-project")
+        ]
+        private = c.post("/api/v1/calendars", headers=h, json={"name": "private"}).json()["id"]
+        native("hidden-calendar", calendar_id=private)
+        native("hidden-project-task", organization={"project_id": projects[-1]})
+        native(
+            "hidden-recurring", dtstart="2026-03-04", time_type="date", rrule="FREQ=DAILY;COUNT=2"
+        )
+        rid = native("Work", categories=["keep", "hidden-tag"])
+        native("Another", categories=["extra"])
+
+        async def dav(insert_unknown: bool = False) -> str:
+            engine = create_engine(integration_settings)
+            try:
+                async with session_scope(create_session_factory(engine)) as db:
+                    r = await db.get(DavResource, int(rid))
+                    assert r
+                    if insert_unknown:
+                        raw = r.raw_data.replace(
+                            "END:VTODO", "X-KEEP;VALUE=TEXT:Mixed Case\\,未知\r\nEND:VTODO"
+                        )
+                        await ResourceService(runtime_settings).put(
+                            db, collection_id=cal, href=r.href, raw_data=raw
+                        )
+                    return r.raw_data
+            finally:
+                await engine.dispose()
+
+        original = asyncio.run(dav(True))
+        assert "X-KEEP" in original
+
+        def options() -> dict[str, str]:
+            fields = c.get(root + "/catalog/options").json()
+            return {i["name"]: i["id"] for items in fields.values() for i in items}
+
+        ids = options()
+        flags = {"sdk_" + k.replace(".", "_"): True for k in keys}
+        settings(
+            **flags, sdk_catalog_projects=",".join(projects[:2]), sdk_catalog_tags=ids["extra"]
+        )
+        c.cookies = {}
+        me = c.get(identity, headers=device).json()
+        scope = me["catalog_scope"]
+        assert len(me["scopes"]) == len(keys)
+        assert not c.get(identity, headers=legacy).json().get("catalog_scope")
+        assert c.get(root + "/catalog/options", headers=device).status_code in (401, 403)
+
+        def call(
+            path: str, body: dict[str, Any], status: int = 200, auth: dict[str, str] | None = None
+        ) -> dict[str, Any]:
+            res = c.post(root + "/" + path, json=body, headers=auth or device)
+            assert res.status_code == status
+            assert "hidden-" not in res.text and "X-KEEP" not in res.text
+            return dict(res.json())
+
+        def plan(cmd: dict[str, Any], op: str) -> dict[str, Any]:
+            preview = call("catalog/preview", cmd)
+            assert preview["plan"] == cmd["action"]
+            return {**cmd, "op_id": op, "confirmation": preview["confirmation"]}
+
+        def review_row(op: str) -> dict[str, Any]:
+            return next(
+                x for x in c.get(root + "/tasks/conflicts").json()["items"] if x["op_id"] == op
+            )
+
+        def decide(item: dict[str, Any], choice: str = "apply") -> int:
+            return c.post(
+                root + "/tasks/resolve",
+                headers=h,
+                json={
+                    "conflict_id": item["conflict_id"],
+                    "expected": item["expected"],
+                    "choice": choice,
+                },
+            ).status_code
+
+        def apply(cmd: dict[str, Any]) -> dict[str, Any]:
+            ack = call("catalog/apply", cmd)
+            if ack["status"] == "pending":
+                c.cookies = web
+                row = review_row(cmd["op_id"])
+                assert row["can_apply"] and row["proposed"] == cmd["name"]
+                assert decide(row) == 204
+                assert decide(row) == 409
+                c.cookies = {}
+                ack = call("catalog/apply", cmd)
+                assert ack["resolution"] == "apply"
+            assert ack["status"] == "committed"
+            return ack
+
+        pro = {"scope": scope, "kind": "projects"}
+        tag = {"scope": scope, "kind": "tags"}
+        expanded = {"scope": me["task_scope"], "catalog_scope": scope}
+        writes = []
+
+        def observe(conn: Any, cursor: Any, statement: str, *args: Any) -> None:
+            if statement.strip().split()[0].upper() in {"INSERT", "UPDATE", "DELETE", "MERGE"}:
+                writes.append(True)
+
+        event.listen(app.state.engine.sync_engine, "before_cursor_execute", observe)
+        try:
+            first = call("catalog/changes", {**pro, "limit": 1})
+            target = first["items"][0]["base"]
+            bind = plan({**pro, "base": target, "action": "bind", "remote": "001"}, "bind")
+            create = plan({**tag, "action": "create", "remote": "t", "name": "New"}, "new")
+        finally:
+            event.remove(app.state.engine.sync_engine, "before_cursor_execute", observe)
+        assert not writes and first["has_more"]
+        call("catalog/apply", {**bind, "confirmation": "0" * 64}, 409)
+        call("catalog/apply", bind, 403, other)
+        call("catalog/changes", pro, 403, legacy)
+        read_scope = c.get(identity, headers=readonly).json()["catalog_scope"]
+        call(
+            "catalog/preview",
+            {**tag, "scope": read_scope, "action": "create", "name": "test", "remote": "t"},
+            403,
+            readonly,
+        )
+        call(
+            "catalog/changes",
+            {**pro, "scope": read_scope, "cursor": first["next_cursor"]},
+            409,
+            readonly,
+        )
+        page = {**pro, "limit": 1, "cursor": first["next_cursor"]}
+        one = call("catalog/changes", page)
+        assert one == call("catalog/changes", page)
+        two = call("catalog/changes", {**page, "cursor": one["next_cursor"]})
+        assert not two["has_more"] and two["items"][0]["base"]["id"] == projects[1]
+        assert not call("catalog/changes", {**pro, "cursor": two["next_cursor"]})["items"]
+        apply(bind)
+        assert apply(bind)["duplicate"]
+        assert call("catalog/apply", create)["status"] == "pending"
+        c.cookies = web
+        settings(sdk_catalog_tags_write=False)
+        limited = review_row("new")
+        assert not limited["can_apply"] and "proposed" not in limited
+        settings(sdk_catalog_tags_write=True)
+        assert decide(limited) == 409
+        assert "New" not in options()
+        c.cookies = {}
+        apply(create)
+        assert len(call("catalog/changes", tag)["items"]) == 1
+        apply(plan({**pro, "action": "create", "name": "root", "remote": "002"}, "root"))
+        assert len(call("catalog/changes", pro)["items"]) == 2
+        c.cookies = web
+        ids = options()
+        settings(sdk_catalog_tags=ids["extra"] + "," + ids["New"])
+        c.cookies = {}
+        new = next(i for i in call("catalog/changes", tag)["items"] if i["remote"] == "t")
+        apply(
+            plan(
+                {**tag, "action": "rename", "base": new["base"], "remote": "t", "name": "renamed"},
+                "ren",
+            )
+        )
+        renames = [
+            plan({**pro, "base": target, "remote": "001", "action": "rename", "name": v}, v)
+            for v in ("a", "b")
+        ]
+        with ThreadPoolExecutor(2) as pool:
+            results = list(pool.map(lambda x: call("catalog/apply", x), renames, timeout=15))
+        assert all(r["status"] == "pending" for r in results)
+        c.cookies = web
+        requests = [review_row(v["op_id"]) for v in renames]
+        with ThreadPoolExecutor(2) as pool:
+            codes = list(pool.map(decide, requests, timeout=15))
+        assert sorted(codes) == [204, 409]
+        stale = renames[codes.index(409)]
+        c.cookies = {}
+        assert call("catalog/apply", stale)["duplicate"]
+        call("catalog/apply", {**stale, "name": "other"}, 409)
+        assert c.get(root + "/tasks/conflicts", headers=device).status_code in (401, 403)
+        c.cookies = web
+        item = c.get(root + "/tasks/conflicts").json()["items"][0]
+        assert not item["can_apply"] and not item["current"]
+        decision = {"expected": item["expected"], "conflict_id": item["conflict_id"]}
+        assert (
+            c.post(
+                root + "/tasks/resolve", headers=h, json={**decision, "choice": "apply"}
+            ).status_code
+            == 409
+        )
+        c.post(
+            root + "/tasks/resolve", headers=h, json={**decision, "choice": "keep"}
+        ).raise_for_status()
+        c.cookies = {}
+        assert call("catalog/apply", stale)["resolution"] == "keep"
+
+        def work() -> dict[str, Any]:
+            return next(
+                i for i in call("tasks/changes", expanded)["items"] if i["base"]["id"] == rid
+            )
+
+        row = work()
+        assert row["links"]["tag_ids"] == []
+        intent = {**expanded, "action": "bind", "base": row["base"], "remote": "job"}
+        intent.update(op_id="task", confirmation=call("tasks/preview", intent)["confirmation"])
+        call("tasks/apply", intent)
+
+        def ref() -> dict[str, Any]:
+            return {"remote": "job", "id": rid, "version": work()["links"]["version"]}
+
+        current = call("catalog/changes", pro)["items"][0]["base"]
+        assign = plan({**pro, "action": "assign", "task": ref(), "base": current}, "assign")
+        tag_base = next(
+            i["base"] for i in call("catalog/changes", tag)["items"] if i["remote"] == "t"
+        )
+        before = plan({**tag, "action": "assign", "task": ref(), "base": tag_base}, "before")
+        apply(assign)
+        assert work()["links"]["project_id"] == target["id"]
+        assert asyncio.run(dav()) == original
+        assert all(
+            r["base"]["id"] != rid
+            for r in call("tasks/changes", {"scope": me["task_scope"]})["items"]
+        )
+        assert call("catalog/apply", before)["status"] == "conflict"
+        add = plan({**tag, "action": "assign", "task": ref(), "base": tag_base}, "add")
+        c.cookies = web
+        settings(sdk_catalog_tags_assign=False)
+        c.cookies = {}
+        call("catalog/apply", add, 403)
+        assert asyncio.run(dav()) == original
+        c.cookies = web
+        settings(sdk_catalog_tags_assign=True)
+        c.cookies = {}
+        apply(add)
+        assert apply(add)["duplicate"]
+        assert work()["links"]["tag_ids"] == [ids["New"]]
+        assert asyncio.run(dav()) == original.replace("keep,hidden-tag", "keep,hidden-tag,renamed")
+        assert (
+            call(
+                "catalog/preview",
+                {**tag, "action": "rename", "base": tag_base, "name": "no", "remote": "t"},
+            )["plan"]
+            == "unavailable"
+        )
+        apply(plan({**tag, "action": "unassign", "task": ref(), "base": tag_base}, "remove"))
+        assert asyncio.run(dav()) == original
+        apply(plan({**pro, "action": "unassign", "task": ref()}, "clear"))
+        assert work()["links"]["project_id"] is None
+        c.cookies = web
+        settings(sdk_catalog_projects_read=False)
+        c.cookies = {}
+        duplicate = plan(
+            {**tag, "action": "create", "remote": "unknown", "name": "hidden-tag"}, "collision"
+        )
+        assert call("catalog/apply", duplicate) == {
+            "status": "pending",
+            "reason": "catalog_review",
+            "op_id": "collision",
+            "duplicate": False,
+        }
+        c.cookies = web
+        assert not review_row("collision")["can_apply"]
+        settings(sdk_catalog_tags_read=False)
+        for op in ("before", "collision"):
+            redacted = review_row(op)
+            assert not redacted["can_apply"] and "proposed" not in redacted
+            assert decide(redacted) == 409 and decide(redacted, "keep") == 204
+        c.cookies = {}
+        call("catalog/apply", assign, 403)
+        call("catalog/changes", pro, 403)
+        h = login(c, other_api_account)
+        setup()
+        settings(**flags)
+        assert not options()
+        assert (
+            c.patch(
+                root + "/settings",
+                headers=h,
+                json={"items": [{"key": "sdk_catalog_projects", "value": projects[0]}]},
+            ).status_code
+            >= 400
+        )
+        foreign = issue(*keys)
+        c.cookies = {}
+        call("catalog/changes", pro, 403, foreign)

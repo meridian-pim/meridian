@@ -26,3 +26,37 @@ def test_normalize_and_categories() -> None:
     refs = parse_categories(["STUDY", "study", "AMC10"])
     assert [ref.name for ref in refs] == ["study", "amc10"]
     assert refs[0].display_name == "STUDY"
+
+
+def test_device_categories_preserve_unrelated_lines() -> None:
+    """增减单个分类只接受能无损往返的属性。"""
+    from meridian.db.models.tag import Tag
+    from meridian.formats.fold import canonical_bytes
+    from meridian.plugins.task_catalog import _category_patch
+
+    tag = Tag(id=7, name="a,b", display_name="A,B")
+
+    def raw(line: str) -> str:
+        return canonical_bytes(
+            "BEGIN:VCALENDAR\nBEGIN:VTODO\nUID:key\nSUMMARY:work #leave\nX-MIX;Foo=Bar:"
+            + "字" * 90
+            + "\n"
+            + line
+            + "\nEND:VTODO\nEND:VCALENDAR"
+        ).decode()
+
+    for line, before in [("", {}), ("CATEGORIES:One,Two\\;three", {"one": 1, "two;three": 2})]:
+        result = _category_patch(raw(line), before, tag, True)
+        assert result == raw((line + "," if line else "CATEGORIES:") + "A\\,B")
+        assert result and _category_patch(result, {**before, "a,b": 7}, tag, False) == raw(line)
+    for line in [
+        "CATEGORIES:a,A",
+        "CATEGORIES;LANGUAGE=en:A",
+        "CATEGORIES:A\nCATEGORIES:B",
+        "CATEGORIES:A,",
+        "CATEGORIES:a",
+    ]:
+        assert (
+            _category_patch(raw(line), {"a": 1} if line != "CATEGORIES:a" else {}, tag, True)
+            is None
+        )

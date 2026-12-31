@@ -2,6 +2,7 @@
 
 import hmac
 import json
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, replace
 from hashlib import sha256
 from typing import Any
@@ -11,6 +12,9 @@ from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from meridian.api.schemas.plugins import (
+    CatalogIntent,
+    CatalogScan,
+    CatalogSubmission,
     TaskBase,
     TaskDecision,
     TaskExchange,
@@ -30,6 +34,9 @@ from meridian.db.models.collection import DavCollection
 from meridian.db.models.plugin_api_token import PluginApiToken
 from meridian.db.models.plugin_storage import UserPluginStorage
 from meridian.db.models.resource import DavResource
+from meridian.db.models.tag import ResourceTag, Tag
+from meridian.db.models.task_organization import TaskLink
+from meridian.db.models.user import User
 from meridian.domain.app_settings.runtime import RuntimeSettings
 from meridian.domain.plugin_api_tokens.service import PluginApiTokenService, VerifiedPluginApiToken
 from meridian.domain.plugin_settings.service import lock_plugin_settings
@@ -58,6 +65,19 @@ def task_scope(plugin: str, uid: int, device: int, calendar: int) -> str:
     return _hash(["tasks.v1", plugin, uid, device, calendar])
 
 
+def catalog_scope(plugin: str, uid: int, device: int, calendar: int) -> str:
+    """可选扩展来源，不改动旧队列或把勾选目录明文装入游标。"""
+    return _hash(["catalog.v1", plugin, uid, device, calendar])
+
+
+def _wire(cmd: TaskExchange) -> dict[str, Any]:
+    # 省略新增可选项时必须逐字兼容旧确认和操作回执的摘要。
+    data = cmd.model_dump()
+    if not cmd.catalog_scope:
+        data.pop("catalog_scope")
+    return data
+
+
 # 先按权限过滤再分页。不在范围内与删除统一为不可用，不能推断为删除。
 _VISIBLE = """
 SELECT r.id FROM dav_resources r
@@ -66,7 +86,9 @@ LEFT JOIN task_links l ON l.resource_id=r.id
 WHERE r.collection_id=:cal AND r.deleted_at IS NULL AND r.component_type='VTODO'
 AND r.source_type='local' AND r.external_source_id IS NULL
 AND r.generated_kind IS NULL AND r.generated_from_id IS NULL
-AND l.project_id IS NULL AND l.parent_id IS NULL AND (l.user_id IS NULL OR l.user_id=:uid)
+AND (l.project_id IS NULL OR l.project_id=ANY(CAST(:projects AS bigint[])))
+AND (NOT :expanded OR NOT EXISTS(SELECT FROM task_links child WHERE child.parent_id=r.id))
+AND l.parent_id IS NULL AND (l.user_id IS NULL OR l.user_id=:uid)
 AND NOT i.is_recurring AND upper(coalesce(i.status,'')) IN ('','NEEDS-ACTION','IN-PROCESS','COMPLETED')
 AND NOT EXISTS (SELECT 1 FROM calendar_overlays o WHERE o.user_id=:uid AND o.collection_id=:cal AND o.uid=r.uid)
 """
@@ -85,6 +107,17 @@ class Exchange:
     cal: int
     secret: bytes
     writable: bool
+    catalog: frozenset[str] = frozenset()
+    projects: tuple[int, ...] = ()
+    tags: tuple[int, ...] = ()
+
+    def _visibility(self) -> dict[str, Any]:
+        return {
+            "uid": self.uid,
+            "cal": self.cal,
+            "projects": list(self.projects),
+            "expanded": bool(self.catalog),
+        }
 
     @property
     def scope(self) -> str:
@@ -110,7 +143,7 @@ class Exchange:
             raise PermissionDeniedError("设备授权失效")
 
     async def _resource(self, rid: int, *, lock: bool = False) -> DavResource | None:
-        params = {"rid": rid, "uid": self.uid, "cal": self.cal}
+        params = {"rid": rid, **self._visibility()}
         if rid >= 2**63:
             return None
         # 在同一语句快照内读取内容与归属，避免先检查 ID 再读到已改挂的任务。
@@ -163,7 +196,14 @@ class Exchange:
         )
 
     def _version(self, r: DavResource, values: TaskValues, state: str) -> str:
-        return self._sign("base", r.id, r.generation, r.uid, values.model_dump(), state)
+        return self._sign(
+            "catalog-base" if self.catalog else "base",
+            r.id,
+            r.generation,
+            r.uid,
+            values.model_dump(),
+            state,
+        )
 
     async def _mapping(self, remote: str) -> str:
         item = get_loaded_plugins().plugins[self.plugin].module
@@ -195,12 +235,57 @@ class Exchange:
     def _binding(self, key: str) -> str:
         return "bridge.v1.binding." + _hash([self.scope, key])
 
+    def require_catalog(self, cmd: CatalogIntent | CatalogScan) -> None:
+        """对象维护与单条关联分别授权。只有读取权限不能确认绑定。"""
+        prefix = f"catalog.{cmd.kind}."
+        verb = (
+            "read"
+            if isinstance(cmd, CatalogScan)
+            else ("assign" if cmd.action in ("assign", "unassign") else "write")
+        )
+        if prefix + verb not in self.catalog:
+            raise PermissionDeniedError("未授予该项设备权限")
+        if isinstance(cmd, CatalogIntent) and cmd.base:
+            allowed = self.projects if cmd.kind == "projects" else self.tags
+            if int(cmd.base.id) not in allowed:
+                raise PermissionDeniedError("超出授权范围")
+
+    async def associations(self, r: DavResource, base: TaskBase) -> dict[str, Any]:
+        """只签入可见关联，隐藏标签不参与投影、计数或版本。"""
+        link = await self.db.scalar(
+            select(TaskLink)
+            .where(TaskLink.resource_id == r.id, TaskLink.user_id == self.uid)
+            .execution_options(populate_existing=True)
+        )
+        values: dict[str, Any] = {}
+        if "catalog.projects.read" in self.catalog:
+            if link and link.project_id and link.project_id not in self.projects:
+                raise PermissionDeniedError("范围已变化")
+            values["project_id"] = str(link.project_id) if link and link.project_id else None
+        if "catalog.tags.read" in self.catalog:
+            ids = await self.db.scalars(
+                select(Tag.id)
+                .join(ResourceTag, Tag.id == ResourceTag.tag_id)
+                .where(
+                    ResourceTag.resource_id == r.id, Tag.user_id == self.uid, Tag.id.in_(self.tags)
+                )
+                .order_by(Tag.id)
+            )
+            values["tag_ids"] = [str(k) for k in ids]
+        values["version"] = self._sign(
+            "links", base.version, link.project_version if link else 0, values
+        )
+        return values
+
     async def _row(self, r: DavResource, base: TaskBase) -> dict[str, Any]:
         source = await self._get(self._source_key(r)) or {}
         links = await self._links(r)
         linked = links == [source.get("key")]
+        if linked and self.catalog:
+            linked = await self._get(self._binding(links[0])) == [r.id, r.generation]
         return {
             "base": base.model_dump(),
+            **({"links": await self.associations(r, base)} if self.catalog else {}),
             "remote": source.get("remote") if linked else None,
             "needs_lookup": bool(links) and not linked,
             "origin_op_id": source.get("op")
@@ -212,10 +297,35 @@ class Exchange:
         """首页零写预览；只有携带上页游标才确认已送达的版本。每轮以资源 ID 扫描。"""
         if body.scope != self.scope:
             raise PermissionDeniedError("设备或来源已变化")
-        key = "bridge.v1.cursor." + self.scope
-        seen = "bridge.v1.seen." + self.scope + "."
+
+        async def load(after: int) -> list[int]:
+            return list(
+                await self.db.scalars(
+                    _SCAN, {**self._visibility(), "after": after, "size": body.limit + 1}
+                )
+            )
+
+        async def project(rid: int) -> dict[str, Any] | None:
+            r = await self._resource(rid)
+            if not r or not (base := self._base(r)):
+                return None
+            return await self._row(r, base)
+
+        return await self.page(body, "expanded" if self.catalog else "", load, project)
+
+    async def page(
+        self,
+        body: TaskScan | CatalogScan,
+        stream: str,
+        load: Callable[[int], Awaitable[list[int]]],
+        project: Callable[[int], Awaitable[dict[str, Any] | None]],
+    ) -> dict[str, Any]:
+        """各流独立确认，访问范围由调用者先过滤再做键集分页。"""
+        scope = self._sign("stream", stream) if stream else self.scope
+        key = "bridge.v1.cursor." + scope
+        seen = "bridge.v1.seen." + scope + "."
         state = await self._get(key) or {}
-        start = self._sign("start")
+        start = self._sign("start", stream) if stream else self._sign("start")
         after = 0
         if body.cursor:
             if body.cursor == state.get("next"):
@@ -226,20 +336,15 @@ class Exchange:
                 after = state["before"]
             elif body.cursor != start:
                 raise ConflictError("游标过期，请重新预览")
-        ids = list(
-            await self.db.scalars(
-                _SCAN, {"uid": self.uid, "cal": self.cal, "after": after, "size": body.limit + 1}
-            )
-        )
+        ids = await load(after)
         rows = []
         sent = {}
         skipped = 0
         for rid in ids[: body.limit]:
-            r = await self._resource(rid)
-            if not r or not (base := self._base(r)):
+            row = await project(rid)
+            if row is None:
                 skipped += 1
                 continue
-            row = await self._row(r, base)
             digest = _hash(row)
             if body.cursor and await self._get(seen + str(rid)) == digest:
                 continue
@@ -292,7 +397,7 @@ class Exchange:
         else:
             raise InvalidPayloadError("请预览新增或绑定单个待办")
         intent = TaskExchange.model_validate(cmd.model_dump(include=set(TaskExchange.model_fields)))
-        return {"plan": cmd.action, "confirmation": self._sign("confirm", intent.model_dump())}
+        return {"plan": cmd.action, "confirmation": self._sign("confirm", _wire(intent))}
 
     async def _write(
         self, runtime: RuntimeSettings, r: DavResource | None, values: TaskValues, changed: set[str]
@@ -369,7 +474,7 @@ class Exchange:
             raise PermissionDeniedError("来源或写入授权已变化")
         op = _hash([self.device, cmd.op_id])
         receipt = "bridge.v1.receipt." + op
-        digest = _hash(cmd.model_dump())
+        digest = _hash(_wire(cmd))
         prior = await self._get(receipt)
         if prior:
             if prior["hash"] != digest:
@@ -463,7 +568,14 @@ def _changed(cmd: TaskSubmission) -> set[str]:
 
 
 async def exchange(
-    db: AsyncSession, plugin: str, token: VerifiedPluginApiToken, secret: str, *, write: bool
+    db: AsyncSession,
+    plugin: str,
+    token: VerifiedPluginApiToken,
+    secret: str,
+    *,
+    write: bool,
+    expanded: str | None = None,
+    objects: bool = False,
 ) -> Exchange:
     """与旧版导入共用用户插件锁及同一映射命名空间，避免两条路径并发创建。"""
     loaded = get_loaded_plugins().get(plugin)
@@ -477,10 +589,17 @@ async def exchange(
     await lock_plugin_settings(db, plugin, writing=False)
     user = PluginUserContext(plugin_id=plugin, user_id=uid)
     access = await _access(db, loaded.info, loaded.module, user, "user")
-    if not access.tasks_read or f"{plugin}.tasks.read" not in token.scopes:
+    catalog = frozenset[str]()
+    if expanded is not None:
+        catalog = access.effective_catalog(plugin, token.scopes)
+        if not catalog or expanded != catalog_scope(plugin, uid, token.token_id, access.calendar):
+            raise PermissionDeniedError("设备或目录授权已变化")
+    if objects and not catalog:
+        raise PermissionDeniedError("未授权项目或标签")
+    if not objects and (not access.tasks_read or f"{plugin}.tasks.read" not in token.scopes):
         raise PermissionDeniedError("设备待办未授权")
     writable = access.tasks_write and f"{plugin}.tasks.write" in token.scopes
-    if write and not writable:
+    if write and not writable and not objects:
         raise PermissionDeniedError("设备待办写入未授权")
     cal = await db.scalar(
         select(DavCollection)
@@ -495,10 +614,127 @@ async def exchange(
     )
     if not cal or "VTODO" not in cal.supported_components:
         raise PermissionDeniedError("设备来源不可用")
-    return Exchange(db, plugin, uid, token.token_id, cal.id, secret.encode(), writable)
+    return Exchange(
+        db,
+        plugin,
+        uid,
+        token.token_id,
+        cal.id,
+        secret.encode(),
+        writable,
+        catalog,
+        access.projects if "catalog.projects.read" in catalog else (),
+        access.tags if "catalog.tags.read" in catalog else (),
+    )
 
 
 _PENDING = "bridge.v1.pending."
+
+
+def _review_proof(
+    secret: str, plugin: str, uid: int, key: str, data: Any, *, can_apply: bool
+) -> str:
+    return hmac.digest(
+        secret.encode(), _encode(["catalog-review", plugin, uid, key, data, can_apply]), "sha256"
+    ).hex()
+
+
+async def _catalog_review(
+    db: AsyncSession,
+    uid: int,
+    plugin: str,
+    secret: str,
+    key: str,
+    data: Any,
+    *,
+    runtime: RuntimeSettings | None = None,
+) -> dict[str, Any]:
+    from meridian.plugins.task_catalog import approve_name
+
+    cmd = CatalogSubmission.model_validate(data["catalog"])
+    device = int(data["device"])
+    row: dict[str, Any] = {
+        "conflict_id": key[len(_PENDING) :],
+        "device": str(device),
+        "reason": "catalog_changed",
+        "expected": _review_proof(secret, plugin, uid, key, data, can_apply=False),
+        "can_apply": False,
+        "kind": cmd.kind,
+        "action": cmd.action,
+        "op_id": cmd.op_id,
+        "remote": None,
+        "current": None,
+        "incoming": None,
+    }
+    if cmd.action not in ("create", "rename"):
+        return row
+    stmt = select(PluginApiToken).where(PluginApiToken.id == device, PluginApiToken.user_id == uid)
+    token = await db.scalar(stmt.with_for_update(read=True) if runtime else stmt)
+    if not token:
+        return row
+    verified = VerifiedPluginApiToken(device, uid, "", frozenset(token.scopes))
+    try:
+        ctx = await exchange(
+            db,
+            plugin,
+            verified,
+            secret,
+            write=runtime is not None,
+            expanded=cmd.scope,
+            objects=True,
+        )
+        ctx.require_catalog(cmd)
+        await ctx.check()
+    except (NotFoundError, PermissionDeniedError):
+        return row
+    if await approve_name(ctx, cmd, runtime):
+        row.update(
+            expected=_review_proof(secret, plugin, uid, key, data, can_apply=True),
+            reason="catalog_review",
+            can_apply=True,
+            previous=cmd.base.name if cmd.base else None,
+            proposed=cmd.name,
+            remote=cmd.remote,
+        )
+    await ctx.check()
+    return row
+
+
+async def _catalog_decision(
+    db: AsyncSession,
+    uid: int,
+    plugin: str,
+    secret: str,
+    key: str,
+    body: TaskDecision,
+    runtime: RuntimeSettings,
+) -> None:
+    # 先锁本人账号，与目录写、撤权及其他网页裁决串行。放弃只清理本人请求。
+    await db.execute(select(User.id).where(User.id == uid).with_for_update(key_share=True))
+    store = PluginStorageService(plugin)
+    data = await store.get_user(db, uid, key)
+    if not data or "catalog" not in data:
+        raise ConflictError("请求已变化")
+    # 只可放弃的视图即使以后恢复授权也不能转用作审批。
+    approved_view = _review_proof(secret, plugin, uid, key, data, can_apply=True)
+    if body.expected != approved_view and (
+        body.choice != "keep"
+        or body.expected != _review_proof(secret, plugin, uid, key, data, can_apply=False)
+    ):
+        raise ConflictError("请求已变化")
+    if body.choice == "apply":
+        row = await _catalog_review(db, uid, plugin, secret, key, data, runtime=runtime)
+        if not row["can_apply"]:
+            raise ConflictError("请重新预览，无法应用此项")
+    receipt = "bridge.v1.receipt." + body.conflict_id
+    saved = await store.get_user(db, uid, receipt)
+    saved["ack"] = {
+        "op_id": saved["ack"]["op_id"],
+        "status": "committed" if body.choice == "apply" else "conflict",
+        "resolution": body.choice,
+    }
+    await store.set_user(db, uid, receipt, saved)
+    await store.delete_user(db, uid, key)
 
 
 async def _review(
@@ -510,7 +746,9 @@ async def _review(
     if not token:
         raise PermissionDeniedError("设备不可用")
     verified = VerifiedPluginApiToken(token.id, uid, "", frozenset(token.scopes))
-    ctx = await exchange(db, plugin, verified, secret, write=lock)
+    ctx = await exchange(
+        db, plugin, verified, secret, write=lock, expanded=data["cmd"].get("catalog_scope")
+    )
     if not ctx.writable:
         raise PermissionDeniedError("写入授权已变化")
     await ctx.check()
@@ -552,7 +790,7 @@ async def _review(
 async def pending_tasks(
     db: AsyncSession, uid: int, plugin: str, secret: str, after: str
 ) -> dict[str, Any]:
-    """网页仅展示本人当前仍获授权的设备冲突。"""
+    """网页仅展示本人的请求。失权的目录请求只保留放弃入口。"""
     table = UserPluginStorage
     rows = (
         await db.execute(
@@ -570,6 +808,9 @@ async def pending_tasks(
     items = []
     for key, data in rows[:10]:
         try:
+            if "catalog" in data:
+                items.append(await _catalog_review(db, uid, plugin, secret, key, data))
+                continue
             _, _, _, row = await _review(db, uid, plugin, secret, key, data, lock=False)
             items.append(row)
         except (NotFoundError, PermissionDeniedError):
@@ -591,6 +832,9 @@ async def decide_task(
     data = await store.get_user(db, uid, key)
     if not data:
         raise ConflictError("冲突已变化")
+    if "catalog" in data:
+        await _catalog_decision(db, uid, plugin, secret, key, body, runtime)
+        return
     ctx, cmd, r, row = await _review(db, uid, plugin, secret, key, data, lock=True)
     if body.expected != row["expected"] or await ctx._get(key) != data:
         raise ConflictError("冲突已变化")

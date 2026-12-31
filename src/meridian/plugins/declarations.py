@@ -111,6 +111,30 @@ def page_projects(value: object) -> list[int]:
     return ids
 
 
+CATALOG_PERMISSIONS = {
+    "catalog.projects.read": "读取勾选项目，并将已有待办读写范围扩展至所选日历内这些项目的普通待办",
+    "catalog.projects.write": "新建根项目、绑定与改名，不移动目录（另需项目读取）",
+    "catalog.tags.read": "读取本人勾选标签。配合待办读取可查看这些标签的关联",
+    "catalog.tags.write": "新建、绑定和改名未使用标签，禁止合并（另需标签读取）",
+    "catalog.tags.assign": "逐个增减已绑定普通待办的所选标签，更新 DAV 分类（另需待办读写及标签读取）",
+    "catalog.projects.assign": "更改已绑定普通待办的项目（另需待办读写及项目读取）",
+}
+
+
+def catalog_ids(value: object) -> tuple[int, ...]:
+    """个人授权编号使用十进制字符串，避免前端浮点截断。"""
+    if value == "":
+        return ()
+    if not isinstance(value, str) or not re.fullmatch(
+        r"[1-9][0-9]{0,18}(,[1-9][0-9]{0,18}){0,49}", value
+    ):
+        raise InvalidSettingError("请选择最多 50 项")
+    ids = tuple(map(int, value.split(",")))
+    if len(set(ids)) != len(ids) or max(ids) >= 2**63:
+        raise InvalidSettingError("编号无效或重复")
+    return ids
+
+
 class Declaration(_Item):
     """目录即插件身份，所有能力必须在执行 Python 之前声明。"""
 
@@ -134,6 +158,7 @@ class Declaration(_Item):
     device_sync: bool = False
     timer_write: bool = False
     task_sync: bool = False
+    task_catalog: bool = False
     project_page: ProjectPage | None = None
     configurable_interval: bool = False
     settings: list[_Setting] = []
@@ -229,6 +254,8 @@ def read_declaration(root: Path) -> Declaration:
         or not page.title.strip()
     ):
         raise ValueError("项目页 v1 需要独立的个人声明和完整的能力依赖")
+    if item.task_catalog and not item.task_sync:
+        raise ValueError("项目和标签交换需要待办交换声明")
     if item.task_sync and (
         low < (2, 1, 0)
         or "user" not in item.scopes
@@ -317,6 +344,8 @@ def grant_key(item: Declaration) -> str:
         data += ".timer.write"
     if item.task_sync:
         data += ".tasks.sync.v1"
+    if item.task_catalog:
+        data += ".catalog.v1"
     if item.project_page:
         data += item.project_page.model_dump_json()
     return "sdk_grant_" + hashlib.sha256(data.encode()).hexdigest()[:20]
@@ -440,6 +469,11 @@ def register_settings(ctx: PluginContext, item: Declaration) -> None:
                     [
                         *item.permissions,
                         *(["设备待办同步（需另行授权）"] if item.task_sync else []),
+                        *(
+                            ["项目和标签交换（须单独勾选范围并签发权限）"]
+                            if item.task_catalog
+                            else []
+                        ),
                         *([] if not item.project_page else item.project_page.capabilities),
                         *(["设备计时写入（须另行开启并签发专用权限）"] if item.timer_write else []),
                         *([item.reminder.description] if item.reminder else []),
@@ -505,10 +539,17 @@ def register_settings(ctx: PluginContext, item: Declaration) -> None:
                 add("sdk_page_" + section, "允许读取" + labels[section], False)
             if "time" in page.sections:
                 add("sdk_page_independent", "允许计入并查看无关联日历资源的独立工时", False)
+        if item.task_catalog:
+            add("sdk_catalog_projects", "授权项目（最多 50 项，新建后仍需勾选）", "")
+            add("sdk_catalog_tags", "授权标签（最多 50 项，新建后仍需勾选）", "")
+            for scope, description in CATALOG_PERMISSIONS.items():
+                add("sdk_" + scope.replace(".", "_"), description, False)
         if item.task_sync:
             add(
                 "sdk_tasks_read",
-                "允许设备读取所选日历内无项目、无父项的非重复待办标题、描述和完成状态",
+                "允许读取所选日历内普通待办的标题、描述和完成状态，默认仅无项目。开启项目读取可扩展至勾选项目"
+                if item.task_catalog
+                else "允许设备读取所选日历内无项目、无父项的非重复待办标题、描述和完成状态",
                 False,
             )
             add(

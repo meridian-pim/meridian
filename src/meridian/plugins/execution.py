@@ -20,7 +20,7 @@ from meridian.domain.events.schemas import EventFields
 from meridian.domain.plugin_settings.service import PluginSettingsService, lock_plugin_settings
 from meridian.domain.reminders.registry import ReminderMessage
 from meridian.domain.tasks.schemas import PartialFields, TaskFields
-from meridian.plugins.declarations import Declaration, grant_key
+from meridian.plugins.declarations import CATALOG_PERMISSIONS, Declaration, catalog_ids, grant_key
 from meridian.plugins.device import project
 from meridian.plugins.manifest import PluginInfo
 from meridian.plugins.operations import PluginInstanceStorage, PluginUserStorage, plugin_session
@@ -40,6 +40,19 @@ class _Access:
     timer_state: bool = False
     tasks_read: bool = False
     tasks_write: bool = False
+    catalog: frozenset[str] = frozenset()
+    projects: tuple[int, ...] = ()
+    tags: tuple[int, ...] = ()
+
+    def effective_catalog(self, plugin: str, scopes: frozenset[str]) -> frozenset[str]:
+        """同时核实 PAT 和个人开关，关联写不继承对象写入权限。"""
+        granted = {k for k in self.catalog if f"{plugin}.{k}" in scopes}
+        tasks = self.tasks_write and {plugin + ".tasks.read", plugin + ".tasks.write"} <= scopes
+        return frozenset(
+            k
+            for k in granted
+            if k.rsplit(".", 1)[0] + ".read" in granted and (not k.endswith(".assign") or tasks)
+        )
 
 
 async def _access(
@@ -72,6 +85,12 @@ async def _access(
     if user and item.timer_write:
         result.timer_write = values.get("sdk_timer_write") is True
         result.timer_state = values.get("sdk_timer_state") is True
+    if user and item.task_catalog:
+        result.catalog = frozenset(
+            k for k in CATALOG_PERMISSIONS if values.get("sdk_" + k.replace(".", "_")) is True
+        )
+        result.projects = catalog_ids(values["sdk_catalog_projects"])
+        result.tags = catalog_ids(values["sdk_catalog_tags"])
     if user and item.task_sync:
         result.tasks_read = values.get("sdk_tasks_read") is True
         result.tasks_write = result.tasks_read and values.get("sdk_tasks_write") is True

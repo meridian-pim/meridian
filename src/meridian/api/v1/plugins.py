@@ -9,6 +9,9 @@ from fastapi import APIRouter, Query, Request, Response
 from meridian.api.deps import ApiSession, ApiUser, rest_write_meta, verify_device_pat
 from meridian.api.schemas.plugins import (
     BoardMove,
+    CatalogIntent,
+    CatalogScan,
+    CatalogSubmission,
     DeviceIdentityOut,
     MilestoneIn,
     PluginEnabledPatchIn,
@@ -33,6 +36,7 @@ from meridian.core.errors import NotFoundError, PermissionDeniedError
 from meridian.db.models.plugin_storage import UserPluginRunState
 from meridian.domain.plugin_settings.service import PluginSettingsService, PluginSummary
 from meridian.domain.plugin_settings.storage import PluginStorageService
+from meridian.plugins import task_catalog
 from meridian.plugins.declarations import Declaration
 from meridian.plugins.loader import get_loaded_plugins
 from meridian.plugins.project_page import (
@@ -215,7 +219,12 @@ async def preview_task(
     response.headers["Cache-Control"] = "private, no-store"
     token = await verify_device_pat(request, session, plugin_id, tasks=True)
     ctx = await exchange(
-        session, plugin_id, token, request.app.state.settings.app_secret, write=False
+        session,
+        plugin_id,
+        token,
+        request.app.state.settings.app_secret,
+        write=False,
+        expanded=body.catalog_scope,
     )
     result = await ctx.preview(body)
     await ctx.check()
@@ -232,7 +241,12 @@ async def task_changes(
         request, session, plugin_id, tasks=True, record=bool(body.cursor)
     )
     ctx = await exchange(
-        session, plugin_id, token, request.app.state.settings.app_secret, write=False
+        session,
+        plugin_id,
+        token,
+        request.app.state.settings.app_secret,
+        write=False,
+        expanded=body.catalog_scope,
     )
     result = await ctx.scan(body)
     await ctx.check()
@@ -249,7 +263,12 @@ async def apply_task(
         request, session, plugin_id, tasks=True, write=True, record=True
     )
     ctx = await exchange(
-        session, plugin_id, token, request.app.state.settings.app_secret, write=True
+        session,
+        plugin_id,
+        token,
+        request.app.state.settings.app_secret,
+        write=True,
+        expanded=body.catalog_scope,
     )
     result = await ctx.submit(body, request.state.runtime)
     await ctx.check()
@@ -285,3 +304,80 @@ async def resolve_task(
         body,
         request.state.runtime,
     )
+
+
+@router.get("/{plugin_id}/catalog/options", summary="本人选择设备交换范围")
+async def catalog_options(
+    plugin_id: str, session: ApiSession, user: ApiUser, response: Response
+) -> dict[str, list[dict[str, str]]]:
+    """网页专用。设备读取必须经已过滤的变化流。"""
+    response.headers["Cache-Control"] = "private, no-store"
+    loaded = get_loaded_plugins().get(plugin_id)
+    if not loaded or not isinstance(loaded.module, Declaration) or not loaded.module.task_catalog:
+        raise NotFoundError("插件不可用")
+    await PluginUserContext(plugin_id=plugin_id, user_id=user.id).get_settings(session)
+    return await task_catalog.options(session, user.id)
+
+
+async def _catalog_request(
+    plugin_id: str,
+    body: CatalogScan | CatalogIntent,
+    request: Request,
+    response: Response,
+    session: ApiSession,
+) -> dict[str, Any]:
+    response.headers["Cache-Control"] = "private, no-store"
+    write = isinstance(body, CatalogSubmission)
+    token = await verify_device_pat(
+        request,
+        session,
+        plugin_id,
+        catalog=True,
+        write=write,
+        record=write or (isinstance(body, CatalogScan) and bool(body.cursor)),
+    )
+    ctx = await exchange(
+        session,
+        plugin_id,
+        token,
+        request.app.state.settings.app_secret,
+        write=write,
+        expanded=body.scope,
+        objects=True,
+    )
+    if isinstance(body, CatalogScan):
+        result = await task_catalog.changes(ctx, body)
+    elif isinstance(body, CatalogSubmission):
+        result = await task_catalog.submit(ctx, body, request.state.runtime)
+    else:
+        result = await task_catalog.preview(ctx, body)
+    await ctx.check()
+    return result
+
+
+@router.post("/{plugin_id}/catalog/changes", summary="读取选定项目或标签")
+async def catalog_changes(
+    plugin_id: str, body: CatalogScan, request: Request, response: Response, session: ApiSession
+) -> dict[str, Any]:
+    """读取选定项目或标签。"""
+    return await _catalog_request(plugin_id, body, request, response, session)
+
+
+@router.post("/{plugin_id}/catalog/preview", summary="核对单项对象或关联")
+async def catalog_preview(
+    plugin_id: str, body: CatalogIntent, request: Request, response: Response, session: ApiSession
+) -> dict[str, Any]:
+    """核对单项对象或关联。"""
+    return await _catalog_request(plugin_id, body, request, response, session)
+
+
+@router.post("/{plugin_id}/catalog/apply", summary="提交单项对象或关联")
+async def catalog_apply(
+    plugin_id: str,
+    body: CatalogSubmission,
+    request: Request,
+    response: Response,
+    session: ApiSession,
+) -> dict[str, Any]:
+    """提交单项对象或关联。"""
+    return await _catalog_request(plugin_id, body, request, response, session)

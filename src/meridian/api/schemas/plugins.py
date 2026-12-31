@@ -258,6 +258,7 @@ class DeviceIdentityOut(BaseModel):
     expires_at: datetime | None
     key_version: int
     task_scope: str | None = None
+    catalog_scope: str | None = None
     issuance: Literal["issued", "rotated", "unknown"]
 
 
@@ -281,6 +282,7 @@ class TaskBase(BaseModel, extra="forbid"):
 class TaskExchange(BaseModel, extra="forbid"):
     """首次预览和提交共用的单项意图。"""
 
+    catalog_scope: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
     scope: str = Field(pattern=r"^[0-9a-f]{64}$")
     remote: str = Field(min_length=1, max_length=180, pattern=r"^[^\x00-\x1f\x7f]+$")
     action: Literal["create", "bind", "edit", "delete"]
@@ -298,6 +300,7 @@ class TaskSubmission(TaskExchange):
 class TaskScan(BaseModel, extra="forbid"):
     """首轮省略游标仅预览；随后回传宿主游标确认上一页。"""
 
+    catalog_scope: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
     scope: str = Field(pattern=r"^[0-9a-f]{64}$")
     cursor: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
     limit: StrictInt = Field(default=20, ge=1, le=25)
@@ -309,3 +312,51 @@ class TaskDecision(BaseModel, extra="forbid"):
     conflict_id: str = Field(pattern=r"^[a-f0-9]{64}$")
     expected: str = Field(pattern=r"^[a-f0-9]{64}$")
     choice: Literal["keep", "apply"]
+
+
+class CatalogScan(BaseModel, extra="forbid"):
+    """仅读取该设备获准的一类对象。"""
+
+    scope: str = Field(pattern=r"^[0-9a-f]{64}$")
+    kind: Literal["projects", "tags"]
+    cursor: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
+    limit: StrictInt = Field(default=20, ge=1, le=25)
+
+
+class CatalogBase(BaseModel, extra="forbid"):
+    """设备原样回传的项目或标签基线。"""
+
+    id: str = Field(pattern=r"^[1-9][0-9]{0,18}$")
+    name: str = Field(max_length=255)
+    version: str = Field(pattern=r"^[0-9a-f]{64}$")
+
+
+class CatalogTask(BaseModel, extra="forbid"):
+    """已确认关联的任务，版本来自扩展待办投影。"""
+
+    id: str = Field(pattern=r"^[1-9][0-9]{0,18}$")
+    remote: str = Field(min_length=1, max_length=180, pattern=r"^[^\x00-\x1f\x7f]+$")
+    version: str = Field(pattern=r"^[0-9a-f]{64}$")
+
+
+class CatalogIntent(BaseModel, extra="forbid"):
+    """单项意图。解绑项目必须显式指定动作。"""
+
+    scope: str = Field(pattern=r"^[0-9a-f]{64}$")
+    kind: Literal["projects", "tags"]
+    action: Literal["create", "bind", "rename", "assign", "unassign"]
+    remote: str | None = Field(
+        default=None, min_length=1, max_length=180, pattern=r"^[^\x00-\x1f\x7f]+$"
+    )
+    name: str | None = Field(
+        default=None, min_length=1, max_length=120, pattern=r"^[^\x00-\x1f\x7f]+$"
+    )
+    base: CatalogBase | None = None
+    task: CatalogTask | None = None
+
+
+class CatalogSubmission(CatalogIntent):
+    """精确确认本设备的单项预览。"""
+
+    op_id: str = Field(pattern=r"^[a-zA-Z0-9_.:-]{1,96}$")
+    confirmation: str = Field(pattern=r"^[a-f0-9]{64}$")

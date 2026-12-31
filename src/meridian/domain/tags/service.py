@@ -14,6 +14,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from typing import Literal
 
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from meridian.core.errors import InvalidPayloadError, NotFoundError
@@ -71,7 +72,12 @@ class TagService:
             key = (user_id, ref.name)
             tag = self._by_name.get(key)
             if tag is None:
-                tag = await self._repo.get_by_name(session, user_id, ref.name)
+                # 与空标签改名互斥，防止查到旧名后挂到已改名的 ID。
+                tag = await session.scalar(
+                    select(Tag)
+                    .where(Tag.user_id == user_id, Tag.name == ref.name)
+                    .with_for_update(read=True, key_share=True)
+                )
                 if tag is None:
                     if next_sort_order is None:
                         next_sort_order = await self._repo.next_sort_order(session, user_id)

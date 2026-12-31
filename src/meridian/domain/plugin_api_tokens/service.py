@@ -206,12 +206,14 @@ class PluginApiTokenService:
             key_version=row.key_version,
         )
 
-    async def _lock_active_user(self, session: AsyncSession, user_id: int) -> None:
+    async def _lock_active_user(
+        self, session: AsyncSession, user_id: int, *, writing: bool = False
+    ) -> None:
         # 先锁账号再操作凭据，与停用账号并批量吊销凭据的顺序一致。
         user = await session.scalar(
             select(User.id)
             .where(User.id == user_id, User.deleted_at.is_(None), User.is_active.is_(True))
-            .with_for_update(read=True)
+            .with_for_update(read=not writing, key_share=writing)
         )
         if user is None:
             raise NotFoundError("用户不存在", user_id=user_id)
@@ -385,6 +387,7 @@ class PluginApiTokenService:
         token: str,
         *,
         touch: bool = True,
+        lock_organization: bool = False,
     ) -> VerifiedPluginApiToken | None:
         """验证 Token、过期时间和用户状态；每次请求都读取数据库以立即生效撤销。"""
         parsed = parse_plugin_api_token(token)
@@ -399,7 +402,7 @@ class PluginApiTokenService:
         try:
             if not touch:
                 # 自查还要核对用户设置，按停用流程的账号、凭据顺序持锁。
-                await self._lock_active_user(session, row.user_id)
+                await self._lock_active_user(session, row.user_id, writing=lock_organization)
             # 密钥核对通过后才锁行，等待并发吊销提交后重新检查有效性。
             row = await self._lock_unrevoked_token(session, token_id, user_id=None)
             if not hmac.compare_digest(_secret_digest(secret), row.token_hash):

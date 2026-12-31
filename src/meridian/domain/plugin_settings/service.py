@@ -27,6 +27,7 @@ from meridian.core.settings_registry import (
     coerce_descriptor,
 )
 from meridian.db.models.app_settings import AppSetting
+from meridian.db.models.tag import Tag
 from meridian.db.models.task_organization import TaskProject
 from meridian.db.models.user import User
 from meridian.db.models.user_plugin_setting import UserPluginSetting
@@ -40,7 +41,7 @@ from meridian.plugins.context import (
     remember_plugin_enabled,
     remember_plugin_schedule,
 )
-from meridian.plugins.declarations import Declaration, grant_key, page_projects
+from meridian.plugins.declarations import Declaration, catalog_ids, grant_key, page_projects
 from meridian.plugins.loader import get_loaded_plugins
 from meridian.plugins.manifest import PluginOrigin
 from meridian.sync.credentials import decrypt_plugin_setting, encrypt_plugin_setting
@@ -636,6 +637,19 @@ class PluginSettingsService:
             if secret and value in (None, "") and row is not None:
                 continue
             coerced = coerce_descriptor(descriptor, value)
+            if (
+                isinstance(loaded.module, Declaration)
+                and loaded.module.task_catalog
+                and key in ("sdk_catalog_projects", "sdk_catalog_tags")
+            ):
+                allowed = catalog_ids(coerced)
+                table = TaskProject if key == "sdk_catalog_projects" else Tag
+                if set(
+                    await session.scalars(
+                        select(table.id).where(table.user_id == user_id, table.id.in_(allowed))
+                    )
+                ) != set(allowed):
+                    raise InvalidSettingError("请选择本人可用的项目或标签")
             if isinstance(loaded.module, Declaration) and loaded.module.project_page:
                 if key == "sdk_page_projects":
                     ids = page_projects(coerced)
