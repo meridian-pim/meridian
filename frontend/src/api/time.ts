@@ -88,3 +88,22 @@ export function applyTimerAction(row: TimeRecordOut, body: Omit<TimerAction, 've
     version: row.timer_version,
   })
 }
+
+export type TimerConflict = components['schemas']['TimerConflictOut']
+export type TimerDecision = components['schemas']['TimerDecisionIn']['decision']
+
+export function fetchTimerConflicts(after: string, resolved: boolean, signal: AbortSignal) {
+  return api.get<components['schemas']['TimerConflictsOut']>('/time-records/conflicts', {
+    query: { after, resolved },
+    signal,
+    networkOnly: true,
+  })
+}
+
+export function decideTimerConflict(row: TimerConflict, decision: TimerDecision) {
+  return api.post<components['schemas']['TimerResolutionOut']>(
+    `/time-records/conflicts/${row.id}`,
+    { decision, revision: row.revision },
+    { signal: AbortSignal.timeout(20000) },
+  )
+}
