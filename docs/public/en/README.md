@@ -11,6 +11,14 @@ Already have an account? Open `/app` on your server. Create an event or log a bi
 - [Compare planned and actual time](time.md) or [find answers](faq.md).
 - [Organize tasks and use Quick create](organize.md) · [Manage credentials and plugins](credentials.md)
 
+## Finding older items and adjusting the interface
+
+Open **Trash** to find items by deletion date. The list opens on the last seven days. Choose **All** or **Custom** and apply the filter to look further back. Both dates count, using your account’s default time zone. The same date rules apply to **Logs → Error logs** in the admin console.
+
+Go to **Settings → Appearance → Interface motion** and choose **None**, **Balanced** or **Expressive**. Your browser remembers the choice. If your system requests reduced motion, Meridian turns animations off.
+
+Administrators can edit several values in **System settings** and save them together. Check the prompt for when changes take effect and schedule a restart if required.
+
 ## Offline access
 
 While online, go to **Settings → Offline access**, select **Enable offline access**, choose a date range and save. Wait for **Ready** and check the download time and dates on each browser you use. Only enable this on a trusted device. The download includes your contact list.
