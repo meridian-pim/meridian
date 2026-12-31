@@ -62,7 +62,7 @@ class TimeRecord(TimestampMixin, Base):
 
 
 class TimerOperation(Base):
-    """不可变的设备操作结果。工时或令牌被移除后仍保留来源、冲突和重试凭证。"""
+    """保留设备原始结果及一次性人工裁决。工时或令牌被移除后仍保留来源、冲突和重试凭证。"""
 
     __tablename__ = "timer_operations"
     __table_args__ = (
@@ -71,6 +71,26 @@ class TimerOperation(Base):
             "reason IS NOT NULL OR (mapping_key IS NOT NULL AND resource_id IS NOT NULL "
             "AND record_id IS NOT NULL AND record_version IS NOT NULL AND version IS NOT NULL)",
             name="result",
+        ),
+        CheckConstraint(
+            "(decision IS NULL AND resolved_at IS NULL AND applied_order IS NULL) OR "
+            "(reason IS NOT NULL AND decision IS NOT NULL AND resolved_at IS NOT NULL AND ("
+            "(decision = 'keep' AND applied_order IS NULL) OR "
+            "(decision = 'apply' AND applied_order IS NOT NULL AND record_id IS NOT NULL "
+            "AND record_version IS NOT NULL AND version IS NOT NULL)))",
+            name="decision",
+        ),
+        Index(
+            "ix_timer_operations_effective",
+            "user_id",
+            text("COALESCE(applied_order, id)"),
+            postgresql_where=text("reason IS NULL OR applied_order IS NOT NULL"),
+        ),
+        Index(
+            "ix_timer_operations_review",
+            "user_id",
+            "id",
+            postgresql_where=text("reason IS NOT NULL AND decision IS NULL"),
         ),
         Index(
             "uq_timer_operations_original",
@@ -107,3 +127,6 @@ class TimerOperation(Base):
     record_id: Mapped[int | None] = mapped_column(BigInteger)
     record_version: Mapped[int | None] = mapped_column(BigInteger)
     version: Mapped[int | None] = mapped_column(BigInteger)
+    decision: Mapped[str | None] = mapped_column(Text)
+    resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    applied_order: Mapped[int | None] = mapped_column(BigInteger)

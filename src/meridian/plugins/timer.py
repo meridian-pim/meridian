@@ -8,14 +8,28 @@ from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, Query, Request
 from pydantic import BaseModel, Field, field_validator
-from sqlalchemy import or_, select, text, tuple_
+from sqlalchemy import func, or_, select, text, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from meridian.api.deps import ApiPluginPrincipal, ApiSession, require_plugin_scope
+from meridian.api.schemas.time_records import (
+    TimerConflictOut,
+    TimerConflictsOut,
+    TimerCurrentOut,
+    TimerDecisionIn,
+    TimerResolutionOut,
+)
 from meridian.core.clock import get_clock
-from meridian.core.errors import InvalidPayloadError, NotFoundError, PermissionDeniedError
+from meridian.core.errors import (
+    ConflictError,
+    InvalidPayloadError,
+    NotFoundError,
+    PermissionDeniedError,
+)
 from meridian.core.logging import get_logger
+from meridian.db.models.calendar_index import CalendarIndex
 from meridian.db.models.collection import DavCollection
+from meridian.db.models.plugin_api_token import PluginApiToken
 from meridian.db.models.plugin_storage import UserPluginStorage
 from meridian.db.models.resource import DavResource
 from meridian.db.models.time_record import TimeRecord, TimerOperation
@@ -26,6 +40,7 @@ from meridian.domain.time_records.service import TimeRecordService
 from meridian.plugins.context import PluginContext
 from meridian.plugins.declarations import Declaration
 from meridian.plugins.execution import _Access, execute, mapping_key, timer_access
+from meridian.plugins.loader import get_loaded_plugins
 from meridian.plugins.sdk import PluginUserContext
 from meridian.plugins.worker import WorkerError
 
@@ -89,7 +104,7 @@ def _reject_identity(value: object) -> None:
 
 
 async def _mapped_task(
-    session: AsyncSession, user: PluginUserContext, calendar: int, key: str
+    session: AsyncSession, user: PluginUserContext, calendar: int, key: str, *, lock: bool = True
 ) -> int | None:
     prior = await session.scalar(
         select(UserPluginStorage.value).where(
@@ -101,7 +116,7 @@ async def _mapped_task(
     if not isinstance(prior, dict):
         return None
     # import_task 的映射只由宿主写入。普通插件存储强制带 user. 前缀。
-    resource_id = await session.scalar(
+    stmt = (
         select(DavResource.id)
         .join(DavCollection, DavCollection.id == DavResource.collection_id)
         .where(
@@ -115,9 +130,20 @@ async def _mapped_task(
             DavResource.generation == prior["generation"],
             DavResource.etag == prior["etag"],
         )
-        .with_for_update(read=True)
     )
+    resource_id = await session.scalar(stmt.with_for_update(read=True) if lock else stmt)
     return int(resource_id) if resource_id is not None else None
+
+
+def _resolution(row: TimerOperation) -> TimerResolutionOut | None:
+    if row.decision not in ("apply", "keep") or row.resolved_at is None:
+        return None
+    return TimerResolutionOut(
+        decision="apply" if row.decision == "apply" else "keep",
+        resolved_at=row.resolved_at,
+        version=row.version,
+        record_id=row.record_id,
+    )
 
 
 def _receipt(row: TimerOperation, *, duplicate: bool = False) -> dict[str, object]:
@@ -128,6 +154,8 @@ def _receipt(row: TimerOperation, *, duplicate: bool = False) -> dict[str, objec
     }
     if row.reason is not None:
         result.update(status="conflict", conflict_id=row.id, reason=row.reason)
+        if resolution := _resolution(row):
+            result["resolution"] = resolution.model_dump(mode="json", exclude_none=True)
     else:
         result.update(
             status="duplicate" if duplicate else "committed",
@@ -138,7 +166,12 @@ def _receipt(row: TimerOperation, *, duplicate: bool = False) -> dict[str, objec
 
 
 async def _apply(
-    session: AsyncSession, op: TimerOperation, cmd: _Command, head: TimerOperation | None
+    session: AsyncSession,
+    op: TimerOperation,
+    cmd: _Command,
+    head: TimerOperation | None,
+    *,
+    preview: bool = False,
 ) -> str | None:
     """只允许一个联动链。原生并行段从不参与候选选择，版本漂移不推测停表意图。"""
     at = op.occurred_at
@@ -152,6 +185,8 @@ async def _apply(
             return "link_busy"
         if cmd.expected_version != 0:
             return "version_mismatch"
+        if preview:
+            return None
         record = await service.create(
             session, op.user_id, started_at=at, linked_resource_id=op.resource_id
         )
@@ -170,14 +205,15 @@ async def _apply(
             return "version_mismatch"
         if at <= head.occurred_at:
             return "out_of_order"
-        try:
-            row = (await service.lock_records(session, op.user_id, [head.record_id]))[
-                head.record_id
-            ]
-        except NotFoundError:
-            return "native_changed"
+        stmt = select(TimeRecord).where(
+            TimeRecord.user_id == op.user_id, TimeRecord.id == head.record_id
+        )
+        row = await session.scalar(
+            stmt if preview else stmt.with_for_update().execution_options(populate_existing=True)
+        )
         if (
-            row.timer_version != head.record_version
+            row is None
+            or row.timer_version != head.record_version
             or row.linked_resource_id != op.resource_id
             or row.linked_component_type != "VTODO"
             or (row.ended_at is not None and not row.paused)
@@ -185,6 +221,8 @@ async def _apply(
             return "native_changed"
         if (cmd.action == "resume" and not row.paused) or (cmd.action == "pause" and row.paused):
             return "state_mismatch"
+        if preview:
+            return None
         record = await service.transition(
             session,
             row,
@@ -264,6 +302,27 @@ def _flag_competing(
             claim.reason = "ambiguous_batch"
 
 
+async def _lock_chain(session: AsyncSession, uid: int) -> None:
+    # 设备补传和人工处理使用相同的用户级锁，覆盖还没有联动链的情况。
+    await session.execute(
+        text("SELECT pg_advisory_xact_lock(hashtextextended(:key,0))"),
+        {"key": f"meridian.timer.{uid}"},
+    )
+
+
+async def _head(session: AsyncSession, uid: int) -> TimerOperation | None:
+    result: TimerOperation | None = await session.scalar(
+        select(TimerOperation)
+        .where(
+            TimerOperation.user_id == uid,
+            or_(TimerOperation.reason.is_(None), TimerOperation.applied_order.is_not(None)),
+        )
+        .order_by(func.coalesce(TimerOperation.applied_order, TimerOperation.id).desc())
+        .limit(1)
+    )
+    return result
+
+
 async def _write(
     session: AsyncSession,
     user: PluginUserContext,
@@ -272,17 +331,8 @@ async def _write(
     access: _Access,
     commands: list[_Command],
 ) -> list[dict[str, object]]:
-    # 不同 PAT 和不同插件也要串行检查同一用户的联动链，含首次启动的空集。
-    await session.execute(
-        text("SELECT pg_advisory_xact_lock(hashtextextended(:key,0))"),
-        {"key": f"meridian.timer.{user.user_id}"},
-    )
-    head = await session.scalar(
-        select(TimerOperation)
-        .where(TimerOperation.user_id == user.user_id, TimerOperation.reason.is_(None))
-        .order_by(TimerOperation.id.desc())
-        .limit(1)
-    )
+    await _lock_chain(session, user.user_id)
+    head = await _head(session, user.user_id)
     # 同一操作号可能累积大量不同的冲突，只取原始结果和本次精确重试。
     refs = [(c.op_id, device_id, c.fingerprint()) for c in commands]
     existing = await session.scalars(
@@ -343,7 +393,7 @@ async def _write(
             select(TimerOperation.link_id)
             .where(
                 TimerOperation.user_id == user.user_id,
-                TimerOperation.reason.is_(None),
+                or_(TimerOperation.reason.is_(None), TimerOperation.applied_order.is_not(None)),
                 TimerOperation.link_id.in_(starts),
             )
             .distinct()
@@ -439,6 +489,7 @@ def register_timer(ctx: PluginContext, item: Declaration) -> None:
         session: ApiSession,
         principal: ApiPluginPrincipal,
         after: int = Query(0, ge=0, le=2**63 - 1),
+        conflict_id: int | None = Query(None, gt=0, le=2**63 - 1),
     ) -> dict[str, Any]:
         user = PluginUserContext(plugin_id=ctx.info.id, user_id=principal.user_id)
         await session.execute(
@@ -455,6 +506,9 @@ def register_timer(ctx: PluginContext, item: Declaration) -> None:
                     TimerOperation.device_id == principal.token_id,
                     TimerOperation.reason.is_not(None),
                     TimerOperation.id > after,
+                    TimerOperation.decision.is_(None)
+                    if conflict_id is None
+                    else TimerOperation.id == conflict_id,
                 )
                 .order_by(TimerOperation.id)
                 .limit(101)
@@ -467,3 +521,197 @@ def register_timer(ctx: PluginContext, item: Declaration) -> None:
         }
 
     ctx.register_router(router)
+
+
+async def _task_title(session: AsyncSession, op: TimerOperation) -> str | None:
+    if op.resource_id is None:
+        return None
+    return await session.scalar(
+        select(CalendarIndex.summary)
+        .join(DavResource, CalendarIndex.resource_id == DavResource.id)
+        .join(DavCollection, DavCollection.id == DavResource.collection_id)
+        .where(
+            DavCollection.user_id == op.user_id,
+            DavCollection.deleted_at.is_(None),
+            DavResource.deleted_at.is_(None),
+            DavResource.component_type == "VTODO",
+            DavResource.id == op.resource_id,
+        )
+    )
+
+
+async def _current(session: AsyncSession, head: TimerOperation | None) -> TimerCurrentOut | None:
+    if head is None or head.version is None:
+        return None
+    row = await session.scalar(
+        select(TimeRecord).where(
+            TimeRecord.id == head.record_id, TimeRecord.user_id == head.user_id
+        )
+    )
+    return TimerCurrentOut(
+        task=row.linked_summary if row else None,
+        state="missing"
+        if not row
+        else "paused"
+        if row.paused
+        else "finished"
+        if row.ended_at
+        else "running",
+        version=head.version,
+        started_at=row.started_at if row else None,
+        ended_at=row.ended_at if row else None,
+        plugin_id=head.plugin_id,
+        device_id=str(head.device_id),
+    )
+
+
+async def _blocked(
+    session: AsyncSession, op: TimerOperation, head: TimerOperation | None, *, lock: bool
+) -> str | None:
+    # 仅重验先到的后续动作。不启动新链，不把争抢、旧版本或模糊停表变成强制操作。
+    cmd = _Command.model_validate(op.intent)
+    if op.reason not in ("no_active_link", "future_time") or cmd.action not in (
+        "pause",
+        "resume",
+        "finish",
+    ):
+        return "unsafe"
+    if op.occurred_at > get_clock().now():
+        return "future_time"
+    plugin = get_loaded_plugins().plugins.get(op.plugin_id)
+    if not plugin or not isinstance(plugin.module, Declaration):
+        return "authorization"
+    user = PluginUserContext(user_id=op.user_id, plugin_id=op.plugin_id)
+    token = await session.scalar(
+        select(PluginApiToken).where(
+            PluginApiToken.id == op.device_id, PluginApiToken.user_id == op.user_id
+        )
+    )
+    if (
+        not token
+        or f"{op.plugin_id}.{_SCOPE}" not in token.scopes
+        or not await PluginApiTokenService().is_active(
+            session, token_id=op.device_id, user_id=op.user_id
+        )
+    ):
+        return "authorization"
+    try:
+        access = await timer_access(session, plugin.info, plugin.module, user)
+        key = mapping_key(plugin.module, access, "tasks", cmd.connection, cmd.remote)
+    except (PermissionDeniedError, NotFoundError, InvalidPayloadError):
+        return "authorization"
+    if (
+        not op.resource_id
+        or key != op.mapping_key
+        or await _mapped_task(session, user, access.calendar, key, lock=lock) != op.resource_id
+    ):
+        return "mapping_unavailable"
+    return await _apply(session, op, cmd, head, preview=True)
+
+
+def _revision(op: TimerOperation, head: TimerOperation | None, task: str | None) -> str:
+    # 仅用于拒绝陈旧页面，不能代替会话、原设备授权和原生段版本复验。
+    return sha256(
+        repr((op.id, op.fingerprint, head.id if head else None, task)).encode()
+    ).hexdigest()
+
+
+async def list_timer_conflicts(
+    session: AsyncSession, uid: int, after: int, resolved: bool
+) -> TimerConflictsOut:
+    """按本人查询待处理或历史裁决，来源停用也可查阅和保留现状。"""
+    rows = list(
+        await session.scalars(
+            select(TimerOperation)
+            .where(
+                TimerOperation.user_id == uid,
+                TimerOperation.reason.is_not(None),
+                TimerOperation.decision.is_not(None)
+                if resolved
+                else TimerOperation.decision.is_(None),
+                TimerOperation.id > after,
+            )
+            .order_by(TimerOperation.id)
+            .limit(21)
+        )
+    )
+    head = await _head(session, uid)
+    items = []
+    for op in rows[:20]:
+        task = await _task_title(session, op)
+        cmd = _Command.model_validate(op.intent)
+        items.append(
+            TimerConflictOut(
+                id=str(op.id),
+                task=task,
+                plugin_id=op.plugin_id,
+                device_id=str(op.device_id),
+                action=cmd.action,
+                occurred_at=op.occurred_at,
+                expected_version=cmd.expected_version,
+                reason=op.reason or "",
+                revision=_revision(op, head, task),
+                blocked=None if resolved else await _blocked(session, op, head, lock=False),
+                resolution=_resolution(op),
+            )
+        )
+    return TimerConflictsOut(
+        current=await _current(session, head),
+        items=items,
+        next_after=str(rows[19].id) if len(rows) > 20 else None,
+    )
+
+
+async def decide_timer_conflict(
+    session: AsyncSession, uid: int, conflict_id: int, body: TimerDecisionIn
+) -> TimerResolutionOut:
+    """同人同选择可安全重试。与设备补传同锁、同事务推进联动版本和回执。"""
+    stmt = select(TimerOperation).where(
+        TimerOperation.user_id == uid,
+        TimerOperation.id == conflict_id,
+        TimerOperation.reason.is_not(None),
+    )
+    op = await session.scalar(stmt)
+    if op is None:
+        raise NotFoundError("计时冲突不存在")
+    if body.decision == "apply":
+        # 与设备请求保持相同锁序，防止撤权穿过最后一次校验。
+        await session.execute(
+            select(PluginApiToken.id)
+            .where(PluginApiToken.id == op.device_id, PluginApiToken.user_id == uid)
+            .with_for_update(read=True)
+        )
+        await session.execute(select(User.id).where(User.id == uid).with_for_update(read=True))
+        await lock_plugin_settings(session, op.plugin_id, writing=False)
+    await _lock_chain(session, uid)
+    op = await session.scalar(stmt.with_for_update().execution_options(populate_existing=True))
+    if op is None:
+        raise NotFoundError("计时冲突不存在")
+    if result := _resolution(op):
+        if result.decision != body.decision:
+            raise ConflictError("此冲突已处理，请刷新")
+        return result
+    head = await _head(session, uid)
+    if body.decision == "apply" and await _blocked(session, op, head, lock=True):
+        raise ConflictError("授权、任务或计时状态已改变，无法应用")
+    if body.revision != _revision(op, head, await _task_title(session, op)):
+        raise ConflictError("冲突或联动计时已变化，请刷新")
+    if body.decision == "apply":
+        reason = await _apply(session, op, _Command.model_validate(op.intent), head)
+        if reason or not await PluginApiTokenService().is_active(
+            session, token_id=op.device_id, user_id=uid
+        ):
+            raise ConflictError("计时状态或授权已改变，未应用")
+        op.applied_order = await session.scalar(
+            text("SELECT nextval(pg_get_serial_sequence('timer_operations', 'id'))")
+        )
+    op.decision = body.decision
+    op.resolved_at = get_clock().now()
+    await session.flush()
+    log.info("meridian.timer.decision", user_id=uid, conflict_id=op.id, decision=op.decision)
+    return TimerResolutionOut(
+        decision=body.decision,
+        resolved_at=op.resolved_at,
+        version=op.version,
+        record_id=op.record_id,
+    )

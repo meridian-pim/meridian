@@ -1017,3 +1017,146 @@ def test_timer_source_and_mapped_revision(
         headers=token,
         json={"operations": [_intent("bad", "start", 0, 7, at="2024-03-01T12:07:00")]},
     ).status_code in {400, 422}
+
+
+def test_timer_manual_decision(
+    timer_client: TestClient,
+    agenda: Path,
+    api_account: tuple[str, str],
+    other_api_account: tuple[str, str],
+) -> None:
+    """暂停先到，再从本人网页并发确认。旧回执编号不改变后续联动版本。"""
+    from concurrent.futures import ThreadPoolExecutor
+
+    client = timer_client
+    headers, token = _authorize_timer(client, agenda, api_account)
+    base = "/api/v1/time-records"
+    web = base + "/conflicts"
+    device = f"/api/v1/plugins/{agenda.name}/write/conflicts"
+    native = client.post(base, headers=headers, json={"description": "parallel"}).json()["id"]
+    pause = _intent("pause", "pause", 1, 5)
+    (pending,) = _send_timer(client, agenda, token, pause)
+    assert pending["reason"] == "no_active_link"
+    assert client.get(web).json()["items"][0]["blocked"] == "no_active_link"
+    (start,) = _send_timer(client, agenda, token, _intent("start", "start", 0, 2))
+    view = client.get(web).json()
+    row = view["items"][0]
+    assert row["blocked"] is None and row["task"] and row["task"] == view["current"]["task"]
+    assert row["plugin_id"] == agenda.name and row["expected_version"] == 1
+    assert "intent" not in row and "mra_" not in str(view)
+    url = f"{web}/{row['id']}"
+    body = {"decision": "apply", "revision": row["revision"]}
+    assert client.post(url, json=body).status_code == 403
+    for pat in (token, _issue_device(client, headers, "host:time.write")):
+        assert client.get(web, headers=pat).status_code == 401
+        assert client.post(url, headers=pat, json=body).status_code == 401
+    other = login(client, other_api_account)
+    assert client.get(web).json()["items"] == []
+    assert client.post(url, headers=other, json=body).status_code == 404
+    headers = login(client, api_account)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        attempts = [pool.submit(client.post, url, headers=headers, json=body) for _ in range(2)]
+        replies = [f.result(timeout=20) for f in attempts]
+    assert [r.status_code for r in replies] == [200, 200]
+    result = replies[0].json()
+    assert result == replies[1].json()
+    assert result["version"] == 2 and result["record_id"] == start["record_id"]
+    assert client.post(url, headers=headers, json={**body, "decision": "keep"}).status_code == 409
+    assert client.get(web).json()["items"] == []
+    assert client.get(web + "?resolved=true").json()["items"][0]["resolution"] == result
+    assert client.get(device, headers=token).json()["items"] == []
+    detail = client.get(device, headers=token, params={"conflict_id": row["id"]}).json()["items"][0]
+    assert detail["resolution"] == result
+    (retry,) = _send_timer(client, agenda, token, pause)
+    assert retry == {**pending, "resolution": result}
+    assert [r["id"] for r in client.get(base + "/running").json()] == [native]
+    (resume,) = _send_timer(client, agenda, token, _intent("resume", "resume", 2, 8))
+    assert resume["version"] == 3
+    assert client.post(url, headers=headers, json=body).json() == result
+    assert {r["id"] for r in client.get(base + "/running").json()} == {native, resume["record_id"]}
+
+
+def test_timer_manual_guards(
+    timer_client: TestClient, agenda: Path, api_account: tuple[str, str]
+) -> None:
+    """旧页面、歧义、撤权都不能覆盖，保留现状只关闭本条。"""
+    client = timer_client
+    headers, token = _authorize_timer(client, agenda, api_account)
+    web = "/api/v1/time-records/conflicts"
+    pause = _intent("pause", "pause", 1, 5)
+    stop = _intent("stop", "stop", 1, 6)
+    _send_timer(client, agenda, token, pause, stop)
+    old = client.get(web).json()["items"][0]
+    (start,) = _send_timer(client, agenda, token, _intent("start", "start", 0, 2))
+    current, ambiguous = client.get(web).json()["items"]
+
+    def choose(row: dict[str, Any], decision: str) -> Any:
+        return client.post(
+            f"{web}/{row['id']}",
+            headers=headers,
+            json={"decision": decision, "revision": row["revision"]},
+        )
+
+    assert choose(old, "apply").status_code == 409
+    assert choose({**current, "id": ambiguous["id"]}, "keep").status_code == 409
+    assert choose(ambiguous, "apply").status_code == 409
+    keep = choose(ambiguous, "keep").json()
+    assert choose(ambiguous, "keep").json() == keep and keep["decision"] == "keep"
+    (retry,) = _send_timer(client, agenda, token, stop)
+    assert retry["resolution"]["decision"] == "keep"
+    assert (
+        client.delete(
+            f"/api/v1/me/plugin-api-tokens/{start['origin']['device_id']}", headers=headers
+        ).status_code
+        == 204
+    )
+    assert choose(current, "apply").status_code == 409
+    assert client.get(web).json()["items"][0]["blocked"] == "authorization"
+    assert client.get("/api/v1/time-records/running").json()[0]["id"] == start["record_id"]
+
+
+def test_timer_decision_race_and_pages(
+    timer_client: TestClient, agenda: Path, api_account: tuple[str, str]
+) -> None:
+    """相反选择并发提交只有一个结果，分页不漏，并且其他设备不能定点读取。"""
+    from concurrent.futures import ThreadPoolExecutor
+
+    client = timer_client
+    headers, token = _authorize_timer(client, agenda, api_account)
+    web = "/api/v1/time-records/conflicts"
+    pause = _intent("pause", "pause", 1, 5)
+    rows = _send_timer(
+        client, agenda, token, pause, *[_intent(f"s{i}", "stop", 1, 6) for i in range(20)]
+    )
+    _send_timer(client, agenda, token, _intent("start", "start", 0, 2))
+    view = client.get(web).json()
+    assert len(view["items"]) == 20
+    assert view["next_after"] == str(rows[19]["conflict_id"])
+    tail = client.get(web, params={"after": view["next_after"]}).json()
+    assert [r["id"] for r in tail["items"]] == [str(rows[-1]["conflict_id"])]
+    row = view["items"][0]
+    url = f"{web}/{row['id']}"
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        attempts = [
+            pool.submit(
+                client.post,
+                url,
+                headers=headers,
+                json={"decision": choice, "revision": row["revision"]},
+            )
+            for choice in ("apply", "keep")
+        ]
+        results = [f.result(timeout=20) for f in attempts]
+    assert sorted(r.status_code for r in results) == [200, 409]
+    decision = next(r.json()["decision"] for r in results if r.status_code == 200)
+    assert _send_timer(client, agenda, token, pause)[0]["resolution"]["decision"] == decision
+    assert len(client.get("/api/v1/time-records/running").json()) == int(decision == "keep")
+    other = _issue_device(client, headers, agenda.name + ".timer.write")
+    assert (
+        client.get(
+            f"/api/v1/plugins/{agenda.name}/write/conflicts",
+            params={"conflict_id": row["id"]},
+            headers=other,
+        ).json()["items"]
+        == []
+    )

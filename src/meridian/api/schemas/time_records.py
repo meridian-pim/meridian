@@ -107,3 +107,56 @@ class TimeRecordSummaryOut(BaseModel):
     running_count: int
     by_tag: list[TimeRecordTagSummaryOut] = Field(default_factory=list)
     by_link: list[TimeRecordLinkSummaryOut] = Field(default_factory=list)
+
+
+class TimerDecisionIn(BaseModel):
+    """只接受明确选择和已查看的状态，不让网页改写设备意图。"""
+
+    model_config = ConfigDict(extra="forbid")
+    decision: Literal["keep", "apply"]
+    revision: str = Field(pattern="^[0-9a-f]{64}$")
+
+
+class TimerResolutionOut(BaseModel):
+    """本人裁决的稳定结果。"""
+
+    decision: Literal["keep", "apply"]
+    resolved_at: datetime
+    version: int | None
+    record_id: int | None
+
+
+class TimerConflictOut(BaseModel):
+    """本人可见的比较信息，不向网页透传插件载荷或凭据。"""
+
+    id: str
+    task: str | None
+    plugin_id: str
+    device_id: str
+    action: str
+    occurred_at: datetime
+    expected_version: int
+    reason: str
+    blocked: str | None
+    revision: str
+    resolution: TimerResolutionOut | None
+
+
+class TimerCurrentOut(BaseModel):
+    """当前联动计时及其实际原生段状态。"""
+
+    task: str | None
+    state: Literal["running", "paused", "finished", "missing"]
+    version: int
+    started_at: datetime | None
+    ended_at: datetime | None
+    plugin_id: str
+    device_id: str
+
+
+class TimerConflictsOut(BaseModel):
+    """一页待处理或已处理冲突，共用同一用户的联动现状。"""
+
+    current: TimerCurrentOut | None
+    items: list[TimerConflictOut]
+    next_after: str | None

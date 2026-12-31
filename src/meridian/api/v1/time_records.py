@@ -6,12 +6,13 @@ from collections.abc import Iterable
 from datetime import datetime
 from typing import Annotated, Any, Literal
 
-from fastapi import APIRouter, Depends, Query, Request
+from fastapi import APIRouter, Depends, Path, Query, Request
 from sqlalchemy import select
 from sqlalchemy.exc import DBAPIError
 
 from meridian.api.deps import (
     ApiSession,
+    ApiUser,
     User,
     require_rest_scopes,
     resource_service,
@@ -22,10 +23,13 @@ from meridian.api.schemas.common import PageOut
 from meridian.api.schemas.time_records import (
     CalendarTimeRecordOut,
     TimerActionIn,
+    TimerConflictsOut,
+    TimerDecisionIn,
     TimeRecordCreateIn,
     TimeRecordOut,
     TimeRecordPatchIn,
     TimeRecordSummaryOut,
+    TimerResolutionOut,
 )
 from meridian.core.clock import get_clock
 from meridian.core.errors import (
@@ -39,6 +43,7 @@ from meridian.db.models.collection import DavCollection
 from meridian.db.models.resource import DavResource
 from meridian.db.models.time_record import TimeRecord
 from meridian.domain.time_records.service import UNSET, TimeRecordService
+from meridian.plugins.timer import decide_timer_conflict, list_timer_conflicts
 
 router = APIRouter(prefix="/time-records", tags=["time-records"])
 
@@ -262,6 +267,32 @@ async def _record_page(
         last = page[-1]
         next_cursor = encode_cursor({"started_at": last.started_at.isoformat(), "id": last.id})
     return page, next_cursor
+
+
+@router.get("/conflicts", summary="本人联动计时冲突")
+async def timer_conflicts(
+    session: ApiSession,
+    user: ApiUser,
+    after: str = Query("0", pattern=r"^[0-9]{1,19}$"),
+    resolved: bool = False,
+) -> TimerConflictsOut:
+    """仅限网页会话。"""
+    if int(after) >= 2**63:
+        raise InvalidPayloadError("计时冲突游标超出范围")
+    return await list_timer_conflicts(session, user.id, int(after), resolved)
+
+
+@router.post("/conflicts/{conflict_id}", summary="本人处理联动计时冲突")
+async def resolve_timer_conflict(
+    session: ApiSession,
+    user: ApiUser,
+    conflict_id: Annotated[str, Path(pattern=r"^[1-9][0-9]{0,18}$")],
+    body: TimerDecisionIn,
+) -> TimerResolutionOut:
+    """拒绝 PAT。声明式选择不接受新任务、设备或时间。"""
+    if int(conflict_id) >= 2**63:
+        raise NotFoundError("计时冲突不存在")
+    return await decide_timer_conflict(session, user.id, int(conflict_id), body)
 
 
 @router.get("/calendar", summary="日历总览的实际工时")
