@@ -380,6 +380,11 @@ def register_settings(ctx: PluginContext, item: Declaration) -> None:
                 "允许已授权设备为本插件映射的本人待办补传一条关联计时，查看该设备的待处理冲突",
                 False,
             )
+            add(
+                "sdk_timer_state",
+                "允许另行授权的原设备读取本人的指定联动变化，并由本人在网页交接持有方",
+                False,
+            )
         if (item.permissions or item.timer_write) and not item.snapshots:
             ctx.register_user_setting(
                 SettingDescriptor(

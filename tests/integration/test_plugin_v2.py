@@ -1066,9 +1066,10 @@ def test_timer_manual_decision(
     assert client.get(web + "?resolved=true").json()["items"][0]["resolution"] == result
     assert client.get(device, headers=token).json()["items"] == []
     detail = client.get(device, headers=token, params={"conflict_id": row["id"]}).json()["items"][0]
-    assert detail["resolution"] == result
+    device_result = {**result, "record_id_text": str(result["record_id"])}
+    assert detail["resolution"] == device_result
     (retry,) = _send_timer(client, agenda, token, pause)
-    assert retry == {**pending, "resolution": result}
+    assert retry == {**pending, "resolution": device_result}
     assert [r["id"] for r in client.get(base + "/running").json()] == [native]
     (resume,) = _send_timer(client, agenda, token, _intent("resume", "resume", 2, 8))
     assert resume["version"] == 3
@@ -1160,3 +1161,186 @@ def test_timer_decision_race_and_pages(
         ).json()["items"]
         == []
     )
+
+
+def test_timer_handoff(
+    timer_client: TestClient,
+    agenda: Path,
+    api_account: tuple[str, str],
+    other_api_account: tuple[str, str],
+) -> None:
+    """双端只能用原设备和原映射。交接与离线冲突不涉及其他计时。"""
+    from concurrent.futures import ThreadPoolExecutor
+    from datetime import UTC, datetime
+
+    c = timer_client
+    h, old = _authorize_timer(c, agenda, api_account)
+    base = "/api/v1/time-records"
+    web = base + "/linked-timer"
+    plugin = "/api/v1/plugins/" + agenda.name
+    read = plugin + "/write/timer_state"
+    selector = {"remote": "demo-1", "link_id": "chain", "limit": 2}
+
+    def device() -> dict[str, str]:
+        result = c.post(
+            "/api/v1/me/plugin-api-tokens",
+            headers=h,
+            json={
+                "label": "private test label",
+                "scopes": [agenda.name + ".timer.write", agenda.name + ".timer.state"],
+            },
+        )
+        assert result.status_code == 201, result.text
+        return {"Authorization": "Bearer " + result.json()["token"]}
+
+    def enable(value: bool) -> None:
+        c.patch(
+            plugin + "/settings",
+            headers=h,
+            json={"items": [{"key": "sdk_timer_state", "value": value}]},
+        ).raise_for_status()
+
+    def action(name: str) -> dict[str, Any]:
+        now = c.get(web).json()
+        assert not now["blocked"], now
+        return {
+            "action": name,
+            "op_id": uuid.uuid4().hex,
+            "expected_version": now["version"],
+            **{k: now[k] for k in ("plugin_id", "peer_id", "link_id", "holder", "resource_id")},
+        }
+
+    a, b = device(), device()
+    native = c.post(base, headers=h, json={"description": "parallel"}).json()
+    start = _intent("s", "start", 0, 1)
+    (opened,) = _send_timer(c, agenda, a, start)
+    assert opened["origin"]["device_id_text"] == str(opened["origin"]["device_id"])
+    assert c.get(web).json()["blocked"] == "authorization"
+    assert c.post(read, headers=a, json=selector).status_code == 403
+    enable(True)
+    for token in (old, _issue_device(c, h, agenda.name + ".timer.state")):
+        assert c.post(read, headers=token, json=selector).status_code == 403
+    assert c.post(read, headers=h, json=selector).status_code == 401
+    assert c.post(read, headers=b, json=selector).status_code == 404
+    assert c.post(read, headers=a, json={**selector, "remote": "wrong"}).status_code == 404
+    assert c.post(read, headers=a, json={**selector, "after": "2"}).status_code == 409
+    assert c.post(read, headers=a, json={**selector, "device_id": "1"}).status_code in (400, 422)
+    take = action("take")
+    assert c.get(web, headers=a).status_code == 401
+    assert c.post(web, headers=a, json=take).status_code == 401
+    assert c.post(web, headers=h, json={**take, "holder": "meridian"}).status_code == 409
+    assert c.post(web, headers=h, json={**take, "resource_id": "99999"}).status_code == 409
+    with ThreadPoolExecutor(2) as pool:
+        attempts = [
+            pool.submit(c.post, web, headers=h, json={**take, "op_id": i}) for i in ["one", "two"]
+        ]
+        results = [f.result(timeout=12) for f in attempts]
+    assert sorted(r.status_code for r in results) == [200, 409]
+    committed = next(r.json() for r in results if r.status_code == 200)
+    assert committed["holder"] == "meridian" and committed["version"] == "2"
+    retry = {**take, "op_id": committed["op_id"]}
+    assert c.post(web, headers=h, json=retry).json() == committed
+    assert c.post(web, headers=h, json={**retry, "action": "pause"}).status_code == 409
+    assert {r["id"] for r in c.get(base + "/running").json()} == {native["id"], opened["record_id"]}
+    late = _intent("late", "pause", 1, 4)
+    attack = _intent("wrong", "finish", 2, 5, at=datetime.now(UTC).isoformat())
+    blocked = _send_timer(c, agenda, a, late, attack)
+    assert [r["reason"] for r in blocked] == ["out_of_order", "link_mismatch"]
+    assert _send_timer(c, agenda, a, late) == blocked[:1]
+    assert len(c.get(base + "/conflicts").json()["items"]) == 2
+    for choice, state in [("pause", "paused"), ("return", "paused")]:
+        r = c.post(web, headers=h, json=action(choice))
+        assert r.status_code == 200 and r.json()["state"] == state, r.text
+    resume = _intent("resume", "resume", 4, 6, at=datetime.now(UTC).isoformat())
+    (active,) = _send_timer(c, agenda, a, resume)
+    assert active["version"] == 5 and active["record_id"] != opened["record_id"]
+    assert _send_timer(c, agenda, a, resume)[0]["status"] == "duplicate"
+    for choice in ("take", "pause", "resume", "finish"):
+        r = c.post(web, headers=h, json=action(choice))
+        assert r.status_code == 200, r.text
+    assert c.get(web).json() is None
+    assert c.get(base + "/running").json() == [native]
+    changes = []
+    after = "0"
+    for _ in range(6):
+        page = c.post(read, headers=a, json={**selector, "after": after})
+        assert page.status_code == 200, page.text
+        assert "private test label" not in page.text and "parallel" not in page.text
+        data = page.json()
+        assert data["current"]["state"] == "finished"
+        changes.extend(data["items"])
+        after = data["next_after"]
+        if not data["has_more"]:
+            break
+    assert [x["version"] for x in changes] == list(map(str, range(1, 10)))
+    assert changes[1]["origin"]["kind"] == "meridian" and changes[4]["origin"]["kind"] == "device"
+    assert c.post(read, headers=a, json={**selector, "after": after}).json()["items"] == []
+    other, _ = _authorize_timer(c, agenda, other_api_account)
+    assert c.get(web).json() is None
+    assert c.post(web, headers=other, json=retry).status_code == 403
+    h = login(c, api_account)
+    enable(False)
+    assert c.post(read, headers=a, json=selector).status_code == 403
+    enable(True)
+    c.delete("/api/v1/me/plugin-api-tokens/" + take["peer_id"], headers=h).raise_for_status()
+    assert c.post(read, headers=a, json=selector).status_code == 401
+    assert c.post(web, headers=h, json=retry).status_code == 403
+
+
+def test_timer_state_late_resolution(
+    timer_client: TestClient, agenda: Path, api_account: tuple[str, str]
+) -> None:
+    """低编号的冲突被应用后仍能增量读到，原生操作导致漂移时拒绝交接。"""
+    c = timer_client
+    h, _ = _authorize_timer(c, agenda, api_account)
+    base = "/api/v1/plugins/" + agenda.name
+    c.patch(
+        base + "/settings", headers=h, json={"items": [{"key": "sdk_timer_state", "value": True}]}
+    ).raise_for_status()
+    issued = c.post(
+        "/api/v1/me/plugin-api-tokens",
+        headers=h,
+        json={
+            "label": "peer",
+            "scopes": [agenda.name + ".timer.write", agenda.name + ".timer.state"],
+        },
+    ).json()
+    token = {"Authorization": "Bearer " + issued["token"]}
+    selector = {"link_id": "chain", "remote": "demo-1"}
+    time = "/api/v1/time-records"
+    read = base + "/write/timer_state"
+    web = time + "/linked-timer"
+    pause = _intent("early", "pause", 1, 5)
+    _send_timer(c, agenda, token, pause)
+    (start,) = _send_timer(c, agenda, token, _intent("begin", "start", 0, 1))
+    first = c.post(read, headers=token, json=selector).json()
+    assert first["next_after"] == "1"
+    assert first["segment"]["id"] == str(start["record_id"])
+    conflict = c.get(time + "/conflicts").json()["items"][0]
+    c.post(
+        time + "/conflicts/" + conflict["id"],
+        headers=h,
+        json={"revision": conflict["revision"], "decision": "apply"},
+    ).raise_for_status()
+    changes = c.post(read, headers=token, json={**selector, "after": "1"}).json()
+    assert [r["version"] for r in changes["items"]] == ["2"]
+    assert changes["current"]["origin"] == {"kind": "device", "op_id": "early", "resolved": True}
+    head = c.get(web).json()
+    body = {
+        **{k: head[k] for k in ("plugin_id", "peer_id", "holder", "resource_id", "link_id")},
+        "op_id": "take",
+        "action": "take",
+        "expected_version": "2",
+    }
+    assert c.post(web, json=body).status_code == 403
+    rid = start["record_id"]
+    row = c.get(f"{time}/{rid}").json()
+    c.patch(
+        f"{time}/{rid}",
+        headers=h,
+        json={"description": "manual", "timer_version": row["timer_version"]},
+    ).raise_for_status()
+    assert c.get(web).json()["blocked"] == "native_changed"
+    assert c.post(read, headers=token, json=selector).json()["blocked"] == "native_changed"
+    assert c.post(web, headers=h, json=body).status_code == 409
+    assert c.get(f"{time}/{rid}").json()["description"] == "manual"

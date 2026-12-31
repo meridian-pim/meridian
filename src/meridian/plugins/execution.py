@@ -37,6 +37,7 @@ class _Access:
     connections: dict[str, dict[str, object]]
     calendar: int = 0
     timer_write: bool = False
+    timer_state: bool = False
 
 
 async def _access(
@@ -68,6 +69,7 @@ async def _access(
         )
     if user and item.timer_write:
         result.timer_write = values.get("sdk_timer_write") is True
+        result.timer_state = values.get("sdk_timer_state") is True
     if user and (item.permissions or item.timer_write) and not item.snapshots:
         target = values["sdk_calendar"]
         if type(target) is not int or target <= 0:

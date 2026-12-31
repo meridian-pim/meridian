@@ -10,9 +10,13 @@ from fastapi import APIRouter, Depends, Query, Request
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import func, or_, select, text, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm.attributes import flag_modified
 
 from meridian.api.deps import ApiPluginPrincipal, ApiSession, require_plugin_scope
 from meridian.api.schemas.time_records import (
+    LinkedTimerAction,
+    LinkedTimerOut,
+    LinkedTimerReceipt,
     TimerConflictOut,
     TimerConflictsOut,
     TimerCurrentOut,
@@ -87,6 +91,14 @@ class _Command(BaseModel, strict=True, extra="forbid"):
         return sha256(self.model_dump_json().encode()).hexdigest()
 
 
+class _ReadLink(BaseModel, strict=True, extra="forbid"):
+    link_id: _Id
+    remote: str = Field(min_length=1, max_length=512, pattern=r"^[^\x00]+$")
+    connection: _Id | None = None
+    after: str = Field(default="0", pattern=r"^(0|[1-9][0-9]{0,18})$")
+    limit: int = Field(default=50, ge=1, le=100)
+
+
 class _Batch(BaseModel, strict=True, extra="forbid"):
     items: list[_Command] = Field(min_length=1, max_length=100)
 
@@ -106,13 +118,12 @@ def _reject_identity(value: object) -> None:
 async def _mapped_task(
     session: AsyncSession, user: PluginUserContext, calendar: int, key: str, *, lock: bool = True
 ) -> int | None:
-    prior = await session.scalar(
-        select(UserPluginStorage.value).where(
-            UserPluginStorage.user_id == user.user_id,
-            UserPluginStorage.plugin_id == user.plugin_id,
-            UserPluginStorage.key == key,
-        )
+    mapping = select(UserPluginStorage.value).where(
+        UserPluginStorage.user_id == user.user_id,
+        UserPluginStorage.plugin_id == user.plugin_id,
+        UserPluginStorage.key == key,
     )
+    prior = await session.scalar(mapping)
     if not isinstance(prior, dict):
         return None
     # import_task 的映射只由宿主写入。普通插件存储强制带 user. 前缀。
@@ -132,6 +143,13 @@ async def _mapped_task(
         )
     )
     resource_id = await session.scalar(stmt.with_for_update(read=True) if lock else stmt)
+    # 与导入更新相同，先锁资源再复核映射，避免与重命名/删除反向等锁。
+    if (
+        lock
+        and resource_id is not None
+        and await session.scalar(mapping.with_for_update(read=True)) != prior
+    ):
+        return None
     return int(resource_id) if resource_id is not None else None
 
 
@@ -150,17 +168,28 @@ def _receipt(row: TimerOperation, *, duplicate: bool = False) -> dict[str, objec
     result: dict[str, object] = {
         "op_id": row.op_id,
         "link_id": row.link_id,
-        "origin": {"plugin_id": row.plugin_id, "device_id": row.device_id, "op_id": row.op_id},
+        "origin": {
+            "plugin_id": row.plugin_id,
+            "device_id": row.device_id,
+            "device_id_text": str(row.device_id),
+            "op_id": row.op_id,
+        },
     }
     if row.reason is not None:
-        result.update(status="conflict", conflict_id=row.id, reason=row.reason)
+        result.update(
+            status="conflict", conflict_id=row.id, conflict_id_text=str(row.id), reason=row.reason
+        )
         if resolution := _resolution(row):
-            result["resolution"] = resolution.model_dump(mode="json", exclude_none=True)
+            outcome = resolution.model_dump(mode="json", exclude_none=True)
+            if resolution.record_id is not None:
+                outcome["record_id_text"] = str(resolution.record_id)
+            result["resolution"] = outcome
     else:
         result.update(
             status="duplicate" if duplicate else "committed",
             version=row.version,
             record_id=row.record_id,
+            record_id_text=str(row.record_id),
         )
     return result
 
@@ -247,7 +276,7 @@ def _successors(
     batch: list[tuple[_Command, TimerOperation]], cursor: TimerOperation, version: int
 ) -> list[tuple[int, TimerOperation]]:
     """同一版本下所有可能成功的后继，包括排在结束之后的竞争项。"""
-    action = "resume" if cursor.intent["action"] == "pause" else "pause"
+    action = "resume" if _state(cursor) == "paused" else "pause"
     return [
         (index, op)
         for index, (cmd, op) in enumerate(batch)
@@ -445,6 +474,18 @@ def register_timer(ctx: PluginContext, item: Declaration) -> None:
     )
     router = APIRouter(prefix="/write", dependencies=[Depends(require_plugin_scope(_SCOPE))])
 
+    ctx.register_api_permission(
+        key="timer.state",
+        title="读取指定联动计时",
+        description="仅原设备可读取已映射单条联动的来源、持有方和变化，不能自行接管。",
+    )
+
+    @router.post("/timer_state", dependencies=[Depends(require_plugin_scope("timer.state"))])
+    async def state(
+        session: ApiSession, principal: ApiPluginPrincipal, body: _ReadLink
+    ) -> dict[str, object]:
+        return await _device_state(session, ctx.info.id, principal, body)
+
     @router.post("/timer_batch")
     async def batch(
         request: Request,
@@ -518,6 +559,7 @@ def register_timer(ctx: PluginContext, item: Declaration) -> None:
         return {
             "items": [{**_receipt(row), "intent": row.intent} for row in rows[:100]],
             "next_after": rows[99].id if len(rows) > 100 else None,
+            "next_after_text": str(rows[99].id) if len(rows) > 100 else None,
         }
 
     ctx.register_router(router)
@@ -561,7 +603,7 @@ async def _current(session: AsyncSession, head: TimerOperation | None) -> TimerC
         started_at=row.started_at if row else None,
         ended_at=row.ended_at if row else None,
         plugin_id=head.plugin_id,
-        device_id=str(head.device_id),
+        device_id=_holder(head),
     )
 
 
@@ -715,3 +757,310 @@ async def decide_timer_conflict(
         version=op.version,
         record_id=op.record_id,
     )
+
+
+# 设备编号来自正数 PAT 主键。网页操作号带设备语法禁止的斜杠，不能与设备回执碰撞。
+# device_id 始终是操作后的持有方。0 表示宿主，旧写入路径同样会拒绝任何 PAT 代其操作。
+_HOST = 0
+
+
+def _peer(op: TimerOperation) -> int:
+    return op.device_id or int(str(op.intent["peer_id"]))
+
+
+def _holder(op: TimerOperation) -> str:
+    return str(op.device_id) if op.device_id else "meridian"
+
+
+def _state(op: TimerOperation) -> str:
+    if op.intent["action"] == "finish":
+        return "finished"
+    if op.intent["action"] == "pause" or op.intent.get("paused") is True:
+        return "paused"
+    return "running"
+
+
+async def _authorize_peer(
+    session: AsyncSession, uid: int, plugin_id: str, peer: int
+) -> tuple[Declaration, _Access]:
+    # 锁序与设备、人工裁决一致。先锁凭据再锁用户和插件设置，最后才串行化联动。
+    scopes = await session.scalar(
+        select(PluginApiToken.scopes)
+        .where(PluginApiToken.user_id == uid, PluginApiToken.id == peer)
+        .with_for_update(read=True)
+    )
+    if not scopes or not {f"{plugin_id}.timer.write", f"{plugin_id}.timer.state"}.issubset(scopes):
+        raise PermissionDeniedError("原设备缺少联动授权")
+    await session.execute(select(User.id).where(User.id == uid).with_for_update(read=True))
+    await lock_plugin_settings(session, plugin_id, writing=False)
+    await _lock_chain(session, uid)
+    await _active_peer(session, uid, peer)
+    plugin = get_loaded_plugins().plugins.get(plugin_id)
+    if not plugin or not isinstance(plugin.module, Declaration):
+        raise PermissionDeniedError("原插件不可用")
+    user = PluginUserContext(user_id=uid, plugin_id=plugin_id)
+    access = await timer_access(session, plugin.info, plugin.module, user)
+    if not access.timer_state:
+        raise PermissionDeniedError("请本人另行授权读取联动状态与交接")
+    return plugin.module, access
+
+
+async def _active_peer(session: AsyncSession, uid: int, peer: int) -> None:
+    if not await PluginApiTokenService().is_active(session, token_id=peer, user_id=uid):
+        raise PermissionDeniedError("原设备授权已失效")
+
+
+async def _verify_source(
+    session: AsyncSession, op: TimerOperation, grant: tuple[Declaration, _Access]
+) -> None:
+    item, access = grant
+    user = PluginUserContext(user_id=op.user_id, plugin_id=op.plugin_id)
+    key = mapping_key(item, access, "tasks", op.intent.get("connection"), op.intent["remote"])
+    if (
+        key != op.mapping_key
+        or await _mapped_task(session, user, access.calendar, key) != op.resource_id
+    ):
+        raise NotFoundError("联动映射不可用")
+
+
+async def _native_segment(
+    session: AsyncSession, op: TimerOperation, *, write: bool = False
+) -> TimeRecord | None:
+    row = await session.scalar(
+        select(TimeRecord)
+        .where(TimeRecord.user_id == op.user_id, TimeRecord.id == op.record_id)
+        .with_for_update(read=not write)
+        .execution_options(populate_existing=True)
+    )
+    if (
+        not row
+        or row.timer_version != op.record_version
+        or row.linked_resource_id != op.resource_id
+        or row.linked_component_type != "VTODO"
+        or row.paused != (_state(op) == "paused")
+        or (row.ended_at is None) != (_state(op) == "running")
+    ):
+        return None
+    return row
+
+
+def _change(op: TimerOperation) -> dict[str, object]:
+    return {
+        "version": str(op.version),
+        "segment_id": str(op.record_id),
+        "at": op.occurred_at.isoformat(),
+        "holder": _holder(op),
+        "state": _state(op),
+        "action": op.intent["action"],
+        "origin": {
+            "kind": "meridian" if op.op_id.startswith("web/") else "device",
+            "op_id": op.op_id,
+            "resolved": op.decision == "apply",
+        },
+    }
+
+
+async def _device_state(
+    session: AsyncSession, plugin_id: str, principal: ApiPluginPrincipal, body: _ReadLink
+) -> dict[str, object]:
+    uid, peer = principal.user_id, principal.token_id
+    grant = await _authorize_peer(session, uid, plugin_id, peer)
+    # 成功的 link_id 在本人范围永不重用。版本只在提交成功或人工应用时递增，
+    # 因而延迟应用的旧冲突也不会落在设备已读游标之前。
+    chain = select(TimerOperation).where(
+        TimerOperation.user_id == uid,
+        TimerOperation.plugin_id == plugin_id,
+        TimerOperation.link_id == body.link_id,
+        TimerOperation.version.is_not(None),
+        or_(TimerOperation.reason.is_(None), TimerOperation.applied_order.is_not(None)),
+    )
+    head = await session.scalar(chain.order_by(TimerOperation.version.desc()).limit(1))
+    if (
+        not head
+        or not head.version
+        or _peer(head) != peer
+        or head.intent["remote"] != body.remote
+        or head.intent.get("connection") != body.connection
+    ):
+        raise NotFoundError("联动不存在")
+    await _verify_source(session, head, grant)
+    if int(body.after) > head.version:
+        raise ConflictError("游标超过当前联动版本")
+    rows = list(
+        await session.scalars(
+            chain.where(TimerOperation.version > int(body.after))
+            .order_by(TimerOperation.version)
+            .limit(body.limit + 1)
+        )
+    )
+    if any(
+        _peer(r) != peer
+        or r.mapping_key != head.mapping_key
+        or r.resource_id != head.resource_id
+        or r.version != int(body.after) + i
+        for i, r in enumerate(rows, 1)
+    ):
+        raise ConflictError("联动历史不连续")
+    page = rows[: body.limit]
+    segment = await _native_segment(session, head)
+    await _recheck(session, principal)
+    return {
+        "link_id": body.link_id,
+        "plugin_id": plugin_id,
+        "peer_id": str(peer),
+        "remote": body.remote,
+        "connection": body.connection,
+        "resource_id": str(head.resource_id),
+        "current": _change(head),
+        "segment": {
+            "id": str(segment.id),
+            "started_at": segment.started_at,
+            "ended_at": segment.ended_at,
+        }
+        if segment
+        else None,
+        "blocked": None if segment else "native_changed",
+        "items": [_change(r) for r in page],
+        "next_after": str(page[-1].version) if page else body.after,
+        "has_more": len(rows) > len(page),
+    }
+
+
+async def get_linked_timer(session: AsyncSession, uid: int) -> LinkedTimerOut | None:
+    """只展示本人最近的有效链。撤权和原生漂移时禁止操作。"""
+    head = await _head(session, uid)
+    if not head or _state(head) == "finished":
+        return None
+    blocked = None
+    segment = None
+    try:
+        grant = await _authorize_peer(session, uid, head.plugin_id, _peer(head))
+        if (await _head(session, uid)) is not head:
+            raise ConflictError("联动已变化，请刷新")
+        await _verify_source(session, head, grant)
+        segment = await _native_segment(session, head)
+        if not segment:
+            blocked = "native_changed"
+    except (PermissionDeniedError, NotFoundError, InvalidPayloadError):
+        blocked = "authorization"
+    return LinkedTimerOut(
+        plugin_id=head.plugin_id,
+        link_id=head.link_id,
+        peer_id=str(_peer(head)),
+        holder=_holder(head),
+        version=str(head.version),
+        resource_id=str(head.resource_id),
+        task=await _task_title(session, head),
+        remote=str(head.intent["remote"]),
+        connection=str(head.intent["connection"]) if head.intent.get("connection") else None,
+        state=_state(head),
+        at=head.occurred_at,
+        started_at=segment.started_at if segment else None,
+        ended_at=segment.ended_at if segment else None,
+        blocked=blocked,
+    )
+
+
+def _web_receipt(op: TimerOperation) -> LinkedTimerReceipt:
+    return LinkedTimerReceipt(
+        op_id=op.op_id[4:], version=str(op.version), holder=_holder(op), state=_state(op)
+    )
+
+
+async def change_linked_timer(
+    session: AsyncSession, uid: int, body: LinkedTimerAction
+) -> LinkedTimerReceipt:
+    """只由本人网页确认，交接在原段上推进版本，暂停、恢复、结束复用领域状态机。"""
+    if (
+        not body.peer_id.isascii()
+        or not body.peer_id.isdigit()
+        or len(body.peer_id) > 19
+        or not 0 < int(body.peer_id) < 2**63
+    ):
+        raise InvalidPayloadError("设备标识无效")
+    peer = int(body.peer_id)
+    grant = await _authorize_peer(session, uid, body.plugin_id, peer)
+    op_id = "web/" + body.op_id
+    fingerprint = sha256(body.model_dump_json().encode()).hexdigest()
+    previous = await session.scalar(
+        select(TimerOperation).where(
+            TimerOperation.user_id == uid,
+            TimerOperation.plugin_id == body.plugin_id,
+            TimerOperation.op_id == op_id,
+        )
+    )
+    if previous:
+        if previous.fingerprint != fingerprint:
+            raise ConflictError("操作编号已使用")
+        await _verify_source(session, previous, grant)
+        await _active_peer(session, uid, peer)
+        return _web_receipt(previous)
+    head = await _head(session, uid)
+    if (
+        not head
+        or not head.version
+        or _state(head) == "finished"
+        or (
+            head.plugin_id,
+            head.link_id,
+            _peer(head),
+            _holder(head),
+            str(head.version),
+            str(head.resource_id),
+        )
+        != (
+            body.plugin_id,
+            body.link_id,
+            peer,
+            body.holder,
+            body.expected_version,
+            body.resource_id,
+        )
+    ):
+        raise ConflictError("联动、持有方或版本已变化")
+    await _verify_source(session, head, grant)
+    row = await _native_segment(session, head, write=True)
+    action = body.action
+    at = get_clock().now()
+    device_holds = head.device_id == peer
+    if not row or at <= head.occurred_at or (action == "take") != device_holds:
+        raise ConflictError("当前持有方或计时状态不允许此操作")
+    op = TimerOperation(
+        user_id=uid,
+        plugin_id=head.plugin_id,
+        device_id=peer if action == "return" else _HOST,
+        op_id=op_id,
+        link_id=head.link_id,
+        resource_id=head.resource_id,
+        mapping_key=head.mapping_key,
+        fingerprint=fingerprint,
+        occurred_at=at,
+        intent={
+            "peer_id": str(peer),
+            "connection": head.intent.get("connection"),
+            "remote": head.intent["remote"],
+            "action": action,
+        },
+    )
+    if action == "take" or action == "return":
+        # 不截断原段，也不创建第二条计时。原生编辑器的旧版本同时失效。
+        row.timer_version += 1
+        flag_modified(row, "updated_at")
+        op.intent["paused"] = row.paused
+        op.record_id, op.record_version, op.version = row.id, row.timer_version, head.version + 1
+    else:
+        cmd = _Command(
+            op_id=body.op_id,
+            link_id=head.link_id,
+            remote=str(head.intent["remote"]),
+            action=action,
+            at=at.isoformat(),
+            expected_version=head.version,
+        )
+        if await _apply(session, op, cmd, head):
+            raise ConflictError("当前联动状态不允许此操作")
+    session.add(op)
+    await session.flush()
+    await _active_peer(session, uid, peer)
+    log.info("meridian.timer.handoff", user_id=uid, action=action, version=op.version)
+    return _web_receipt(op)

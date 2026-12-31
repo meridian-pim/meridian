@@ -23,6 +23,9 @@ from meridian.api.pagination import clamp_limit, decode_cursor, encode_cursor
 from meridian.api.schemas.common import PageOut
 from meridian.api.schemas.time_records import (
     CalendarTimeRecordOut,
+    LinkedTimerAction,
+    LinkedTimerOut,
+    LinkedTimerReceipt,
     TimerActionIn,
     TimerConflictsOut,
     TimerDecisionIn,
@@ -45,7 +48,12 @@ from meridian.db.models.resource import DavResource
 from meridian.db.models.time_record import TimeRecord
 from meridian.domain.tasks.organization import require_project
 from meridian.domain.time_records.service import UNSET, TimeRecordService
-from meridian.plugins.timer import decide_timer_conflict, list_timer_conflicts
+from meridian.plugins.timer import (
+    change_linked_timer,
+    decide_timer_conflict,
+    get_linked_timer,
+    list_timer_conflicts,
+)
 
 router = APIRouter(prefix="/time-records", tags=["time-records"])
 
@@ -274,6 +282,20 @@ async def _record_page(
         last = page[-1]
         next_cursor = encode_cursor({"started_at": last.started_at.isoformat(), "id": last.id})
     return page, next_cursor
+
+
+@router.get("/linked-timer", summary="本人当前联动")
+async def linked_timer(session: ApiSession, user: ApiUser) -> LinkedTimerOut | None:
+    """网页本人查看，原生并行段不参与选择。"""
+    return await get_linked_timer(session, user.id)
+
+
+@router.post("/linked-timer", summary="本人确认交接或操作联动")
+async def change_link(
+    session: ApiSession, user: ApiUser, body: LinkedTimerAction
+) -> LinkedTimerReceipt:
+    """仅限本人网页会话。"""
+    return await change_linked_timer(session, user.id, body)
 
 
 @router.get("/conflicts", summary="本人联动计时冲突")

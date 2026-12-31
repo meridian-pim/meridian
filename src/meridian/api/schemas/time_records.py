@@ -165,3 +165,44 @@ class TimerConflictsOut(BaseModel):
     current: TimerCurrentOut | None
     items: list[TimerConflictOut]
     next_after: str | None
+
+
+class LinkedTimerOut(BaseModel):
+    """网页可核对的联动摘要。ID、版本按十进制字符串无损传递。"""
+
+    plugin_id: str
+    link_id: str
+    peer_id: str
+    holder: str
+    version: str
+    resource_id: str
+    task: str | None
+    remote: str
+    connection: str | None
+    state: str
+    at: datetime
+    started_at: datetime | None
+    ended_at: datetime | None
+    blocked: str | None
+
+
+class LinkedTimerAction(BaseModel, extra="forbid", strict=True):
+    """仅接受本人已核对的来源、目标和版本，不接收凭据或原生工时编号。"""
+
+    plugin_id: str = Field(pattern=r"^[a-z][a-z0-9_]*$")
+    link_id: str = Field(pattern=r"^[a-zA-Z0-9_.:-]{1,128}$")
+    peer_id: str = Field(pattern=r"^[1-9][0-9]{0,18}$")
+    holder: str = Field(pattern=r"^(meridian|[1-9][0-9]{0,18})$")
+    expected_version: str = Field(pattern=r"^[1-9][0-9]{0,18}$")
+    resource_id: str = Field(pattern=r"^[1-9][0-9]{0,18}$")
+    op_id: str = Field(pattern=r"^[a-zA-Z0-9_.:-]{1,128}$")
+    action: Literal["take", "return", "pause", "resume", "finish"]
+
+
+class LinkedTimerReceipt(BaseModel):
+    """人工交接或状态变更的稳定回执。"""
+
+    op_id: str
+    version: str
+    holder: str
+    state: str
