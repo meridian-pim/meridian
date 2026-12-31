@@ -106,3 +106,5 @@ description = "读取最近一次导入的待办编号"
 [项目页 v1 示例](examples/project_digest/meridian.toml) 使用 SDK 2.1.0 的目录环境和支持页面协议 v1 的宿主。通过清单选择个人只读能力、统计口径和栏目，宿主完成授权、查询、渲染和原生跳转。见[页面契约与接续步骤](../docs/plugin-sdk-v2.md#声明式项目页-v1)。
 
 [项目看板示例](examples/project_board/meridian.toml) 为同一页面协议添加可选的 `projects.board.read` 和 `projects.task_status.write`。先升级宿主，再由本人重新确认授权和写入日历。详见[项目看板扩展](../docs/plugin-sdk-v2.md#项目看板扩展)。
+
+[项目排期示例](examples/project_timeline/meridian.toml) 在项目页 v1 中声明 `projects.timeline.read` 和可选的 `projects.milestones.write`，均须本人显式授权。接入顺序、日期语义及兼容性见[时间线契约](../docs/plugin-sdk-v2.md#项目时间线与里程碑扩展)。
