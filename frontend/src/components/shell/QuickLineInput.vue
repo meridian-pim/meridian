@@ -45,14 +45,14 @@ const token = computed(() => {
     caret.value < 0 ||
     /\S/u.test(text.value.charAt(caret.value))
   )
-    return
+    return undefined
   const m = /(?:^|\s)([+＋#＃@＠])([^\s+＋#＃@＠]*)$/u.exec(text.value.slice(0, caret.value))
-  if (!m) return
+  if (!m) return undefined
   const code = m[1]!,
     q = m[2]!
   const mode = /[+＋]/.test(code) ? 'project' : /[#＃]/.test(code) ? 'tag' : 'mention'
-  if (mode === 'project' && (props.kind === 'contact' || /^\d/.test(q))) return
-  if (mode === 'tag' && props.kind === 'time') return
+  if (mode === 'project' && (props.kind === 'contact' || /^\d/.test(q))) return undefined
+  if (mode === 'tag' && props.kind === 'time') return undefined
   return { mode, q, start: caret.value - q.length - 1 }
 })
 const catalog = useProjectCatalog()
