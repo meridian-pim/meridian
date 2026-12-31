@@ -1867,6 +1867,26 @@ export interface paths {
         patch: operations["patch_plugin_settings_api_v1_plugins__plugin_id__settings_patch"];
         trace?: never;
     };
+    "/api/v1/plugins/{plugin_id}/project-page": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 本人已授权的声明式项目页面
+         * @description 只允许网页会话，业务投影不进入离线缓存。
+         */
+        post: operations["project_page_api_v1_plugins__plugin_id__project_page_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/reminders/settings": {
         parameters: {
             query?: never;
@@ -5610,6 +5630,8 @@ export interface components {
             /** Next Cursor */
             next_cursor?: string | null;
         };
+        /** @enum {string} */
+        PageSection: "tasks" | "events" | "time";
         /** PluginEnabledPatchIn */
         PluginEnabledPatchIn: {
             /** Enabled */
@@ -5751,6 +5773,8 @@ export interface components {
              * @default false
              */
             can_sync: boolean;
+            /** Project Page */
+            project_page?: string | null;
             /**
              * Forced
              * @default false
@@ -5795,6 +5819,52 @@ export interface components {
             revision?: string | null;
         };
         /**
+         * ProjectEntry
+         * @description 原生跳转只接受当前栏目中的资源编号。
+         */
+        ProjectEntry: {
+            /** Id */
+            id: string;
+            /** Title */
+            title: string;
+            /** At */
+            at: string | null;
+            /** Completed */
+            completed?: boolean | null;
+            /**
+             * Recurring
+             * @default false
+             */
+            recurring: boolean;
+            /** Seconds */
+            seconds?: number | null;
+            /**
+             * All Day
+             * @default false
+             */
+            all_day: boolean;
+        };
+        /**
+         * ProjectMetric
+         * @description 未授权的指标为空，区别于已授权的零值。
+         */
+        ProjectMetric: {
+            /** Id */
+            id: number;
+            /** Name */
+            name: string;
+            /** Completed */
+            completed?: number | null;
+            /** Total */
+            total?: number | null;
+            /** Recurring */
+            recurring?: number | null;
+            /** Events */
+            events?: number | null;
+            /** Seconds */
+            seconds?: number | null;
+        };
+        /**
          * ProjectOut
          * @description 可跨日历使用的项目。
          */
@@ -5803,6 +5873,57 @@ export interface components {
             id: number;
             /** Name */
             name: string;
+        };
+        /**
+         * ProjectPageIn
+         * @description 只接收时间窗和受控的单项目分页上下文。
+         */
+        ProjectPageIn: {
+            /**
+             * Start
+             * Format: date-time
+             */
+            start: string;
+            /**
+             * End
+             * Format: date-time
+             */
+            end: string;
+            /** Project Id */
+            project_id?: number | null;
+            section?: components["schemas"]["PageSection"] | null;
+            /**
+             * After
+             * @default 0
+             */
+            after: string;
+            /**
+             * Limit
+             * @default 25
+             */
+            limit: number;
+        };
+        /**
+         * ProjectPageOut
+         * @description 声明式页面 v1 同时限制输出字段和行数。
+         */
+        ProjectPageOut: {
+            /** Title */
+            title: string;
+            /**
+             * Progress
+             * @enum {string}
+             */
+            progress: "leaves" | "all";
+            /** Sections */
+            sections: components["schemas"]["PageSection"][];
+            /** Projects */
+            projects: components["schemas"]["ProjectMetric"][];
+            section?: components["schemas"]["PageSection"] | null;
+            /** Entries */
+            entries?: components["schemas"]["ProjectEntry"][];
+            /** Next After */
+            next_after?: string | null;
         };
         /** @enum {string} */
         RecurrenceScopeIn: "this" | "this_and_future" | "all";
@@ -28153,6 +28274,161 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PluginSettingsOut"];
+                };
+            };
+            /** @description 非法请求（invalid_payload / unknown_setting） */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": {
+                     *         "code": "invalid_payload",
+                     *         "message": "没有可更新的字段",
+                     *         "detail": {}
+                     *       }
+                     *     }
+                     */
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            detail: Record<string, never>;
+                        };
+                    };
+                };
+            };
+            /** @description 未登录或凭据无效 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": {
+                     *         "code": "authentication_failed",
+                     *         "message": "未登录",
+                     *         "detail": {}
+                     *       }
+                     *     }
+                     */
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            detail: Record<string, never>;
+                        };
+                    };
+                };
+            };
+            /** @description 资源不存在 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": {
+                     *         "code": "not_found",
+                     *         "message": "资源不存在",
+                     *         "detail": {}
+                     *       }
+                     *     }
+                     */
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            detail: Record<string, never>;
+                        };
+                    };
+                };
+            };
+            /** @description If-Match 不匹配 */
+            412: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": {
+                     *         "code": "precondition_failed",
+                     *         "message": "etag 不匹配",
+                     *         "detail": {}
+                     *       }
+                     *     }
+                     */
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            detail: Record<string, never>;
+                        };
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description 请求过频或登录锁定 */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": {
+                     *         "code": "rate_limited",
+                     *         "message": "请求过于频繁",
+                     *         "detail": {}
+                     *       }
+                     *     }
+                     */
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            detail: Record<string, never>;
+                        };
+                    };
+                };
+            };
+        };
+    };
+    project_page_api_v1_plugins__plugin_id__project_page_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                plugin_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProjectPageIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectPageOut"];
                 };
             };
             /** @description 非法请求（invalid_payload / unknown_setting） */

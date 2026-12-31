@@ -78,6 +78,32 @@ class _Route(_Item):
     description: str = Field(min_length=1)
 
 
+class ProjectPage(_Item):
+    """声明由宿主渲染的业务页，版本独立于 Python 回调协议。"""
+
+    version: Literal[1]
+    title: str = Field(min_length=1, max_length=40, pattern=r"^[^\x00-\x1f<>]+$")
+    capabilities: list[Literal["projects.summary.read", "projects.detail.read"]] = Field(
+        min_length=1, max_length=2
+    )
+    progress: Literal["leaves", "all"]
+    sections: list[Literal["tasks", "events", "time"]] = Field(min_length=1, max_length=3)
+
+
+def page_projects(value: object) -> list[int]:
+    """解析个人设置中的项目白名单，空值不授权任何项目。"""
+    if value == "":
+        return []
+    if not isinstance(value, str) or not re.fullmatch(
+        r"[1-9][0-9]{0,15}(,[1-9][0-9]{0,15}){0,49}", value
+    ):
+        raise InvalidSettingError("请选择最多 50 个项目")
+    ids = [int(part) for part in value.split(",")]
+    if len(set(ids)) != len(ids) or max(ids) >= 2**53:
+        raise InvalidSettingError("项目编号无效或重复")
+    return ids
+
+
 class Declaration(_Item):
     """目录即插件身份，所有能力必须在执行 Python 之前声明。"""
 
@@ -100,6 +126,7 @@ class Declaration(_Item):
     snapshots: list[Snapshot] = []
     device_sync: bool = False
     timer_write: bool = False
+    project_page: ProjectPage | None = None
     configurable_interval: bool = False
     settings: list[_Setting] = []
     connections: list[_Connection] = []
@@ -155,6 +182,26 @@ def read_declaration(root: Path) -> Declaration:
         raise ValueError("连接标识重复")
     if (item.reminder or item.device_sync or item.snapshots) and "user" not in item.scopes:
         raise ValueError("需要用户作用域")
+    if (page := item.project_page) and (
+        installed != [SDK_VERSION]
+        or low < (2, 1, 0)
+        or item.scopes != ["user"]
+        or item.sync
+        or item.interval
+        or item.permissions
+        or item.settings
+        or item.routes
+        or item.timer_write
+        or item.device_sync
+        or item.snapshots
+        or item.connections
+        or item.reminder
+        or len(set(page.sections)) != len(page.sections)
+        or len(set(page.capabilities)) != len(page.capabilities)
+        or "projects.summary.read" not in page.capabilities
+        or not page.title.strip()
+    ):
+        raise ValueError("项目页 v1 仅支持独立的个人只读声明")
     if item.timer_write and (
         "user" not in item.scopes
         or item.device_sync
@@ -232,6 +279,8 @@ def grant_key(item: Declaration) -> str:
         data += repr((item.reminder, item.snapshots, item.device_sync))
     if item.timer_write:
         data += ".timer.write"
+    if item.project_page:
+        data += item.project_page.model_dump_json()
     return "sdk_grant_" + hashlib.sha256(data.encode()).hexdigest()[:20]
 
 
@@ -352,6 +401,7 @@ def register_settings(ctx: PluginContext, item: Declaration) -> None:
                 ", ".join(
                     [
                         *item.permissions,
+                        *([] if not item.project_page else item.project_page.capabilities),
                         *(["设备计时写入（须另行开启并签发专用权限）"] if item.timer_write else []),
                         *([item.reminder.description] if item.reminder else []),
                         *(
@@ -374,6 +424,24 @@ def register_settings(ctx: PluginContext, item: Declaration) -> None:
             ),
             False,
         )
+        if page := item.project_page:
+            add("sdk_page_projects", "允许查看的项目（最多 50 个）", "")
+            add(
+                "sdk_page_calendars",
+                "允许查看的本地日历",
+                [],
+                field=_Setting(
+                    key="calendars", description="允许查看的本地日历", calendar="list", default=[]
+                ),
+            )
+            add("sdk_page_summary", "允许显示项目汇总", False)
+            if "projects.detail.read" in page.capabilities:
+                add("sdk_page_detail", "允许显示明细并跳转原生记录", False)
+            labels = {"tasks": "待办", "events": "日程", "time": "工时"}
+            for section in page.sections:
+                add("sdk_page_" + section, "允许读取" + labels[section], False)
+            if "time" in page.sections:
+                add("sdk_page_independent", "允许计入并查看无关联日历资源的独立工时", False)
         if item.timer_write:
             add(
                 "sdk_timer_write",

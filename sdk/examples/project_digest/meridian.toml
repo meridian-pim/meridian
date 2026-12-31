@@ -1,0 +1,12 @@
+name = "项目进度示例"
+version = "1.0.0"
+sdk = ">=2.1.0,<3.0.0"
+scopes = ["user"]
+sync = false
+
+[project_page]
+version = 1
+title = "项目进度"
+capabilities = ["projects.summary.read", "projects.detail.read"]
+progress = "leaves"
+sections = ["tasks", "events", "time"]

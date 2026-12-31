@@ -16,6 +16,7 @@ from meridian.api.v1.plugins import sync_plugin
 from meridian.core.config import Settings
 from meridian.core.errors import NotFoundError
 from meridian.db.models.app_settings import AppSetting
+from meridian.db.models.calendar_overlay import CalendarOverlay
 from meridian.db.models.plugin_storage import PluginStorage, UserPluginRunState, UserPluginStorage
 from meridian.db.models.resource import DavResource
 from meridian.db.models.user import User
@@ -28,7 +29,7 @@ from meridian.jobs.context import JobContext
 from meridian.main import create_app
 from meridian.plugins import execution
 from meridian.plugins.context import clear_plugin_enabled_cache
-from meridian.plugins.declarations import grant_key
+from meridian.plugins.declarations import grant_key, read_declaration
 from meridian.plugins.loader import load_plugins, reset_loaded_plugins
 from meridian.plugins.operations import PluginInstanceStorage, PluginUserOperations
 from meridian.plugins.sdk import PluginHost
@@ -1344,3 +1345,210 @@ def test_timer_state_late_resolution(
     assert c.post(read, headers=token, json=selector).json()["blocked"] == "native_changed"
     assert c.post(web, headers=h, json=body).status_code == 409
     assert c.get(f"{time}/{rid}").json()["description"] == "manual"
+
+
+def test_project_page(
+    agenda: Path,
+    integration_settings: Settings,
+    api_account: tuple[str, str],
+    other_api_account: tuple[str, str],
+) -> None:
+    """用随机插件名核对项目页的声明、隔离、叶子统计和跨日历分页。"""
+    shutil.copytree(SDK / "examples/project_digest", agenda, dirs_exist_ok=True)
+    manifest = agenda / "meridian.toml"
+    original = manifest.read_text()
+    with pytest.raises(ValueError):
+        read_declaration(agenda)
+    metadata = next(agenda.glob(".venv/lib/python*/site-packages/*.dist-info/METADATA"))
+    metadata.write_text("Name: meridian-sdk\nVersion: 2.1.0\n")
+    for bad in (
+        original + '\nhref="https://invalid.example"',
+        original.replace("sync = false", "sync = true"),
+        original.replace("projects.detail.read", "projects.write"),
+    ):
+        manifest.write_text(bad)
+        with pytest.raises(ValueError):
+            read_declaration(agenda)
+    manifest.write_text(original)
+    settings = integration_settings.model_copy(update={"meridian_plugins_dir": agenda.parent})
+    app = create_app(settings)
+    assert agenda.name in app.state.plugins.ids(), app.state.plugins.unavailable
+    with TestClient(app) as c:
+        h = login(c, api_account)
+        base = "/api/v1/"
+        plugin = base + "plugins/" + agenda.name
+        url = plugin + "/project-page"
+        window = {"start": "2026-03-01T00:00:00Z", "end": "2026-03-02T00:00:00Z"}
+
+        def create(path: str, **fields: Any) -> int:
+            r = c.post(base + path, headers=h, json=fields)
+            assert r.status_code == 201, r.text
+            return int(r.json()["id"])
+
+        def grant(**values: Any) -> int:
+            r = c.patch(
+                plugin + "/settings",
+                headers=h,
+                json={"items": [{"key": k, "value": v} for k, v in values.items()]},
+            )
+            return r.status_code
+
+        def read(**options: Any) -> dict[str, Any]:
+            r = c.post(url, headers=h, json={**window, **options})
+            assert r.status_code == 200, r.text
+            assert "no-store" in r.headers["cache-control"] and "private-title" not in r.text
+            return dict(r.json())
+
+        c.patch(plugin + "/enabled", headers=h, json={"enabled": True}).raise_for_status()
+        assert c.post(url, headers=h, json=window).status_code == 403
+        fields = c.get(plugin + "/settings").json()["items"]
+        key = next(i["key"] for i in fields if i["key"].startswith("sdk_grant_"))
+        first, second, hidden = [create("calendars", name=name) for name in ("A", "B", "C")]
+        pid = create("tasks/projects", name="Alpha")
+        other = create("tasks/projects", name="private-title")
+        org = {"project_id": pid}
+        root = create("tasks", calendar_id=first, summary="root", organization=org)
+        rev = next(
+            t["resource_revision"] for t in c.get(base + "tasks").json()["items"] if t["id"] == root
+        )
+        child = create(
+            "tasks",
+            calendar_id=second,
+            summary="leaf",
+            percent_complete=100,
+            organization={**org, "parent_id": root, "parent_revision": rev},
+        )
+        create("tasks", calendar_id=first, summary="cancel", status="CANCELLED", organization=org)
+        create(
+            "tasks",
+            calendar_id=first,
+            summary="weekly",
+            time_type="date",
+            dtstart="2026-03-01",
+            rrule="FREQ=WEEKLY;COUNT=3",
+            organization=org,
+        )
+        private = create("tasks", calendar_id=hidden, summary="private-title", organization=org)
+        create(
+            "events",
+            calendar_id=second,
+            summary="meeting",
+            project_id=pid,
+            time_type="date",
+            dtstart="2026-03-01",
+        )
+        for link in (child, private, None):
+            create(
+                "time-records",
+                description="private-title" if link == private else "work",
+                project_id=pid,
+                linked_resource_id=link,
+                started_at="2026-02-28T23:00:00Z",
+                ended_at="2026-03-01T01:00:00Z",
+            )
+        create(
+            "time-records",
+            project_id=pid,
+            started_at=window["end"],
+            ended_at="2026-03-02T00:15:00Z",
+        )
+        assert (
+            grant(
+                **{key: True},
+                sdk_page_projects=str(pid),
+                sdk_page_calendars=[first],
+                sdk_page_time=True,
+                sdk_page_tasks=True,
+                sdk_page_summary=True,
+            )
+            == 200
+        )
+        assert c.post(url, headers=h, json={**window, "limit": 51}).status_code in (400, 422)
+        assert (
+            c.post(url, headers=h, json={**window, "end": "2028-03-01T00:00:00Z"}).status_code
+            == 400
+        )
+        metric = read()["projects"][0]
+        assert metric == {
+            "id": pid,
+            "name": "Alpha",
+            "completed": 0,
+            "total": 1,
+            "recurring": 1,
+            "events": None,
+            "seconds": 0,
+        }
+        assert c.post(url, headers=h, json={**window, "project_id": pid}).status_code == 403
+        assert grant(sdk_page_detail=True, sdk_page_calendars=[first, second]) == 200
+        assert (
+            c.post(
+                url, headers=h, json={**window, "project_id": pid, "section": "events"}
+            ).status_code
+            == 403
+        )
+        assert c.post(url, headers=h, json={**window, "project_id": other}).status_code == 403
+        assert grant(sdk_page_events=True) == 200
+        metric = read()["projects"][0]
+        assert (metric["completed"], metric["total"], metric["seconds"], metric["events"]) == (
+            1,
+            1,
+            3600,
+            1,
+        )
+        rows: list[str] = []
+        after = "0"
+        while after:
+            page = read(project_id=pid, section="tasks", limit=1, after=after)
+            rows.extend(e["title"] for e in page["entries"])
+            after = page["next_after"]
+        assert rows == ["root", "leaf", "weekly"]
+        assert len(read(project_id=pid, section="time")["entries"]) == 1
+        assert grant(sdk_page_independent=True) == 200
+        assert read()["projects"][0]["seconds"] == 7200
+
+        # 覆盖按集合和 UID 生效。即使缓存的资源号已丢失，也不能从父项或工时推断子项。
+        async def hide_child() -> None:
+            engine = create_engine(integration_settings)
+            try:
+                async with session_scope(create_session_factory(engine)) as session:
+                    resource = await session.get(DavResource, child)
+                    uid = await session.scalar(
+                        select(User.id).where(User.username == api_account[0])
+                    )
+                    assert resource and uid
+                    session.add(
+                        CalendarOverlay(
+                            user_id=uid,
+                            collection_id=second,
+                            uid=resource.uid,
+                            kind="hide",
+                            scope="all",
+                            overlay_rev=1,
+                        )
+                    )
+            finally:
+                await engine.dispose()
+
+        asyncio.run(hide_child())
+        filtered = read(project_id=pid, section="tasks")
+        assert [entry["title"] for entry in filtered["entries"]] == ["root", "weekly"]
+        assert filtered["projects"][0]["completed"] == 0
+        assert filtered["projects"][0]["total"] == 1
+        assert filtered["projects"][0]["seconds"] == 3600
+        assert grant(sdk_page_tasks=False) == 200
+        assert read()["projects"][0]["seconds"] == 3600
+        assert read(project_id=pid, section="events")["entries"][0]["title"] == "meeting"
+        pat = _issue_device(c, h, "host:time.read")
+        assert c.post(url, headers=pat, json=window).status_code == 401
+        h = login(c, other_api_account)
+        c.patch(plugin + "/enabled", headers=h, json={"enabled": True}).raise_for_status()
+        assert grant(sdk_page_projects=str(pid)) >= 400
+        assert grant(sdk_page_calendars=[first]) >= 400
+        assert c.post(url, headers=h, json=window).status_code == 403
+        h = login(c, api_account)
+        assert grant(**{key: False}) == 200
+        assert c.post(url, headers=h, json=window).status_code == 403
+        assert grant(**{key: True}) == 200
+        c.patch(plugin + "/enabled", headers=h, json={"enabled": False}).raise_for_status()
+        assert c.post(url, headers=h, json=window).status_code == 404
+        assert c.get(base + f"tasks/{root}").json()["project_id"] == pid

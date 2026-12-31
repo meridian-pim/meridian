@@ -27,6 +27,7 @@ from meridian.core.settings_registry import (
     coerce_descriptor,
 )
 from meridian.db.models.app_settings import AppSetting
+from meridian.db.models.task_organization import TaskProject
 from meridian.db.models.user import User
 from meridian.db.models.user_plugin_setting import UserPluginSetting
 from meridian.domain.app_settings.actions import dispatch_on_change
@@ -39,7 +40,7 @@ from meridian.plugins.context import (
     remember_plugin_enabled,
     remember_plugin_schedule,
 )
-from meridian.plugins.declarations import grant_key
+from meridian.plugins.declarations import Declaration, grant_key, page_projects
 from meridian.plugins.loader import get_loaded_plugins
 from meridian.plugins.manifest import PluginOrigin
 from meridian.sync.credentials import decrypt_plugin_setting, encrypt_plugin_setting
@@ -635,6 +636,22 @@ class PluginSettingsService:
             if secret and value in (None, "") and row is not None:
                 continue
             coerced = coerce_descriptor(descriptor, value)
+            if isinstance(loaded.module, Declaration) and loaded.module.project_page:
+                if key == "sdk_page_projects":
+                    ids = page_projects(coerced)
+                    owned = await session.scalars(
+                        select(TaskProject.id).where(
+                            TaskProject.user_id == user_id, TaskProject.id.in_(ids)
+                        )
+                    )
+                    if set(owned) != set(ids):
+                        raise InvalidSettingError("请选择本人可用项目")
+                if (
+                    key == "sdk_page_calendars"
+                    and isinstance(coerced, list)
+                    and (len(coerced) > 50 or any(i >= 2**53 for i in coerced))
+                ):
+                    raise InvalidSettingError("请选择最多 50 本有效日历")
             await self._require_collection_owned(session, user_id, descriptor, coerced)
             stored_value: SettingValue = coerced
             if secret:

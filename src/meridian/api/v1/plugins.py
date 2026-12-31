@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Request, Response
 
 from meridian.api.deps import ApiSession, ApiUser
 from meridian.api.schemas.plugins import (
@@ -12,13 +12,17 @@ from meridian.api.schemas.plugins import (
     PluginSettingsOut,
     PluginSettingsPatchIn,
     PluginSummaryOut,
+    ProjectPageIn,
+    ProjectPageOut,
 )
 from meridian.api.v1.admin_plugins import _patch_tuples, _setting_out
 from meridian.core.errors import NotFoundError, PermissionDeniedError
 from meridian.db.models.plugin_storage import UserPluginRunState
 from meridian.domain.plugin_settings.service import PluginSettingsService, PluginSummary
 from meridian.domain.plugin_settings.storage import PluginStorageService
+from meridian.plugins.declarations import Declaration
 from meridian.plugins.loader import get_loaded_plugins
+from meridian.plugins.project_page import read_project_page
 from meridian.plugins.sdk import PluginUserContext
 
 router = APIRouter(prefix="/plugins", tags=["plugins"])
@@ -52,6 +56,13 @@ def _summary(item: PluginSummary, state: UserPluginRunState | None) -> PluginSum
     loaded = get_loaded_plugins().get(item.id)
     if loaded is not None and loaded.context.user_sync is not None:
         result.can_sync = True
+    if (
+        loaded
+        and item.enabled
+        and isinstance(loaded.module, Declaration)
+        and loaded.module.project_page
+    ):
+        result.project_page = loaded.module.project_page.title
     if state is not None:
         result.run_state = PluginRunStateOut.model_validate(state, from_attributes=True)
     return result
@@ -113,3 +124,12 @@ async def patch_plugin_settings(
         user_id=user.id,
     )
     return PluginSettingsOut(items=[_setting_out(entry) for entry in entries])
+
+
+@router.post("/{plugin_id}/project-page", summary="本人已授权的声明式项目页面")
+async def project_page(
+    plugin_id: str, body: ProjectPageIn, response: Response, session: ApiSession, user: ApiUser
+) -> ProjectPageOut:
+    """只允许网页会话，业务投影不进入离线缓存。"""
+    response.headers["Cache-Control"] = "private, no-store"
+    return await read_project_page(session, user.id, plugin_id, body)

@@ -31,6 +31,7 @@ class PluginSummaryOut(BaseModel):
     has_user_settings: bool
     has_admin_settings: bool
     can_sync: bool = False
+    project_page: str | None = None
     forced: bool = False
     requires_authorization: bool = False
     can_run_admin: bool = False
@@ -85,3 +86,53 @@ class PluginSettingWriteIn(BaseModel):
 
 class PluginSettingsPatchIn(BaseModel):
     items: list[PluginSettingWriteIn] = Field(min_length=1)
+
+
+type PageSection = Literal["tasks", "events", "time"]
+
+
+class ProjectPageIn(BaseModel, extra="forbid"):
+    """只接收时间窗和受控的单项目分页上下文。"""
+
+    start: datetime
+    end: datetime
+    project_id: StrictInt | None = Field(None, gt=0, lt=2**53)
+    section: PageSection | None = None
+    after: str = Field("0", pattern=r"^(0|[1-9][0-9]{0,17})$")
+    limit: StrictInt = Field(25, ge=1, le=50)
+
+
+class ProjectMetric(BaseModel):
+    """未授权的指标为空，区别于已授权的零值。"""
+
+    id: int
+    name: str
+    completed: int | None = None
+    total: int | None = None
+    recurring: int | None = None
+    events: int | None = None
+    seconds: int | None = None
+
+
+class ProjectEntry(BaseModel):
+    """原生跳转只接受当前栏目中的资源编号。"""
+
+    id: str
+    title: str
+    at: datetime | None
+    completed: bool | None = None
+    recurring: bool = False
+    seconds: int | None = None
+    all_day: bool = False
+
+
+class ProjectPageOut(BaseModel):
+    """声明式页面 v1 同时限制输出字段和行数。"""
+
+    title: str
+    progress: Literal["leaves", "all"]
+    sections: list[PageSection]
+    projects: list[ProjectMetric]
+    section: PageSection | None = None
+    entries: list[ProjectEntry] = Field(default_factory=list)
+    next_after: str | None = None
