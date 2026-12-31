@@ -30,8 +30,13 @@ from meridian.api.schemas.common import (
 from meridian.api.schemas.events import CalendarWriteOut
 from meridian.api.schemas.tasks import (
     PriorityBandIn,
+    ProjectCreateIn,
+    ProjectOut,
     TaskCreateIn,
+    TaskLinkOut,
+    TaskLinkUpdateIn,
     TaskOccurrenceOut,
+    TaskOrganizationOut,
     TaskOut,
     TaskPatchIn,
 )
@@ -59,13 +64,14 @@ from meridian.api.v1.typed_resources import (
     rest_calendar_target,
 )
 from meridian.core.clock import get_clock
-from meridian.core.errors import InvalidPayloadError
+from meridian.core.errors import InvalidPayloadError, PermissionDeniedError
 from meridian.domain.app_settings.runtime import RuntimeSettings
 from meridian.domain.collections.service import CollectionService
 from meridian.domain.events.service import EventService
 from meridian.domain.events.write import writable_calendar
 from meridian.domain.overlay.apply import view_etag
 from meridian.domain.overlay.service import OverlayService, decode_undo, encode_undo
+from meridian.domain.tasks import organization
 from meridian.domain.tasks.schemas import TaskFields
 from meridian.domain.tasks.service import TaskService
 from meridian.domain.tasks.write import TaskWriteService
@@ -103,6 +109,46 @@ async def get_task_overlay_original(
     )
     fields["etag"] = view_etag(target.resource.etag, view.revision)
     return OverlayOriginalOut.model_validate(fields)
+
+
+@router.get("/organization")
+async def task_organization(session: ApiSession, user: ApiUser) -> TaskOrganizationOut:
+    """读取个人项目与本地待办归属。"""
+    projects, links = await organization.list_organization(session, user.id)
+    return TaskOrganizationOut(
+        projects=[ProjectOut(id=p.id, name=p.name) for p in projects],
+        links=[
+            TaskLinkOut(resource_id=rid, project_id=pid, parent_id=parent)
+            for rid, pid, parent in links
+        ],
+    )
+
+
+@router.post("/projects", status_code=201)
+async def create_task_project(
+    body: ProjectCreateIn, session: ApiSession, user: ApiUser
+) -> ProjectOut:
+    """创建个人项目。"""
+    project = await organization.create_project(session, user.id, body.name)
+    return ProjectOut(id=project.id, name=project.name)
+
+
+@router.patch("/{resource_id}/organization", status_code=204)
+async def organize_task(
+    resource_id: int, body: TaskLinkUpdateIn, session: ApiSession, user: ApiUser
+) -> Response:
+    """调整本地待办的项目和父项。"""
+    if not 0 < resource_id <= 2**53 - 1:
+        raise InvalidPayloadError("待办编号无效")
+    await organization.organize_task(
+        session,
+        user.id,
+        resource_id,
+        body.model_dump(exclude_unset=True, include={"parent_id", "project_id"}),
+        revision=body.resource_revision,
+        parent_revision=body.parent_revision,
+    )
+    return Response(status_code=204)
 
 
 _VIEWS = frozenset({"today", "upcoming", "all", "completed"})
@@ -267,6 +313,7 @@ async def list_tasks(
     session: ApiSession,
     user: TaskReadUser,
     view: str = Query(default="all"),
+    project_id: int | None = Query(default=None, gt=0, le=2**53 - 1),
     start: datetime | None = Query(default=None),
     end: datetime | None = Query(default=None),
     calendars: list[int] | None = Query(default=None),
@@ -325,6 +372,8 @@ async def list_tasks(
         past_window_days=runtime.occurrence.past_window_days,
         future_window_days=runtime.occurrence.future_window_days,
     )
+    if project_id is not None and rest_token_scopes(request) is not None:
+        raise PermissionDeniedError("个人项目需要 Web 会话")
     collection_ids = await resolve_calendar_ids(session, user, calendars, component="VTODO")
     if not collection_ids:
         return PageOut[TaskOccurrenceOut](items=[], next_cursor=None)
@@ -338,6 +387,9 @@ async def list_tasks(
         include_resource_masters=view == "all" and start is None and end is None,
         user_id=user.id,
     )
+    if project_id is not None:
+        members = await organization.project_members(session, user.id, project_id)
+        occurrences = [row for row in occurrences if row.resource_id in members]
     status_filter = status if status is not None else view_status
     has_date_filter = any(
         value is not None for value in (start_after, start_before, due_after, due_before)
@@ -391,6 +443,7 @@ async def list_tasks(
         exclude_completed=view == "all" and status is None and not include_completed,
         priority=priority,
         item_model=TaskOccurrenceOut,
+        include_resource_revision=rest_token_scopes(request) is None,
         # 列表项没有完成时间字段，完成视图按开始时间倒序作为默认时间顺序。
         descending=view == "completed",
         keep=keep_task if view == "today" or has_date_filter else None,
@@ -404,6 +457,10 @@ async def create_task(
     session: ApiSession,
     user: TaskWriteUser,
 ) -> ResourceWriteOut:
+    if body.organization is not None:
+        if rest_token_scopes(request) is not None:
+            raise PermissionDeniedError("个人项目和父项需要 Web 会话")
+        await writable_calendar(CollectionService(), session, user.id, body.calendar_id, "VTODO")
     completed = parse_optional_temporal(body.completed)
     if completed is not None and not isinstance(completed, datetime):
         raise InvalidPayloadError("completed 必须是 datetime")
@@ -437,6 +494,15 @@ async def create_task(
         fields,
         rest_write_meta(request, user),
     )
+    if body.organization is not None:
+        await organization.organize_task(
+            session,
+            user.id,
+            result.resource_id,
+            body.organization.model_dump(exclude_unset=True, include={"parent_id", "project_id"}),
+            revision=None,
+            parent_revision=body.organization.parent_revision,
+        )
     return put_result_body(result, body.calendar_id)
 
 

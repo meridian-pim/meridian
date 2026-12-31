@@ -26,6 +26,7 @@ from meridian.db.models.resource import DavResource
 from meridian.db.models.resource_comment import ResourceComment
 from meridian.db.models.sync import CollectionChange
 from meridian.db.models.tag import ResourceTag, Tag
+from meridian.db.models.task_organization import TaskLink, TaskProject
 from meridian.db.models.task_sort_preset import TaskSortPreset
 from meridian.db.models.time_record import TimeRecord
 from meridian.db.models.user import DavCredential, User
@@ -67,6 +68,8 @@ __all__ = [
     "ResourceTag",
     "ResourceVersion",
     "Tag",
+    "TaskLink",
+    "TaskProject",
     "TaskSortPreset",
     "TimeRecord",
     "User",

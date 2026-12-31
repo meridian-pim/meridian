@@ -12,7 +12,52 @@ from meridian.api.schemas.events import AlarmComplexityOut, AlarmIn, EventOccurr
 type PriorityBandIn = Literal["high", "medium", "low", "none"]
 
 
+class ProjectCreateIn(BaseModel, extra="forbid"):
+    """创建当前用户的个人项目。"""
+
+    name: str = Field(min_length=1, max_length=120)
+
+
+class ProjectOut(BaseModel):
+    """可跨日历使用的项目。"""
+
+    id: int
+    name: str
+
+
+class TaskLinkIn(BaseModel, extra="forbid"):
+    """缺省字段保留，显式 null 解除归属。"""
+
+    parent_revision: str | None = Field(
+        default=None, max_length=256, description="指定父项时传其 resource_revision"
+    )
+    parent_id: int | None = Field(default=None, gt=0, le=2**53 - 1)
+    project_id: int | None = Field(default=None, gt=0, le=2**53 - 1)
+
+
+class TaskLinkUpdateIn(TaskLinkIn):
+    """归属编辑以打开时的资源版本为准。"""
+
+    resource_revision: str = Field(min_length=1, max_length=256)
+
+
+class TaskLinkOut(BaseModel):
+    """资源级归属，同一待办的所有实例共享。"""
+
+    resource_id: int
+    parent_id: int | None
+    project_id: int | None
+
+
+class TaskOrganizationOut(BaseModel):
+    """当前账号的项目与有效待办归属。"""
+
+    projects: list[ProjectOut]
+    links: list[TaskLinkOut]
+
+
 class TaskCreateIn(BaseModel):
+    organization: TaskLinkIn | None = None
     calendar_id: int
     summary: str = Field(min_length=1)
     time_type: TimeTypeIn | None = None
@@ -57,6 +102,7 @@ class TaskPatchIn(BaseModel):
 class TaskOccurrenceOut(EventOccurrenceOut):
     """窗口内待办实例；无日期项起止时间为空，全天项的起止与 due 使用民用日期。"""
 
+    resource_revision: str | None = None
     instance_start: str | None  # type: ignore[assignment]
     instance_end: str | None  # type: ignore[assignment]
     undated: bool

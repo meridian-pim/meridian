@@ -10,7 +10,7 @@ from __future__ import annotations
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy import update as sql_update
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -32,6 +32,7 @@ from meridian.db.models.calendar_index import CalendarIndex, CalendarOccurrence
 from meridian.db.models.collection import DavCollection
 from meridian.db.models.contact_index import ContactIndex
 from meridian.db.models.resource import DavResource
+from meridian.db.models.task_organization import TaskLink
 from meridian.db.models.user import User
 from meridian.db.session import AFTER_COMMIT_KEY
 from meridian.db.types import (
@@ -465,6 +466,18 @@ class ResourceService:
             await self._repo.add(session, resource)
         else:
             resource = existing
+            if resource.component_type == ComponentType.VTODO and (
+                created
+                or resource.uid != parsed.uid
+                or parsed.component_type != ComponentType.VTODO
+            ):
+                # 同 href 的新资源复用行号，不应认领旧待办的项目或子项。回收站恢复走 restore。
+                await session.execute(delete(TaskLink).where(TaskLink.resource_id == resource.id))
+                await session.execute(
+                    sql_update(TaskLink)
+                    .where(TaskLink.parent_id == resource.id)
+                    .values(parent_id=None)
+                )
             resource.uid = parsed.uid
             resource.component_type = parsed.component_type
             resource.raw_data = parsed.stored

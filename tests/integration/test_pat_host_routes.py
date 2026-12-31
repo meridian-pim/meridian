@@ -519,3 +519,23 @@ async def test_pat_rejects_uid_replacement_committed_before_lock(
                 await _lock_pat_resource(reader, user.id, selected)
     finally:
         await engine.dispose()
+
+
+def test_task_project_requires_web_session(
+    api_client: TestClient, api_account: tuple[str, str]
+) -> None:
+    """现有待办令牌不获得原生项目与层级权限。"""
+    login(api_client, api_account)
+    calendar = _collection(api_client, _CALENDARS)
+    token = _issue(api_client, "host:tasks.read", "host:tasks.write")
+    api_client.cookies.clear()
+    assert api_client.get(f"{_TASKS}/organization", headers=token).status_code == 401
+    assert api_client.get(_TASKS, headers=token, params={"project_id": 1}).status_code == 403
+    assert (
+        api_client.post(
+            _TASKS,
+            headers=token,
+            json={"calendar_id": calendar, "summary": "test", "organization": {"parent_id": 1}},
+        ).status_code
+        == 403
+    )

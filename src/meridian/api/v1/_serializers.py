@@ -748,6 +748,7 @@ async def _load_occurrence_projections(
             CalendarIndex.percent_complete,
             DavResource.uid,
             DavResource.etag,
+            DavResource.generation,
             DavCollection.name,
             DavCollection.color,
         )
@@ -765,6 +766,7 @@ async def _load_occurrence_projections(
         packed[int(row.resource_id)] = {
             "uid": row.uid,
             "etag": row.etag,
+            "resource_revision": f"{row.generation}:{row.etag}",
             "summary": row.summary,
             "description": row.description,
             "location": row.location,
@@ -852,6 +854,7 @@ async def list_occurrence_page[T: EventOccurrenceOut](
     item_model: type[T],
     keep: Callable[[Any, dict[str, Any] | None], bool] | None = None,
     descending: bool = False,
+    include_resource_revision: bool = False,
     all_day_as_date: bool = True,
 ) -> PageOut[T]:
     """筛选并分页返回日历 occurrence；可保留 Widget API 原有的全天时间戳格式。"""
@@ -948,18 +951,17 @@ async def list_occurrence_page[T: EventOccurrenceOut](
     collection_labels = await _load_collection_labels(session, add_collection_ids, int(user.id))
     items: list[T] = []
     for row in page:
-        items.append(
-            item_model.model_validate(
-                _occurrence_item_dict(
-                    row,
-                    projected,
-                    tag_map,
-                    collection_labels,
-                    default_tzid=getattr(user, "default_tzid", None),
-                    all_day_as_date=all_day_as_date,
-                )
-            )
+        values = _occurrence_item_dict(
+            row,
+            projected,
+            tag_map,
+            collection_labels,
+            default_tzid=getattr(user, "default_tzid", None),
+            all_day_as_date=all_day_as_date,
         )
+        if include_resource_revision and isinstance(values["id"], int):
+            values["resource_revision"] = projected.get(values["id"], {}).get("resource_revision")
+        items.append(item_model.model_validate(values))
     return PageOut[T](items=items, next_cursor=next_cursor)
 
 

@@ -740,3 +740,201 @@ def test_task_deadlines_match_local_instances_and_overrides(
                 assert datetime.fromisoformat(item["due"]) == expected
     finally:
         set_clock(previous)
+
+
+def test_task_organization(
+    api_client: TestClient,
+    api_account: tuple[str, str],
+    other_api_account: tuple[str, str],
+    integration_settings: Settings,
+) -> None:
+    """项目和父项独立、可撤销，不能借用另一账号的资源。"""
+    url = "/api/v1/tasks"
+    client = api_client
+    assert client.get(f"{url}/organization").status_code == 401
+    headers = login(client, api_account)
+    calendar = _calendar_id(client)
+
+    revisions: dict[int, str] = {}
+
+    def create(summary: str, **links: int) -> int:
+        result = client.post(
+            url,
+            headers=headers,
+            json={
+                "calendar_id": calendar,
+                "summary": summary,
+                "categories": ["work"],
+                "organization": {
+                    **links,
+                    "parent_revision": revisions.get(links.get("parent_id", 0)),
+                }
+                if links
+                else None,
+            },
+        )
+        assert result.status_code == 201, result.text
+        revisions.update(
+            {row["id"]: row["resource_revision"] for row in client.get(url).json()["items"]}
+        )
+        return int(result.json()["id"])
+
+    def patch(task: int, **changes: int | None) -> int:
+        return client.patch(
+            f"{url}/{task}/organization",
+            headers=headers,
+            json={
+                **changes,
+                "resource_revision": revisions[task],
+                "parent_revision": revisions.get(changes.get("parent_id") or 0),
+            },
+        ).status_code
+
+    def links_for(task: int) -> dict[str, Any]:
+        links = client.get(f"{url}/organization").json()["links"]
+        return next(item for item in links if item["resource_id"] == task)
+
+    response = client.post(f"{url}/projects", headers=headers, json={"name": "  Release "})
+    assert response.status_code == 201
+    project = response.json()["id"]
+    assert response.json()["name"] == "Release"
+    assert (
+        client.post(f"{url}/projects", headers=headers, json={"name": "Release"}).status_code == 409
+    )
+    root = create("Root")
+    child = create("Child", parent_id=root, project_id=project)
+    leaf = create("Leaf", parent_id=child)
+    before = asyncio.run(_resource_etag_raw(integration_settings, leaf))
+    assert patch(root, parent_id=root) == 409
+    assert patch(root, parent_id=leaf) == 409
+    assert patch(leaf, parent_id=root, project_id=project) == 204
+    assert patch(leaf, parent_id=None) == 204
+    assert links_for(leaf)["project_id"] == project
+    assert patch(leaf, parent_id=child) == 204
+    assert asyncio.run(_resource_etag_raw(integration_settings, leaf)) == before
+    page = client.get(url, params={"project_id": project, "tags_all": "work"}).json()
+    assert {item["id"] for item in page["items"]} == {child, leaf}
+    assert patch(leaf, project_id=None) == 204
+    assert links_for(leaf)["parent_id"] == child
+    assert client.post(f"{url}/{root}/complete", headers=headers).status_code == 200
+    assert client.get(f"{url}/{child}").json()["status"] != "COMPLETED"
+    assert client.delete(f"{url}/{root}", headers=headers).status_code == 204
+    assert links_for(child)["parent_id"] is None
+    assert links_for(leaf)["parent_id"] == child
+    assert client.post(f"/api/v1/trash/task/{root}/restore", headers=headers).status_code == 200
+    assert links_for(child)["parent_id"] == root
+
+    client.cookies.clear()
+    headers = login(client, other_api_account)
+    calendar = _calendar_id(client)
+    other = create("Other")
+    assert client.get(f"{url}/organization").json() == {"projects": [], "links": []}
+    assert client.get(url, params={"project_id": project}).json()["items"] == []
+    assert patch(other, parent_id=root) == 404
+    assert patch(other, project_id=project) == 404
+    assert patch(child, parent_id=other) == 404
+    failed = client.post(
+        url,
+        headers=headers,
+        json={
+            "calendar_id": calendar,
+            "summary": "Rollback",
+            "organization": {"parent_id": root},
+        },
+    )
+    assert failed.status_code == 404
+    assert [item["id"] for item in client.get(url).json()["items"]] == [other]
+
+
+async def test_task_link_concurrency_and_dav_reuse(
+    api_client: TestClient, api_account: tuple[str, str], integration_settings: Settings
+) -> None:
+    """两个独立事务互挂只允许一条边，同 href 重建不会继承旧归属。"""
+    from meridian.core.errors import ConflictError
+    from meridian.db.models.resource import DavResource
+    from meridian.db.session import create_engine, create_session_factory, session_scope
+    from meridian.domain.app_settings.runtime import RuntimeSettings
+    from meridian.domain.resources.service import ResourceService
+    from meridian.domain.tasks.organization import organize_task
+
+    headers = login(api_client, api_account)
+    user_id = int(api_client.get("/api/v1/auth/me").json()["user"]["id"])
+    calendar = _calendar_id(api_client)
+    url = "/api/v1/tasks"
+    project = api_client.post(f"{url}/projects", json={"name": "Test"}, headers=headers).json()[
+        "id"
+    ]
+    first, second = [
+        api_client.post(
+            url,
+            headers=headers,
+            json={
+                "calendar_id": calendar,
+                "summary": name,
+                "organization": {"project_id": project},
+            },
+        ).json()["id"]
+        for name in ("A", "B")
+    ]
+    engine = create_engine(integration_settings)
+    factory = create_session_factory(engine)
+
+    revisions = {row["id"]: row["resource_revision"] for row in api_client.get(url).json()["items"]}
+
+    async def attach(child: int, parent: int) -> bool:
+        try:
+            async with session_scope(factory) as session:
+                await organize_task(
+                    session,
+                    user_id,
+                    child,
+                    {"parent_id": parent},
+                    revision=revisions[child],
+                    parent_revision=revisions[parent],
+                )
+        except ConflictError:
+            return False
+        return True
+
+    try:
+        results = await asyncio.wait_for(
+            asyncio.gather(attach(first, second), attach(second, first)), timeout=10
+        )
+        assert sorted(results) == [False, True]
+        child, parent = (first, second) if results[0] else (second, first)
+        assert api_client.delete(f"{url}/{parent}", headers=headers).status_code == 204
+        async with session_scope(factory) as session:
+            old = await session.get(DavResource, parent)
+            assert old is not None
+            result = await ResourceService(RuntimeSettings.defaults()).put(
+                session,
+                collection_id=calendar,
+                href=old.href,
+                raw_data=old.raw_data,
+            )
+            assert result.resource_id == parent
+        assert (
+            api_client.patch(
+                f"{url}/{parent}/organization",
+                headers=headers,
+                json={"resource_revision": revisions[parent], "project_id": project},
+            ).status_code
+            == 412
+        )
+        assert (
+            api_client.post(
+                url,
+                headers=headers,
+                json={
+                    "calendar_id": calendar,
+                    "summary": "Stale",
+                    "organization": {"parent_id": parent, "parent_revision": revisions[parent]},
+                },
+            ).status_code
+            == 412
+        )
+        assert api_client.get(f"{url}/organization").json()["links"] == [
+            {"resource_id": child, "project_id": project, "parent_id": None}
+        ]
+    finally:
+        await engine.dispose()
