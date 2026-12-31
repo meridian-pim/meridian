@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from meridian.api.schemas.plugins import (
     CatalogIntent,
+    CatalogRead,
     CatalogScan,
     CatalogSubmission,
     TaskBase,
@@ -235,12 +236,12 @@ class Exchange:
     def _binding(self, key: str) -> str:
         return "bridge.v1.binding." + _hash([self.scope, key])
 
-    def require_catalog(self, cmd: CatalogIntent | CatalogScan) -> None:
+    def require_catalog(self, cmd: CatalogIntent | CatalogRead) -> None:
         """对象维护与单条关联分别授权。只有读取权限不能确认绑定。"""
         prefix = f"catalog.{cmd.kind}."
         verb = (
             "read"
-            if isinstance(cmd, CatalogScan)
+            if isinstance(cmd, CatalogRead)
             else ("assign" if cmd.action in ("assign", "unassign") else "write")
         )
         if prefix + verb not in self.catalog:

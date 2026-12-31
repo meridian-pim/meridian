@@ -7,8 +7,14 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from meridian.api.schemas.plugins import CatalogBase, CatalogIntent, CatalogScan, CatalogSubmission
-from meridian.core.errors import ConflictError, InvalidPayloadError
+from meridian.api.schemas.plugins import (
+    CatalogBase,
+    CatalogIntent,
+    CatalogLookup,
+    CatalogScan,
+    CatalogSubmission,
+)
+from meridian.core.errors import ConflictError, InvalidPayloadError, NotFoundError
 from meridian.db.models.jobs import JobQueueItem
 from meridian.db.models.resource import DavResource
 from meridian.db.models.tag import ResourceTag, Tag
@@ -71,6 +77,27 @@ async def _object(
     return obj, CatalogBase(id=str(rid), name=name, version=version)
 
 
+async def _project(ctx: Exchange, kind: str, rid: int) -> dict[str, Any] | None:
+    row = await _object(ctx, kind, rid)
+    if not row:
+        return None
+    mapping = await ctx._get(_object_key(ctx, kind, rid)) or {}
+    return {
+        "base": row[1].model_dump(),
+        "remote": mapping.get("remote"),
+        "origin_op_id": mapping.get("op") if mapping.get("version") == row[1].version else None,
+    }
+
+
+async def lookup(ctx: Exchange, body: CatalogLookup) -> dict[str, Any]:
+    """按当前授权复核单项，不读取或确认增量游标。"""
+    ctx.require_catalog(body)
+    row = await _project(ctx, body.kind, int(body.id))
+    if row is None:
+        raise NotFoundError("目录对象不可用")
+    return row
+
+
 async def changes(ctx: Exchange, body: CatalogScan) -> dict[str, Any]:
     """先按本人选择过滤，再使用设备专属游标。"""
     ctx.require_catalog(body)
@@ -88,15 +115,7 @@ async def changes(ctx: Exchange, body: CatalogScan) -> dict[str, Any]:
         )
 
     async def project(rid: int) -> dict[str, Any] | None:
-        row = await _object(ctx, body.kind, rid)
-        if not row:
-            return None
-        mapping = await ctx._get(_object_key(ctx, body.kind, rid)) or {}
-        return {
-            "base": row[1].model_dump(),
-            "remote": mapping.get("remote"),
-            "origin_op_id": mapping.get("op") if mapping.get("version") == row[1].version else None,
-        }
+        return await _project(ctx, body.kind, rid)
 
     return await ctx.page(body, "objects." + body.kind, load, project)
 

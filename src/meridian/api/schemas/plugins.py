@@ -314,11 +314,22 @@ class TaskDecision(BaseModel, extra="forbid"):
     choice: Literal["keep", "apply"]
 
 
-class CatalogScan(BaseModel, extra="forbid"):
+class CatalogRead(BaseModel, extra="forbid"):
     """仅读取该设备获准的一类对象。"""
 
     scope: str = Field(pattern=r"^[0-9a-f]{64}$")
     kind: Literal["projects", "tags"]
+
+
+class CatalogLookup(CatalogRead):
+    """按宿主稳定编号复核一个对象，不接收游标或名称。"""
+
+    id: str = Field(pattern=r"^[1-9][0-9]{0,18}$")
+
+
+class CatalogScan(CatalogRead):
+    """按设备游标分页获取目录变化。"""
+
     cursor: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
     limit: StrictInt = Field(default=20, ge=1, le=25)
 
@@ -329,6 +340,14 @@ class CatalogBase(BaseModel, extra="forbid"):
     id: str = Field(pattern=r"^[1-9][0-9]{0,18}$")
     name: str = Field(max_length=255)
     version: str = Field(pattern=r"^[0-9a-f]{64}$")
+
+
+class CatalogItemOut(BaseModel):
+    """与变化流单行相同的当前设备投影。"""
+
+    base: CatalogBase
+    remote: str | None
+    origin_op_id: str | None
 
 
 class CatalogTask(BaseModel, extra="forbid"):

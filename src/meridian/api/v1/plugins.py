@@ -10,6 +10,8 @@ from meridian.api.deps import ApiSession, ApiUser, rest_write_meta, verify_devic
 from meridian.api.schemas.plugins import (
     BoardMove,
     CatalogIntent,
+    CatalogItemOut,
+    CatalogLookup,
     CatalogScan,
     CatalogSubmission,
     DeviceIdentityOut,
@@ -321,7 +323,7 @@ async def catalog_options(
 
 async def _catalog_request(
     plugin_id: str,
-    body: CatalogScan | CatalogIntent,
+    body: CatalogLookup | CatalogScan | CatalogIntent,
     request: Request,
     response: Response,
     session: ApiSession,
@@ -345,7 +347,9 @@ async def _catalog_request(
         expanded=body.scope,
         objects=True,
     )
-    if isinstance(body, CatalogScan):
+    if isinstance(body, CatalogLookup):
+        result = await task_catalog.lookup(ctx, body)
+    elif isinstance(body, CatalogScan):
         result = await task_catalog.changes(ctx, body)
     elif isinstance(body, CatalogSubmission):
         result = await task_catalog.submit(ctx, body, request.state.runtime)
@@ -353,6 +357,16 @@ async def _catalog_request(
         result = await task_catalog.preview(ctx, body)
     await ctx.check()
     return result
+
+
+@router.post(
+    "/{plugin_id}/catalog/lookup", summary="按编号复核项目或标签", response_model=CatalogItemOut
+)
+async def catalog_lookup(
+    plugin_id: str, body: CatalogLookup, request: Request, response: Response, session: ApiSession
+) -> dict[str, Any]:
+    """仅返回本设备授权范围内的当前对象及来源绑定。"""
+    return await _catalog_request(plugin_id, body, request, response, session)
 
 
 @router.post("/{plugin_id}/catalog/changes", summary="读取选定项目或标签")

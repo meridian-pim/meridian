@@ -2478,6 +2478,13 @@ def test_timer_pins_task_identity(
     assert c.get(f"/api/v1/time-records/{start['record_id']}").json()["paused"]
 
 
+def _install_catalog_example(agenda: Path) -> None:
+    metadata = next(agenda.glob(".venv/lib/python*/site-packages/*.dist-info/METADATA"))
+    metadata.write_text("Name: meridian-sdk\nVersion: 2.1.0\n")
+    for f in ("plugin.py", "meridian.toml"):
+        shutil.copyfile(SDK / "examples/task_catalog" / f, agenda / f)
+
+
 def test_device_catalog(
     agenda: Path,
     integration_settings: Settings,
@@ -2494,10 +2501,7 @@ def test_device_catalog(
     from meridian.domain.resources.service import ResourceService
     from meridian.plugins.declarations import CATALOG_PERMISSIONS
 
-    metadata = next(agenda.glob(".venv/lib/python*/site-packages/*.dist-info/METADATA"))
-    metadata.write_text("Name: meridian-sdk\nVersion: 2.1.0\n")
-    for f in ("plugin.py", "meridian.toml"):
-        shutil.copyfile(SDK / "examples/task_catalog" / f, agenda / f)
+    _install_catalog_example(agenda)
     app = create_app(
         integration_settings.model_copy(update={"meridian_plugins_dir": agenda.parent})
     )
@@ -2836,3 +2840,247 @@ def test_device_catalog(
         foreign = issue(*keys)
         c.cookies = {}
         call("catalog/changes", pro, 403, foreign)
+
+
+def test_catalog_lookup(
+    agenda: Path,
+    integration_settings: Settings,
+    api_account: tuple[str, str],
+    other_api_account: tuple[str, str],
+) -> None:
+    """真实加载目录示例，定点读取不确认游标、不改绑定，不跨来源复用。"""
+    from datetime import UTC, datetime, timedelta
+
+    from sqlalchemy import event
+
+    from meridian.db.models.tag import Tag
+    from meridian.db.models.task_organization import TaskProject
+
+    _install_catalog_example(agenda)
+    root = "/api/v1/plugins/" + agenda.name
+    tokens = "/api/v1/me/plugin-api-tokens"
+    app = create_app(
+        integration_settings.model_copy(update={"meridian_plugins_dir": agenda.parent})
+    )
+    first = 2**53 + uuid.uuid4().int % 2**48
+    ids = [str(first + i) for i in range(50)]
+
+    async def seed() -> None:
+        engine = create_engine(integration_settings)
+        try:
+            async with session_scope(create_session_factory(engine)) as db:
+                uid = await db.scalar(select(User.id).where(User.username == api_account[0]))
+                for i, rid in enumerate(ids):
+                    # 两类刻意使用同一组长编号和名称，标签显示顺序与主键相反。
+                    name = f"item-{i + 1}"
+                    db.add(TaskProject(id=int(rid), user_id=uid, name=name))
+                    db.add(
+                        Tag(
+                            id=int(rid),
+                            user_id=uid,
+                            name=name,
+                            display_name=name,
+                            sort_order=50 - i,
+                        )
+                    )
+        finally:
+            await engine.dispose()
+
+    asyncio.run(seed())
+    with TestClient(app) as c:
+
+        def settings(**values: Any) -> None:
+            c.patch(
+                root + "/settings",
+                headers=h,
+                json={"items": [{"key": k, "value": v} for k, v in values.items()]},
+            ).raise_for_status()
+
+        def enable() -> int:
+            c.patch(root + "/enabled", headers=h, json={"enabled": True}).raise_for_status()
+            grant = next(
+                x["key"]
+                for x in c.get(root + "/settings").json()["items"]
+                if x["key"].startswith("sdk_grant_")
+            )
+            calendar = int(
+                c.post("/api/v1/calendars", headers=h, json={"name": "lookup"}).json()["id"]
+            )
+            settings(
+                **{
+                    grant: True,
+                    "sdk_calendar": calendar,
+                    "sdk_catalog_projects_read": True,
+                    "sdk_catalog_tags_read": True,
+                    "sdk_catalog_projects_write": True,
+                }
+            )
+            return calendar
+
+        def issue(*scopes: str) -> dict[str, str]:
+            response = c.post(
+                tokens,
+                headers=h,
+                json={
+                    "label": "synthetic",
+                    "scopes": [agenda.name + ".catalog." + key for key in scopes],
+                    "expires_at": (datetime.now(UTC) + timedelta(minutes=5)).isoformat(),
+                },
+            )
+            assert response.status_code == 201
+            return {"Authorization": "Bearer " + response.json()["token"]}
+
+        writes = []
+
+        def observe(conn: Any, cursor: Any, statement: str, *args: Any) -> None:
+            if statement.strip().split()[0].upper() in {"INSERT", "UPDATE", "DELETE", "MERGE"}:
+                writes.append(True)
+
+        def lookup(
+            body: dict[str, Any], status: int = 200, auth: dict[str, str] | None = None
+        ) -> dict[str, Any]:
+            event.listen(app.state.engine.sync_engine, "before_cursor_execute", observe)
+            try:
+                response = c.post(root + "/catalog/lookup", json=body, headers=auth or device)
+            finally:
+                event.remove(app.state.engine.sync_engine, "before_cursor_execute", observe)
+            assert not writes
+            assert response.status_code == status
+            assert response.headers["Cache-Control"] == "private, no-store"
+            if status != 200:
+                assert "item-" not in response.text and "source-26" not in response.text
+            return dict(response.json())
+
+        def call(path: str, body: dict[str, Any]) -> dict[str, Any]:
+            response = c.post(root + "/catalog/" + path, headers=device, json=body)
+            assert response.status_code == 200
+            return dict(response.json())
+
+        h = login(c, api_account)
+        calendar = enable()
+        settings(sdk_catalog_projects=",".join(ids), sdk_catalog_tags=",".join(ids))
+        other_cal = c.post("/api/v1/calendars", headers=h, json={"name": "alternate"}).json()["id"]
+        device = issue("projects.read", "projects.write", "tags.read")
+        reader = issue("projects.read")
+        web = c.cookies
+        c.cookies = {}
+        identity = root + "/device/identity"
+        me = c.get(identity, headers=device).json()
+        scope = me["catalog_scope"]
+        projects = {"kind": "projects", "scope": scope}
+        target = {**projects, "id": ids[25]}
+        last = {**projects, "id": ids[49]}
+
+        for kind in ("projects", "tags"):
+            stream = {"scope": scope, "kind": kind, "limit": 25}
+            preview = call("changes", stream)
+            page = call("changes", {**stream, "cursor": preview["next_cursor"]})
+            assert len(page["items"]) == 25 and page["has_more"]
+            points = [lookup({"scope": scope, "kind": kind, "id": ids[i]}) for i in (25, 49)]
+            second = call("changes", {**stream, "cursor": page["next_cursor"]})
+            assert not second["has_more"] and len(second["items"]) == 25
+            assert points == [second["items"][0], second["items"][-1]]
+            assert [v["base"]["id"] for v in points] == [ids[25], ids[49]]
+            assert all(v["remote"] is None and v["origin_op_id"] is None for v in points)
+        lookup({**target, "cursor": page["next_cursor"]}, 422)
+        lookup({**target, "id": int(ids[25])}, 422)
+        lookup({**target, "id": "01"}, 422)
+        missing = lookup({**target, "id": str(first + 51)}, 404)
+
+        def bind(point: dict[str, str], num: str) -> dict[str, Any]:
+            cmd = {
+                **projects,
+                "action": "bind",
+                "remote": "source-" + num,
+                "base": lookup(point)["base"],
+            }
+            return {
+                **cmd,
+                "op_id": "op-" + num,
+                "confirmation": call("preview", cmd)["confirmation"],
+            }
+
+        assert call("apply", bind(target, "26"))["status"] == "committed"
+        bound = lookup(target)
+        assert bound["remote"] == "source-26" and bound["origin_op_id"] == "op-26"
+        assert lookup({**target, "kind": "tags"})["remote"] is None
+        lookup(target, 403, reader)
+        read_scope = c.get(identity, headers=reader).json()["catalog_scope"]
+        own = {**target, "scope": read_scope}
+        other_row = lookup(own, auth=reader)
+        assert other_row["remote"] is None and other_row["origin_op_id"] is None
+        assert other_row["base"]["version"] != bound["base"]["version"]
+        lookup({**own, "kind": "tags"}, 403, reader)
+        assert (
+            c.post(
+                "/api/v1/plugins/another/catalog/lookup", headers=device, json=target
+            ).status_code
+            == 403
+        )
+        old = bind(last, "50")
+        last_tag = {**last, "kind": "tags"}
+        tag_version = lookup(last_tag)["base"]["version"]
+
+        async def change() -> None:
+            engine = create_engine(integration_settings)
+            try:
+                async with session_scope(create_session_factory(engine)) as db:
+                    # 原生独立事务尚未提交，读取不能观测脏版本。
+                    item = await db.get(TaskProject, int(ids[49]))
+                    tag = await db.get(Tag, int(ids[49]))
+                    assert item and tag
+                    item.name = "first-after-sort"
+                    tag.sort_order = 99
+                    await db.flush()
+                    replacement = await db.get(TaskProject, int(ids[48]))
+                    assert replacement
+                    replacement.name = old["base"]["name"]
+                    await db.flush()
+                    assert lookup(last)["base"] == old["base"]
+            finally:
+                await engine.dispose()
+
+        asyncio.run(change())
+        changed = lookup(last)["base"]
+        assert (
+            changed["name"] == "first-after-sort" and changed["version"] != old["base"]["version"]
+        )
+        assert lookup({**projects, "id": ids[48]})["base"]["name"] == "item-50"
+        reordered = lookup(last_tag)["base"]
+        assert reordered["name"] == "item-50" and reordered["version"] != tag_version
+        assert call("apply", old)["status"] == "conflict"
+        assert lookup(last)["remote"] is None
+        c.cookies = web
+        settings(sdk_catalog_projects=",".join(ids[:25] + ids[26:]))
+        c.cookies = {}
+        assert lookup(target, 404) == missing
+        c.cookies = web
+        settings(sdk_catalog_projects=",".join(ids), sdk_catalog_projects_read=False)
+        c.cookies = {}
+        lookup(target, 403)
+        c.cookies = web
+        settings(sdk_catalog_projects_read=True, sdk_calendar=other_cal)
+        c.cookies = {}
+        lookup(target, 403)
+        new_scope = c.get(identity, headers=device).json()["catalog_scope"]
+        assert lookup({**target, "scope": new_scope})["remote"] is None
+        c.cookies = web
+        settings(sdk_calendar=calendar)
+        token_path = tokens + "/" + me["device_id"]
+        rotated = c.post(token_path + "/rotate", headers=h)
+        assert rotated.status_code == 201
+        c.cookies = {}
+        lookup(target, 401)
+        device = {"Authorization": "Bearer " + rotated.json()["token"]}
+        assert lookup(target) == bound
+        c.cookies = web
+        c.delete(token_path, headers={**h, "If-Match": '"2"'}).raise_for_status()
+        c.cookies = {}
+        lookup(target, 401)
+        h = login(c, other_api_account)
+        enable()
+        foreign = issue("projects.read")
+        c.cookies = {}
+        lookup(target, 403, foreign)
+        foreign_scope = c.get(identity, headers=foreign).json()["catalog_scope"]
+        assert lookup({**target, "scope": foreign_scope}, 404, foreign) == missing
