@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { readOnly as offlineLocked } from '@/lib/offlineAccess'
 import { computed, defineAsyncComponent } from 'vue'
 import { useQuery } from '@tanstack/vue-query'
 import { useI18n } from 'vue-i18n'
@@ -153,7 +154,7 @@ async function openInCalendar(item: ContactDateIn): Promise<void> {
           <History class="size-4" />
           <span class="hidden sm:inline">{{ t('app.contacts.history') }}</span>
         </Button>
-        <Button type="button" size="sm" :disabled="readonly" @click="emit('edit')">
+        <Button type="button" size="sm" :disabled="offlineLocked || readonly" @click="emit('edit')">
           <Pencil class="size-4" />
           {{ t('app.contacts.edit') }}
         </Button>
@@ -161,7 +162,7 @@ async function openInCalendar(item: ContactDateIn): Promise<void> {
           type="button"
           variant="ghost"
           size="sm"
-          :disabled="readonly"
+          :disabled="offlineLocked || readonly"
           :aria-label="t('app.contacts.delete')"
           @click="emit('delete')"
         >

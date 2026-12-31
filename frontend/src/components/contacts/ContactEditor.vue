@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { readOnly } from '@/lib/offlineAccess'
 import { computed, nextTick, ref, watch } from 'vue'
 import { useQueryClient } from '@tanstack/vue-query'
 import { useI18n } from 'vue-i18n'
@@ -225,6 +226,7 @@ async function refreshContact(id: number): Promise<void> {
 }
 
 async function save(): Promise<boolean> {
+  if (readOnly.value) return false
   if (submitting.value) return false
   submitting.value = true
   try {
@@ -344,7 +346,9 @@ async function save(): Promise<boolean> {
       </Button>
       <Button
         type="button"
-        :disabled="submitting || (effectiveMode === 'create' && draft.addressbookId == null)"
+        :disabled="
+          readOnly || submitting || (effectiveMode === 'create' && draft.addressbookId == null)
+        "
         aria-keyshortcuts="Control+S Meta+S"
         @click="save"
       >

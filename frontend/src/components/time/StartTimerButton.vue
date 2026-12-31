@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { readOnly } from '@/lib/offlineAccess'
 import { computed, ref } from 'vue'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query'
 import { Square, Timer } from '@lucide/vue'
@@ -151,7 +152,9 @@ function confirmStart(): void {
   })
 }
 
-const busy = computed(() => start.isPending.value || stop.isPending.value || resume.isPending.value)
+const busy = computed(
+  () => readOnly.value || start.isPending.value || stop.isPending.value || resume.isPending.value,
+)
 </script>
 
 <template>

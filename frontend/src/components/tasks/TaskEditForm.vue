@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { readOnly } from '@/lib/offlineAccess'
 import ProjectPicker from '@/components/tasks/ProjectPicker.vue'
 import { computed, defineAsyncComponent, nextTick, ref, useId, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -398,6 +399,7 @@ function onTzidChange(next: unknown): void {
 }
 
 function onSave(): void {
+  if (readOnly.value) return
   if (!canEdit.value) return
   if (!summary.value.trim()) {
     titleError.value = t('app.tasks.form.titleRequired')
@@ -639,7 +641,7 @@ function onKeydown(event: KeyboardEvent): void {
       <Button
         v-if="canEdit"
         type="submit"
-        :disabled="submitting"
+        :disabled="submitting || readOnly"
         aria-keyshortcuts="Control+S Meta+S"
       >
         <Spinner v-if="submitting" class="size-4" />
@@ -653,7 +655,7 @@ function onKeydown(event: KeyboardEvent): void {
         v-if="canEdit && !isCreate"
         type="button"
         variant="destructive"
-        :disabled="submitting"
+        :disabled="submitting || readOnly"
         @click="emit('delete')"
       >
         {{ t('app.tasks.form.delete') }}

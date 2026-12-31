@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { readOnly } from '@/lib/offlineAccess'
 import { useQuickSource } from '@/components/shell/quickContext'
 import { reactive, computed, provide, nextTick, onUnmounted, ref, watch } from 'vue'
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/vue-query'
@@ -175,7 +176,7 @@ const panelOpen = computed({
 })
 
 watch(
-  () => urlState.value.focusQuickAdd,
+  () => !readOnly.value && urlState.value.focusQuickAdd,
   async (focus) => {
     if (!focus) return
     if (!(await confirmLeave())) {
@@ -411,6 +412,7 @@ async function onToggle(item: TaskOccurrenceOut, completed: boolean): Promise<vo
     scope = chosen
   }
   const key = occurrenceRowKey(item)
+  if (readOnly.value) return
   if (completed) holdCompleted(item)
   else releaseHold(key)
   const variables: CompleteVariables = {
@@ -469,6 +471,7 @@ async function onContextHistory(item: TaskOccurrenceOut): Promise<void> {
 }
 
 async function openCreate(): Promise<void> {
+  if (readOnly.value) return
   if (!(await confirmLeave())) return
   createOpen.value = true
 }

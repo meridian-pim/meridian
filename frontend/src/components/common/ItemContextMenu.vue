@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { readOnly as offlineLocked } from '@/lib/offlineAccess'
 import { nextTick, ref, useSlots, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
@@ -72,13 +73,17 @@ function pick(action: 'details' | 'edit' | 'delete' | 'history'): void {
     </ContextMenuTrigger>
     <ContextMenuContent :collision-padding="8">
       <ContextMenuItem @select="emit('details')">{{ t('common.action.details') }}</ContextMenuItem>
-      <ContextMenuItem :disabled="!canEdit" @select="emit('edit')">
+      <ContextMenuItem :disabled="offlineLocked || !canEdit" @select="emit('edit')">
         {{ t('common.action.edit') }}
       </ContextMenuItem>
       <ContextMenuItem v-if="hasHistory" @select="emit('history')">
         {{ t('common.action.history') }}
       </ContextMenuItem>
-      <ContextMenuItem :disabled="!canDelete" variant="destructive" @select="emit('delete')">
+      <ContextMenuItem
+        :disabled="offlineLocked || !canDelete"
+        variant="destructive"
+        @select="emit('delete')"
+      >
         {{ t('common.action.delete') }}
       </ContextMenuItem>
       <template v-if="$slots.extra">
@@ -115,7 +120,7 @@ function pick(action: 'details' | 'edit' | 'delete' | 'history'): void {
             <button
               type="button"
               class="hover:bg-accent flex w-full rounded-sm px-2 py-1.5 text-left text-sm disabled:opacity-50"
-              :disabled="!canEdit"
+              :disabled="offlineLocked || !canEdit"
               @click="pick('edit')"
             >
               {{ t('common.action.edit') }}
@@ -131,7 +136,7 @@ function pick(action: 'details' | 'edit' | 'delete' | 'history'): void {
             <button
               type="button"
               class="hover:bg-accent text-destructive flex w-full rounded-sm px-2 py-1.5 text-left text-sm disabled:opacity-50"
-              :disabled="!canDelete"
+              :disabled="offlineLocked || !canDelete"
               @click="pick('delete')"
             >
               {{ t('common.action.delete') }}

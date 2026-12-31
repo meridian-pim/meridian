@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { readOnly } from '@/lib/offlineAccess'
 import ProjectPicker from '@/components/tasks/ProjectPicker.vue'
 import { computed, ref, watch } from 'vue'
 import { useMutation, useQueryClient } from '@tanstack/vue-query'
@@ -389,7 +390,7 @@ defineExpose({ maybeClose, isDirty, save: persist })
             >
               {{ t('app.time.editor.delete') }}
             </Button>
-            <Button type="submit" :disabled="saving">
+            <Button type="submit" :disabled="saving || readOnly">
               {{ t('app.time.editor.save') }}
             </Button>
           </div>

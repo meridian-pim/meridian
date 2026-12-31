@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { readOnly } from '@/lib/offlineAccess'
 import { useMediaQuery } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
 import { Plus, ChevronDown } from '@lucide/vue'
@@ -16,6 +17,7 @@ const { t } = useI18n()
   <div v-if="!desktop" class="md:hidden">
     <Button
       size="icon"
+      :disabled="readOnly"
       @click="ui.quickOpen = true"
       class="z-topbar fixed right-4 bottom-[calc(var(--mobile-tabbar-height)+var(--safe-bottom)+1rem)] size-12 rounded-full shadow-overlay"
       :aria-label="t('app.shell.new')"
@@ -27,6 +29,7 @@ const { t } = useI18n()
         size="icon-sm"
         variant="outline"
         class="z-topbar fixed right-20 bottom-[calc(var(--mobile-tabbar-height)+var(--safe-bottom)+1.5rem)] rounded-full"
+        :disabled="readOnly"
         :aria-label="t('app.quick.full')"
         ><ChevronDown
       /></Button>

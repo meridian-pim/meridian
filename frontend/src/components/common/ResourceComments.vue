@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { readOnly as offlineLocked } from '@/lib/offlineAccess'
 import { computed, ref } from 'vue'
 import { useMutation, useQuery } from '@tanstack/vue-query'
 import { useI18n } from 'vue-i18n'
@@ -142,7 +143,7 @@ async function removeComment(comment: ResourceComment): Promise<void> {
               t('app.comments.edited')
             }}</span>
           </time>
-          <div class="flex items-center gap-1">
+          <div v-if="!offlineLocked" class="flex items-center gap-1">
             <Button type="button" size="sm" variant="ghost" @click="startEditing(comment)">
               {{ t('common.action.edit') }}
             </Button>
@@ -170,7 +171,7 @@ async function removeComment(comment: ResourceComment): Promise<void> {
             <Button
               type="button"
               size="sm"
-              :disabled="!editingBody.trim() || updateMutation.isPending.value"
+              :disabled="offlineLocked || !editingBody.trim() || updateMutation.isPending.value"
               @click="updateMutation.mutate({ id: comment.id, body: editingBody })"
             >
               {{ t('common.action.save') }}
@@ -181,7 +182,11 @@ async function removeComment(comment: ResourceComment): Promise<void> {
       </li>
     </ol>
 
-    <form class="flex flex-col gap-2" @submit.prevent="createMutation.mutate(newBody)">
+    <form
+      v-if="!offlineLocked"
+      class="flex flex-col gap-2"
+      @submit.prevent="createMutation.mutate(newBody)"
+    >
       <MarkdownEditor v-model="newBody" :placeholder="t('app.comments.placeholder')" compact />
       <div class="flex justify-end">
         <Button

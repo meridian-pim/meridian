@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { readOnly } from '@/lib/offlineAccess'
+import { offlineState } from '@/lib/offlineState'
 import { computed } from 'vue'
 import { keepPreviousData, useInfiniteQuery, useQuery } from '@tanstack/vue-query'
 import { storeToRefs } from 'pinia'
@@ -99,10 +101,21 @@ const eventsQuery = useQuery({
   enabled: eventsEnabled,
 })
 
-const tasksWindow = computed(() => ({
-  start: overdueWindowStart(),
-  end: tasksEndWindow.value.end,
-}))
+const tasksWindow = computed(() => {
+  const window = readOnly.value && offlineState.snapshot?.taskWindow
+  const start = overdueWindowStart()
+  const end = tasksEndWindow.value.end
+  if (
+    !window ||
+    Date.parse(window.start) >= Date.parse(end) ||
+    Date.parse(window.end) <= Date.parse(start)
+  )
+    return { start, end }
+  return {
+    start: Date.parse(start) < Date.parse(window.start) ? window.start : start,
+    end: Date.parse(end) > Date.parse(window.end) ? window.end : end,
+  }
+})
 
 const tasksQuery = useQuery({
   meta: { syncReplaySafe: true },
@@ -317,6 +330,13 @@ function openHighlight(item: HighlightOccurrenceOut): void {
       </Button>
     </ContentToolbar>
     <div class="min-h-0 flex-1 overflow-y-auto">
+      <p v-if="readOnly && offlineState.snapshot" class="px-4 py-2 text-sm" role="status">
+        {{
+          t('app.shell.sync.stale', {
+            time: new Date(offlineState.snapshot.savedAt).toLocaleString(),
+          })
+        }}
+      </p>
       <div
         v-if="!anySectionEnabled"
         class="text-content-muted flex flex-col items-start gap-3 px-4 py-8 text-sm"
@@ -338,8 +358,8 @@ function openHighlight(item: HighlightOccurrenceOut): void {
           :error-message="eventsError"
           :empty="recentEvents.items.length === 0"
           :empty-description="t('app.overview.emptyRecentEvents')"
-          :empty-action-label="t('app.overview.emptyEventsAction')"
-          :empty-to="{ name: 'app-calendar', query: { new: '1' } }"
+          :empty-action-label="readOnly ? undefined : t('app.overview.emptyEventsAction')"
+          :empty-to="readOnly ? undefined : { name: 'app-calendar', query: { new: '1' } }"
           @retry="eventsQuery.refetch()"
         >
           <OverviewRow
@@ -362,8 +382,8 @@ function openHighlight(item: HighlightOccurrenceOut): void {
           :error-message="tasksError"
           :empty="recentTasks.items.length === 0"
           :empty-description="t('app.overview.emptyRecentTasks')"
-          :empty-action-label="t('app.overview.emptyTasksAction')"
-          :empty-to="{ name: 'app-tasks', query: { new: '1' } }"
+          :empty-action-label="readOnly ? undefined : t('app.overview.emptyTasksAction')"
+          :empty-to="readOnly ? undefined : { name: 'app-tasks', query: { new: '1' } }"
           @retry="tasksQuery.refetch()"
         >
           <OverviewRow

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { readOnly } from '@/lib/offlineAccess'
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
@@ -47,7 +48,10 @@ const writableCalendars = computed(() =>
 
 function defaultCalendarId(): number | null {
   const writable = writableCalendars.value
-  if (props.preferredCalendarId != null && writable.some((item) => item.id === props.preferredCalendarId)) {
+  if (
+    props.preferredCalendarId != null &&
+    writable.some((item) => item.id === props.preferredCalendarId)
+  ) {
     return props.preferredCalendarId
   }
   return writable[0]?.id ?? null
@@ -63,7 +67,9 @@ function syncSelectedCalendar(): void {
   selectedCalendarId.value = defaultCalendarId()
 }
 
-watch([writableCalendars, () => props.preferredCalendarId], syncSelectedCalendar, { immediate: true })
+watch([writableCalendars, () => props.preferredCalendarId], syncSelectedCalendar, {
+  immediate: true,
+})
 
 const canSubmit = computed(() => selectedCalendarId.value != null)
 
@@ -82,7 +88,8 @@ defineExpose({ focus, reset })
 
 function addTag(name: string): void {
   const normalized = normalizeTagName(name)
-  if (!normalized || extractedTags.value.some((item) => normalizeTagName(item) === normalized)) return
+  if (!normalized || extractedTags.value.some((item) => normalizeTagName(item) === normalized))
+    return
   extractedTags.value = [...extractedTags.value, name]
 }
 
@@ -97,13 +104,17 @@ function onCalendarChange(value: unknown): void {
 }
 
 function submit(): void {
-  if (props.submitting || selectedCalendarId.value == null) return
+  if (readOnly.value || props.submitting || selectedCalendarId.value == null) return
   const parsed = parseQuickAdd(title.value)
   const summary = parsed.summary
   if (!summary) return
   emit('submit', {
     summary,
-    tags: [...new Map([...parsed.tags, ...extractedTags.value].map((tag) => [normalizeTagName(tag), tag])).values()],
+    tags: [
+      ...new Map(
+        [...parsed.tags, ...extractedTags.value].map((tag) => [normalizeTagName(tag), tag]),
+      ).values(),
+    ],
     due: due.value,
     calendarId: selectedCalendarId.value,
   })
@@ -120,11 +131,13 @@ function submit(): void {
         show-selected-tags
         :placeholder="t('app.tasks.quickAddPlaceholder')"
         :aria-label="t('app.tasks.quickAdd')"
-        :disabled="!canSubmit || submitting"
+        :disabled="readOnly || !canSubmit || submitting"
         @tag="addTag"
         @remove-tag="removeTag"
       />
-      <p v-if="!canSubmit" class="text-content-muted text-xs">{{ t('app.tasks.quickAddNeedCalendar') }}</p>
+      <p v-if="!canSubmit" class="text-content-muted text-xs">
+        {{ t('app.tasks.quickAddNeedCalendar') }}
+      </p>
       <p v-else-if="writableCalendars.length === 1" class="text-content-muted text-xs">
         {{ t('form.collection.label') }} · {{ writableCalendars[0]?.name }}
       </p>
@@ -147,7 +160,7 @@ function submit(): void {
     <div class="md:w-56">
       <NaturalDateInput v-model="due" />
     </div>
-    <Button type="submit" :disabled="!canSubmit || submitting || !title.trim()">
+    <Button type="submit" :disabled="readOnly || !canSubmit || submitting || !title.trim()">
       <Spinner v-if="submitting" class="size-4" />
       {{ t('app.tasks.quickAdd') }}
     </Button>

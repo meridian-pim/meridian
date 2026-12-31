@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { readOnly } from '@/lib/offlineAccess'
 import ProjectPicker from '@/components/tasks/ProjectPicker.vue'
 import { computed, nextTick, reactive, ref, watch } from 'vue'
 import { useQuery } from '@tanstack/vue-query'
@@ -310,6 +311,7 @@ function toStartEnd(): { dtstart: string; dtend: string } {
 }
 
 async function save(): Promise<boolean> {
+  if (readOnly.value) return false
   if (saveBusy.value) return false
   if (!validate()) return false
   const times = toStartEnd()
@@ -505,7 +507,7 @@ defineExpose({ isDirty, save, requestClose, reloadFromServer, applyCreateTimes }
           v-if="mode === 'create' ? editorCollection?.writable : projectRevision"
           class="grid min-w-0 gap-1 text-sm"
           >{{ t('app.tasks.org.project') }}
-          <ProjectPicker v-model="form.projectId" :disabled="saveBusy" />
+          <ProjectPicker v-model="form.projectId" :disabled="readOnly || saveBusy" />
           <span v-if="loaded?.is_recurring" class="text-muted-foreground text-xs">{{
             t('app.tasks.org.wholeSeries')
           }}</span>
@@ -536,7 +538,7 @@ defineExpose({ isDirty, save, requestClose, reloadFromServer, applyCreateTimes }
       <Button
         type="button"
         aria-keyshortcuts="Control+S Meta+S"
-        :disabled="saveBusy"
+        :disabled="readOnly || saveBusy"
         :aria-busy="saveBusy"
         @click="submit"
       >

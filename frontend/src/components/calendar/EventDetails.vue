@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { readOnly as offlineLocked } from '@/lib/offlineAccess'
 import { computed, defineAsyncComponent, ref } from 'vue'
 import { useQuery } from '@tanstack/vue-query'
 import { Lock } from '@lucide/vue'
@@ -258,13 +259,18 @@ function onClearOverlay(): void {
         :description="event.summary || ''"
         :planned-duration-ms="plannedMs"
       />
-      <Button type="button" :disabled="!overlayEdit" @click="emit('edit')">
+      <Button type="button" :disabled="offlineLocked || !overlayEdit" @click="emit('edit')">
         {{ t('common.action.edit') }}
       </Button>
       <Button type="button" variant="ghost" @click="emit('history')">
         {{ t('common.action.history') }}
       </Button>
-      <Button type="button" variant="destructive" :disabled="!overlayEdit" @click="emit('delete')">
+      <Button
+        type="button"
+        variant="destructive"
+        :disabled="offlineLocked || !overlayEdit"
+        @click="emit('delete')"
+      >
         {{ t('common.action.delete') }}
       </Button>
       <Button type="button" variant="outline" @click="emit('copy')">

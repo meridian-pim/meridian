@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { readOnly } from '@/lib/offlineAccess'
 import { computed, nextTick, reactive, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
@@ -228,6 +229,7 @@ function close() {
   else ui.quickOpen = false
 }
 async function submit(again = false) {
+  if (readOnly.value) return
   if (busy.value || confirmClose.value) return
   if (
     !literal.value &&
@@ -327,7 +329,7 @@ const selectStyle = 'h-9 w-full min-w-0 truncate rounded-md border bg-background
     >
       <DialogTitle class="sr-only">{{ tr('title') }}</DialogTitle>
       <DialogDescription class="sr-only">{{ tr('again') }} Ctrl Enter</DialogDescription>
-      <fieldset :disabled="busy" class="grid min-w-0 gap-3">
+      <fieldset :disabled="busy || readOnly" class="grid min-w-0 gap-3">
         <div class="flex min-w-0 gap-1 pr-7">
           <Button
             v-for="(k, i) in kinds"

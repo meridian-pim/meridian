@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { readOnly } from '@/lib/offlineAccess'
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { RouterLink, useRoute } from 'vue-router'
@@ -264,7 +265,7 @@ function resetCalendarSnapMinutesDraft(): void {
         </Label>
         <Select
           :model-value="selectedLocalePreference"
-          :disabled="localePreferencePending"
+          :disabled="readOnly || localePreferencePending"
           @update:model-value="saveLocalePreference"
         >
           <SelectTrigger
@@ -304,7 +305,7 @@ function resetCalendarSnapMinutesDraft(): void {
         variant="outline"
         size="sm"
         :model-value="selectedOverlapMode"
-        :disabled="overlapModePending"
+        :disabled="readOnly || overlapModePending"
         :aria-label="t('app.settings.calendarOverlapMode')"
         aria-describedby="settings-calendar-overlap-mode-hint"
         data-testid="settings-calendar-overlap-mode"

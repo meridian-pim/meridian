@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { readOnly } from '@/lib/offlineAccess'
 import { computed, nextTick, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
@@ -187,6 +188,7 @@ function isDirty(): boolean {
 }
 
 async function save(): Promise<boolean> {
+  if (readOnly.value) return false
   const changes = collectChanges()
   if (changes.length === 0) return true
   saveError.value = null
@@ -295,7 +297,7 @@ defineExpose({ isDirty, save, discard })
       {{ saveError.message }}
     </p>
     <div class="flex justify-end border-t pt-4">
-      <Button type="button" :disabled="saving || !isDirty()" @click="save">
+      <Button type="button" :disabled="readOnly || saving || !isDirty()" @click="save">
         {{ saving ? t('common.saving') : t('common.action.save') }}
       </Button>
     </div>

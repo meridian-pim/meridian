@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { readOnly as offlineLocked } from '@/lib/offlineAccess'
 import { computed, ref, watch } from 'vue'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query'
 import { useI18n } from 'vue-i18n'
@@ -449,6 +450,7 @@ const createMutation = useMutation({
       <DrawerHeader class="flex-row items-center">
         <Checkbox
           v-if="!isCreate && taskWritable && headerOccurrence"
+          :disabled="offlineLocked"
           :model-value="headerCompleted"
           :aria-label="headerCompleted ? t('app.tasks.incomplete') : t('app.tasks.complete')"
           @update:model-value="onHeaderComplete"
@@ -538,7 +540,11 @@ const createMutation = useMutation({
               @filter-tag="emit('filterTag', $event)"
             />
             <div class="mt-4 flex flex-wrap gap-2">
-              <Button type="button" :disabled="!taskWritable" @click="editing = true">
+              <Button
+                type="button"
+                :disabled="offlineLocked || !taskWritable"
+                @click="editing = true"
+              >
                 {{ t('common.action.edit') }}
               </Button>
               <Button type="button" variant="ghost" @click="() => void openHistory()">
@@ -547,7 +553,7 @@ const createMutation = useMutation({
               <Button
                 type="button"
                 variant="destructive"
-                :disabled="!taskWritable"
+                :disabled="offlineLocked || !taskWritable"
                 @click="deleteMutation.mutate"
               >
                 {{ t('common.action.delete') }}

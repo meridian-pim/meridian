@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { readOnly } from '@/lib/offlineAccess'
 import { nextTick, onMounted, onUnmounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useQueryClient } from '@tanstack/vue-query'
@@ -100,13 +101,13 @@ function focusColumn(status: Status) {
 onMounted(load)
 onUnmounted(() => controller.abort())
 function choose(card: Card, source: Status, next?: Target) {
-  if (saving.value || !card.targets.length) return
+  if (readOnly.value || saving.value || !card.targets.length) return
   notice.value = ''
   selection.value = { card, source }
   target.value = next
 }
 function dragStart(event: DragEvent, card: Card, source: Status) {
-  if (!event.dataTransfer || !card.targets.length || saving.value) {
+  if (readOnly.value || !event.dataTransfer || !card.targets.length || saving.value) {
     event.preventDefault()
     return
   }
@@ -241,7 +242,7 @@ async function submit() {
               v-for="card in column.cards"
               :key="card.id"
               :data-task="card.id"
-              :draggable="card.targets.length > 0"
+              :draggable="!readOnly && card.targets.length > 0"
               class="grid min-w-0 content-start gap-2 rounded-md border bg-surface p-3 shadow-sm"
               :class="{
                 'cursor-grab active:cursor-grabbing': card.targets.length,
@@ -252,7 +253,7 @@ async function submit() {
             >
               <div class="flex min-w-0 items-start gap-1.5">
                 <GripVertical
-                  v-if="card.targets.length"
+                  v-if="!readOnly && card.targets.length"
                   class="mt-0.5 size-4 shrink-0 text-content-muted"
                 />
                 <span class="min-w-0 font-medium [overflow-wrap:anywhere]">{{
@@ -281,7 +282,7 @@ async function submit() {
                   card.calendar
                 }}</span>
                 <Button
-                  v-if="card.targets.length"
+                  v-if="!readOnly && card.targets.length"
                   size="sm"
                   variant="outline"
                   class="h-9 text-foreground max-md:order-first"
@@ -345,7 +346,7 @@ async function submit() {
           <Button variant="outline" :disabled="saving" @click="selection = undefined">{{
             t('common.action.cancel')
           }}</Button>
-          <Button :disabled="!target || saving" @click="submit">{{
+          <Button :disabled="readOnly || !target || saving" @click="submit">{{
             target ? t('app.board.confirm', { status: label(target) }) : tr('select')
           }}</Button>
         </DialogFooter>

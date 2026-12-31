@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { readOnly } from '@/lib/offlineAccess'
 import { useQuickSource } from '@/components/shell/quickContext'
 import { computed, defineAsyncComponent, nextTick, onMounted, ref, watch } from 'vue'
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
@@ -818,9 +819,9 @@ onMounted(() => {
 
 // 冷启动先规范日期和视图。日历加载成功后才消费新建参数，刷新列表不重复打开。
 watch(
-  [() => route.query.new, calendarsQuery.isSuccess],
+  [() => route.query.new, calendarsQuery.isSuccess, readOnly],
   async ([intent, ready]) => {
-    if (!ready || (intent !== '1' && intent !== 'true')) return
+    if (readOnly.value || !ready || (intent !== '1' && intent !== 'true')) return
     const owner = auth.user?.id
     const failed = await router.replace({ query: omitNewQuery(route.query) })
     if (!failed && route.name === 'app-calendar' && owner === auth.user?.id) await openCreate()
@@ -1204,6 +1205,7 @@ async function openCreate(
   lockTimes = false,
   lockedLabel = '',
 ): Promise<void> {
+  if (readOnly.value) return
   if (collections.value.length === 0) {
     toasts.error(t('app.calendar.noWritable'))
     return
@@ -1658,8 +1660,8 @@ const showEmpty = computed(
             :overlap-mode="calendarOverlapMode"
             :snap-minutes="ui.calendarSnapMinutes"
             :tag-limit="ui.calendarTagLimit"
-            :editable="collections.length > 0"
-            :selectable="true"
+            :editable="!readOnly && collections.length > 0"
+            :selectable="!readOnly"
             :locale="fcLocale"
             @dates-set="onDatesSet"
             @select="onSelect"

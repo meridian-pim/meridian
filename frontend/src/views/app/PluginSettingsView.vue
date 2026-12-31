@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { readOnly } from '@/lib/offlineAccess'
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useQuery } from '@tanstack/vue-query'
@@ -115,7 +116,7 @@ function syncSavedSettings(): void {
           <Switch
             :aria-label="`${plugin.name} · ${t(plugin.forced ? 'app.settings.plugins.forced' : 'app.settings.plugins.enabledForMe')}`"
             :model-value="plugin.enabled"
-            :disabled="busy || plugin.forced"
+            :disabled="readOnly || busy || plugin.forced"
             @update:model-value="onToggle(plugin, $event === true)"
           />
           {{
@@ -130,7 +131,7 @@ function syncSavedSettings(): void {
         <UserPluginSyncButton
           v-if="plugin.can_sync"
           :plugin-name="plugin.name"
-          :disabled="!canSync(plugin) || dirty"
+          :disabled="readOnly || !canSync(plugin) || dirty"
           :syncing="syncing"
           :aria-describedby="
             plugin.enabled && settingsSyncBlocked ? 'plugin-sync-save-hint' : undefined
@@ -197,7 +198,7 @@ function syncSavedSettings(): void {
         :key="'tasks-' + pluginId"
         :plugin="pluginId"
         :catalog="hasCatalog"
-        :disabled="settingsSyncBlocked"
+        :disabled="readOnly || settingsSyncBlocked"
         @changed="catalogVersion++"
       />
       <MyCredentialPanel

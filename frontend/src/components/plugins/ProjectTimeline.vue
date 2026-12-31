@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { readOnly } from '@/lib/offlineAccess'
 import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
@@ -133,7 +134,7 @@ async function turn(next: Query['view'], page = 0) {
   panel.value?.focus()
 }
 function edit(row?: Row) {
-  if (!data.value?.writable || saving.value) return
+  if (readOnly.value || !data.value?.writable || saving.value) return
   draft.value = {
     project_id: props.project,
     id:
@@ -150,7 +151,14 @@ function edit(row?: Row) {
   }
 }
 async function save() {
-  if (!draft.value || !data.value?.writable || saving.value || !draft.value.title.trim()) return
+  if (
+    readOnly.value ||
+    !draft.value ||
+    !data.value?.writable ||
+    saving.value ||
+    !draft.value.title.trim()
+  )
+    return
   saving.value = true
   const page = data.value.page
   try {
@@ -204,7 +212,7 @@ onUnmounted(() => controller.abort())
           >{{ tr(v) }}</Button
         >
       </div>
-      <Button v-if="data?.writable" class="md:ml-auto" size="sm" @click="edit()"
+      <Button v-if="!readOnly && data?.writable" class="md:ml-auto" size="sm" @click="edit()"
         ><Plus />{{ tr('add') }}</Button
       >
     </div>
@@ -296,7 +304,7 @@ onUnmounted(() => controller.abort())
               </button>
               <strong v-else class="min-w-0 [overflow-wrap:anywhere]">{{ row.title }}</strong>
               <Button
-                v-if="row.kind === 'milestones' && data.writable"
+                v-if="row.kind === 'milestones' && data.writable && !readOnly"
                 variant="ghost"
                 size="icon"
                 class="ml-auto size-9 shrink-0 max-md:order-first max-md:ml-0"
@@ -398,9 +406,11 @@ onUnmounted(() => controller.abort())
             <Button type="button" variant="outline" :disabled="saving" @click="draft = undefined">{{
               t('common.action.cancel')
             }}</Button>
-            <Button type="submit" :disabled="saving || !draft.title.trim() || !draft.target">{{
-              tr('save')
-            }}</Button>
+            <Button
+              type="submit"
+              :disabled="readOnly || saving || !draft.title.trim() || !draft.target"
+              >{{ tr('save') }}</Button
+            >
           </DialogFooter>
         </form>
       </DialogContent>

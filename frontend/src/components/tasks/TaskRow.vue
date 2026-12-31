@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { readOnly } from '@/lib/offlineAccess'
 import { computed, inject, nextTick, onMounted, onUnmounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Bell, ChevronRight, FolderInput, Lock, LockOpen, Plus, X } from '@lucide/vue'
@@ -235,6 +236,7 @@ function onChecked(value: boolean | 'indeterminate'): void {
           />
           <Checkbox
             v-if="canOverlayEdit"
+            :disabled="readOnly"
             :model-value="completed"
             :aria-label="completed ? t('app.tasks.incomplete') : t('app.tasks.complete')"
             class="duration-fast"
@@ -302,6 +304,7 @@ function onChecked(value: boolean | 'indeterminate'): void {
               :aria-label="t('app.tasks.org.add')"
               :title="t('app.tasks.org.add')"
               @click="startChild"
+              :disabled="readOnly"
               ><Plus
             /></Button>
             <Button

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { readOnly } from '@/lib/offlineAccess'
 import { useQuickSource } from '@/components/shell/quickContext'
 import ProjectPicker from '@/components/tasks/ProjectPicker.vue'
 import { computed, ref, watch } from 'vue'
@@ -308,6 +309,7 @@ function closeEditor(): void {
 }
 
 async function openCreateDraft(startedAt: string, endedAt: string | null): Promise<void> {
+  if (readOnly.value) return
   if (!(await confirmLeave())) return
   closePanel()
   selected.value = null
@@ -406,8 +408,9 @@ const dayStarts = computed(() => {
 })
 
 watch(
-  () => route.query,
-  (query) => {
+  [() => route.query, readOnly],
+  ([query, locked]) => {
+    if (locked) return
     if (query.new === '1' || query.new === 'true') {
       void openCreateRunning()
       void router.replace({ query: omitNewQuery(query) })
@@ -503,7 +506,7 @@ useHotkeys({
       </div>
       <div class="flex flex-wrap gap-1">
         <ProjectPicker v-model="projectId" filter />
-        <Button size="sm" variant="outline" @click="openCreateRunning">{{
+        <Button size="sm" variant="outline" :disabled="readOnly" @click="openCreateRunning">{{
           t('app.time.editor.create')
         }}</Button>
         <Button

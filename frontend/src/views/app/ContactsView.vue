@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { readOnly } from '@/lib/offlineAccess'
 import { useQuickSource } from '@/components/shell/quickContext'
 import { computed, ref, watch } from 'vue'
 import { useElementSize } from '@vueuse/core'
@@ -200,7 +201,7 @@ watch(
 )
 
 watch(
-  () => route.query.new,
+  () => (readOnly.value ? undefined : route.query.new),
   (value) => {
     if (value === '1' || value === 'true') void openCreate()
   },
@@ -214,6 +215,7 @@ function clearNewQuery(): void {
 }
 
 async function openCreate(): Promise<void> {
+  if (readOnly.value) return
   if (!(await confirmLeave())) {
     clearNewQuery()
     return

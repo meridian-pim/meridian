@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { readOnly } from '@/lib/offlineAccess'
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query'
@@ -134,7 +135,7 @@ function finishNow() {
   mode.value = null
   act('finish')
 }
-const busy = mutation.isPending
+const busy = computed(() => readOnly.value || mutation.isPending.value)
 </script>
 <template>
   <div v-if="record.timer_version" class="min-w-0 space-y-2 text-sm">

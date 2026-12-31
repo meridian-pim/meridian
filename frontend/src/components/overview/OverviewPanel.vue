@@ -13,8 +13,8 @@ defineProps<{
   errorMessage: string | null
   empty: boolean
   emptyDescription: string
-  emptyActionLabel: string
-  emptyTo: RouteLocationRaw
+  emptyActionLabel?: string
+  emptyTo?: RouteLocationRaw
 }>()
 
 const emit = defineEmits<{
