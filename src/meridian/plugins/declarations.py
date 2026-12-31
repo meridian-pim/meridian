@@ -83,9 +83,14 @@ class ProjectPage(_Item):
 
     version: Literal[1]
     title: str = Field(min_length=1, max_length=40, pattern=r"^[^\x00-\x1f<>]+$")
-    capabilities: list[Literal["projects.summary.read", "projects.detail.read"]] = Field(
-        min_length=1, max_length=2
-    )
+    capabilities: list[
+        Literal[
+            "projects.summary.read",
+            "projects.detail.read",
+            "projects.board.read",
+            "projects.task_status.write",
+        ]
+    ] = Field(min_length=1, max_length=4)
     progress: Literal["leaves", "all"]
     sections: list[Literal["tasks", "events", "time"]] = Field(min_length=1, max_length=3)
 
@@ -199,9 +204,17 @@ def read_declaration(root: Path) -> Declaration:
         or len(set(page.sections)) != len(page.sections)
         or len(set(page.capabilities)) != len(page.capabilities)
         or "projects.summary.read" not in page.capabilities
+        or (
+            "projects.board.read" in page.capabilities
+            and ("projects.detail.read" not in page.capabilities or "tasks" not in page.sections)
+        )
+        or (
+            "projects.task_status.write" in page.capabilities
+            and "projects.board.read" not in page.capabilities
+        )
         or not page.title.strip()
     ):
-        raise ValueError("项目页 v1 仅支持独立的个人只读声明")
+        raise ValueError("项目页 v1 需要独立的个人声明和完整的能力依赖")
     if item.timer_write and (
         "user" not in item.scopes
         or item.device_sync
@@ -437,6 +450,20 @@ def register_settings(ctx: PluginContext, item: Declaration) -> None:
             add("sdk_page_summary", "允许显示项目汇总", False)
             if "projects.detail.read" in page.capabilities:
                 add("sdk_page_detail", "允许显示明细并跳转原生记录", False)
+            if "projects.task_status.write" in page.capabilities:
+                add(
+                    "sdk_board_write",
+                    "允许本人从看板修改单条待办状态（仅所选写入日历与页面可见范围的交集）",
+                    False,
+                )
+                add(
+                    "sdk_board_calendars",
+                    "看板允许改状态的本地日历（也须在页面读取范围内）",
+                    [],
+                    field=_Setting(
+                        key="calendars", description="看板写入日历", calendar="list", default=[]
+                    ),
+                )
             labels = {"tasks": "待办", "events": "日程", "time": "工时"}
             for section in page.sections:
                 add("sdk_page_" + section, "允许读取" + labels[section], False)

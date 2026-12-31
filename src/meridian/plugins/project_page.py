@@ -1,28 +1,61 @@
 """声明式项目页面 v1。授权与查询均在宿主执行，插件进程不接收业务行。"""
 
+import json
+from dataclasses import dataclass, replace
 from datetime import UTC, timedelta
+from hashlib import sha256
+from typing import Any
 
-from sqlalchemy import text
+from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from meridian.api.schemas.plugins import ProjectEntry, ProjectMetric, ProjectPageIn, ProjectPageOut
+from meridian.api.schemas.plugins import (
+    BoardCard,
+    BoardColumn,
+    BoardMove,
+    BoardStatus,
+    BoardTarget,
+    PageSection,
+    ProjectBoardIn,
+    ProjectBoardOut,
+    ProjectEntry,
+    ProjectMetric,
+    ProjectPageIn,
+    ProjectPageOut,
+)
+from meridian.api.v1.typed_resources import lock_owned_resource
 from meridian.core.clock import get_clock
-from meridian.core.errors import InvalidPayloadError, NotFoundError, PermissionDeniedError
+from meridian.core.errors import (
+    ConflictError,
+    InvalidPayloadError,
+    NotFoundError,
+    PermissionDeniedError,
+)
+from meridian.core.settings_registry import SettingValue
+from meridian.db.models.resource import DavResource
+from meridian.domain.app_settings.runtime import RuntimeSettings
 from meridian.domain.plugin_settings.service import lock_plugin_settings
-from meridian.plugins.declarations import Declaration, grant_key, page_projects
+from meridian.domain.resources.schemas import WriteMeta
+from meridian.domain.tasks.schemas import PartialTaskFields
+from meridian.domain.tasks.write import TaskWriteService
+from meridian.formats.ical.structure import find_main_components, parse_tree
+from meridian.plugins.declarations import Declaration, ProjectPage, grant_key, page_projects
 from meridian.plugins.loader import get_loaded_plugins
 from meridian.plugins.sdk import PluginUserContext
 
 # 每个资源只有一个主索引行。只读取本地原生资源，任何覆盖（包括实例隐藏）
 # 都保守排除整个系列。关联工时也必须经同一可见集核验，禁止使用旧标题快照。
-_VISIBLE = """
+_SOURCES = """
 WITH projects AS (
     SELECT id, name FROM task_projects
     WHERE user_id = :uid AND id = ANY(CAST(:projects AS bigint[]))
 ), visible AS (
-    SELECT r.id, r.component_type AS kind, l.project_id, l.parent_id,
+    SELECT r.id, r.component_type AS kind, l.project_id, l.parent_id, l.project_version,
+           r.generation, r.etag, r.updated_at, c.id AS calendar_id, c.name AS calendar,
+           (r.source_type = 'local' AND r.external_source_id IS NULL AND
+            'VTODO' = ANY(c.supported_components)) AS writable, i.completed_utc,
            i.is_recurring, i.status, i.percent_complete, i.dtstart_utc, i.due_utc,
-           i.is_all_day, left(i.summary, 240) AS title
+           i.is_all_day, left(i.summary, 240) AS title, length(i.summary)>240 AS long_title
     FROM dav_resources r
     JOIN dav_collections c ON c.id = r.collection_id
     JOIN calendar_index i ON i.resource_id = r.id AND i.collection_id = c.id
@@ -37,7 +70,10 @@ WITH projects AS (
           SELECT 1 FROM calendar_overlays o
           WHERE o.user_id = :uid AND o.collection_id = c.id AND o.uid = r.uid
       )
-), members AS (
+)
+"""
+_MEMBERS = """
+, members AS (
     SELECT v.*, (upper(coalesce(status,'')) = 'COMPLETED' OR coalesce(percent_complete,0) = 100) AS done
     FROM visible v JOIN projects p ON p.id = v.project_id
     WHERE kind <> 'VTODO' OR upper(coalesce(status,'')) <> 'CANCELLED'
@@ -55,6 +91,7 @@ WITH projects AS (
                      AND (v.project_id IS NULL OR v.project_id IN (SELECT id FROM projects))))
 )
 """
+_VISIBLE = _SOURCES + _MEMBERS
 
 # 先按资源筛选叶子，再分别聚合工时，避免父子展开、重复实例或多表连接放大秒数。
 _SUMMARY = """
@@ -92,16 +129,21 @@ WHERE project_id = :project AND seconds > 0 AND id > :after ORDER BY id LIMIT :s
 """
 
 
-async def read_project_page(
-    session: AsyncSession, uid: int, plugin_id: str, body: ProjectPageIn
-) -> ProjectPageOut:
-    """仅本人网页可读。每次翻页和跳转复验插件、个人设置与原生资源。"""
-    if (
-        not body.start.tzinfo
-        or not body.end.tzinfo
-        or not timedelta(0) < body.end - body.start <= timedelta(days=366)
-    ):
-        raise InvalidPayloadError("请选择最多 366 天的带时区时间窗")
+@dataclass
+class _PageAccess:
+    page: ProjectPage
+    projects: list[int]
+    allowed: list[PageSection]
+    sections: list[PageSection]
+    calendars: list[int]
+    values: dict[str, SettingValue]
+
+    @property
+    def board(self) -> bool:
+        return "tasks" in self.sections and "projects.board.read" in self.page.capabilities
+
+
+async def _page_access(session: AsyncSession, uid: int, plugin_id: str) -> _PageAccess:
     loaded = get_loaded_plugins().get(plugin_id)
     if not loaded or not isinstance(loaded.module, Declaration) or not loaded.module.project_page:
         raise NotFoundError("页面不可用")
@@ -120,6 +162,28 @@ async def read_project_page(
     calendars = values.get("sdk_page_calendars")
     if not projects or not allowed or not isinstance(calendars, list) or len(calendars) > 50:
         raise PermissionDeniedError("请选择项目和资源范围")
+    return _PageAccess(page, projects, allowed, sections, calendars, values)
+
+
+async def read_project_page(
+    session: AsyncSession, uid: int, plugin_id: str, body: ProjectPageIn
+) -> ProjectPageOut:
+    """仅本人网页可读。每次翻页和跳转复验插件、个人设置与原生资源。"""
+    if (
+        not body.start.tzinfo
+        or not body.end.tzinfo
+        or not timedelta(0) < body.end - body.start <= timedelta(days=366)
+    ):
+        raise InvalidPayloadError("请选择最多 366 天的带时区时间窗")
+    access = await _page_access(session, uid, plugin_id)
+    page, projects, allowed, sections, calendars, values = (
+        access.page,
+        access.projects,
+        access.allowed,
+        access.sections,
+        access.calendars,
+        access.values,
+    )
     if body.project_id is not None:
         if (
             not sections
@@ -145,7 +209,12 @@ async def read_project_page(
         "stop": body.end.astimezone(UTC),
     }
     result = ProjectPageOut(
-        title=page.title, progress=page.progress, sections=sections, projects=[], section=section
+        title=page.title,
+        progress=page.progress,
+        board=access.board,
+        sections=sections,
+        projects=[],
+        section=section,
     )
     for row in (await session.execute(text(_VISIBLE + _SUMMARY), params)).mappings():
         metric = ProjectMetric(id=row.id, name=row.name)
@@ -177,3 +246,185 @@ async def read_project_page(
         if len(rows) > body.limit:
             result.next_after = result.entries[-1].id
     return result
+
+
+_ONE_TASK = " SELECT * FROM tasks WHERE id=:rid"
+_BOARD_SIZE = 12
+_COLUMNS: tuple[BoardStatus, ...] = (
+    "NEEDS-ACTION",
+    "IN-PROCESS",
+    "COMPLETED",
+    "CANCELLED",
+    "OTHER",
+)
+_LANES = """
+, tasks AS (
+    SELECT v.*,
+      CASE WHEN upper(status) = 'CANCELLED' THEN 'CANCELLED'
+           WHEN upper(status) = 'COMPLETED' OR percent_complete = 100 THEN 'COMPLETED'
+           WHEN upper(status) = 'IN-PROCESS' THEN 'IN-PROCESS'
+           WHEN upper(coalesce(status, '')) IN ('','NEEDS-ACTION') THEN 'NEEDS-ACTION'
+           ELSE 'OTHER' END AS lane
+    FROM visible v JOIN projects p ON p.id=v.project_id WHERE v.kind='VTODO'
+)
+"""
+_BOARD_SOURCE = _SOURCES + _LANES
+# 对授权后的整列计数，随后才截取每列自己的页。最后一页缩水时回到有效页。
+_RANKED = """
+, ranked AS (
+    SELECT t.*, row_number() OVER (PARTITION BY lane ORDER BY id) AS pos,
+           count(*) OVER (PARTITION BY lane) AS total
+    FROM tasks t
+), paged AS (
+    SELECT ranked.*, least((total-1)/:size,
+           coalesce((CAST(:pages AS jsonb) ->> lane)::bigint,0)) AS page
+    FROM ranked
+)
+SELECT c.*, p.id AS visible_parent, left(p.title,100) AS parent_title
+FROM paged c LEFT JOIN tasks p ON c.parent_id=p.id
+WHERE c.pos > c.page*:size AND c.pos <= (c.page+1)*:size
+ORDER BY c.pos
+"""
+_BOARD_ROWS = _BOARD_SOURCE + _RANKED
+
+
+async def _board_scope(
+    session: AsyncSession, uid: int, plugin_id: str, project: int
+) -> tuple[dict[str, object], set[int]]:
+    access = await _page_access(session, uid, plugin_id)
+    if not access.board or project not in access.projects:
+        raise PermissionDeniedError("未授权此项目看板")
+    writes: set[int] = set()
+    selected = access.values.get("sdk_board_calendars")
+    if (
+        "projects.task_status.write" in access.page.capabilities
+        and access.values.get("sdk_board_write") is True
+        and isinstance(selected, list)
+    ):
+        writes = set(selected).intersection(access.calendars)
+    return {
+        "projects": [project],
+        "uid": uid,
+        "calendars": access.calendars,
+        "tasks": True,
+        "events": False,
+    }, writes
+
+
+def _revision(row: Any) -> str:
+    # 更新时间可区分内容恢复到原值的情况。项目版本单独递增，移动日历也使快照失效。
+    snapshot = (
+        row.id,
+        row.generation,
+        row.etag,
+        row.updated_at.isoformat(),
+        row.calendar_id,
+        row.project_id,
+        row.project_version,
+    )
+    return sha256(repr(snapshot).encode()).hexdigest()
+
+
+def _targets(row: Any, writes: set[int]) -> list[BoardTarget]:
+    if row.calendar_id not in writes or not row.writable or row.is_recurring:
+        return []
+    status = (row.status or "").upper()
+    if row.lane == "COMPLETED":
+        if status not in ("", "COMPLETED", "NEEDS-ACTION", "IN-PROCESS"):
+            return []
+        if status == "COMPLETED" and row.percent_complete not in (None, 100):
+            return []
+        return ["NEEDS-ACTION"]
+    if row.completed_utc or row.lane in ("CANCELLED", "OTHER"):
+        return []
+    return ["IN-PROCESS" if row.lane == "NEEDS-ACTION" else "NEEDS-ACTION", "COMPLETED"]
+
+
+async def read_board(
+    session: AsyncSession, uid: int, plugin_id: str, body: ProjectBoardIn
+) -> ProjectBoardOut:
+    """返回一个项目的可见列，重复系列只展示主记录。"""
+    params, writes = await _board_scope(session, uid, plugin_id, body.project_id)
+    if any(n < 0 or n > 2**53 - 1 for n in body.pages.values()):
+        raise InvalidPayloadError("看板页码无效")
+    params.update(size=_BOARD_SIZE, pages=json.dumps(body.pages))
+    columns = {lane: BoardColumn(status=lane) for lane in _COLUMNS}
+    for row in (await session.execute(text(_BOARD_ROWS), params)).mappings():
+        column = columns[row.lane]
+        column.page, column.total = row.page, row.total
+        column.cards.append(
+            BoardCard(
+                id=str(row.id),
+                title=(row.title or "") + ("…" if row.long_title else ""),
+                calendar=row.calendar,
+                parent_id=str(row.visible_parent) if row.visible_parent else None,
+                parent_title=row.parent_title,
+                due=row.due_utc,
+                all_day=row.is_all_day,
+                recurring=row.is_recurring,
+                revision=_revision(row),
+                targets=_targets(row, writes),
+            )
+        )
+    return ProjectBoardOut(
+        size=_BOARD_SIZE,
+        writable=bool(writes),
+        columns=[c for c in columns.values() if c.total or c.status not in ("OTHER", "CANCELLED")],
+    )
+
+
+async def move_board_task(
+    session: AsyncSession,
+    uid: int,
+    plugin_id: str,
+    body: BoardMove,
+    runtime: RuntimeSettings,
+    meta: WriteMeta,
+) -> None:
+    """在授权锁与原生资源锁内检查快照，只补丁一条无重复的本地待办。"""
+    params, writes = await _board_scope(session, uid, plugin_id, body.project_id)
+    rid = int(body.id)
+    if not writes or rid >= 2**63:
+        raise PermissionDeniedError("没有待办状态修改授权")
+    params["rid"] = rid
+    stmt = text(_BOARD_SOURCE + _ONE_TASK)
+    before = (await session.execute(stmt, params)).mappings().one_or_none()
+    if not before or before.calendar_id not in writes:
+        raise PermissionDeniedError("待办不在授权范围")
+    resource = await session.scalar(
+        select(DavResource).where(
+            DavResource.id == rid,
+            DavResource.collection_id == before.calendar_id,
+            DavResource.deleted_at.is_(None),
+        )
+    )
+    if not resource:
+        raise ConflictError("待办已移动或删除")
+    locked = await lock_owned_resource(session, uid, resource)
+    row = (await session.execute(stmt, params)).mappings().one_or_none()
+    if not row or _revision(row) != body.revision or body.target not in _targets(row, writes):
+        raise ConflictError("待办已变化或不能这样切换状态")
+    # 历史 DAV 资源可能包含多个主组件或游离实例，不能对它们套用整系列更新。
+    tree = parse_tree(locked.raw_data, require_single_root=True)
+    mains = find_main_components(tree)
+    if (
+        len(mains) != 1
+        or mains[0].name != "VTODO"
+        or any(
+            mains[0].get(k) is not None
+            for k in ("RRULE", "RDATE", "EXDATE", "RECURRENCE-ID", "EXRULE")
+        )
+        or any(len(mains[0].get_all(k)) > 1 for k in ("STATUS", "PERCENT-COMPLETE", "COMPLETED"))
+    ):
+        raise ConflictError("复杂待办请在原生详情中核对")
+    writer = TaskWriteService(runtime)
+    guarded = replace(meta, if_match=locked.etag, overlay_writes=False)
+    if body.target == "COMPLETED":
+        await writer.complete(session, uid, rid, guarded)
+    else:
+        fields = (
+            PartialTaskFields(status=body.target, percent_complete=0, completed=None)
+            if row.lane == "COMPLETED"
+            else PartialTaskFields(status=body.target)
+        )
+        await writer.update(session, uid, rid, fields, guarded)

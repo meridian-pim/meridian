@@ -4,14 +4,17 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Request, Response
 
-from meridian.api.deps import ApiSession, ApiUser
+from meridian.api.deps import ApiSession, ApiUser, rest_write_meta
 from meridian.api.schemas.plugins import (
+    BoardMove,
     PluginEnabledPatchIn,
     PluginListOut,
     PluginRunStateOut,
     PluginSettingsOut,
     PluginSettingsPatchIn,
     PluginSummaryOut,
+    ProjectBoardIn,
+    ProjectBoardOut,
     ProjectPageIn,
     ProjectPageOut,
 )
@@ -22,7 +25,7 @@ from meridian.domain.plugin_settings.service import PluginSettingsService, Plugi
 from meridian.domain.plugin_settings.storage import PluginStorageService
 from meridian.plugins.declarations import Declaration
 from meridian.plugins.loader import get_loaded_plugins
-from meridian.plugins.project_page import read_project_page
+from meridian.plugins.project_page import move_board_task, read_board, read_project_page
 from meridian.plugins.sdk import PluginUserContext
 
 router = APIRouter(prefix="/plugins", tags=["plugins"])
@@ -133,3 +136,24 @@ async def project_page(
     """只允许网页会话，业务投影不进入离线缓存。"""
     response.headers["Cache-Control"] = "private, no-store"
     return await read_project_page(session, user.id, plugin_id, body)
+
+
+@router.post("/{plugin_id}/project-board", summary="读取项目状态看板")
+async def project_board(
+    plugin_id: str, body: ProjectBoardIn, response: Response, session: ApiSession, user: ApiUser
+) -> ProjectBoardOut:
+    """按本人显式选择的项目与日历返回看板。"""
+    response.headers["Cache-Control"] = "private, no-store"
+    return await read_board(session, user.id, plugin_id, body)
+
+
+@router.post(
+    "/{plugin_id}/project-board/status", summary="本人确认修改单条待办状态", status_code=204
+)
+async def board_status(
+    plugin_id: str, body: BoardMove, request: Request, session: ApiSession, user: ApiUser
+) -> None:
+    """仅限本人网页会话，复用原生写入事务。"""
+    await move_board_task(
+        session, user.id, plugin_id, body, request.state.runtime, rest_write_meta(request, user)
+    )

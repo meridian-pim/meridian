@@ -1488,6 +1488,11 @@ def test_project_page(
         )
         assert c.post(url, headers=h, json={**window, "project_id": other}).status_code == 403
         assert grant(sdk_page_events=True) == 200
+        assert not read()["board"]
+        assert (
+            c.post(plugin + "/project-board", headers=h, json={"project_id": pid}).status_code
+            == 403
+        )
         metric = read()["projects"][0]
         assert (metric["completed"], metric["total"], metric["seconds"], metric["events"]) == (
             1,
@@ -1552,3 +1557,185 @@ def test_project_page(
         c.patch(plugin + "/enabled", headers=h, json={"enabled": False}).raise_for_status()
         assert c.post(url, headers=h, json=window).status_code == 404
         assert c.get(base + f"tasks/{root}").json()["project_id"] == pid
+
+
+def test_project_board(
+    agenda: Path,
+    integration_settings: Settings,
+    api_account: tuple[str, str],
+    other_api_account: tuple[str, str],
+) -> None:
+    """真实加载声明，验证状态转换只落在授权项目的单个当前版本。"""
+    from concurrent.futures import ThreadPoolExecutor
+
+    shutil.copytree(SDK / "examples/project_board", agenda, dirs_exist_ok=True)
+    metadata = next(agenda.glob(".venv/lib/python*/site-packages/*.dist-info/METADATA"))
+    metadata.write_text("Name: meridian-sdk\nVersion: 2.1.0\n")
+    manifest = agenda / "meridian.toml"
+    original = manifest.read_text()
+    for invalid in ('"projects.board.read", ', '"projects.detail.read", '):
+        manifest.write_text(original.replace(invalid, ""))
+        with pytest.raises(ValueError):
+            read_declaration(agenda)
+    manifest.write_text(original)
+    app = create_app(
+        integration_settings.model_copy(update={"meridian_plugins_dir": agenda.parent})
+    )
+    assert agenda.name in app.state.plugins.ids(), app.state.plugins.unavailable
+    with TestClient(app) as c:
+        h = login(c, api_account)
+        base = "/api/v1/"
+        plugin = base + "plugins/" + agenda.name
+        url = plugin + "/project-board"
+        write = url + "/status"
+        c.patch(plugin + "/enabled", headers=h, json={"enabled": True}).raise_for_status()
+        grant = next(
+            i["key"]
+            for i in c.get(plugin + "/settings").json()["items"]
+            if i["key"].startswith("sdk_grant_")
+        )
+
+        def settings(**values: Any) -> None:
+            c.patch(
+                plugin + "/settings",
+                headers=h,
+                json={"items": [{"key": k, "value": v} for k, v in values.items()]},
+            ).raise_for_status()
+
+        def create(path: str, **fields: Any) -> int:
+            r = c.post(base + path, headers=h, json=fields)
+            assert r.status_code == 201, r.text
+            return int(r.json()["id"])
+
+        a, b, hidden = [create("calendars", name=name) for name in ("Team", "Personal", "Hidden")]
+        pid = create("tasks/projects", name="P")
+        another = create("tasks/projects", name="Q")
+        org = {"project_id": pid}
+        rid = create(
+            "tasks",
+            calendar_id=a,
+            summary="Same",
+            percent_complete=30,
+            description="Preserve",
+            categories=["keep"],
+            organization=org,
+        )
+        path = base + f"tasks/{rid}"
+        before = c.get(path).json()
+        rev = next(
+            r["resource_revision"] for r in c.get(base + "tasks").json()["items"] if r["id"] == rid
+        )
+        sibling = create("tasks", calendar_id=b, summary="Same", organization=org)
+        child = create(
+            "tasks",
+            calendar_id=hidden,
+            summary="Secret",
+            organization={**org, "parent_id": rid, "parent_revision": rev},
+        )
+        child_path = base + f"tasks/{child}"
+        untouched = c.get(child_path).json()
+        series = create(
+            "tasks",
+            calendar_id=a,
+            summary="Series",
+            time_type="date",
+            dtstart="2026-03-01",
+            rrule="FREQ=WEEKLY;COUNT=3",
+            organization=org,
+        )
+        create("tasks", calendar_id=a, summary="Cancelled", status="CANCELLED", organization=org)
+        record = create(
+            "time-records", project_id=pid, linked_resource_id=rid, description="Parallel"
+        )
+        work = base + f"time-records/{record}"
+        timer = c.get(work).json()
+        body = {"project_id": pid}
+        assert c.post(url, headers=h, json=body).status_code == 403
+        settings(
+            **{grant: True},
+            sdk_page_projects=f"{pid},{another}",
+            sdk_page_calendars=[a, b],
+            sdk_page_summary=True,
+            sdk_page_tasks=True,
+            sdk_page_detail=True,
+        )
+
+        def board(**opts: Any) -> dict[str, Any]:
+            r = c.post(url, headers=h, json={**body, **opts})
+            assert r.status_code == 200, r.text
+            assert "Secret" not in r.text and "Hidden" not in r.text
+            return {col["status"]: col for col in r.json()["columns"]}
+
+        def command(target: str, task: int = rid) -> dict[str, Any]:
+            card = next(
+                card for col in board().values() for card in col["cards"] if card["id"] == str(task)
+            )
+            return {**body, "id": str(task), "target": target, "revision": card["revision"]}
+
+        first = command("COMPLETED")
+        assert c.post(write, headers=h, json=first).status_code == 403
+        settings(sdk_board_write=True)
+        assert c.post(write, headers=h, json=first).status_code == 403
+        settings(sdk_board_calendars=[a])
+        cols = board()
+        assert cols["COMPLETED"]["total"] == 0
+        assert cols["CANCELLED"]["cards"][0]["targets"] == []
+        assert c.post(write, headers=h, json=command("COMPLETED", series)).status_code == 409
+        assert c.post(write, headers=h, json=command("COMPLETED", sibling)).status_code == 403
+        pat = _issue_device(c, h, "host:tasks.write")
+        assert c.post(write, headers=pat, json=first).status_code == 401
+        assert c.post(write, headers=h, json={**first, "target": "CANCELLED"}).status_code in (
+            400,
+            422,
+        )
+        assert c.post(write, headers=h, json={**first, "project_id": another}).status_code == 403
+        assert c.post(write, headers=h, json=command("IN-PROCESS")).status_code == 204
+        active = c.get(path).json()
+        assert active["status"] == "IN-PROCESS" and active["percent_complete"] == 30
+        assert c.post(write, headers=h, json=first).status_code == 409
+        finish = command("COMPLETED")
+        with ThreadPoolExecutor(2) as pool:
+            results = [pool.submit(c.post, write, headers=h, json=finish) for _ in range(2)]
+            assert sorted(r.result(timeout=12).status_code for r in results) == [204, 409]
+        done = c.get(path).json()
+        assert done["percent_complete"] == 100 and done["completed"]
+        assert c.post(write, headers=h, json=command("IN-PROCESS")).status_code == 409
+        assert c.post(write, headers=h, json=command("NEEDS-ACTION")).status_code == 204
+        reopened = c.get(path).json()
+        assert (
+            reopened["status"] == "NEEDS-ACTION"
+            and reopened["percent_complete"] == 0
+            and not reopened["completed"]
+        )
+        for key in ("description", "categories", "uid", "href", "project_id"):
+            assert reopened[key] == before[key]
+        assert c.get(child_path).json() == untouched
+        assert c.get(work).json() == timer
+        assert c.get(base + f"tasks/{sibling}").json()["status"] is None
+        move = command("COMPLETED")
+        settings(sdk_board_write=False)
+        assert c.post(write, headers=h, json=move).status_code == 403
+        settings(sdk_board_write=True)
+        c.patch(path, headers=h, json={"calendar_id": b}).raise_for_status()
+        assert c.post(write, headers=h, json=move).status_code == 403
+        settings(sdk_board_calendars=[a, b])
+        assert c.post(write, headers=h, json=move).status_code == 409
+        current = c.get(path).json()
+        moved = command("COMPLETED")
+        c.patch(
+            path,
+            headers=h,
+            json={"project_revision": current["project_revision"], "project_id": another},
+        ).raise_for_status()
+        assert c.post(write, headers=h, json=moved).status_code == 403
+        for i in range(12):
+            create("tasks", calendar_id=a, summary=str(i), organization=org)
+        one = board()["NEEDS-ACTION"]
+        two = board(pages={"NEEDS-ACTION": 1})["NEEDS-ACTION"]
+        assert one["total"] == two["total"] == 14
+        assert len({t["id"] for t in one["cards"] + two["cards"]}) == 14
+        settings(sdk_page_detail=False)
+        assert c.post(url, headers=h, json=body).status_code == 403
+        assert c.post(write, headers=h, json=moved).status_code == 403
+        other = login(c, other_api_account)
+        assert c.post(write, headers=other, json=move).status_code in (403, 404)

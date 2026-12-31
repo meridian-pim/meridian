@@ -72,7 +72,7 @@ async def load_typed_resource(
         if not visible(resource):
             raise NotFoundError("资源不存在")
         if for_write:
-            resource = await _lock_pat_resource(session, user.id, resource)
+            resource = await lock_owned_resource(session, user.id, resource)
             if not visible(resource):
                 raise NotFoundError("资源不存在")
     return resource
@@ -128,13 +128,14 @@ def _resource_visibility(component: str, scopes: frozenset[str]) -> Callable[[Da
     return visible
 
 
-async def _lock_pat_resource(
+async def lock_owned_resource(
     session: AsyncSession,
     user_id: int,
     resource: DavResource,
     *,
     destination_id: int | None = None,
 ) -> DavResource:
+    """锁定本人集合和资源，检查移动、删除及同路径重建。调用方另行复验业务授权。"""
     collection_ids = {resource.collection_id}
     if destination_id is not None:
         collection_ids.add(destination_id)
@@ -191,7 +192,7 @@ async def lock_pat_calendar_target(
     if not target.is_local:
         raise PermissionDeniedError("个人访问令牌仅能写入本地日历")
     if target.resource is not None:
-        resource = await _lock_pat_resource(
+        resource = await lock_owned_resource(
             session, user_id, target.resource, destination_id=destination_id
         )
         if not _resource_visibility(target.component_type, scopes)(resource):

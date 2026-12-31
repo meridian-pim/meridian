@@ -1,0 +1,12 @@
+name = "项目看板示例"
+version = "1.0.0"
+sdk = ">=2.1.0,<3.0.0"
+scopes = ["user"]
+sync = false
+
+[project_page]
+version = 1
+title = "项目看板"
+capabilities = ["projects.summary.read", "projects.detail.read", "projects.board.read", "projects.task_status.write"]
+progress = "leaves"
+sections = ["tasks", "events", "time"]

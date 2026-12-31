@@ -6,7 +6,7 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
-from meridian.api.v1.typed_resources import _lock_pat_resource
+from meridian.api.v1.typed_resources import lock_owned_resource
 from meridian.core.config import Settings
 from meridian.core.errors import NotFoundError
 from meridian.db.models.resource import DavResource
@@ -516,7 +516,7 @@ async def test_pat_rejects_uid_replacement_committed_before_lock(
                 )
                 assert replacement.resource_id == original.resource_id
             with pytest.raises(NotFoundError):
-                await _lock_pat_resource(reader, user.id, selected)
+                await lock_owned_resource(reader, user.id, selected)
     finally:
         await engine.dispose()
 

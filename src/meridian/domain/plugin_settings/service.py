@@ -647,7 +647,7 @@ class PluginSettingsService:
                     if set(owned) != set(ids):
                         raise InvalidSettingError("请选择本人可用项目")
                 if (
-                    key == "sdk_page_calendars"
+                    key in ("sdk_page_calendars", "sdk_board_calendars")
                     and isinstance(coerced, list)
                     and (len(coerced) > 50 or any(i >= 2**53 for i in coerced))
                 ):

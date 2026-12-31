@@ -136,3 +136,56 @@ class ProjectPageOut(BaseModel):
     section: PageSection | None = None
     entries: list[ProjectEntry] = Field(default_factory=list)
     next_after: str | None = None
+    board: bool = False
+
+
+type BoardTarget = Literal["NEEDS-ACTION", "IN-PROCESS", "COMPLETED"]
+type BoardStatus = Literal["NEEDS-ACTION", "IN-PROCESS", "COMPLETED", "CANCELLED", "OTHER"]
+
+
+class ProjectBoardIn(BaseModel, extra="forbid"):
+    """各状态列独立翻页，页码从零开始。"""
+
+    project_id: StrictInt = Field(gt=0, lt=2**53)
+    pages: dict[BoardStatus, StrictInt] = Field(default_factory=dict)
+
+
+class BoardCard(BaseModel):
+    """卡片仅含已获准的任务上下文和可选状态。"""
+
+    id: str
+    title: str
+    calendar: str
+    parent_id: str | None
+    parent_title: str | None
+    due: datetime | None
+    all_day: bool
+    recurring: bool
+    revision: str
+    targets: list[BoardTarget]
+
+
+class BoardColumn(BaseModel):
+    """总数覆盖已授权的整列，卡片仅覆盖当前页。"""
+
+    status: BoardStatus
+    total: int = 0
+    page: int = 0
+    cards: list[BoardCard] = Field(default_factory=list)
+
+
+class ProjectBoardOut(BaseModel):
+    """项目看板的一次读取快照。"""
+
+    columns: list[BoardColumn]
+    size: int
+    writable: bool
+
+
+class BoardMove(BaseModel, extra="forbid"):
+    """一次只修改一个已核对版本的本地待办。"""
+
+    project_id: StrictInt = Field(gt=0, lt=2**53)
+    id: str = Field(pattern=r"^[1-9][0-9]{0,18}$")
+    revision: str = Field(pattern=r"^[0-9a-f]{64}$")
+    target: BoardTarget

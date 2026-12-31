@@ -1887,6 +1887,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/plugins/{plugin_id}/project-board": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 读取项目状态看板
+         * @description 按本人显式选择的项目与日历返回看板。
+         */
+        post: operations["project_board_api_v1_plugins__plugin_id__project_board_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/plugins/{plugin_id}/project-board/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 本人确认修改单条待办状态
+         * @description 仅限本人网页会话，复用原生写入事务。
+         */
+        post: operations["board_status_api_v1_plugins__plugin_id__project_board_status_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/reminders/settings": {
         parameters: {
             query?: never;
@@ -3553,6 +3593,68 @@ export interface components {
             /** Csrf Token */
             csrf_token: string;
         };
+        /**
+         * BoardCard
+         * @description 卡片仅含已获准的任务上下文和可选状态。
+         */
+        BoardCard: {
+            /** Id */
+            id: string;
+            /** Title */
+            title: string;
+            /** Calendar */
+            calendar: string;
+            /** Parent Id */
+            parent_id: string | null;
+            /** Parent Title */
+            parent_title: string | null;
+            /** Due */
+            due: string | null;
+            /** All Day */
+            all_day: boolean;
+            /** Recurring */
+            recurring: boolean;
+            /** Revision */
+            revision: string;
+            /** Targets */
+            targets: components["schemas"]["BoardTarget"][];
+        };
+        /**
+         * BoardColumn
+         * @description 总数覆盖已授权的整列，卡片仅覆盖当前页。
+         */
+        BoardColumn: {
+            status: components["schemas"]["BoardStatus"];
+            /**
+             * Total
+             * @default 0
+             */
+            total: number;
+            /**
+             * Page
+             * @default 0
+             */
+            page: number;
+            /** Cards */
+            cards?: components["schemas"]["BoardCard"][];
+        };
+        /**
+         * BoardMove
+         * @description 一次只修改一个已核对版本的本地待办。
+         */
+        BoardMove: {
+            /** Project Id */
+            project_id: number;
+            /** Id */
+            id: string;
+            /** Revision */
+            revision: string;
+            target: components["schemas"]["BoardTarget"];
+        };
+        /** @enum {string} */
+        BoardStatus: "NEEDS-ACTION" | "IN-PROCESS" | "COMPLETED" | "CANCELLED" | "OTHER";
+        /** @enum {string} */
+        BoardTarget: "NEEDS-ACTION" | "IN-PROCESS" | "COMPLETED";
         /** Body_import_file_api_v1_import_post */
         Body_import_file_api_v1_import_post: {
             /** Collection Id */
@@ -5795,6 +5897,30 @@ export interface components {
         /** @enum {string} */
         PriorityBandIn: "high" | "medium" | "low" | "none";
         /**
+         * ProjectBoardIn
+         * @description 各状态列独立翻页，页码从零开始。
+         */
+        ProjectBoardIn: {
+            /** Project Id */
+            project_id: number;
+            /** Pages */
+            pages?: {
+                [key: string]: number;
+            };
+        };
+        /**
+         * ProjectBoardOut
+         * @description 项目看板的一次读取快照。
+         */
+        ProjectBoardOut: {
+            /** Columns */
+            columns: components["schemas"]["BoardColumn"][];
+            /** Size */
+            size: number;
+            /** Writable */
+            writable: boolean;
+        };
+        /**
          * ProjectCatalog
          * @description 用户目录的扁平快照，无递归层级限制。
          */
@@ -5924,6 +6050,11 @@ export interface components {
             entries?: components["schemas"]["ProjectEntry"][];
             /** Next After */
             next_after?: string | null;
+            /**
+             * Board
+             * @default false
+             */
+            board: boolean;
         };
         /** @enum {string} */
         RecurrenceScopeIn: "this" | "this_and_future" | "all";
@@ -28430,6 +28561,314 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["ProjectPageOut"];
                 };
+            };
+            /** @description 非法请求（invalid_payload / unknown_setting） */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": {
+                     *         "code": "invalid_payload",
+                     *         "message": "没有可更新的字段",
+                     *         "detail": {}
+                     *       }
+                     *     }
+                     */
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            detail: Record<string, never>;
+                        };
+                    };
+                };
+            };
+            /** @description 未登录或凭据无效 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": {
+                     *         "code": "authentication_failed",
+                     *         "message": "未登录",
+                     *         "detail": {}
+                     *       }
+                     *     }
+                     */
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            detail: Record<string, never>;
+                        };
+                    };
+                };
+            };
+            /** @description 资源不存在 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": {
+                     *         "code": "not_found",
+                     *         "message": "资源不存在",
+                     *         "detail": {}
+                     *       }
+                     *     }
+                     */
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            detail: Record<string, never>;
+                        };
+                    };
+                };
+            };
+            /** @description If-Match 不匹配 */
+            412: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": {
+                     *         "code": "precondition_failed",
+                     *         "message": "etag 不匹配",
+                     *         "detail": {}
+                     *       }
+                     *     }
+                     */
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            detail: Record<string, never>;
+                        };
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description 请求过频或登录锁定 */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": {
+                     *         "code": "rate_limited",
+                     *         "message": "请求过于频繁",
+                     *         "detail": {}
+                     *       }
+                     *     }
+                     */
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            detail: Record<string, never>;
+                        };
+                    };
+                };
+            };
+        };
+    };
+    project_board_api_v1_plugins__plugin_id__project_board_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                plugin_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProjectBoardIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectBoardOut"];
+                };
+            };
+            /** @description 非法请求（invalid_payload / unknown_setting） */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": {
+                     *         "code": "invalid_payload",
+                     *         "message": "没有可更新的字段",
+                     *         "detail": {}
+                     *       }
+                     *     }
+                     */
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            detail: Record<string, never>;
+                        };
+                    };
+                };
+            };
+            /** @description 未登录或凭据无效 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": {
+                     *         "code": "authentication_failed",
+                     *         "message": "未登录",
+                     *         "detail": {}
+                     *       }
+                     *     }
+                     */
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            detail: Record<string, never>;
+                        };
+                    };
+                };
+            };
+            /** @description 资源不存在 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": {
+                     *         "code": "not_found",
+                     *         "message": "资源不存在",
+                     *         "detail": {}
+                     *       }
+                     *     }
+                     */
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            detail: Record<string, never>;
+                        };
+                    };
+                };
+            };
+            /** @description If-Match 不匹配 */
+            412: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": {
+                     *         "code": "precondition_failed",
+                     *         "message": "etag 不匹配",
+                     *         "detail": {}
+                     *       }
+                     *     }
+                     */
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            detail: Record<string, never>;
+                        };
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description 请求过频或登录锁定 */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": {
+                     *         "code": "rate_limited",
+                     *         "message": "请求过于频繁",
+                     *         "detail": {}
+                     *       }
+                     *     }
+                     */
+                    "application/json": {
+                        error: {
+                            code: string;
+                            message: string;
+                            detail: Record<string, never>;
+                        };
+                    };
+                };
+            };
+        };
+    };
+    board_status_api_v1_plugins__plugin_id__project_board_status_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                plugin_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BoardMove"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description 非法请求（invalid_payload / unknown_setting） */
             400: {
