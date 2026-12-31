@@ -938,3 +938,190 @@ async def test_task_link_concurrency_and_dav_reuse(
         ]
     finally:
         await engine.dispose()
+
+
+def test_project_catalog(
+    api_client: TestClient, api_account: tuple[str, str], other_api_account: tuple[str, str]
+) -> None:
+    """十二层移动、并发互挂、非空保护、重命名与跨账号隔离。"""
+    from concurrent.futures import ThreadPoolExecutor
+
+    c = api_client
+    base = "/api/v1/tasks"
+    url = base + "/projects"
+    folders = base + "/folders"
+    h = login(c, api_account)
+
+    def tree() -> dict[str, Any]:
+        return dict(c.get(url).json())
+
+    def create(name: str, parent: int | None = None) -> int:
+        r = c.post(
+            folders,
+            headers=h,
+            json={"revision": tree()["revision"], "name": name, "parent_id": parent},
+        )
+        assert r.status_code == 204, r.text
+        return int(tree()["folders"][-1]["id"])
+
+    root = create("root")
+    node = root
+    for i in range(11):
+        node = create(f"level{i}", node)
+    p = c.post(
+        url, headers=h, json={"revision": tree()["revision"], "folder_id": node, "name": "project"}
+    ).json()["id"]
+    rev = tree()["revision"]
+    assert c.delete(f"{folders}/{node}", headers=h, params={"revision": rev}).status_code == 409
+    assert c.delete(f"{folders}/{root}", headers=h, params={"revision": rev}).status_code == 409
+    assert (
+        c.patch(
+            f"{folders}/{root}",
+            headers=h,
+            json={"revision": rev, "name": "root", "parent_id": node},
+        ).status_code
+        == 409
+    )
+    assert (
+        c.patch(
+            f"{url}/{p}", headers=h, json={"revision": rev, "name": "renamed", "parent_id": None}
+        ).status_code
+        == 204
+    )
+    assert tree()["projects"] == [{"id": p, "parent_id": None, "name": "renamed"}]
+    assert c.delete(f"{folders}/{node}", headers=h, params={"revision": rev}).status_code == 412
+    assert (
+        c.delete(
+            f"{folders}/{node}", headers=h, params={"revision": tree()["revision"]}
+        ).status_code
+        == 204
+    )
+    a, b = create("one"), create("two")
+    rev = tree()["revision"]
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        tries = [
+            pool.submit(
+                c.patch,
+                f"{folders}/{x}",
+                headers=h,
+                json={"name": str(x), "revision": rev, "parent_id": y},
+            )
+            for x, y in [(a, b), (b, a)]
+        ]
+        assert sorted(f.result(timeout=12).status_code for f in tries) == [204, 412]
+    h = login(c, other_api_account)
+    assert not tree()["folders"] and not tree()["projects"]
+    assert (
+        c.post(
+            url, headers=h, json={"name": "no", "revision": tree()["revision"], "folder_id": root}
+        ).status_code
+        == 404
+    )
+    assert (
+        c.patch(
+            f"{url}/{p}",
+            headers=h,
+            json={"name": "no", "revision": tree()["revision"], "parent_id": None},
+        ).status_code
+        == 404
+    )
+
+
+def test_cross_calendar_projects(
+    api_client: TestClient,
+    api_account: tuple[str, str],
+    other_api_account: tuple[str, str],
+    integration_settings: Settings,
+) -> None:
+    """日程、待办、工时跨日历筛选，独立清除不改原文、时间或版本。"""
+    c = api_client
+    h = login(c, api_account)
+    cal = _calendar_id(c)
+    second = c.post("/api/v1/calendars", headers=h, json={"name": "second"}).json()["id"]
+    base = "/api/v1/"
+    pid = c.post(base + "tasks/projects", headers=h, json={"name": "release"}).json()["id"]
+    window = {"start": "2026-03-01T00:00:00Z", "end": "2026-03-03T00:00:00Z"}
+    for name, fields in [
+        (
+            "events",
+            {"calendar_id": cal, "time_type": "date", "dtstart": "2026-03-02", "project_id": pid},
+        ),
+        ("tasks", {"calendar_id": second, "organization": {"project_id": pid}}),
+    ]:
+        url = base + name
+        r = c.post(url, headers=h, json={"summary": "test", "categories": ["blue"], **fields})
+        assert r.status_code == 201, r.text
+        rid = r.json()["id"]
+        path = f"{url}/{rid}"
+        old = asyncio.run(_resource_etag_raw(integration_settings, rid))
+        query = {
+            **(window if name == "events" else {"view": "all"}),
+            "project_id": pid,
+            "tags_all": "blue",
+        }
+        assert [x["id"] for x in c.get(url, params=query).json()["items"]] == [rid]
+        detail = c.get(path).json()
+        assert detail["project_id"] == pid
+        patch = {"project_id": None, "project_revision": detail["project_revision"]}
+        changed = c.patch(path, headers=h, json=patch)
+        assert changed.status_code == 200, changed.text
+        assert c.get(url, params=query).json()["items"] == []
+        assert c.patch(path, headers=h, json={**patch, "project_id": pid}).status_code == 412
+        assert asyncio.run(_resource_etag_raw(integration_settings, rid)) == old
+        assert c.get(path).json()["collection_id"] == fields["calendar_id"]
+    url = base + "time-records"
+    row = c.post(
+        url,
+        headers=h,
+        json={
+            "description": "time",
+            "started_at": window["start"],
+            "ended_at": "2026-03-01T01:00:00Z",
+            "project_id": pid,
+        },
+    ).json()
+    path = f"{url}/{row['id']}"
+    query = {**window, "project_id": pid}
+    assert [x["id"] for x in c.get(url, params=query).json()["items"]] == [row["id"]]
+    assert c.get(url + "/summary", params=query).json()["total_seconds"] == 3600
+    patch = {
+        "project_id": None,
+        "project_version": row["project_version"],
+        "timer_version": row["timer_version"],
+    }
+    response = c.patch(path, headers=h, json=patch)
+    assert response.status_code == 200, response.text
+    assert response.json()["project_id"] is None
+    for field in ["timer_version", "started_at", "ended_at", "description", "paused"]:
+        assert row[field] == response.json()[field]
+    assert c.patch(path, headers=h, json={**patch, "project_id": pid}).status_code == 409
+    assert c.get(url + "/calendar", params=query).json()["items"] == []
+    combined = c.patch(
+        path,
+        headers=h,
+        json={
+            **patch,
+            "project_id": pid,
+            "project_version": response.json()["project_version"],
+            "description": "combined",
+        },
+    )
+    assert combined.status_code == 200, combined.text
+    assert combined.json()["project_id"] == pid and combined.json()["description"] == "combined"
+    other = login(c, other_api_account)
+    assert c.get(path).status_code == 404
+    assert c.post(url, headers=other, json={"project_id": pid}).status_code == 404
+    assert (
+        c.post(
+            base + "events",
+            headers=other,
+            json={
+                "calendar_id": _calendar_id(c),
+                "project_id": pid,
+                "summary": "x",
+                "time_type": "date",
+                "dtstart": "2026-03-02",
+            },
+        ).status_code
+        == 404
+    )

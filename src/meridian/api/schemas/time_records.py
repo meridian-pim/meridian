@@ -11,6 +11,7 @@ GoalPolarity = Literal["longer", "shorter"]
 
 
 class TimeRecordCreateIn(BaseModel):
+    project_id: int | None = Field(default=None, gt=0, le=2**53 - 1)
     model_config = ConfigDict(extra="forbid")
     description: str = Field(default="")
     started_at: datetime | None = None
@@ -43,6 +44,8 @@ class TimerActionIn(BaseModel):
 
 
 class TimeRecordPatchIn(BaseModel):
+    project_id: int | None = Field(default=None, gt=0, le=2**53 - 1)
+    project_version: int | None = Field(default=None, ge=0, le=2**53 - 1)
     timer_version: int | None = Field(default=None, ge=1)
     model_config = ConfigDict(extra="forbid")
     description: str | None = None
@@ -63,6 +66,8 @@ class TimeRecordPatchIn(BaseModel):
 
 
 class TimeRecordOut(BaseModel):
+    project_id: int | None = Field(default=None, gt=0, le=2**53 - 1)
+    project_version: int | None = Field(default=None, ge=0, le=2**53 - 1)
     paused: bool = Field(default_factory=bool)
     timer_version: int = Field(default_factory=lambda: 1)
     id: int

@@ -15,6 +15,7 @@ from fastapi import Request, Response
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from meridian.api.deps import rest_token_scopes
 from meridian.api.pagination import clamp_limit, decode_cursor, encode_cursor
 from meridian.api.schemas.common import PageOut, ResourceWriteOut, TimeTypeIn
 from meridian.api.schemas.events import (
@@ -25,7 +26,7 @@ from meridian.api.schemas.events import (
 )
 from meridian.api.schemas.tasks import PriorityBandIn, TaskOut
 from meridian.core.clock import get_clock
-from meridian.core.errors import InvalidPayloadError, NotFoundError
+from meridian.core.errors import InvalidPayloadError, NotFoundError, PermissionDeniedError
 from meridian.db.models.calendar_index import CalendarIndex
 from meridian.db.models.collection import DavCollection
 from meridian.db.models.resource import DavResource
@@ -49,8 +50,10 @@ from meridian.domain.overlay.schemas import (
 )
 from meridian.domain.overlay.service import OverlayService
 from meridian.domain.resources.schemas import PutResult
+from meridian.domain.resources.service import _check_match
 from meridian.domain.tags.schemas import normalize_tag_name
 from meridian.domain.tags.service import TagService
+from meridian.domain.tasks.organization import bind_resource
 from meridian.formats.ical.alarms import classify_alarms
 from meridian.formats.ical.from_fields import PartialFields, from_event_fields, from_task_fields
 from meridian.formats.ical.parse import parse as parse_ical
@@ -167,6 +170,39 @@ def as_recurrence_scope(value: str) -> RecurrenceScope:
     if value == "all":
         return "all"
     raise InvalidPayloadError("非法编辑范围", scope=value)
+
+
+async def patch_project(
+    request: Request,
+    session: AsyncSession,
+    uid: int,
+    target: CalendarTarget,
+    data: dict[str, Any],
+    component: str,
+    scope: str,
+    moving: bool,
+) -> ResourceWriteOut | None:
+    """与正文编辑同事务，纯项目修改直接返回原资源，不进入 DAV 序列化。"""
+    if not {"project_id", "project_revision"}.intersection(data):
+        return None
+    if rest_token_scopes(request) is not None:
+        raise PermissionDeniedError("个人项目需要 Web 会话")
+    if target.resource is None or scope != "all" or "project_id" not in data:
+        raise InvalidPayloadError("项目仅适用于整个本地资源")
+    row = await bind_resource(
+        session,
+        uid,
+        target.resource.id,
+        component,
+        data.pop("project_id"),
+        revision=data.pop("project_revision", None),
+    )
+    _check_match(row.etag, request.headers.get("if-match"))
+    if data or moving:
+        return None
+    return ResourceWriteOut(
+        id=row.id, href=row.href, etag=row.etag, uid=row.uid, collection_id=row.collection_id
+    )
 
 
 def extract_patch_calendar_id(data: dict[str, Any], *, scope: str) -> int | None:

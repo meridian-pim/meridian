@@ -10,6 +10,7 @@ from sqlalchemy import (
     CheckConstraint,
     DateTime,
     ForeignKey,
+    ForeignKeyConstraint,
     Index,
     Text,
     UniqueConstraint,
@@ -25,6 +26,12 @@ from meridian.db.base import Base, TimestampMixin
 class TimeRecord(TimestampMixin, Base):
     __tablename__ = "time_records"
     __table_args__ = (
+        ForeignKeyConstraint(
+            ["user_id", "project_id"],
+            ["task_projects.user_id", "task_projects.id"],
+            name="fk_time_records_project",
+        ),
+        Index("ix_time_records_project", "user_id", "project_id"),
         CheckConstraint("ended_at IS NULL OR ended_at >= started_at", name="range"),
         CheckConstraint("NOT paused OR ended_at IS NOT NULL", name="pause_end"),
         Index("ix_time_records_user_started", "user_id", "started_at", "id"),
@@ -42,6 +49,8 @@ class TimeRecord(TimestampMixin, Base):
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
     user_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("users.id"), nullable=False)
+    project_id: Mapped[int | None] = mapped_column(BigInteger)
+    project_version: Mapped[int] = mapped_column(BigInteger, server_default=text("0"))
     description: Mapped[str] = mapped_column(Text, nullable=False, server_default=text("''"))
     started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

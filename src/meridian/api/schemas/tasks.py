@@ -17,6 +17,39 @@ class ProjectCreateIn(BaseModel, extra="forbid"):
 
     name: str = Field(min_length=1, max_length=120)
 
+    folder_id: int | None = Field(default=None, gt=0, le=2**53 - 1)
+    revision: str | None = None
+
+
+class FolderCreateIn(BaseModel, extra="forbid"):
+    """在已查看的目录中创建子目录。"""
+
+    name: str = Field(min_length=1, max_length=120)
+    parent_id: int | None = Field(default=None, gt=0, le=2**53 - 1)
+    revision: str
+
+
+class CatalogEditIn(FolderCreateIn):
+    """移动或重命名，必须明确给出目标目录，null 代表根目录。"""
+
+    parent_id: int | None = Field(gt=0, le=2**53 - 1)
+
+
+class CatalogEntry(BaseModel):
+    """目录项的父级始终是文件夹。"""
+
+    id: int
+    parent_id: int | None
+    name: str
+
+
+class ProjectCatalog(BaseModel):
+    """用户目录的扁平快照，无递归层级限制。"""
+
+    revision: str
+    folders: list[CatalogEntry]
+    projects: list[CatalogEntry]
+
 
 class ProjectOut(BaseModel):
     """可跨日历使用的项目。"""
@@ -39,6 +72,7 @@ class TaskLinkUpdateIn(TaskLinkIn):
     """归属编辑以打开时的资源版本为准。"""
 
     resource_revision: str = Field(min_length=1, max_length=256)
+    expected_project_id: int | None = None
 
 
 class TaskLinkOut(BaseModel):
@@ -78,6 +112,8 @@ class TaskCreateIn(BaseModel):
 
 
 class TaskPatchIn(BaseModel):
+    project_id: int | None = Field(default=None, gt=0, le=2**53 - 1)
+    project_revision: str | None = Field(default=None, max_length=512)
     summary: str | None = None
     description: str | None = None
     location: str | None = None
@@ -111,6 +147,8 @@ class TaskOccurrenceOut(EventOccurrenceOut):
 class TaskOut(BaseModel):
     """待办主组件详情。"""
 
+    project_id: int | None = None
+    project_revision: str | None = None
     id: int | str
     href: str
     etag: str

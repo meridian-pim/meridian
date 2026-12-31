@@ -45,6 +45,7 @@ from meridian.api.v1._serializers import (
     parsed_overlay_add_body,
     parsed_resource_body,
     partial_from_dump,
+    patch_project,
     put_result_body,
     require_window,
     resolve_calendar_ids,
@@ -57,7 +58,7 @@ from meridian.api.v1.typed_resources import (
     lock_pat_calendar_target,
     rest_calendar_target,
 )
-from meridian.core.errors import InvalidPayloadError
+from meridian.core.errors import InvalidPayloadError, PermissionDeniedError
 from meridian.domain.app_settings.runtime import RuntimeSettings
 from meridian.domain.collections.service import CollectionService
 from meridian.domain.events.schemas import EventFields
@@ -65,6 +66,7 @@ from meridian.domain.events.service import EventService
 from meridian.domain.events.write import EventWriteService, writable_calendar
 from meridian.domain.overlay.apply import view_etag
 from meridian.domain.overlay.service import OverlayService, decode_undo, encode_undo
+from meridian.domain.tasks import organization
 from meridian.formats.ical.alarms import AlarmSpec
 
 router = APIRouter(prefix="/events", tags=["events"])
@@ -116,6 +118,7 @@ async def list_events(
     start: datetime = Query(..., description="窗口起点（含）"),
     end: datetime = Query(..., description="窗口终点（不含）"),
     calendars: list[int] | None = Query(default=None),
+    project_id: int | None = Query(None, gt=0, le=2**53 - 1),
     tags_any: list[str] | None = Query(default=None),
     tags_all: list[str] | None = Query(default=None),
     tags_not: list[str] | None = Query(default=None),
@@ -125,6 +128,8 @@ async def list_events(
     limit: int | None = Query(default=None),
     cursor: str | None = Query(default=None),
 ) -> PageOut[EventOccurrenceOut]:
+    if project_id is not None and rest_token_scopes(request) is not None:
+        raise PermissionDeniedError("个人项目需要 Web 会话")
     start_at, end_at = require_window(start, end)
     collection_ids = await resolve_calendar_ids(session, user, calendars, component="VEVENT")
     if not collection_ids:
@@ -140,6 +145,9 @@ async def list_events(
         default_tzid=user.default_tzid,
     )
     occurrences = await filter_pat_resources(request, session, user.id, occurrences, "VEVENT")
+    if project_id is not None:
+        members = await organization.project_members(session, user.id, project_id, "VEVENT")
+        occurrences = [row for row in occurrences if row.resource_id in members]
     return await list_occurrence_page(
         session,
         user,
@@ -163,7 +171,9 @@ async def create_event(
     session: ApiSession,
     user: CalendarWriteUser,
 ) -> ResourceWriteOut:
-    if rest_token_scopes(request) is not None:
+    if body.project_id is not None and rest_token_scopes(request) is not None:
+        raise PermissionDeniedError("个人项目需要 Web 会话")
+    if body.project_id is not None or rest_token_scopes(request) is not None:
         await writable_calendar(CollectionService(), session, user.id, body.calendar_id, "VEVENT")
     runtime: RuntimeSettings = request.state.runtime
     fields = EventFields(
@@ -191,6 +201,16 @@ async def create_event(
         fields,
         rest_write_meta(request, user),
     )
+    if body.project_id is not None:
+        await organization.bind_resource(
+            session,
+            user.id,
+            result.resource_id,
+            "VEVENT",
+            body.project_id,
+            revision=None,
+            creating=True,
+        )
     return put_result_body(result, body.calendar_id)
 
 
@@ -256,6 +276,10 @@ async def get_event(
     else:
         body = await parsed_resource_body(session, target.resource, user)
     if isinstance(body, EventOut):
+        if target.resource is not None and rest_token_scopes(request) is None:
+            body.project_id, body.project_revision = await organization.resource_project(
+                session, user.id, target.resource
+            )
         return body
     raise InvalidPayloadError("不是 VEVENT", resource_id=resource_id)
 
@@ -279,6 +303,11 @@ async def patch_event(
     if moving:
         assert_rest_token_scopes(request, "host:calendar.delete")
     await lock_pat_calendar_target(request, session, user.id, target, destination_id=dest_id)
+    project_write = await patch_project(
+        request, session, user.id, target, data, "VEVENT", body.scope, moving
+    )
+    if project_write is not None:
+        return project_write
     result = None
     if data or not moving:
         result = await writer.update(

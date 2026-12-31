@@ -69,8 +69,11 @@ class TimeRecordRepository:
         before_id: int | None,
         limit: int,
         running_until: datetime | None = None,
+        project_id: int | None = None,
     ) -> list[TimeRecord]:
         stmt = select(TimeRecord).where(TimeRecord.user_id == user_id)
+        if project_id is not None:
+            stmt = stmt.where(TimeRecord.project_id == project_id)
         stmt = _apply_filters(stmt, start=start, end=end, linked_resource_id=linked_resource_id)
         if running_until is not None and start is not None:
             # 日历只显示已经发生的工时。先过滤再取页，避免进行中记录占用未来窗口的游标。
@@ -96,8 +99,11 @@ class TimeRecordRepository:
         *,
         start: datetime,
         end: datetime,
+        project_id: int | None = None,
     ) -> list[TimeRecord]:
         stmt = select(TimeRecord).where(TimeRecord.user_id == user_id)
+        if project_id is not None:
+            stmt = stmt.where(TimeRecord.project_id == project_id)
         stmt = _apply_filters(stmt, start=start, end=end, linked_resource_id=None)
         stmt = stmt.order_by(TimeRecord.started_at.asc(), TimeRecord.id.asc())
         return list((await session.scalars(stmt)).all())

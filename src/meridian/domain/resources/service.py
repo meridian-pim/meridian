@@ -466,12 +466,12 @@ class ResourceService:
             await self._repo.add(session, resource)
         else:
             resource = existing
-            if resource.component_type == ComponentType.VTODO and (
+            if resource.component_type in (ComponentType.VTODO, ComponentType.VEVENT) and (
                 created
                 or resource.uid != parsed.uid
-                or parsed.component_type != ComponentType.VTODO
+                or parsed.component_type != resource.component_type
             ):
-                # 同 href 的新资源复用行号，不应认领旧待办的项目或子项。回收站恢复走 restore。
+                # 同 href 的新资源复用行号，不应认领旧资源的项目或子项。回收站恢复走 restore。
                 await session.execute(delete(TaskLink).where(TaskLink.resource_id == resource.id))
                 await session.execute(
                     sql_update(TaskLink)

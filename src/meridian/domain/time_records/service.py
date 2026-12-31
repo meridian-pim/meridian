@@ -79,6 +79,7 @@ class TimeRecordService:
         before_id: int | None,
         limit: int,
         running_until: datetime | None = None,
+        project_id: int | None = None,
     ) -> list[TimeRecord]:
         """窗口重叠或按关联资源列出。多取 1 条供游标。只查询。"""
         _require_list_window(start, end, linked_resource_id)
@@ -96,6 +97,7 @@ class TimeRecordService:
             before_id=before_id,
             limit=limit,
             running_until=running_until,
+            project_id=project_id,
         )
 
     async def summarize(
@@ -105,13 +107,16 @@ class TimeRecordService:
         *,
         start: datetime,
         end: datetime,
+        project_id: int | None = None,
     ) -> dict[str, object]:
         """窗口内按 tag / 关联资源聚合秒数。running 按当前时刻截到窗口末。只查询。"""
         start = _require_aware("start", start)
         end = _require_aware("end", end)
         if end <= start:
             raise InvalidPayloadError("end 必须晚于 start")
-        rows = await self._repo.list_for_summary(session, user_id, start=start, end=end)
+        rows = await self._repo.list_for_summary(
+            session, user_id, start=start, end=end, project_id=project_id
+        )
         now = get_clock().now()
         by_tag: dict[str, int] = {}
         by_link: dict[tuple[int | None, str | None, str | None], int] = {}
@@ -420,6 +425,7 @@ class TimeRecordService:
             result = TimeRecord(
                 user_id=row.user_id,
                 description=source.description,
+                project_id=source.project_id,
                 started_at=point,
                 ended_at=original_end if action == "split" else None,
                 linked_resource_id=source.linked_resource_id,

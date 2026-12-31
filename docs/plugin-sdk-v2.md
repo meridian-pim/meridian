@@ -121,3 +121,11 @@
 首次 Chromium 运行在日历用例中连接重置。仅在本地测试服务器延长连接保活时间后重跑。Firefox 首次失败发生在全天事件复选框，未确认原因。三个浏览器项目均通过了示例插件的个人授权、重复同步和撤权测试，最后一次表单修复后又按项目分别复测。未运行 WebKit 或云端 CI。
 
 另在本机回环地址验证了静态 iframe。使用空 `sandbox`、`srcdoc`、`no-referrer` 和仅允许静态内容的 CSP（`default-src 'none'`、`base-uri 'none'`、`form-action 'none'`）。Chromium 和 Firefox 中，说明文字正常显示，脚本未执行，测试图片及表单没有发出请求，父页无法直接读取子文档。未验证开放脚本、子页导航、消息桥与授权数据传递，未在宿主挂载插件页面。
+
+## 原生项目目录与后续扩展边界
+
+宿主网页通过 `GET /api/v1/tasks/projects` 获取本人目录快照。文件夹和项目分别按 ID 标识，`parent_id` 只指向文件夹，根目录为 `null`。目录编辑带快照的 `revision`，过期后重新加载并由用户确认目标。只允许删除空文件夹。0049 升级将已有项目保留在根目录，旧工时不推断项目。存在文件夹、日程或工时项目关联时拒绝回退到 0048。
+
+网页新建可复用 `ProjectPicker` 和 `useProjectCatalog`。日程、工时新建使用 `project_id`，待办沿用 `organization.project_id`。三个列表用 `project_id` 筛选。日程和待办的项目属于整份本地资源，编辑时带详情的 `project_revision`。工时独立带 `project_version` 和 `timer_version`。PATCH 省略项目字段保留原值，传 `project_id: null` 解除关联。联系人不参与。
+
+这些入口沿用本人网页会话。项目不授予日历访问权，现有 PAT、设备和 SDK 能力均未新增项目权限。后续插件可按用户和稳定项目 ID 绑定扩展数据，读写目录和关联需另行定义并显式授予具名能力，逐条复核资源权限。不要复用网页凭据或按项目名、目录路径映射。

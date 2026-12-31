@@ -539,3 +539,37 @@ def test_task_project_requires_web_session(
         ).status_code
         == 403
     )
+
+
+def test_project_fields_require_web_session(
+    api_client: TestClient, api_account: tuple[str, str]
+) -> None:
+    """日历、待办和工时权限不能读写用户项目。"""
+    c = api_client
+    csrf = login(c, api_account)
+    calendar = _collection(c, _CALENDARS)
+    pat = _issue(
+        c,
+        "host:calendar.read",
+        "host:calendar.write",
+        "host:tasks.read",
+        "host:time.read",
+        "host:time.write",
+    )
+    pid = c.post(_TASKS + "/projects", headers=csrf, json={"name": "internal"}).json()["id"]
+    data = {**_event_data(calendar), "project_id": pid}
+    event = c.post(_EVENTS, headers=csrf, json=data).json()["id"]
+    record = c.post(_TIME, headers=csrf, json={"project_id": pid}).json()
+    c.cookies.clear()
+    assert c.get(_TASKS + "/projects", headers=pat).status_code in {401, 403}
+    for url in [_TIME, _EVENTS, _TASKS]:
+        assert c.get(url, headers=pat, params={**_WINDOW, "project_id": pid}).status_code == 403
+    assert c.post(_EVENTS, headers=pat, json=data).status_code == 403
+    assert c.post(_TIME, headers=pat, json={"project_id": pid}).status_code == 403
+    for url, version in [
+        (f"{_EVENTS}/{event}", "project_revision"),
+        (f"{_TIME}/{record['id']}", "project_version"),
+    ]:
+        detail = c.get(url, headers=pat).json()
+        assert detail["project_id"] is None and detail[version] is None
+        assert c.patch(url, headers=pat, json={"project_id": None}).status_code == 403

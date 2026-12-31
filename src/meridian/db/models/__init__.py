@@ -26,7 +26,7 @@ from meridian.db.models.resource import DavResource
 from meridian.db.models.resource_comment import ResourceComment
 from meridian.db.models.sync import CollectionChange
 from meridian.db.models.tag import ResourceTag, Tag
-from meridian.db.models.task_organization import TaskLink, TaskProject
+from meridian.db.models.task_organization import ProjectFolder, TaskLink, TaskProject
 from meridian.db.models.task_sort_preset import TaskSortPreset
 from meridian.db.models.time_record import TimeRecord, TimerOperation
 from meridian.db.models.user import DavCredential, User
@@ -62,6 +62,7 @@ __all__ = [
     "McpToken",
     "PluginApiToken",
     "PluginStorage",
+    "ProjectFolder",
     "ReminderNotification",
     "ReminderProviderDelivery",
     "ResourceComment",

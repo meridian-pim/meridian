@@ -41,6 +41,7 @@ class AlarmIn(BaseModel):
 
 
 class EventCreateIn(BaseModel):
+    project_id: int | None = Field(default=None, gt=0, le=2**53 - 1)
     model_config = ConfigDict(
         json_schema_extra={
             "examples": [
@@ -74,6 +75,8 @@ class EventCreateIn(BaseModel):
 
 
 class EventPatchIn(BaseModel):
+    project_id: int | None = Field(default=None, gt=0, le=2**53 - 1)
+    project_revision: str | None = Field(default=None, max_length=512)
     summary: str | None = None
     description: str | None = None
     location: str | None = None
@@ -124,6 +127,8 @@ class EventOccurrenceOut(BaseModel):
 class EventOut(BaseModel):
     """事件主组件详情。"""
 
+    project_id: int | None = None
+    project_revision: str | None = None
     id: int | str
     href: str
     etag: str

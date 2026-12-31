@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from hashlib import sha256
 
 from sqlalchemy import Select, select
 from sqlalchemy.dialects.postgresql import insert
@@ -17,21 +18,31 @@ from meridian.core.errors import (
 )
 from meridian.db.models.collection import DavCollection
 from meridian.db.models.resource import DavResource
-from meridian.db.models.task_organization import TaskLink, TaskProject
+from meridian.db.models.task_organization import ProjectFolder, TaskLink, TaskProject
 from meridian.db.models.user import User
 from meridian.db.types import ComponentType, SourceType
 
 logger = logging.getLogger(__name__)
 
 
-async def create_project(session: AsyncSession, user_id: int, name: str) -> TaskProject:
+async def create_project(
+    session: AsyncSession,
+    user_id: int,
+    name: str,
+    folder_id: int | None = None,
+    revision: str | None = None,
+) -> TaskProject:
     """创建个人项目，同名并发请求返回冲突。"""
+    if folder_id is not None or revision is not None:
+        await _check_catalog(session, user_id, revision, folder_id)
+    else:
+        await _lock_user(session, user_id)
     name = name.strip()
     if not name or len(name) > 120 or "\x00" in name:
         raise InvalidPayloadError("项目名称无效")
     project = await session.scalar(
         insert(TaskProject)
-        .values(user_id=user_id, name=name)
+        .values(user_id=user_id, name=name, folder_id=folder_id)
         .on_conflict_do_nothing(index_elements=["user_id", "name"])
         .returning(TaskProject)
     )
@@ -41,7 +52,7 @@ async def create_project(session: AsyncSession, user_id: int, name: str) -> Task
     return project
 
 
-def _live_tasks(user_id: int) -> Select[tuple[int]]:
+def _live_tasks(user_id: int, component: str = ComponentType.VTODO) -> Select[tuple[int]]:
     return (
         select(DavResource.id)
         .join(DavCollection, DavCollection.id == DavResource.collection_id)
@@ -50,7 +61,9 @@ def _live_tasks(user_id: int) -> Select[tuple[int]]:
             DavCollection.source_type == SourceType.LOCAL,
             DavCollection.deleted_at.is_(None),
             DavResource.deleted_at.is_(None),
-            DavResource.component_type == ComponentType.VTODO,
+            DavResource.component_type == component,
+            DavResource.generated_kind.is_(None),
+            DavResource.generated_from_id.is_(None),
         )
     )
 
@@ -71,14 +84,16 @@ async def list_organization(
     return list(projects), [(rid, pid, parent) for rid, pid, parent in rows]
 
 
-async def project_members(session: AsyncSession, user_id: int, project_id: int) -> set[int]:
+async def project_members(
+    session: AsyncSession, user_id: int, project_id: int, component: str = ComponentType.VTODO
+) -> set[int]:
     """按个人项目筛选，必须先于实例分页。"""
     return set(
         await session.scalars(
             select(TaskLink.resource_id).where(
                 TaskLink.user_id == user_id,
                 TaskLink.project_id == project_id,
-                TaskLink.resource_id.in_(_live_tasks(user_id)),
+                TaskLink.resource_id.in_(_live_tasks(user_id, component)),
             )
         )
     )
@@ -92,6 +107,7 @@ async def organize_task(
     *,
     revision: str | None,
     parent_revision: str | None,
+    expected_project_id: int | str | None = "unprovided",
 ) -> None:
     """修改明确指定的字段，空值解除归属。按账号串行检查并写入，防止并发互挂。"""
     if not changes or changes.keys() - {"parent_id", "project_id"}:
@@ -118,15 +134,16 @@ async def organize_task(
         parent is not None and parent_revision != revisions[parent]
     ):
         raise PreconditionFailedError("待办已变化，请刷新后重试")
-    project = changes.get("project_id")
-    if (
-        project is not None
-        and await session.scalar(
-            select(TaskProject.id).where(TaskProject.user_id == user_id, TaskProject.id == project)
-        )
-        is None
-    ):
-        raise NotFoundError("项目不存在")
+    if "project_id" in changes:
+        await require_project(session, user_id, changes["project_id"])
+        if expected_project_id != "unprovided":
+            previous = await session.scalar(
+                select(TaskLink.project_id).where(
+                    TaskLink.user_id == user_id, TaskLink.resource_id == resource_id
+                )
+            )
+            if previous != expected_project_id:
+                raise PreconditionFailedError("项目归属已变化")
     if parent is not None:
         # 包含暂时进回收站的祖先，避免恢复后成环。
         edges = await session.execute(
@@ -143,9 +160,177 @@ async def organize_task(
             parent = parents.get(parent)
     await session.execute(
         insert(TaskLink)
-        .values(user_id=user_id, resource_id=resource_id, **changes)
+        .values(
+            user_id=user_id,
+            resource_id=resource_id,
+            project_version=int("project_id" in changes),
+            **changes,
+        )
         .on_conflict_do_update(
-            index_elements=["resource_id"], set_=changes, where=TaskLink.user_id == user_id
+            index_elements=["resource_id"],
+            set_=(
+                {**changes, "project_version": TaskLink.project_version + 1}
+                if "project_id" in changes
+                else changes
+            ),
+            where=TaskLink.user_id == user_id,
         )
     )
     logger.info("调整待办归属 user_id=%s resource_id=%s", user_id, resource_id)
+
+
+async def _lock_user(session: AsyncSession, uid: int, *, read: bool = False) -> None:
+    # 与父子项变更使用相同的账号行锁，创建、验环、检查空目录和更新在同一事务。
+    await session.execute(
+        select(User.id).where(User.id == uid).with_for_update(read=read, key_share=not read)
+    )
+
+
+async def catalog(
+    session: AsyncSession, uid: int, *, writing: bool = False
+) -> tuple[str, list[ProjectFolder], list[TaskProject]]:
+    """按账号串行读取一致快照。目录关系变化会使已打开的移动表单过期。"""
+    await _lock_user(session, uid, read=not writing)
+    folders = list(
+        await session.scalars(
+            select(ProjectFolder).where(ProjectFolder.user_id == uid).order_by(ProjectFolder.id)
+        )
+    )
+    projects = list(
+        await session.scalars(
+            select(TaskProject).where(TaskProject.user_id == uid).order_by(TaskProject.id)
+        )
+    )
+    snapshot = (
+        uid,
+        [(f.id, f.parent_id, f.name) for f in folders],
+        [(p.id, p.folder_id, p.name) for p in projects],
+    )
+    return sha256(repr(snapshot).encode()).hexdigest(), folders, projects
+
+
+async def _check_catalog(
+    session: AsyncSession, uid: int, revision: str | None, parent: int | None
+) -> tuple[dict[int, ProjectFolder], dict[int, TaskProject]]:
+    current, folders, projects = await catalog(session, uid, writing=True)
+    by_id = {f.id: f for f in folders}
+    if parent is not None and parent not in by_id:
+        raise NotFoundError("文件夹不存在")
+    if revision != current:
+        raise PreconditionFailedError("项目目录已变化，请刷新后重试")
+    return by_id, {p.id: p for p in projects}
+
+
+async def edit_catalog(
+    session: AsyncSession,
+    uid: int,
+    revision: str,
+    *,
+    folder: bool,
+    node: int | None,
+    parent: int | None,
+    name: str,
+) -> None:
+    """项目只能挂在目录或根下。迭代验证整条祖先链，目录名在同级唯一。"""
+    folders, projects = await _check_catalog(session, uid, revision, parent)
+    name = name.strip()
+    if not name or len(name) > 120 or "\x00" in name:
+        raise InvalidPayloadError("名称无效")
+    if folder:
+        if node is not None and node not in folders:
+            raise NotFoundError("文件夹不存在")
+        seen = {node}
+        cursor = parent
+        while cursor is not None:
+            if cursor in seen:
+                raise ConflictError("不能移动到自身或下级文件夹")
+            seen.add(cursor)
+            cursor = folders[cursor].parent_id
+        if any(f.parent_id == parent and f.name == name and f.id != node for f in folders.values()):
+            raise ConflictError("已有同名文件夹")
+        row = folders[node] if node is not None else ProjectFolder(user_id=uid)
+        row.name, row.parent_id = name, parent
+        session.add(row)
+    else:
+        if node is None or node not in projects:
+            raise NotFoundError("项目不存在")
+        if any(p.id != node and p.name == name for p in projects.values()):
+            raise ConflictError("已有同名项目")
+        projects[node].name, projects[node].folder_id = name, parent
+    await session.flush()
+    logger.info("调整项目目录 user_id=%s folder=%s node=%s", uid, folder, node)
+
+
+async def delete_folder(session: AsyncSession, uid: int, node: int, revision: str) -> None:
+    """仅删除本人空文件夹，不移动或删除内容。"""
+    folders, projects = await _check_catalog(session, uid, revision, node)
+    if any(f.parent_id == node for f in folders.values()) or any(
+        p.folder_id == node for p in projects.values()
+    ):
+        raise ConflictError("请先移出子文件夹和项目")
+    await session.delete(folders[node])
+    await session.flush()
+    logger.info("删除空文件夹 user_id=%s folder_id=%s", uid, node)
+
+
+async def require_project(session: AsyncSession, uid: int, project: int | None) -> None:
+    """项目只属于本人，与日历完全独立。"""
+    if (
+        project is not None
+        and await session.scalar(
+            select(TaskProject.id).where(TaskProject.user_id == uid, TaskProject.id == project)
+        )
+        is None
+    ):
+        raise NotFoundError("项目不存在")
+
+
+async def resource_project(
+    session: AsyncSession, uid: int, row: DavResource
+) -> tuple[int | None, str | None]:
+    """只对可写本地日程和待办提供资源级项目版本。"""
+    if row.source_type != SourceType.LOCAL or row.generated_kind or row.generated_from_id:
+        return None, None
+    link = await session.scalar(
+        select(TaskLink).where(TaskLink.user_id == uid, TaskLink.resource_id == row.id)
+    )
+    return (
+        link.project_id if link else None,
+        f"{row.generation}:{row.etag}:{link.project_version if link else 0}",
+    )
+
+
+async def bind_resource(
+    session: AsyncSession,
+    uid: int,
+    rid: int,
+    component: str,
+    project: int | None,
+    *,
+    revision: str | None,
+    creating: bool = False,
+) -> DavResource:
+    """只改项目元数据。DAV 资源行锁保护删除重建和并发改挂。"""
+    row = await session.scalar(
+        select(DavResource)
+        .where(DavResource.id == rid, DavResource.id.in_(_live_tasks(uid, component)))
+        .execution_options(populate_existing=True)
+        .with_for_update()
+    )
+    if row is None:
+        raise NotFoundError("可写资源不存在")
+    _, current = await resource_project(session, uid, row)
+    if not current or (not creating and revision != current):
+        raise PreconditionFailedError("资源或项目归属已变化")
+    await require_project(session, uid, project)
+    await session.execute(
+        insert(TaskLink)
+        .values(user_id=uid, resource_id=rid, project_id=project, project_version=1)
+        .on_conflict_do_update(
+            index_elements=["resource_id"],
+            set_={"project_id": project, "project_version": TaskLink.project_version + 1},
+            where=TaskLink.user_id == uid,
+        )
+    )
+    logger.info("修改资源项目 user_id=%s resource_id=%s", uid, rid)
+    return row

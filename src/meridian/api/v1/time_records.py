@@ -9,6 +9,7 @@ from typing import Annotated, Any, Literal
 from fastapi import APIRouter, Depends, Path, Query, Request
 from sqlalchemy import select
 from sqlalchemy.exc import DBAPIError
+from sqlalchemy.orm.attributes import flag_modified
 
 from meridian.api.deps import (
     ApiSession,
@@ -42,6 +43,7 @@ from meridian.db.models.calendar_overlay import CalendarOverlay
 from meridian.db.models.collection import DavCollection
 from meridian.db.models.resource import DavResource
 from meridian.db.models.time_record import TimeRecord
+from meridian.domain.tasks.organization import require_project
 from meridian.domain.time_records.service import UNSET, TimeRecordService
 from meridian.plugins.timer import decide_timer_conflict, list_timer_conflicts
 
@@ -179,6 +181,7 @@ async def _serialize_records(
     return [
         _out(
             row,
+            web=scopes is None,
             show_link=_link_visible(
                 scopes, visible_event_links, row.linked_component_type, row.linked_resource_id
             ),
@@ -206,9 +209,11 @@ async def _require_existing_link_access(
         raise PermissionDeniedError("修改工时关联需要读取原关联资源的权限")
 
 
-def _out(row: TimeRecord, *, show_link: bool) -> TimeRecordOut:
+def _out(row: TimeRecord, *, show_link: bool, web: bool) -> TimeRecordOut:
     return TimeRecordOut(
         id=row.id,
+        project_id=row.project_id if web else None,
+        project_version=row.project_version if web else None,
         description=row.description,
         paused=row.paused,
         timer_version=row.timer_version,
@@ -246,6 +251,7 @@ async def _record_page(
     cursor: str | None,
     *,
     running_until: datetime | None = None,
+    project_id: int | None = None,
 ) -> tuple[list[TimeRecord], str | None]:
     page_size = clamp_limit(limit)
     mark = _cursor_mark(decode_cursor(cursor))
@@ -259,6 +265,7 @@ async def _record_page(
         before_id=mark[1] if mark else None,
         limit=page_size + 1,
         running_until=running_until,
+        project_id=project_id,
     )
     extra = rows[: page_size + 1]
     page = extra[:page_size]
@@ -305,10 +312,21 @@ async def list_calendar_time_records(
     include_hidden: bool = Query(default=False),
     limit: int | None = Query(default=None),
     cursor: str | None = Query(default=None),
+    project_id: int | None = Query(None, gt=0, le=2**53 - 1),
 ) -> PageOut[CalendarTimeRecordOut]:
     """按工时窗口分页，再批量核对关联源。计划可以在别的日期或日历。"""
+    if project_id is not None and rest_token_scopes(request) is not None:
+        raise PermissionDeniedError("个人项目需要 Web 会话")
     page, next_cursor = await _record_page(
-        session, user.id, start, end, None, limit, cursor, running_until=get_clock().now()
+        session,
+        user.id,
+        start,
+        end,
+        None,
+        limit,
+        cursor,
+        running_until=get_clock().now(),
+        project_id=project_id,
     )
     ids = {row.linked_resource_id for row in page if row.linked_resource_id is not None}
     # 隐藏行的键是账号、集合和 UID，订阅刷新后 resource_id 可能已经失效。
@@ -364,7 +382,7 @@ async def list_calendar_time_records(
             continue
         items.append(
             CalendarTimeRecordOut(
-                **_out(row, show_link=True).model_dump(),
+                **_out(row, show_link=True, web=rest_token_scopes(request) is None).model_dump(),
                 linked_collection_id=collection_id,
                 linked_hidden=source_hidden,
             )
@@ -382,10 +400,13 @@ async def list_time_records(
     linked_resource_id: int | None = Query(default=None),
     limit: int | None = Query(default=None),
     cursor: str | None = Query(default=None),
+    project_id: int | None = Query(None, gt=0, le=2**53 - 1),
 ) -> PageOut[TimeRecordOut]:
+    if project_id is not None and rest_token_scopes(request) is not None:
+        raise PermissionDeniedError("个人项目需要 Web 会话")
     await _require_link_access(request, session, user.id, linked_resource_id, include_deleted=True)
     page, next_cursor = await _record_page(
-        session, user.id, start, end, linked_resource_id, limit, cursor
+        session, user.id, start, end, linked_resource_id, limit, cursor, project_id=project_id
     )
     return PageOut(
         items=await _serialize_records(request, session, user.id, page), next_cursor=next_cursor
@@ -407,8 +428,13 @@ async def summarize_time_records(
     user: TimeReadUser,
     start: datetime = Query(...),
     end: datetime = Query(...),
+    project_id: int | None = Query(None, gt=0, le=2**53 - 1),
 ) -> TimeRecordSummaryOut:
-    payload = await TimeRecordService().summarize(session, user.id, start=start, end=end)
+    if project_id is not None and rest_token_scopes(request) is not None:
+        raise PermissionDeniedError("个人项目需要 Web 会话")
+    payload = await TimeRecordService().summarize(
+        session, user.id, start=start, end=end, project_id=project_id
+    )
     summary = TimeRecordSummaryOut.model_validate(payload)
     scopes = rest_token_scopes(request)
     visible = await _visible_event_links(
@@ -433,6 +459,10 @@ async def create_time_record(
     user: TimeWriteUser,
 ) -> TimeRecordOut:
     await _require_link_access(request, session, user.id, body.linked_resource_id)
+    if body.project_id is not None:
+        if rest_token_scopes(request) is not None:
+            raise PermissionDeniedError("个人项目需要 Web 会话")
+        await require_project(session, user.id, body.project_id)
     row = await TimeRecordService().create(
         session,
         user.id,
@@ -444,6 +474,10 @@ async def create_time_record(
         target_ended_at=body.target_ended_at,
         target_duration_ms=body.target_duration_ms,
     )
+    if body.project_id is not None:
+        row.project_id = body.project_id
+        flag_modified(row, "updated_at")
+        await session.flush()
     return (await _serialize_records(request, session, user.id, [row]))[0]
 
 
@@ -507,6 +541,24 @@ async def patch_time_record(
     if not fields:
         raise InvalidPayloadError("没有可更新的字段")
     await _require_link_access(request, session, user.id, body.linked_resource_id)
+    if "project_id" in fields or "project_version" in fields:
+        if rest_token_scopes(request) is not None:
+            raise PermissionDeniedError("个人项目需要 Web 会话")
+        if "project_id" not in fields:
+            raise InvalidPayloadError("缺少项目字段")
+        current = (await TimeRecordService().lock_records(session, user.id, [record_id]))[record_id]
+        if (
+            body.project_version != current.project_version
+            or body.timer_version != current.timer_version
+        ):
+            raise ConflictError("工时或项目已变化，请刷新")
+        await require_project(session, user.id, body.project_id)
+        current.project_id = body.project_id
+        current.project_version += 1
+        flag_modified(current, "updated_at")
+        await session.flush()
+        if not fields.keys() - {"project_id", "project_version", "timer_version"}:
+            return (await _serialize_records(request, session, user.id, [current]))[0]
     if "linked_resource_id" in fields:
         await _require_existing_link_access(request, session, user.id, record_id)
     row = await TimeRecordService().update(

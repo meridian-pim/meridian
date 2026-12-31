@@ -29,7 +29,11 @@ from meridian.api.schemas.common import (
 )
 from meridian.api.schemas.events import CalendarWriteOut
 from meridian.api.schemas.tasks import (
+    CatalogEditIn,
+    CatalogEntry,
+    FolderCreateIn,
     PriorityBandIn,
+    ProjectCatalog,
     ProjectCreateIn,
     ProjectOut,
     TaskCreateIn,
@@ -50,6 +54,7 @@ from meridian.api.v1._serializers import (
     parsed_overlay_add_body,
     parsed_resource_body,
     partial_from_dump,
+    patch_project,
     project_task_deadlines,
     put_result_body,
     require_aware_dt,
@@ -124,12 +129,83 @@ async def task_organization(session: ApiSession, user: ApiUser) -> TaskOrganizat
     )
 
 
+@router.get("/projects")
+async def project_catalog(session: ApiSession, user: ApiUser) -> ProjectCatalog:
+    """所有业务编辑器共用的个人目录，不返回任何日历或记录。"""
+    revision, folders, projects = await organization.catalog(session, user.id)
+    return ProjectCatalog(
+        revision=revision,
+        folders=[CatalogEntry(id=f.id, name=f.name, parent_id=f.parent_id) for f in folders],
+        projects=[CatalogEntry(id=p.id, name=p.name, parent_id=p.folder_id) for p in projects],
+    )
+
+
+@router.post("/folders", status_code=204)
+async def create_folder(session: ApiSession, user: ApiUser, body: FolderCreateIn) -> Response:
+    """创建文件夹。"""
+    await organization.edit_catalog(
+        session,
+        user.id,
+        body.revision,
+        folder=True,
+        node=None,
+        parent=body.parent_id,
+        name=body.name,
+    )
+    return Response(status_code=204)
+
+
+@router.patch("/folders/{node_id}", status_code=204)
+async def edit_folder(
+    session: ApiSession, user: ApiUser, node_id: int, body: CatalogEditIn
+) -> Response:
+    """移动或重命名文件夹。"""
+    await organization.edit_catalog(
+        session,
+        user.id,
+        body.revision,
+        folder=True,
+        node=node_id,
+        parent=body.parent_id,
+        name=body.name,
+    )
+    return Response(status_code=204)
+
+
+@router.patch("/projects/{node_id}", status_code=204)
+async def edit_project(
+    session: ApiSession, user: ApiUser, node_id: int, body: CatalogEditIn
+) -> Response:
+    """移动或重命名项目。"""
+    await organization.edit_catalog(
+        session,
+        user.id,
+        body.revision,
+        folder=False,
+        node=node_id,
+        parent=body.parent_id,
+        name=body.name,
+    )
+    return Response(status_code=204)
+
+
+@router.delete("/folders/{node_id}", status_code=204)
+async def remove_folder(
+    session: ApiSession, user: ApiUser, node_id: int, revision: str
+) -> Response:
+    """只删除空文件夹。"""
+    await organization.delete_folder(session, user.id, node_id, revision)
+    return Response(status_code=204)
+
+
 @router.post("/projects", status_code=201)
 async def create_task_project(
     body: ProjectCreateIn, session: ApiSession, user: ApiUser
 ) -> ProjectOut:
     """创建个人项目。"""
-    project = await organization.create_project(session, user.id, body.name)
+    project = await organization.create_project(
+        session, user.id, body.name, body.folder_id, body.revision
+    )
     return ProjectOut(id=project.id, name=project.name)
 
 
@@ -145,6 +221,9 @@ async def organize_task(
         user.id,
         resource_id,
         body.model_dump(exclude_unset=True, include={"parent_id", "project_id"}),
+        expected_project_id=body.expected_project_id
+        if "expected_project_id" in body.model_fields_set
+        else "unprovided",
         revision=body.resource_revision,
         parent_revision=body.parent_revision,
     )
@@ -519,6 +598,10 @@ async def get_task(
     else:
         body = await parsed_resource_body(session, target.resource, user)
     if isinstance(body, TaskOut):
+        if target.resource is not None and rest_token_scopes(request) is None:
+            body.project_id, body.project_revision = await organization.resource_project(
+                session, user.id, target.resource
+            )
         return body
     raise InvalidPayloadError("不是 VTODO", resource_id=resource_id)
 
@@ -542,6 +625,11 @@ async def patch_task(
     if moving:
         assert_rest_token_scopes(request, "host:tasks.delete")
     await lock_pat_calendar_target(request, session, user.id, target, destination_id=dest_id)
+    project_write = await patch_project(
+        request, session, user.id, target, data, "VTODO", body.scope, moving
+    )
+    if project_write is not None:
+        return project_write
     result = None
     if data or not moving:
         result = await writer.update(
