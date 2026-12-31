@@ -210,6 +210,17 @@ def load_isolated(root: Path) -> LoadedPlugin:
     validate_visible_when_references(ctx.user_settings, info.id)
     validate_visible_when_references(ctx.admin_settings, info.id)
     _register_provider(ctx, item)
+    if item.task_sync:
+        ctx.register_api_permission(
+            key="tasks.read",
+            title="读取设备同步待办",
+            description="预览并增量读取本人所选日历中的可同步待办。",
+        )
+        ctx.register_api_permission(
+            key="tasks.write",
+            title="提交设备待办变更",
+            description="须同时授予待办读取，仅新增、关联和修改单项，不删除。",
+        )
     if item.timer_write:
         register_timer(ctx, item)
     if item.device_sync or (item.reminder and item.reminder.transport == "sse"):

@@ -133,6 +133,7 @@ class Declaration(_Item):
     snapshots: list[Snapshot] = []
     device_sync: bool = False
     timer_write: bool = False
+    task_sync: bool = False
     project_page: ProjectPage | None = None
     configurable_interval: bool = False
     settings: list[_Setting] = []
@@ -228,6 +229,15 @@ def read_declaration(root: Path) -> Declaration:
         or not page.title.strip()
     ):
         raise ValueError("项目页 v1 需要独立的个人声明和完整的能力依赖")
+    if item.task_sync and (
+        low < (2, 1, 0)
+        or "user" not in item.scopes
+        or item.device_sync
+        or item.project_page
+        or item.snapshots
+        or item.connections
+    ):
+        raise ValueError("设备待办同步需要 SDK 2.1 用户入口及单一本地来源")
     if item.timer_write and (
         "user" not in item.scopes
         or item.device_sync
@@ -305,6 +315,8 @@ def grant_key(item: Declaration) -> str:
         data += repr((item.reminder, item.snapshots, item.device_sync))
     if item.timer_write:
         data += ".timer.write"
+    if item.task_sync:
+        data += ".tasks.sync.v1"
     if item.project_page:
         data += item.project_page.model_dump_json()
     return "sdk_grant_" + hashlib.sha256(data.encode()).hexdigest()[:20]
@@ -427,6 +439,7 @@ def register_settings(ctx: PluginContext, item: Declaration) -> None:
                 ", ".join(
                     [
                         *item.permissions,
+                        *(["设备待办同步（需另行授权）"] if item.task_sync else []),
                         *([] if not item.project_page else item.project_page.capabilities),
                         *(["设备计时写入（须另行开启并签发专用权限）"] if item.timer_write else []),
                         *([item.reminder.description] if item.reminder else []),
@@ -492,6 +505,17 @@ def register_settings(ctx: PluginContext, item: Declaration) -> None:
                 add("sdk_page_" + section, "允许读取" + labels[section], False)
             if "time" in page.sections:
                 add("sdk_page_independent", "允许计入并查看无关联日历资源的独立工时", False)
+        if item.task_sync:
+            add(
+                "sdk_tasks_read",
+                "允许设备读取所选日历内无项目、无父项的非重复待办标题、描述和完成状态",
+                False,
+            )
+            add(
+                "sdk_tasks_write",
+                "允许已授权读取的设备新增待办、修改标题和描述、完成或重开（不删除）",
+                False,
+            )
         if item.timer_write:
             add(
                 "sdk_timer_write",
@@ -503,16 +527,23 @@ def register_settings(ctx: PluginContext, item: Declaration) -> None:
                 "允许另行授权的原设备读取本人的指定联动变化，并由本人在网页交接持有方",
                 False,
             )
-        if (item.permissions or item.timer_write) and not item.snapshots:
+        if (item.permissions or item.timer_write or item.task_sync) and not item.snapshots:
             ctx.register_user_setting(
                 SettingDescriptor(
                     key="sdk_calendar",
                     type=SettingType.COLLECTION,
                     collection_kind="calendar",
                     collection_writable_only=item.timer_write
+                    or item.task_sync
                     or any(p.endswith((".write", ".delete")) for p in item.permissions),
                     description="授权日历（"
-                    + ", ".join([*item.permissions, *(["timer.write"] if item.timer_write else [])])
+                    + ", ".join(
+                        [
+                            *item.permissions,
+                            *(["待办同步"] if item.task_sync else []),
+                            *(["timer.write"] if item.timer_write else []),
+                        ]
+                    )
                     + "）",
                     default=0,
                 )

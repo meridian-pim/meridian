@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Request, Response
+from typing import Any
+
+from fastapi import APIRouter, Query, Request, Response
 
 from meridian.api.deps import ApiSession, ApiUser, rest_write_meta, verify_device_pat
 from meridian.api.schemas.plugins import (
@@ -19,6 +21,10 @@ from meridian.api.schemas.plugins import (
     ProjectBoardOut,
     ProjectPageIn,
     ProjectPageOut,
+    TaskDecision,
+    TaskExchange,
+    TaskScan,
+    TaskSubmission,
     TimelineIn,
     TimelineOut,
 )
@@ -37,6 +43,7 @@ from meridian.plugins.project_page import (
     save_milestone,
 )
 from meridian.plugins.sdk import PluginUserContext
+from meridian.plugins.task_sync import decide_task, exchange, pending_tasks
 from meridian.plugins.timer import device_identity
 
 router = APIRouter(prefix="/plugins", tags=["plugins"])
@@ -187,10 +194,94 @@ async def milestone(plugin_id: str, body: MilestoneIn, session: ApiSession, user
     await save_milestone(session, user.id, plugin_id, body)
 
 
-@router.get("/{plugin_id}/device/identity", summary="自查当前联动设备的本人授权")
+@router.get(
+    "/{plugin_id}/device/identity",
+    response_model_exclude_unset=True,
+    summary="自查当前联动设备的本人授权",
+)
 async def get_device_identity(
     plugin_id: str, request: Request, session: ApiSession
 ) -> DeviceIdentityOut:
     """宿主本地验证，不进入插件回调，不接受网页会话。"""
     token = await verify_device_pat(request, session, plugin_id)
     return await device_identity(session, plugin_id, token)
+
+
+@router.post("/{plugin_id}/tasks/preview", summary="预览单条设备待办关联")
+async def preview_task(
+    plugin_id: str, request: Request, response: Response, session: ApiSession, body: TaskExchange
+) -> dict[str, Any]:
+    """仅在当前设备读取范围内核对，不写业务或使用记录。"""
+    response.headers["Cache-Control"] = "private, no-store"
+    token = await verify_device_pat(request, session, plugin_id, tasks=True)
+    ctx = await exchange(
+        session, plugin_id, token, request.app.state.settings.app_secret, write=False
+    )
+    result = await ctx.preview(body)
+    await ctx.check()
+    return result
+
+
+@router.post("/{plugin_id}/tasks/changes", summary="预览或确认并读取设备待办变化")
+async def task_changes(
+    plugin_id: str, request: Request, response: Response, session: ApiSession, body: TaskScan
+) -> dict[str, Any]:
+    """无游标仅预览，有游标时确认上一页。"""
+    response.headers["Cache-Control"] = "private, no-store"
+    token = await verify_device_pat(
+        request, session, plugin_id, tasks=True, record=bool(body.cursor)
+    )
+    ctx = await exchange(
+        session, plugin_id, token, request.app.state.settings.app_secret, write=False
+    )
+    result = await ctx.scan(body)
+    await ctx.check()
+    return result
+
+
+@router.post("/{plugin_id}/tasks/apply", summary="提交一项设备待办操作")
+async def apply_task(
+    plugin_id: str, request: Request, response: Response, session: ApiSession, body: TaskSubmission
+) -> dict[str, Any]:
+    """写入权限、确认、幂等和版本均由宿主复验。"""
+    response.headers["Cache-Control"] = "private, no-store"
+    token = await verify_device_pat(
+        request, session, plugin_id, tasks=True, write=True, record=True
+    )
+    ctx = await exchange(
+        session, plugin_id, token, request.app.state.settings.app_secret, write=True
+    )
+    result = await ctx.submit(body, request.state.runtime)
+    await ctx.check()
+    return result
+
+
+@router.get("/{plugin_id}/tasks/conflicts", summary="本人核对设备待办冲突")
+async def task_conflicts(
+    plugin_id: str,
+    request: Request,
+    response: Response,
+    session: ApiSession,
+    user: ApiUser,
+    after: str = Query("", pattern="^([0-9a-f]{64})?$"),
+) -> dict[str, Any]:
+    """不向 PAT 提供查询其他设备的能力。"""
+    response.headers["Cache-Control"] = "private, no-store"
+    return await pending_tasks(
+        session, user.id, plugin_id, request.app.state.settings.app_secret, after
+    )
+
+
+@router.post("/{plugin_id}/tasks/resolve", summary="本人处理待办冲突", status_code=204)
+async def resolve_task(
+    plugin_id: str, request: Request, session: ApiSession, user: ApiUser, body: TaskDecision
+) -> None:
+    """受网页身份与 CSRF 保护。"""
+    await decide_task(
+        session,
+        user.id,
+        plugin_id,
+        request.app.state.settings.app_secret,
+        body,
+        request.state.runtime,
+    )

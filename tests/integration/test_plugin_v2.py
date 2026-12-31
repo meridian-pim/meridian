@@ -2058,3 +2058,264 @@ def test_device_identity(
     c.cookies = {}
     assert check(other)["user_id"] != uid
     assert check(old)["user_id"] == uid
+
+
+def test_device_tasks(
+    agenda: Path,
+    integration_settings: Settings,
+    api_account: tuple[str, str],
+    other_api_account: tuple[str, str],
+) -> None:
+    """真实旧导入映射与独立待办 PAT 双向交换。"""
+    from concurrent.futures import ThreadPoolExecutor
+    from datetime import UTC, datetime, timedelta
+
+    from sqlalchemy import event
+
+    metadata = next(agenda.glob(".venv/lib/python*/site-packages/*.dist-info/METADATA"))
+    metadata.write_text("Name: meridian-sdk\nVersion: 2.1.0\n")
+    manifest = agenda / "meridian.toml"
+    manifest.write_text(
+        "task_sync=true\ntimer_write=true\n" + manifest.read_text().replace("2.0.0", "2.1.0")
+    )
+    app = create_app(
+        integration_settings.model_copy(update={"meridian_plugins_dir": agenda.parent})
+    )
+    p = agenda.name
+    base = "/api/v1/plugins/" + p
+    tasks = "/api/v1/tasks"
+    with TestClient(app) as c:
+        h, timer = _authorize_timer(c, agenda, api_account)
+
+        def settings(**values: Any) -> None:
+            c.patch(
+                base + "/settings",
+                headers=h,
+                json={"items": [{"key": k, "value": v} for k, v in values.items()]},
+            ).raise_for_status()
+
+        def issue(*keys: str) -> dict[str, str]:
+            response = c.post(
+                "/api/v1/me/plugin-api-tokens",
+                headers=h,
+                json={
+                    "label": "synthetic",
+                    "scopes": [p + "." + k for k in keys],
+                    "expires_at": (datetime.now(UTC) + timedelta(minutes=4)).isoformat(),
+                },
+            )
+            assert response.status_code == 201
+            return {"Authorization": "Bearer " + response.json()["token"]}
+
+        def native(title: str, **fields: Any) -> int:
+            r = c.post(tasks, headers=h, json={"summary": title, "calendar_id": cal, **fields})
+            assert r.status_code == 201
+            return int(r.json()["id"])
+
+        old = c.get(tasks).json()["items"][0]
+        cal = old["collection_id"]
+        pid = c.post(tasks + "/projects", headers=h, json={"name": "secret"}).json()["id"]
+        private = c.post("/api/v1/calendars", headers=h, json={"name": "hidden"}).json()["id"]
+        native("secret", calendar_id=private)
+        native("secret", organization={"project_id": pid})
+        native("secret", dtstart="2026-03-04", time_type="date", rrule="FREQ=DAILY;COUNT=2")
+        local = native(
+            "Same", description="native", categories=["keep"], time_type="date", due="2026-03-04"
+        )
+        write = issue("tasks.read", "tasks.write")
+        read = issue("tasks.read")
+        invalid = issue("tasks.write")
+        web = c.cookies
+        c.cookies = {}
+        identity = base + "/device/identity"
+        assert c.get(identity, headers=write).status_code == 403
+        c.cookies = web
+        settings(sdk_tasks_read=True, sdk_tasks_write=True, sdk_timer_write=False)
+        c.cookies = {}
+        assert c.get(identity, headers=timer).status_code == 403
+        assert c.get(identity, headers=invalid).status_code == 403
+        self = c.get(identity, headers=write).json()
+        assert self["scopes"] == [p + ".tasks.read", p + ".tasks.write"]
+        scope = self["task_scope"]
+
+        def send(
+            path: str,
+            fields: dict[str, Any],
+            status: int = 200,
+            headers: dict[str, str] | None = None,
+        ) -> dict[str, Any]:
+            res = c.post(
+                base + "/tasks/" + path, headers=headers or write, json={"scope": scope, **fields}
+            )
+            assert res.status_code == status
+            assert "secret" not in res.text
+            return dict(res.json())
+
+        values = {"title": "Same", "description": "incoming", "done": False}
+        create = {"action": "create", "remote": "new", "values": values}
+        writes = []
+
+        def observe(conn: Any, cursor: Any, statement: str, *args: Any) -> None:
+            if statement.strip().split()[0].upper() in {"INSERT", "UPDATE", "DELETE", "MERGE"}:
+                writes.append(True)
+
+        event.listen(app.state.engine.sync_engine, "before_cursor_execute", observe)
+        try:
+            page = send("changes", {"limit": 1})
+            plan = send("preview", create)
+            imported = send("preview", {**create, "remote": "demo-1"})
+        finally:
+            event.remove(app.state.engine.sync_engine, "before_cursor_execute", observe)
+        assert not writes and page["preview"] and page["has_more"]
+        assert imported["plan"] == "mapped" and imported["base"]["id"] == str(old["id"])
+        send("changes", {}, 403, read)
+        send("changes", {}, 403, timer)
+        cmd = {**create, "op_id": "a", "confirmation": plan["confirmation"]}
+        send("apply", {**cmd, "confirmation": None}, 409)
+        send("apply", cmd, 403, read)
+        with ThreadPoolExecutor(2) as pool:
+            futures = [pool.submit(send, "apply", cmd) for _ in range(2)]
+            acks = [f.result(timeout=15) for f in futures]
+        assert sorted(a["duplicate"] for a in acks) == [False, True]
+        rid = acks[0]["id"]
+        assert rid != str(local) and acks[1]["id"] == rid
+        send("apply", {**cmd, "remote": "other"}, 409)
+        cursor = page["next_cursor"]
+        lost = send("changes", {"cursor": cursor, "limit": 1})
+        assert send("changes", {"cursor": cursor, "limit": 1}) == lost
+        send("changes", {"cursor": "0" * 64}, 409)
+        other_scope = c.get(identity, headers=read).json()["task_scope"]
+        assert other_scope != scope
+        send("changes", {"scope": other_scope}, headers=read)
+        send("apply", {**cmd, "scope": other_scope}, 403, read)
+
+        def scan() -> list[dict[str, Any]]:
+            nonlocal cursor
+            result = []
+            for _ in range(10):
+                part = send("changes", {"cursor": cursor, "limit": 1})
+                result.extend(part["items"])
+                cursor = part["next_cursor"]
+                if not part["has_more"]:
+                    return result
+            raise AssertionError("游标没有前进")
+
+        found = {row["base"]["id"]: row for row in scan()}
+        assert set(found) == {str(old["id"]), str(local), rid}
+        assert found[rid]["origin_op_id"] == "a" and found[str(old["id"])]["needs_lookup"]
+        assert not scan()
+        legacy = {"action": "bind", "remote": "demo-1", "base": imported["base"]}
+        send("apply", {**legacy, "action": "edit", "op_id": "legacy-edit", "values": values}, 409)
+        linked = send(
+            "apply",
+            {**legacy, "op_id": "legacy", "confirmation": send("preview", legacy)["confirmation"]},
+        )
+        assert linked["id"] == str(old["id"])
+        assert scan()[0]["remote"] == "demo-1"
+        bind = {"action": "bind", "remote": "native", "base": found[str(local)]["base"]}
+        send("apply", {**bind, "op_id": "b", "confirmation": send("preview", bind)["confirmation"]})
+        assert scan()[0]["remote"] == "native"
+        c.cookies = web
+        path = tasks + "/" + str(local)
+        c.patch(path, headers=h, json={"description": "new local"}).raise_for_status()
+        c.cookies = {}
+        edit = {
+            **bind,
+            "action": "edit",
+            "op_id": "c",
+            "values": {**bind["base"]["values"], "title": "renamed", "done": True},
+        }
+        assert send("apply", edit)["status"] == "committed"
+        updated = scan()[0]["base"]
+        assert updated["values"] == {"title": "renamed", "description": "new local", "done": True}
+        c.cookies = web
+        current = c.get(path).json()
+        assert current["categories"] == ["keep"] and current["due"] and current["completed"]
+        c.patch(path, headers=h, json={"summary": "local edit"}).raise_for_status()
+        c.cookies = {}
+        clash = {
+            **edit,
+            "base": updated,
+            "op_id": "d",
+            "values": {**updated["values"], "title": "device edit"},
+        }
+        assert send("apply", clash)["reason"] == "concurrent"
+        other = {
+            **edit,
+            "remote": "new",
+            "base": found[rid]["base"],
+            "op_id": "e",
+            "values": {**values, "done": True},
+        }
+        assert send("apply", other)["status"] == "committed"
+        assert c.get(base + "/tasks/conflicts", headers=write).status_code == 401
+        c.cookies = web
+        conflict = c.get(base + "/tasks/conflicts").json()["items"][0]
+        assert conflict["current"]["title"] == "local edit"
+        decision = {
+            "conflict_id": conflict["conflict_id"],
+            "expected": conflict["expected"],
+            "choice": "apply",
+        }
+        c.patch(path, headers=h, json={"summary": "newer local edit"}).raise_for_status()
+        assert c.post(base + "/tasks/resolve", headers=h, json=decision).status_code == 409
+        decision["expected"] = c.get(base + "/tasks/conflicts").json()["items"][0]["expected"]
+        assert c.post(base + "/tasks/resolve", headers=h, json=decision).status_code == 204
+        assert c.post(base + "/tasks/resolve", headers=h, json=decision).status_code == 409
+        assert c.get(path).json()["summary"] == "device edit"
+        c.cookies = {}
+        assert send("apply", clash)["resolution"] == "apply"
+        latest = send("preview", {**create, "remote": "native"})["base"]
+        assert (
+            send(
+                "apply",
+                {
+                    **edit,
+                    "op_id": "f",
+                    "base": latest,
+                    "values": {**latest["values"], "done": False},
+                },
+            )["status"]
+            == "committed"
+        )
+        c.cookies = web
+        assert not c.get(path).json()["completed"]
+        c.cookies = {}
+        deletion = {**bind, "action": "delete", "op_id": "delete"}
+        assert send("apply", deletion)["reason"] == "delete"
+        c.cookies = web
+        pending = c.get(base + "/tasks/conflicts").json()["items"][0]
+        assert not pending["can_apply"]
+        keep = {
+            "conflict_id": pending["conflict_id"],
+            "expected": pending["expected"],
+            "choice": "keep",
+        }
+        assert c.post(base + "/tasks/resolve", headers=h, json=keep).status_code == 204
+        assert c.get(path).status_code == 200
+        c.cookies = {}
+        assert send("apply", deletion)["resolution"] == "keep"
+        c.cookies = web
+        c.delete(path, headers=h).raise_for_status()
+        c.cookies = {}
+        assert send("apply", {**clash, "op_id": "g"})["reason"] == "unavailable"
+        assert "id" not in send("apply", edit)
+        c.cookies = web
+        settings(sdk_tasks_write=False)
+        c.cookies = {}
+        send("apply", cmd, 403)
+        assert c.get(identity, headers=write).json()["scopes"] == [p + ".tasks.read"]
+        c.cookies = web
+        settings(sdk_tasks_write=True, sdk_calendar=private)
+        c.cookies = {}
+        send("changes", {}, 403)
+        send("apply", cmd, 403)
+        login(c, other_api_account)
+        assert c.get(base + "/tasks/conflicts").json()["items"] == []
+        h, _ = _authorize_timer(c, agenda, other_api_account)
+        settings(sdk_tasks_read=True, sdk_tasks_write=True)
+        second = issue("tasks.read", "tasks.write")
+        c.cookies = {}
+        assert c.get(identity, headers=second).json()["user_id"] != self["user_id"]
+        send("changes", {}, 403, second)
+        send("apply", cmd, 403, second)

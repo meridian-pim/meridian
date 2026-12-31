@@ -256,4 +256,55 @@ class DeviceIdentityOut(BaseModel):
     plugin_id: str
     scopes: list[str]
     expires_at: datetime | None
+    task_scope: str | None = None
     issuance: Literal["issued", "rotated", "unknown"]
+
+
+class TaskValues(BaseModel, extra="forbid"):
+    """设备可交换的完整字段。空描述使用空字符串。"""
+
+    title: str = Field(max_length=512, pattern=r"^[^\x00-\x1f\x7f]+$")
+    description: str = Field(max_length=4096, pattern=r"^[^\x00-\x08\x0b-\x1f\x7f]*$")
+    done: StrictBool
+
+
+class TaskBase(BaseModel, extra="forbid"):
+    """原样回传的基线，设备不能自行生成。"""
+
+    id: str = Field(pattern=r"^[1-9][0-9]{0,18}$")
+    values: TaskValues
+    state: str = Field(pattern=r"^[0-9a-f]{64}$")
+    version: str = Field(pattern=r"^[0-9a-f]{64}$")
+
+
+class TaskExchange(BaseModel, extra="forbid"):
+    """首次预览和提交共用的单项意图。"""
+
+    scope: str = Field(pattern=r"^[0-9a-f]{64}$")
+    remote: str = Field(min_length=1, max_length=180, pattern=r"^[^\x00-\x1f\x7f]+$")
+    action: Literal["create", "bind", "edit", "delete"]
+    values: TaskValues | None = None
+    base: TaskBase | None = None
+
+
+class TaskSubmission(TaskExchange):
+    """一次提交和幂等回执的标识。"""
+
+    op_id: str = Field(pattern=r"^[a-zA-Z0-9_.:-]{1,96}$")
+    confirmation: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
+
+
+class TaskScan(BaseModel, extra="forbid"):
+    """首轮省略游标仅预览；随后回传宿主游标确认上一页。"""
+
+    scope: str = Field(pattern=r"^[0-9a-f]{64}$")
+    cursor: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
+    limit: StrictInt = Field(default=20, ge=1, le=25)
+
+
+class TaskDecision(BaseModel, extra="forbid"):
+    """仅本人网页提交的单个冲突选择。"""
+
+    conflict_id: str = Field(pattern=r"^[a-f0-9]{64}$")
+    expected: str = Field(pattern=r"^[a-f0-9]{64}$")
+    choice: Literal["keep", "apply"]

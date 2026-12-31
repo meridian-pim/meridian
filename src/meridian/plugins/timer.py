@@ -46,7 +46,7 @@ from meridian.domain.plugin_settings.service import lock_plugin_settings
 from meridian.domain.time_records.service import TimeRecordService
 from meridian.plugins.context import PluginContext
 from meridian.plugins.declarations import Declaration
-from meridian.plugins.execution import _Access, execute, mapping_key, timer_access
+from meridian.plugins.execution import _Access, _access, execute, mapping_key, timer_access
 from meridian.plugins.loader import get_loaded_plugins
 from meridian.plugins.sdk import PluginUserContext
 from meridian.plugins.worker import WorkerError
@@ -1074,12 +1074,16 @@ async def device_identity(
 ) -> DeviceIdentityOut:
     """在当前凭据、用户与授权范围内确认联动设备，不推断物理设备或旧队列归属。"""
     plugin = get_loaded_plugins().get(plugin_id)
-    if not plugin or not isinstance(plugin.module, Declaration) or not plugin.module.timer_write:
+    if (
+        not plugin
+        or not isinstance(plugin.module, Declaration)
+        or not (plugin.module.timer_write or plugin.module.task_sync)
+    ):
         raise NotFoundError("插件不存在")
     uid = token.user_id
     await lock_plugin_settings(session, plugin_id, writing=False)
     user = PluginUserContext(user_id=uid, plugin_id=plugin_id)
-    access = await timer_access(session, plugin.info, plugin.module, user)
+    access = await _access(session, plugin.info, plugin.module, user, "user")
     calendar = await session.scalar(
         select(DavCollection)
         .where(
@@ -1093,13 +1097,21 @@ async def device_identity(
     )
     if not calendar or "VTODO" not in calendar.supported_components:
         raise PermissionDeniedError("设备来源不可用")
+    can_tasks = access.tasks_read and f"{plugin_id}.tasks.read" in token.scopes
+    can_timer = access.timer_write and f"{plugin_id}.timer.write" in token.scopes
+    if not (can_timer or can_tasks):
+        raise PermissionDeniedError("设备未授权")
+    required = {
+        "timer.state": can_timer and access.timer_state,
+        "timer.write": can_timer,
+        "tasks.read": can_tasks,
+        "tasks.write": can_tasks and access.tasks_write,
+    }
     scopes = sorted(
         p.scope
         for p in plugin.context.api_permissions
-        if p.scope in token.scopes and (p.key != "timer.state" or access.timer_state)
+        if p.scope in token.scopes and required.get(p.key, True)
     )
-    if f"{plugin_id}.{_SCOPE}" not in scopes:
-        raise PermissionDeniedError("设备未授权")
     # 仅判断本次签发类型，不返回旧令牌 ID。审计可能已清理，不能将缺失推断为首次签发。
     action = await session.scalar(
         select(AuditLog.action)
@@ -1123,7 +1135,7 @@ async def device_identity(
         session, token_id=token.token_id, user_id=uid
     ):
         raise AuthenticationError("设备凭据已失效")
-    return DeviceIdentityOut(
+    result = DeviceIdentityOut(
         user_id=str(uid),
         device_id=str(token.token_id),
         plugin_id=plugin_id,
@@ -1135,3 +1147,8 @@ async def device_identity(
         if action == "plugin_api_tokens.issue"
         else "unknown",
     )
+    if can_tasks:
+        from meridian.plugins.task_sync import task_scope
+
+        result.task_scope = task_scope(plugin_id, uid, token.token_id, access.calendar)
+    return result

@@ -38,6 +38,8 @@ class _Access:
     calendar: int = 0
     timer_write: bool = False
     timer_state: bool = False
+    tasks_read: bool = False
+    tasks_write: bool = False
 
 
 async def _access(
@@ -70,7 +72,10 @@ async def _access(
     if user and item.timer_write:
         result.timer_write = values.get("sdk_timer_write") is True
         result.timer_state = values.get("sdk_timer_state") is True
-    if user and (item.permissions or item.timer_write) and not item.snapshots:
+    if user and item.task_sync:
+        result.tasks_read = values.get("sdk_tasks_read") is True
+        result.tasks_write = result.tasks_read and values.get("sdk_tasks_write") is True
+    if user and (item.permissions or item.timer_write or item.task_sync) and not item.snapshots:
         target = values["sdk_calendar"]
         if type(target) is not int or target <= 0:
             raise PermissionDeniedError("请选择授权日历")
@@ -164,6 +169,8 @@ async def _native(
     if op in ("rename_imported", "delete_imported"):
         if prior is None:
             return "missing"
+        if prior.get("bridge"):
+            return "conflict"
         # 锁住匹配的资源再通过领域层写入，避免用户编辑发生在复验与更新之间。
         current = await session.scalar(
             select(DavResource)
