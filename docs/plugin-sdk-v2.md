@@ -52,7 +52,28 @@
 - `remote` 采用 `import_task` 已建立的稳定标识，最长 512 字符。有连接时附 `connection` 名称。宿主复核用户、插件、日历、连接配置、任务类型及资源版本。无映射时保留冲突，不自动匹配或创建待办。
 - 每用户最多一条联动链，暂停仍占用该链。每次 `start` 使用全新联动 ID 和版本 0。`pause`、`resume`、`finish` 使用同设备、同映射、同联动 ID 和上次回执版本。每次成功加一。恢复另起原生工时段，暂停后结束保留截断时间。其他并行计时保持原样。语义未定的 `stop` 只记冲突。
 - 响应 `items` 与输入逐项对应。每项带 `op_id`、`link_id`、`status` 和宿主生成的 `origin`（`plugin_id`、`device_id`、`op_id`）。保存来源用于过滤自身回声，勿将回执当新操作回传。`committed` 和 `duplicate` 带原始 `version`、`record_id`。同用户同插件下操作号唯一。丢确认后同设备原样重试，改变已解析的意图或换设备复用操作号会冲突。
-- `conflict` 带 `conflict_id` 和 `reason`，重试原冲突返回同一结果。乱序、未来时间、争抢、版本漂移和原生修改均不自动覆盖。用同一授权调用 `GET /api/v1/plugins/{plugin_id}/write/conflicts?after=0` 读取本设备待处理项及原始 `intent`，每页最多 100 项，按 `next_after` 继续，直到空值。默认只返回未裁决项。暂未开放跨设备交接或反向推送。
+- `conflict` 带 `conflict_id` 和 `reason`，重试原冲突返回同一结果。乱序、未来时间、争抢、版本漂移和原生修改均不自动覆盖。用同一授权调用 `GET /api/v1/plugins/{plugin_id}/write/conflicts?after=0` 读取本设备待处理项及原始 `intent`，每页最多 100 项，按 `next_after` 继续，直到空值。默认只返回未裁决项。授权交接见下节。宿主不向外部应用推送控制命令。
+
+### 指定联动的状态和交接
+
+沿用 SDK 2.1.0 的 `timer_write = true`，没有新的插件回调。除原写入授权外，本人还须开启个人设置 `sdk_timer_state`（默认关闭），并在开始联动前向同一设备签发同时含 `<plugin_id>.timer.write` 和 `<plugin_id>.timer.state` 的 PAT。设备身份是签发记录，不能拼用两枚 PAT。旧写令牌仍按旧规则补传，不能读取此接口。新令牌不能继承旧链。仅有旧写授权时，应由原设备按原规则正常结束，核对后用新授权开始新链。原设备已失效时保留现场，禁止强行改绑。
+
+原设备带 Bearer PAT 调用 `POST /api/v1/plugins/{plugin_id}/write/timer_state`，直接发送下列 JSON。使用原始 `remote` 和 `link_id`，有连接时还需传原 `connection`。宿主复核本人、插件、设备、可写日历和当前任务映射。只能拉取该设备参与的指定链，结束后仍可核对末态。
+
+```json
+{"link_id":"link-1","remote":"demo-1","after":"0","limit":50}
+```
+
+- 响应的 `plugin_id`、`peer_id`、`connection`、`remote`、`resource_id`、`link_id` 标识唯一来源和任务。按账号、来源和联动分别保存游标。编号和版本使用十进制字符串，禁止转浮点数。原批量接口保留旧数字字段，优先取 `origin.device_id_text`、`record_id_text`（含裁决结果）、`conflict_id_text` 和冲突页 `next_after_text`。写入的 `expected_version` 仍是 0 至 2⁵³−1 的整数，越界停写。
+- `current` 和 `items[]` 均含 `version`、`holder`（原设备编号或 `meridian`）、`state`（`running/paused/finished`）、`action`（`start/pause/resume/finish/take/return`）、`segment_id`、操作时间 `at` 和 `origin`。用 `origin.kind`（`device/meridian`）、`origin.op_id` 和 `origin.resolved`（人工应用）核对来源，不能把交回后的持有者当作操作来源。顶层 `segment` 返回当前段的 `id/started_at/ended_at`。若 `blocked` 为 `native_changed`，则 `segment` 为空，`current` 仅为最后提交的联动记录。暂停自动动作并人工核对，不能推断原生停表含义。
+- 首次 `after` 为 `"0"`，`limit` 默认 50，范围 1 至 100。按版本升序返回严格晚于游标的已提交变化，迟到的冲突在人工应用时获得新版本。将本页和 `next_after` 一起持久化，按 `has_more` 继续。空页保留游标。快照 `current` 可能领先本页，不能用它跳页。原生漂移不推进游标，每次都需检查 `blocked`。遇 409 或版本断档暂停写入，从零复核。401/403 停止访问并检查授权，404 检查原设备与映射，均不得猜测计时已结束。
+- 本人在网页「工时 → 联动交接」选择当前唯一联动，核对任务、持有者、目标、状态和版本，确认接手或交回。仅原设备与 Meridian 之间可交接。交接保持原段及暂停状态，每次推进一个版本。Meridian 持有时可在该窗口确认暂停、恢复、结束。网页接口仅限本人会话，设备不得使用网页凭据。授权失效、映射变化或原生修改会阻止交接。无新增迁移，沿用 0048 日志。升级时统一宿主版本，有交接记录的活动链不可直接切回不理解交接的旧宿主。
+
+#### 插件对接简报
+
+1. 重连先拉完指定链，按版本去重，核对当前持有方和实际目标。读取结果不产生回传操作。原设备重新持有后，只给新的明确操作使用最新版本。
+2. 旧队列保留原时间、原版本、联动和操作号。丢回执原样重试，冲突按下节跟踪。不要重写旧版本、重开计时或自动争抢。撤权后冻结队列。
+3. SP 0.6 继续人工核对。SP 21 开始可能落到首个未完成子任务，停止无法指定目标。交接只改变 Meridian 状态，用户须核对两端实际运行项。不要自动触发 SP 开始或停表。配对及登录持久化另议。
 
 ### 本人处理计时冲突
 
