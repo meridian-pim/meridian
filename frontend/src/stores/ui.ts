@@ -150,6 +150,7 @@ export const useUiStore = defineStore('ui', () => {
   )
   const commandPaletteOpen = ref(false)
   const commandQuery = ref('')
+  const quickOpen = ref(false)
   const createMenuOpen = ref(false)
   /** 表单「更多选项」在当前会话内记住，不写 localStorage（docs/11 10.1）。 */
   const expandedFormSections = ref<Record<string, boolean>>({})
@@ -159,6 +160,7 @@ export const useUiStore = defineStore('ui', () => {
     () => {
       closeCommandPalette()
       createMenuOpen.value = false
+      quickOpen.value = false
       expandedFormSections.value = {}
     },
     { flush: 'sync' },
@@ -364,6 +366,7 @@ export const useUiStore = defineStore('ui', () => {
     listTagLimit,
     commandPaletteOpen,
     commandQuery,
+    quickOpen,
     createMenuOpen,
     expandedFormSections,
     applyTheme,
