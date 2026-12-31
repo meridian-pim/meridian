@@ -4,7 +4,19 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from sqlalchemy import BigInteger, Boolean, CheckConstraint, DateTime, ForeignKey, Index, Text, text
+from sqlalchemy import (
+    BigInteger,
+    Boolean,
+    CheckConstraint,
+    DateTime,
+    ForeignKey,
+    Index,
+    Text,
+    UniqueConstraint,
+    func,
+    text,
+)
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from meridian.db.base import Base, TimestampMixin
@@ -47,3 +59,51 @@ class TimeRecord(TimestampMixin, Base):
     target_ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     reminded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     overrun_reminded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class TimerOperation(Base):
+    """不可变的设备操作结果。工时或令牌被移除后仍保留来源、冲突和重试凭证。"""
+
+    __tablename__ = "timer_operations"
+    __table_args__ = (
+        UniqueConstraint("user_id", "plugin_id", "op_id", "device_id", "fingerprint"),
+        CheckConstraint(
+            "reason IS NOT NULL OR (mapping_key IS NOT NULL AND resource_id IS NOT NULL "
+            "AND record_id IS NOT NULL AND record_version IS NOT NULL AND version IS NOT NULL)",
+            name="result",
+        ),
+        Index(
+            "uq_timer_operations_original",
+            "user_id",
+            "plugin_id",
+            "op_id",
+            unique=True,
+            postgresql_where=text("reason IS DISTINCT FROM 'op_id_reused'"),
+        ),
+        Index("ix_timer_operations_head", "user_id", "id", postgresql_where=text("reason IS NULL")),
+        Index(
+            "ix_timer_operations_pending",
+            "user_id",
+            "plugin_id",
+            "device_id",
+            "id",
+            postgresql_where=text("reason IS NOT NULL"),
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    plugin_id: Mapped[str] = mapped_column(Text)
+    device_id: Mapped[int] = mapped_column(BigInteger)
+    op_id: Mapped[str] = mapped_column(Text)
+    fingerprint: Mapped[str] = mapped_column(Text)
+    link_id: Mapped[str] = mapped_column(Text)
+    intent: Mapped[dict[str, object]] = mapped_column(JSONB)
+    occurred_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    reason: Mapped[str | None] = mapped_column(Text)
+    mapping_key: Mapped[str | None] = mapped_column(Text)
+    resource_id: Mapped[int | None] = mapped_column(BigInteger)
+    record_id: Mapped[int | None] = mapped_column(BigInteger)
+    record_version: Mapped[int | None] = mapped_column(BigInteger)
+    version: Mapped[int | None] = mapped_column(BigInteger)

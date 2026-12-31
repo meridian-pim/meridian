@@ -315,9 +315,14 @@ class TimeRecordService:
         target_version: int | None,
         description: str | None,
         linked_resource_id: int | None,
+        replay_at: datetime | None = None,
     ) -> TimeRecord:
-        """调用方已锁定、授权。切段共用服务端时钟，事务只在请求边界提交。"""
+        """调用方已锁定、授权。只有宿主设备补传入口传入历史操作时间。"""
         now = get_clock().now()
+        if replay_at is not None:
+            point_in_time = _require_aware("replay_at", replay_at)
+            if at is not None or action not in {"pause", "resume", "finish"} or point_in_time > now:
+                raise InvalidPayloadError("补传动作或时间无效")
         if (target is None) != (target_version is None):
             raise InvalidPayloadError("切换目标版本不完整")
         if row.timer_version != version or (target and target.timer_version != target_version):
@@ -334,7 +339,7 @@ class TimeRecordService:
             raise InvalidPayloadError("切换目标不明确")
         if at is not None and action not in ("correct", "split", "finish"):
             raise InvalidPayloadError("该操作使用当前时间")
-        point = _require_aware("at", at) if at is not None else now
+        point = _require_aware("at", at) if at is not None else (replay_at or now)
         original_end = row.ended_at
         resume_from = (
             target.ended_at
@@ -354,7 +359,7 @@ class TimeRecordService:
                 raise InvalidPayloadError("拆分点须在已完成工时内部")
             row.ended_at = point
         elif action in ("resume", "restart"):
-            if not original_end or row.paused != (action == "resume") or original_end > now:
+            if not original_end or row.paused != (action == "resume") or original_end > point:
                 raise ConflictError("只能续计已暂停的记录或重新开始历史记录")
             row.paused = False
         elif action == "finish" and row.paused:

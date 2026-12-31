@@ -28,7 +28,7 @@ from meridian.db.models.sync import CollectionChange
 from meridian.db.models.tag import ResourceTag, Tag
 from meridian.db.models.task_organization import TaskLink, TaskProject
 from meridian.db.models.task_sort_preset import TaskSortPreset
-from meridian.db.models.time_record import TimeRecord
+from meridian.db.models.time_record import TimeRecord, TimerOperation
 from meridian.db.models.user import DavCredential, User
 from meridian.db.models.user_plugin_setting import UserPluginSetting
 from meridian.db.models.user_reminder_setting import UserReminderSetting
@@ -72,6 +72,7 @@ __all__ = [
     "TaskProject",
     "TaskSortPreset",
     "TimeRecord",
+    "TimerOperation",
     "User",
     "UserPluginRunState",
     "UserPluginSetting",
