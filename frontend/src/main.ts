@@ -45,7 +45,7 @@ setForbiddenHandler(() => {
   auth.markNotAdmin()
   queryClient.removeQueries({ queryKey: queryKeys.admin.all })
   if (router.currentRoute.value.name === 'forbidden') return
-  void router.replace({ name: 'forbidden' })
+  void nextTick(() => router.replace({ name: 'forbidden' }))
 })
 
 window.addEventListener('storage', (event) => {

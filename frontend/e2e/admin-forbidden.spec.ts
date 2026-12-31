@@ -82,3 +82,74 @@ test('同一浏览器在管理员和普通账号间切换，日历偏好互不�
     await deleteAdminUser(page, created.id)
   }
 })
+
+test('管理员离线后被降权，同步核验结束前保持只读，随后关闭后台', async ({
+  page,
+  browser,
+  baseURL,
+}) => {
+  await loginViaUi(page)
+  const username = unique('offlineadmin').replaceAll('-', '').slice(0, 32)
+  const password = unique('synthetic-pass')
+  const user = await createNonAdminUser(page, username, password)
+  const client = await browser.newContext({ baseURL, locale: 'zh-CN', timezoneId: 'Asia/Shanghai' })
+  let release!: () => void
+  const pending = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  try {
+    const setAdmin = async (isAdmin: boolean) => {
+      const response = await apiFetch(page, 'PATCH', '/api/v1/admin/users/' + user.id, {
+        data: { is_admin: isAdmin },
+      })
+      expect(response.status()).toBe(200)
+    }
+    await setAdmin(true)
+    const admin = await client.newPage()
+    await loginViaUi(admin, username, password)
+    await admin.goto('/admin/settings')
+    const save = admin.getByTestId('settings-save-all')
+    await expect(save).toBeVisible()
+    // 调度开关的 on_change 需要二次确认，离线点击既不能弹框也不能写入。
+    const scheduler = admin.getByRole('switch', { name: /APScheduler/ })
+    if (!(await scheduler.isVisible()))
+      await admin.getByRole('button', { name: 'scheduler', exact: true }).click()
+    await scheduler.click()
+    await expect(save).toBeEnabled()
+    await client.setOffline(true)
+    await admin.evaluate(() => window.dispatchEvent(new Event('offline')))
+    const warning = admin.getByTestId('offline-banner')
+    await expect(warning).toBeVisible()
+    await setAdmin(false)
+    let checking!: () => void
+    const requested = new Promise<void>((resolve) => {
+      checking = resolve
+    })
+    await admin.route('**/api/v1/auth/me', async (route) => {
+      checking()
+      await pending
+      await route.continue()
+    })
+    const writes: string[] = []
+    admin.on('request', (req) => {
+      if (!['GET', 'OPTIONS', 'HEAD'].includes(req.method())) writes.push(req.method())
+    })
+    await client.setOffline(false)
+    await warning.getByRole('button').click()
+    await requested
+    await expect(warning).toBeVisible()
+    await expect(save).toBeDisabled()
+    await expect(scheduler).toBeDisabled()
+    await save.evaluate((element: HTMLButtonElement) => element.click())
+    await expect(admin.getByRole('alertdialog')).toHaveCount(0)
+    expect(writes).toEqual([])
+    release()
+    await expect(admin).toHaveURL(/\/forbidden/)
+    await expect(save).toHaveCount(0)
+    expect(writes).toEqual([])
+  } finally {
+    release()
+    await client.close()
+    await deleteAdminUser(page, user.id)
+  }
+})

@@ -79,7 +79,10 @@ const toasterTheme = computed(() => {
     <Button @click="retry">{{ t('common.action.retry') }}</Button>
   </main>
   <RouterView
-    v-else-if="!$route.meta.requiresAuth || auth.isAuthenticated"
+    v-else-if="
+      (!$route.meta.requiresAuth || auth.isAuthenticated) &&
+      (!$route.meta.requiresAdmin || auth.isAdmin)
+    "
     :key="$route.meta.requiresAuth ? auth.user?.id : undefined"
   />
 </template>

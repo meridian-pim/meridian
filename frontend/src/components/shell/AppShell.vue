@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { readOnly } from '@/lib/offlineAccess'
 import {
+  nextTick,
   onMounted,
   onUnmounted,
   provide,
@@ -81,16 +82,19 @@ const isAdmin = toRef(() => props.variant === 'admin')
 async function recheckAdmin(): Promise<void> {
   if (!isAdmin.value) return
   try {
-    const user = await auth.fetchMe(true)
-    if (!user?.is_admin) {
-      queryClient.removeQueries({ queryKey: queryKeys.admin.all })
-      await router.replace({ name: user ? 'forbidden' : 'login' })
-      return
-    }
-    await queryClient.invalidateQueries({ queryKey: queryKeys.admin.all })
+    await auth.fetchMe(true)
   } catch {
-    // 暂时不可达，保留只读提示与手动重试。
+    // 身份可能已更新，随后读取本机缓存才失败。失权仍需离开管理页面。
+    if (auth.isAdmin) return
   }
+  if (!auth.isAdmin) {
+    queryClient.removeQueries({ queryKey: queryKeys.admin.all })
+    // 先卸载已失权的编辑器，避免草稿守卫阻止离开管理页。
+    await nextTick()
+    await router.replace({ name: auth.user ? 'forbidden' : 'login' })
+    return
+  }
+  await queryClient.invalidateQueries({ queryKey: queryKeys.admin.all })
 }
 onMounted(() => {
   if (isAdmin.value) window.addEventListener('online', recheckAdmin)

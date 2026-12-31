@@ -12,6 +12,7 @@ import {
   type AdminSystemOut,
   type SettingScalar,
 } from '@/api/admin'
+import { readOnly } from '@/lib/offlineAccess'
 import { queryKeys } from '@/api/queryKeys'
 import SettingRow from '@/components/admin/SettingRow.vue'
 import { apiErrorMessage } from '@/components/admin/errors'
@@ -172,6 +173,7 @@ function discard(): void {
 }
 
 async function save(): Promise<boolean> {
+  if (readOnly.value) return false
   const items = collectChanges()
   if (items.length === 0) return true
   if (saving.value) return false
@@ -190,6 +192,7 @@ async function save(): Promise<boolean> {
             confirmLabel: t('admin.action.apply'),
           })
         : false
+    if (readOnly.value) return false
     const data = await patchAdminSettings({ items, apply })
     writeCache(data)
     pendingUnsets.value.clear()
@@ -225,7 +228,7 @@ useUnsavedGuard({ isDirty, save, discard })
               v-for="setting in group.items"
               :key="setting.key"
               :setting="settingWithDraft(setting)"
-              :saving="saving"
+              :saving="saving || readOnly"
               :show-save="false"
               :restore-pending="pendingUnsets.has(setting.key)"
               @draft="(value) => onDraft(setting, value)"
@@ -238,7 +241,7 @@ useUnsavedGuard({ isDirty, save, discard })
         <Button
           type="button"
           data-testid="settings-save-all"
-          :disabled="saving || !isDirty()"
+          :disabled="readOnly || saving || !isDirty()"
           @click="save"
         >
           {{ saving ? t('admin.common.saving') : t('common.action.save') }}
